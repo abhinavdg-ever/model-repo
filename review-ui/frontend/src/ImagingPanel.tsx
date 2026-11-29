@@ -3581,7 +3581,8 @@ function PageConfidenceStrip({ page }: { page: ImagingPageResult }) {
   // 2026-11-19 (user): a small strip like the member bar above it; no "check" hint.
   const finalOnly = useContext(ClientViewContext);
   const pc = pageConfidence(page);
-  if (!pc.level) return null;
+  // 2026-11-29 (user): the page confidence strip is for admins only.
+  if (!pc.level || !isScoringAdmin()) return null;
   const detail = pc.fields.map((f) => `${f.label}: ${Math.round(f.value * 100)}% (${levelLabel(f.level)})`).join("\n");
   return (
     <div className={`confidence-strip level-${pc.level}${finalOnly ? " is-final-only" : ""}`} title={detail}>
