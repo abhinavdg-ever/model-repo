@@ -1076,6 +1076,17 @@ def decide(inputs: PageInputs) -> Verdict:
     if dated and not provider:
         provider = f"date '{dated.group(0)}'"
         votes["not_blank_date"] = dated.group(0)
+    # 2026-11-29 (user): pass 1's guard -- R1c, R1d, R1e / R1f, R2a and R2b never fire on a page where
+    # stage 1 found handwriting or the Tesseract text has a sign-off word (a signed page, even when
+    # Tesseract read only its header): pass 2 judges it on the final OCR.
+    signed_guard = None
+    if not pass2:
+        if handwriting_found(inputs.hw_area_pct):
+            signed_guard = f"handwriting {inputs.hw_area_pct:g}%"
+        elif sign_off_word(text):
+            signed_guard = f"sign-off word '{sign_off_word(text).lower()}'"
+        if signed_guard:
+            votes["pass1_signed_guard"] = signed_guard
     step("R1a")
     if inputs.no_ink and not provider:
         return ruled(CODE_BLANK, "R1", "R1 blank: no ink", confidence=conf.measured())
@@ -1088,7 +1099,7 @@ def decide(inputs: PageInputs) -> Verdict:
     if inputs.document_type == "blank":
         votes["stage1_blank_overruled"] = f"{chars} characters of text"
     step("R1c")
-    if not visual and chars == 0 and not provider:
+    if not visual and chars == 0 and not provider and not signed_guard:
         return ruled(CODE_BLANK, "R1", "R1 blank: no text", confidence=conf.measured())
 
     # ---- R1d (2026-11-28, user): a page with only one line at the top and / or one at the bottom
@@ -1096,7 +1107,7 @@ def decide(inputs: PageInputs) -> Verdict:
     # pass 2 (the pages pass 2 judges). Two lines at an edge ("DME Orders / None recorded.") is not.
     if True:
         step("R1d")
-        edge = edge_line_blank(inputs, text)
+        edge = edge_line_blank(inputs, text) if not signed_guard else None
         if edge:
             votes["edge_lines"] = inputs.edge_lines
             return ruled(CODE_BLANK, "EB", f"EB blank: {edge} -> Blank", confidence=conf.measured())
@@ -1107,7 +1118,7 @@ def decide(inputs: PageInputs) -> Verdict:
     # credential or Electronic Signature.
     v2_guarded = (visual or (inputs.hw_area_pct or 0.0) >= V2_TEXT_RULE_MAX_HW or inputs.provider
                          or inputs.signed or bool(CREDENTIAL.search(text)))
-    if (not pass2 or inputs.pass1_skipped) and not v2_guarded:
+    if (not pass2 or inputs.pass1_skipped) and not v2_guarded and not signed_guard:
         step("R1e")
         if not visual and chars < BLANK_WORD_MAX_CHARS and BLANK_WORD.search(text):
             return ruled(CODE_BLANK, "R1", f"R1 blank: the word 'blank' in < {BLANK_WORD_MAX_CHARS} characters",

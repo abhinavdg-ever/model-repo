@@ -72,3 +72,25 @@ def test_continuity_reads_undone_pages(monkeypatch):
     monkeypatch.setattr("common.db.get_blank_junk_reasons",
                         lambda conn, chart_id, pass_no: {4: "pass1_undone_signed: R1d undone", 5: "R5 keep"})
     assert _support.pass2_undone_ids(None, 1) == {4}
+
+
+# --- item 2: the pass-1 guard ------------------------------------------------------------------------
+
+def _pass1(text: str, hw=None):
+    return method.decide(method.PageInputs(text=text, pass_no=1, document_type="printed", hw_area_pct=hw,
+                                           edge_lines={"top": 1, "bottom": 0, "body_ink": False}))
+
+
+def test_pass1_guard_handwriting_stops_r1d():
+    header = HEADER.format(n=4)
+    assert _pass1(header).code == method.CODE_BLANK  # near-miss: no handwriting, no sign-off -> R1d
+    guarded = _pass1(header, hw=1.2)
+    assert guarded.code == method.CODE_MAIN and guarded.votes["pass1_signed_guard"] == "handwriting 1.2%"
+
+
+def test_pass1_guard_sign_off_word_stops_blank_rules():
+    assert _pass1(f"{HEADER.format(n=4)}\nSigned").code == method.CODE_MAIN
+    # R2b (End of Report) and R1e (the word 'blank') are guarded too.
+    assert _pass1("End of Report\nElectronically signed").code == method.CODE_MAIN
+    assert _pass1("End of Report").code != method.CODE_MAIN
+    assert _pass1("blank page\nsignature").code == method.CODE_MAIN
