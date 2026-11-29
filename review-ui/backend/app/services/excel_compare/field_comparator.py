@@ -462,7 +462,9 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
     # 2026-11-29 (user): the algo's duplicate carries its original's type and is scored on it
     # against a typed ground-truth page; it is out only where the ground truth leaves the page
     # out too (blank / junk or a duplicate).
-    system_out = says_blank_or_junk(system_row) or (says_duplicate(system_row) and gt_out)
+    # A Junk / Invoice page likewise: its Page Type reads Invoice (Billing & Invoices) and is scored.
+    invoice_junk = says_blank_or_junk(system_row) and clean_text(_raw_value(system_row, "Page Type")).startswith("invoice")
+    system_out = (says_blank_or_junk(system_row) and (not invoice_junk or gt_out)) or (says_duplicate(system_row) and gt_out)
     # Both sides blank / junk: the page agrees, every field with it (2026-10-29, user).
     both_skipped = system_skipped and says_blank_or_junk(gt_row)
 

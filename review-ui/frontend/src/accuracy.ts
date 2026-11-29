@@ -220,9 +220,12 @@ export function pageTypeOut(page: ImagingPageResult): { gt: boolean; pipeline: b
   // 2026-11-29 (user): the pipeline's duplicate carries its original's Page Type (Extracted and
   // Final) and is scored on it against a typed ground-truth page; it is "out" only where the
   // ground truth leaves the page out too (Blank / Junk or Duplicate: a Match whatever the type).
+  // So is a Junk / Invoice page: its type reads Invoice (= Administrative > Billing & Invoices), a
+  // ground-truth Invoice Page matches it.
+  const invoiceJunk = pipelineBlankJunk && /^invoice\b/i.test(text(page.pageType));
   return {
     gt: gtOut,
-    pipeline: pipelineBlankJunk || (page.isDuplicate === true && gtOut),
+    pipeline: (pipelineBlankJunk && (!invoiceJunk || gtOut)) || (page.isDuplicate === true && gtOut),
   };
 }
 

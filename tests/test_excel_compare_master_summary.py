@@ -540,3 +540,13 @@ def test_master_summary_counts_a_blank_page_on_both_sides_as_a_match():
     text = " ".join(_pdf_text(build_master_summary_pdf(result)).split())
     assert result["excluded_count"] == 0 and result["exact_match_rate"] == 100.0
     assert "display placeholder" in text
+
+
+def test_junk_invoice_page_matches_a_gt_invoice_page():
+    """2026-11-29 (user): a Junk / Invoice page (Page Type Invoice) matches a ground-truth Invoice Page;
+    against a ground-truth Blank / Junk page it still matches as before."""
+    fields = ["Page Type"]
+    algo = {"Is Blank or Junk?": "Yes (Junk)", "Page Type": "Invoice"}
+    assert compare_fields({"Is Blank or Junk?": "No", "Page Type": "Invoice Page"}, algo, fields)["Page Type"]["match"]
+    assert not compare_fields({"Is Blank or Junk?": "No", "Page Type": "Progress Note"}, algo, fields)["Page Type"]["match"]
+    assert compare_fields({"Is Blank or Junk?": "Yes (Junk)", "Page Type": "Fax"}, algo, fields)["Page Type"]["match"]
