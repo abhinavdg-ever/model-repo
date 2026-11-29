@@ -169,32 +169,25 @@ def profile(*, texts: dict[str, Optional[str]], azure_raw: Any, is_visible: Opti
             visibility_conf: Optional[float], final_quality: Optional[str], match_rate: Optional[float],
             handwritten_pct: Optional[float], image_path: Any = None) -> dict[str, Any]:
     """The readability profile (section 3 of the design): numbers and shares only, no text."""
-    from modules.ocr.routing import overlap
-
     cfg = _canon()
     order = cfg.get("best_engine_order") or ["azuredocintel", "docling", "tesseract"]
     best = next((e for e in order if (texts.get(e) or "").strip()), None)
     best_text = texts.get(best) or "" if best else ""
     g = gibberish(best_text)
+    tess = gibberish(texts.get("tesseract"))
     tokens = int(g["tokens"])
     azure_conf = azure_word_confidence(azure_raw) if best == "azuredocintel" and cfg.get("use_azure_word_conf", True) else None
     word_score = None
     if g["dictionary_share"] is not None:
         parts = [g["dictionary_share"], g["shape_share"]] + ([azure_conf] if azure_conf is not None else [])
         word_score = round(sum(parts) / len(parts), 4)
-    # OCR agreement: the best text against the other engine closest to it (before the edge cap).
-    agreement, pair = None, None
-    others = [e for e in order if e != best and (texts.get(e) or "").strip()]
-    if best == "azuredocintel":
-        candidates = [(overlap(best_text, texts.get(e)), f"azuredocintel vs {e}") for e in others]
-    elif best is not None and others:
-        candidates = [(overlap(texts.get("docling"), texts.get("tesseract")), "docling vs tesseract")]
-    else:
-        candidates = []
-    candidates = [(v, p) for v, p in candidates if v is not None]
-    if candidates:
-        agreement, pair = max(candidates)
-        agreement = round(float(agreement), 4)
+    # OCR agreement (2026-11-29, user): the match rate across EVERY engine that read the page --
+    # Tesseract, Docling and Doc Intel -- as the page's match rate is shown, not the closest pair.
+    from modules.ocr.routing import three_way_overlap
+
+    engines = [e for e in order if (texts.get(e) or "").strip()]
+    agreement = three_way_overlap([texts.get(e) for e in engines])
+    pair = f"all engines ({', '.join(engines)})" if agreement is not None else None
     weights = cfg.get("text_score_weights") or {"word_score": 2, "ocr_agreement": 1}
     if word_score is None:
         text_score = None
@@ -212,7 +205,9 @@ def profile(*, texts: dict[str, Optional[str]], azure_raw: Any, is_visible: Opti
         "text_score": text_score, "match_rate": None if match_rate is None else round(float(match_rate), 4),
         "visible": is_visible, "p_not_visible": p_not_visible, "final_quality": final_quality,
         "handwritten_pct": handwritten_pct,
-        "tesseract_word_score": gibberish(texts.get("tesseract")).get("score"),
+        "tesseract_word_score": tess.get("score"),
+        "tesseract_gibberish": tess.get("gibberish"),
+        "tesseract_tokens": tess.get("tokens"),
         "ink_pct": None, "sharpness": None, "contrast": None,
     }
     image = cfg.get("image") or {}
@@ -226,7 +221,7 @@ def _band(floor: float, span: float, margin: float) -> float:
 
 
 def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optional[float] = None) -> dict[str, Any]:
-    """R0-R5 of the design on a profile: {"is_readable": True / False / None (Not Applicable), "rule",
+    """R0-R6 on a profile (2026-11-29 numbering; R1 new): {"is_readable": True / False / None (Not Applicable), "rule",
     "score", "confidence", "review", "reason", "rules": {id: no / fired / not measured}}."""
     cfg = _canon()
     c = cfg.get("confidence") or {}
@@ -261,47 +256,64 @@ def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optio
     model_disagrees = p.get("visible") is False
     words = f"words {p.get('word_score')}" + (f", Azure {p.get('azure_word_conf')}" if p.get("azure_word_conf") is not None else "")
     agree_txt = "" if agreement is None else f", agreement {agreement:.0%}"
-    if not enough:
+    # R1 (2026-11-29, user: "if the match across the 3 engines is < 50%, no way it is readable"):
+    # the match rate across every engine that read the page under match_below -> No. Tesseract's
+    # gibberish is named in the reason when it holds.
+    match_below = float(cfg.get("match_below", 0.50))
+    tess_score = p.get("tesseract_word_score")
+    if agreement is None:
         rules["R1"] = "not measured"
+    elif agreement < match_below:
+        gib = p.get("tesseract_gibberish")
+        margin = (match_below - agreement) / match_below
+        if gib:  # gibberish on Tesseract too: surer
+            margin = (margin + 1.0) / 2
+        return result(False, "R1", _band(t_floor, t_span, margin),
+                      f"OCR engines agree {agreement:.0%} across {p.get('agreement_pair') or 'the engines'} (< {match_below:.0%})"
+                      + (f"; Tesseract reads gibberish ({float(tess_score or 0.0):.0%} real words)" if gib else ""), True)
+    else:
+        rules["R1"] = "no"
+    if not enough:
+        rules["R2"] = "not measured"
     elif ts >= good:
         conf_ = _band(t_floor, t_span, (ts - good) / float(tr.get("margin_range", 0.30)))
         if model_disagrees or engines_disagree:
             conf_ = min(conf_, float(c.get("disagree_cap", 0.70)))
         notes = "; model said not visible" if model_disagrees else ""
         notes += "; engines disagree" if engines_disagree else ""
-        return result(True, "R1", conf_, f"text score {ts:.2f} ({words}{agree_txt}){notes}",
+        return result(True, "R2", conf_, f"text score {ts:.2f} ({words}{agree_txt}){notes}",
                       model_disagrees or engines_disagree)
     else:
-        rules["R1"] = "no"
+        rules["R2"] = "no"
     pnv = p.get("p_not_visible")
     if pnv is None:
-        rules["R2"] = "not measured"
+        rules["R3"] = "not measured"
     elif pnv >= nv_at and (tokens < min_tokens or (ts is not None and ts < nv_text)):
         text_margin = 1.0 if tokens < min_tokens or ts is None else min(1.0, (nv_text - ts) / nv_text)
         margin = (min(1.0, (pnv - nv_at) / max(1e-6, 1 - nv_at)) + text_margin) / 2
-        return result(False, "R2", _band(t_floor, t_span, margin),
+        return result(False, "R3", _band(t_floor, t_span, margin),
                       f"visibility model not visible ({pnv:.0%}) and the text is poor", True)
     else:
-        rules["R2"] = "no"
+        rules["R3"] = "no"
     low = (p.get("final_quality") or "").strip().lower() == "low"
     if not enough:
-        rules["R3"] = "not measured"
+        rules["R4"] = "not measured"
     elif ts < poor and (low or (agreement is not None and agreement < low_below)):
-        return result(False, "R3", _band(t_floor, t_span, (poor - ts) / poor),
+        return result(False, "R4", _band(t_floor, t_span, (poor - ts) / poor),
                       f"text score {ts:.2f} ({words}{agree_txt})", True)
     else:
-        rules["R3"] = "no"
-    if tokens >= min_tokens:
         rules["R4"] = "no"
+    if tokens >= min_tokens:
+        rules["R5"] = "no"
     elif sharp is None or contrast is None or not ink:
-        rules["R4"] = "not measured"
+        rules["R5"] = "not measured"
     elif sharp < sharp_below or contrast < contrast_below:
         margin = max((sharp_below - sharp) / sharp_below, (contrast_below - contrast) / contrast_below)
-        return result(False, "R4", _band(float(ir.get("floor", 0.55)), float(ir.get("span", 0.25)), margin),
+        return result(False, "R5", _band(float(ir.get("floor", 0.55)), float(ir.get("span", 0.25)), margin),
                       f"{tokens} tokens, sharpness {sharp:.0f}, contrast {contrast:.0f}", True)
     else:
-        rules["R4"] = "no"
-    # R5: Yes, the review band.
+        rules["R5"] = "no"
+    # R6: Yes, the review band.
     f_floor, f_span = float(fb.get("floor", 0.50)), float(fb.get("span", 0.20))
     if enough:
         conf_ = _band(f_floor, f_span, (ts - poor) / poor)
@@ -316,7 +328,7 @@ def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optio
         f", sharpness {sharp:.0f}" if sharp is not None else "")
     if engines_disagree:
         why += f", engines disagree (agreement {agreement:.0%})"
-    return result(True, "R5", conf_, why, review)
+    return result(True, "R6", conf_, why, review)
 
 
 # --------------------------------------------------------------------------- staging/readability.json
@@ -330,9 +342,9 @@ READABILITY_ABOUT = {
             "(R0) later, in the final output.",
     "fields": {
         "is_readable": "Yes | No (what the database and the client file get)",
-        "rule": "the rule that decided: R1 good text, R2 visibility model says not visible and the text is poor, "
-                "R3 poor text with Low quality or OCR engines disagreeing, R4 short page with a blurred / faint "
-                "image, R5 none of these (Yes, for review)",
+        "rule": "the rule that decided: R1 the OCR engines match under 50% (all engines), R2 good text, R3 visibility model says not visible and the text is poor, R4 poor text "
+                "with Low quality or OCR engines disagreeing, R5 short page with a blurred / faint image, R6 none "
+                "of these (Yes)",
         "probability": "how sure the answer is (the rule's confidence)",
         "review": "Yes when a person should look at the page (every No, and any answer under 70% sure)",
         "why": "the reason in words",
@@ -342,7 +354,7 @@ READABILITY_ABOUT = {
 
 
 def _features(decision: dict[str, Any], quality: dict[str, Any], profile_: Optional[dict[str, Any]]) -> dict[str, Any]:
-    from common.staging_files import drop_empty, pct
+    from common.staging_files import drop_empty, pct, yes_no
 
     p = profile_ or {}
     visible = quality.get("is_visible")
@@ -353,7 +365,9 @@ def _features(decision: dict[str, Any], quality: dict[str, Any], profile_: Optio
         "Dictionary words": pct(p.get("dictionary_share")),
         "Well-formed words": pct(p.get("shape_share")),
         "Azure word confidence": pct(p.get("azure_word_conf")),
-        "OCR agreement (closest engine)": pct(p.get("ocr_agreement")),
+        "OCR engines agree (all engines)": pct(p.get("ocr_agreement")),
+        "Tesseract real words": pct(p.get("tesseract_word_score")),
+        "Tesseract looks like gibberish": yes_no(p.get("tesseract_gibberish")),
         "Text score": pct(p.get("text_score")),
         "Page quality (final)": (decision.get("final_quality") or "").capitalize() or None,
         "Visibility model": None if visible is None else (

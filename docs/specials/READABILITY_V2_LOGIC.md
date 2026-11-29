@@ -4,6 +4,8 @@ Nov 28, 2026 · @Algodel
 
 > **Status 2026-11-29:** built, and R0–R5 are the only readability rules. There is no `READABILITY_LOGIC` switch and no shadow run (user: v2 replaces the first version). The steps below that mention `v1 | v2 | shadow` describe the plan as written.
 
+> **2026-11-29 (user):** the OCR agreement is the match rate across **every** engine that read the page (Tesseract, Docling, Doc Intel), not the closest pair, and a new first rule decides: **R1 — the engines match under 50% → Not readable** (Tesseract gibberish named in the reason). The other rules move down one: R2 good text (Yes), R3 visibility model (No), R4 poor text (No), R5 blurred / faint short page (No), R6 Yes. Page Quality is also lowered on a low match on every page (routing, not only rows 6/7/8/11).
+
 ## At a glance
 
 **v2 judges readability on the best OCR text we have, not on Tesseract alone: a page is readable when that text reads as words and the OCR engines agree on them, not readable when it does not (and the page is poor or the engines disagree), and judged on the image when there are too few words.** The visibility model becomes a second opinion, blank pages become Not Applicable, and every answer carries a rule, a score and a review flag for close calls.

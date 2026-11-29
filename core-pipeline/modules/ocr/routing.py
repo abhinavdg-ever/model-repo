@@ -20,6 +20,8 @@ The user's routing table (2026-11-14). One row per page; the row number is store
 Rows 5-10 are never decided by blank / junk pass 1 (Tesseract). The 3-engine re-grade
 (rows 6, 7, 8, 11) runs after Doc Intel: the average word overlap of Tesseract, Docling and
 Doc Intel; < 50% one level down, < 10% Low (``downgrade_by_ocr_overlap``); never up.
+Since 2026-11-29 (user) every page (not row 12) is re-graded the same way on its match rate across
+all engines that read it -- a visual page with few words (row 9) included.
 
 2026-11-19 (user), on top of the table:
 
@@ -198,18 +200,25 @@ def route(
 
 
 def after_docintel(decision: dict[str, Any], texts: list[Optional[str]]) -> dict[str, Any]:
-    """Rows 6, 7, 8, 11: re-grade on the three engines' overlap (< 50% one level down,
-    < 10% Low). Then any page Doc Intel read that is Low becomes Medium when the three
-    engines agree on LOW_TO_MEDIUM_AT or more (2026-11-19, user)."""
-    if not decision.get("docintel"):
+    """Page Quality from the match rate across every engine that read the page (2026-11-29, user:
+    a low match downgrades any page, not only rows 6, 7, 8, 11): Tesseract, Docling and Doc Intel
+    when it read the page (``overlap_3``), else Docling vs Tesseract. Under 50% one level down,
+    under 10% Low (``downgrade_by_ocr_overlap``). Then a Low page Doc Intel read whose three
+    engines agree on LOW_TO_MEDIUM_AT or more becomes Medium (2026-11-19, user). Row 12 (settled
+    in pass 1) keeps its grade."""
+    if decision.get("row") == 12:
         return decision
     ov3 = three_way_overlap(texts)
     out = {**decision, "overlap_3": ov3}
-    if decision.get("row") in REGRADE_ROWS:
-        from modules.image_preprocess.quality_label_postprocess import downgrade_by_ocr_overlap
+    from modules.image_preprocess.quality_label_postprocess import downgrade_by_ocr_overlap
 
-        out["final_quality"] = downgrade_by_ocr_overlap(decision.get("quality_before"), ov3)
-    if out.get("final_quality") == "low" and ov3 is not None and ov3 >= LOW_TO_MEDIUM_AT:
+    rate = ov3 if ov3 is not None else decision.get("overlap")
+    base = decision.get("quality_before") if decision.get("row") in REGRADE_ROWS else decision.get("final_quality")
+    regraded = downgrade_by_ocr_overlap(base, rate)
+    if regraded != decision.get("final_quality"):
+        out["final_quality"] = regraded
+        out["downgraded_by_match"] = rate
+    if decision.get("docintel") and out.get("final_quality") == "low" and ov3 is not None and ov3 >= LOW_TO_MEDIUM_AT:
         out["final_quality"] = "medium"
         out["low_upgraded"] = True
     return out

@@ -1,4 +1,5 @@
-"""Readability v2 (2026-11-28, user; docs/specials/READABILITY_V2_LOGIC.md): R0-R5, score, confidence, review."""
+"""Readability (2026-11-28, user; renumbered 2026-11-29): R0-R6, score, confidence, review. R1: the match across
+all engines under 50% is never readable."""
 from __future__ import annotations
 
 import json
@@ -28,31 +29,40 @@ def test_r0_blank_is_not_applicable():
     assert out["is_readable"] is None and out["rule"] == "R0" and out["confidence"] == 1.0
 
 
-def test_r1_good_text_is_yes_even_when_the_model_says_not_visible():
+def test_r1_engines_matching_under_half_is_never_readable():
+    """2026-11-29 (user): page 11 of 70081224 -- Azure's few clean words, Tesseract gibberish, 33% across
+    the three engines -> No."""
+    p = prof(texts={"azuredocintel": GOOD, "docling": GOOD[:60], "tesseract": NOISE})
+    assert p["ocr_agreement"] < 0.5 and p["tesseract_gibberish"]
+    out = r.decide_v2(p)
+    assert out["is_readable"] is False and out["rule"] == "R1" and "gibberish" in out["reason"]
+
+
+def test_r2_good_text_is_yes_even_when_the_model_says_not_visible():
     p = prof(is_visible=False, visibility_conf=0.95)
     out = r.decide_v2(p)
-    assert out["is_readable"] is True and out["rule"] == "R1" and out["review"] and out["confidence"] <= 0.70
+    assert out["is_readable"] is True and out["rule"] == "R2" and out["review"] and out["confidence"] <= 0.70
 
 
-def test_r3_noise_with_low_quality_is_no_and_reviewed():
-    out = r.decide_v2(prof(texts={"docling": NOISE, "tesseract": "a b c"}, final_quality="low", match_rate=0.1))
-    assert out["is_readable"] is False and out["rule"] == "R3" and out["review"]
+def test_r4_noise_with_low_quality_is_no_and_reviewed():
+    out = r.decide_v2(prof(texts={"docling": NOISE}, final_quality="low", match_rate=0.1))
+    assert out["is_readable"] is False and out["rule"] == "R4" and out["review"]
 
 
-def test_r2_sure_not_visible_and_short_text_is_no():
+def test_r3_sure_not_visible_and_short_text_is_no():
     out = r.decide_v2(prof(texts={"docling": "a few words only"}, is_visible=False, visibility_conf=0.97))
-    assert out["is_readable"] is False and out["rule"] == "R2"
+    assert out["is_readable"] is False and out["rule"] == "R3"
 
 
-def test_r5_middle_band_is_yes_with_review_and_missing_values_lean_yes():
+def test_r6_middle_band_is_yes_with_review_and_missing_values_lean_yes():
     mid = " ".join((GOOD + " " + NOISE).split()[:60])
     out = r.decide_v2(prof(texts={"docling": mid}, final_quality="medium", match_rate=None))
-    assert out["is_readable"] is True and out["rule"] in ("R1", "R5")
+    assert out["is_readable"] is True and out["rule"] in ("R2", "R6")
     nothing = r.decide_v2(prof(texts={}, is_visible=None, visibility_conf=None, match_rate=None))
-    assert nothing["is_readable"] is True and nothing["rule"] == "R5" and nothing["confidence"] == 0.5
+    assert nothing["is_readable"] is True and nothing["rule"] == "R6" and nothing["confidence"] == 0.5
 
 
-def test_r4_blurred_short_page(tmp_path):
+def test_r5_blurred_short_page(tmp_path):
     from PIL import Image, ImageDraw, ImageFilter
 
     image = Image.new("L", (800, 1000), 255)
@@ -61,7 +71,7 @@ def test_r4_blurred_short_page(tmp_path):
     image.filter(ImageFilter.GaussianBlur(8)).save(path)
     p = prof(texts={"docling": "few words"}, image_path=path)
     out = r.decide_v2(p)
-    assert out["rule"] == "R4" and out["is_readable"] is False
+    assert out["rule"] == "R5" and out["is_readable"] is False
 
 
 def test_azure_word_confidence_and_agreement_pair():
@@ -69,4 +79,5 @@ def test_azure_word_confidence_and_agreement_pair():
                                                                 {"content": "b", "confidence": 0.7}]}]})
     p = prof(texts={"azuredocintel": GOOD, "docling": GOOD, "tesseract": NOISE}, azure_raw=raw)
     assert p["best_engine"] == "azuredocintel" and p["azure_word_conf"] == 0.8
-    assert p["agreement_pair"] == "azuredocintel vs docling"  # the closest engine, not the 3-way average
+    # 2026-11-29 (user): the match across every engine, not the closest pair
+    assert p["agreement_pair"].startswith("all engines") and p["ocr_agreement"] < 1.0

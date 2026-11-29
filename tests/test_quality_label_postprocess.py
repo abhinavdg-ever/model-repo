@@ -129,14 +129,18 @@ def test_handwritten_share_decides_printed_or_handwritten():
 
 
 def test_three_engine_regrade_after_doc_intel():
-    """Rows 6, 7, 8, 11: < 50% average overlap one level down, < 10% Low; other rows unchanged."""
+    """< 50% average overlap one level down, < 10% Low -- since 2026-11-29 (user) on every row but 12."""
     from modules.ocr.routing import after_docintel
 
     d = {"row": 7, "quality_before": "high", "final_quality": "high", "docintel": True}
     assert after_docintel(d, [SAME, SAME, SAME])["final_quality"] == "high"
     assert after_docintel(d, [SAME, SAME, "zzz"])["final_quality"] == "medium"
     assert after_docintel(d, ["aaa", "bbb", "ccc"])["final_quality"] == "low"
-    assert after_docintel({"row": 2, "final_quality": "medium", "docintel": True}, ["a", "b", "c"])["final_quality"] == "medium"
+    assert after_docintel({"row": 2, "final_quality": "medium", "docintel": True}, ["a", "b", "c"])["final_quality"] == "low"
+    # a visual page with few words (row 9, High, no Doc Intel): its Docling vs Tesseract match decides too
+    assert after_docintel({"row": 9, "final_quality": "high", "docintel": False}, [SAME, "zzz", None])["final_quality"] != "high"
+    # row 12 (settled in pass 1) keeps its grade
+    assert after_docintel({"row": 12, "final_quality": "high"}, ["a", "b", "c"])["final_quality"] == "high"
 
 
 def test_low_page_upgraded_after_doc_intel_and_final_match_rate():
@@ -149,8 +153,8 @@ def test_low_page_upgraded_after_doc_intel_and_final_match_rate():
     stay = after_docintel(low, ["aaa", "bbb", "ccc"])
     assert stay["final_quality"] == "low" and final_match_rate(stay) == 0.0
     assert final_match_rate({"overlap": 0.4}) == 0.4
-    # a page Doc Intel did not read is left alone
-    assert after_docintel({"row": 1, "final_quality": "high", "docintel": False}, ["a", "b", "c"])["final_quality"] == "high"
+    # a page Doc Intel did not read is re-graded on its own engines' match (2026-11-29, user)
+    assert after_docintel({"row": 1, "final_quality": "high", "docintel": False}, ["a", "b", "c"])["final_quality"] == "low"
 
 
 def test_a_missing_top_row_caps_the_match_rate():

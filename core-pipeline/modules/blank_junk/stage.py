@@ -242,7 +242,9 @@ def _signature_key(signature: Optional[dict[str, str]]) -> tuple[str, str]:
     """kv_extract's signature block, compared between two pages: (provider name, signature date)."""
     if not signature:
         return ("", "")
-    name = re.sub(r"[^a-z0-9]+", " ", str(signature.get("provider_name") or "").lower()).strip()
+    # 2026-11-29 (user): spacing aside ("ByPeter Hale" / "By Peter Hale" / "Peter Hale" are one signer).
+    name = re.sub(r"[^a-z0-9]+", "", str(signature.get("provider_name") or "").lower())
+    name = re.sub(r"^by(?=[a-z]{3})", "", name)
     return (name, str(signature.get("signature_date") or "").strip())
 
 
@@ -861,8 +863,9 @@ def short_verdict(
     def check_S6() -> Optional[dict[str, Any]]:
         # SR (2026-11-28, user): every line of the page is the previous / next page's (its running
         # header and footer, however many lines) -- nothing of its own -> Junk / Others. A provider or
-        # date in that header / footer does not keep it; its own Electronic Signature does.
-        if page_lines and all(theirs_flags) and (pid not in signed or repeated):
+        # date in that header / footer does not keep it, nor (2026-11-29, user) an Electronic Signature:
+        # every line being the neighbour's, its signature line is the neighbour's too.
+        if page_lines and all(theirs_flags):
             return out(CODE_OTHERS, "SR", f"all {len(page_lines)} lines are on the previous / next page "
                                           "(running header / footer only) -> Junk / Others", 1.0)
         return None
@@ -1150,12 +1153,18 @@ def _joined(keys: Any) -> str:
 
 
 def _line_on(key: str, theirs: set[str], joined: Optional[str] = None) -> bool:
-    """Is the line (its _line_key) on the neighbour: the same line; or (2026-11-20, user) the
+    """Is the line (its _line_key) on the neighbour: the same line (spacing aside, 2026-11-29); or
+    (2026-11-20, user) the
     same words but one, where both are numbers ("11:43" / "11:44", "0443" / "0442"; not a
     date such as 01/28/26); or, for a line of 3+ words, its text in the neighbour's text with
     only the line breaks different (OCR joined or split the same header lines: "Admit Date:
     n/a Disch Date: n/a Physician: ..." on one line here, four lines there)."""
     if key in theirs:
+        return True
+    # 2026-11-29 (user): the same line with only the spacing different -- "Electronically Signed
+    # ByPeter Hale" there, "Electronically Signed By Peter Hale" here (one OCR ran two words together).
+    compact_key = _compact(key)
+    if len(compact_key) >= 8 and any(_compact(other) == compact_key for other in theirs):
         return True
     if joined is not None and len(key.split()) >= 3:
         compact = re.sub(r"[^a-z0-9]", "", key)

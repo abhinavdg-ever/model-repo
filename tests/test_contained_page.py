@@ -757,3 +757,15 @@ def test_sr_a_page_of_only_the_repeated_header_and_footer_is_junk(monkeypatch):
     rows = _placed({1: "\n".join(p2), 2: "\n".join(p3), 3: "\n".join(p4)}, tops)
     assert rows[2]["flag"] == "junk" and "S6" in rows[2]["reason"], rows[2]["reason"]
     assert rows[1]["flag"] != "junk" and rows[3]["flag"] != "junk"
+
+
+def test_a_repeated_signature_line_with_different_spacing_is_the_neighbours(monkeypatch):
+    """2026-11-29 (user; chart 70099160 pages 7 / 8): page 8 holds only "Electronically Signed By Peter
+    Hale, M.D. on ..."; page 7 ends with the same line read as "Signed ByPeter Hale". Spacing aside it
+    is page 7's line, so page 8 is junk (S6), not a page of its own."""
+    _keep(monkeypatch)
+    page7 = ("Assessment and Plan:\n" + "\n".join(f"Line {i} of the note about the anemia follow up" for i in range(30))
+             + "\nPeter Hale, M.D.\nElectronically Signed ByPeter Hale, M.D. on 2/17/2026 10:11:42")
+    page8 = "Electronically Signed By Peter Hale, M.D. on 2/17/2026 10:11:42"
+    rows = _run({7: page7, 8: page8}, signed=(7, 8))
+    assert rows[8]["flag"] == "junk" and "S6" in rows[8]["reason"], rows[8]["reason"]
