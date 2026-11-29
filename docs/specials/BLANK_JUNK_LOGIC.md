@@ -152,6 +152,8 @@ A page over 20 words filed Junk / Cover Page becomes Junk / Others.
 - A Blank / Junk / duplicate page is not classified; it is Non-Codable in Final.
 - **R3 Signature Log** pages: Page Type **Signature Page**, Subtype **Signature Log**, Non-Codable, no specialty. Accuracy scores it as Progress Note > Signature, a full match for ground truth "Signature page".
 - **O2 Invoice** pages: Page Type Invoice / Invoice Page.
+- **Carried-on page (continuity, 2026-11-29):** a junk page right after a content page (blank pages between at most) whose dates include that page's date of service (kv_extract's, or a date printed on it) and that shares its visit number or running header line is **Main** again (reason `unjunked_carried_on:`) and **always joins that page's document** (not after a signed page or across a Demographics boundary), so the document's Final Page Type is its own. Not for cards or the junk that never comes back (short pages, R1 / R2, contents, Financials, retrieval cover, model p(blank)).
+- **Patient signature (pass 2, 2026-11-29):** a sign-off line ("Electronically signed … by", "Signature:" …, canon `signed_undo.phrases`) naming the manifest member, first and last name, on that line or the next, counts as a signature like kv_extract's Electronic Signature: G3 / R4 "signed by the patient", and S11 on a short page (same p(junk) > 0.95 overrule).
 
 ## 11. The debugging file: `staging/blank_junk.json`
 

@@ -1,0 +1,57 @@
+"""2026-11-29 (user): (1) a junk page right after a content page, sharing its date of service and
+its visit number or header line, is Main and joins that page's document; (2) a page the patient
+signed counts as signed."""
+from __future__ import annotations
+
+import modules.blank_junk.stage as bj_stage
+from modules.blank_junk import method
+from modules.continuity import engine
+from modules.continuity import stage as cs
+from modules.continuity.engine import PageInput, text_lines
+
+HEADER = "Arrowhead Endoscopy Center  Patient: Reynolds David  Visit 472521"
+
+
+def _page(pid, kind, text, dos="", page_type=""):
+    p = PageInput(page_id=pid, page_name=f"{pid}.png", page_number=pid, text=text, lines=text_lines(text),
+                  kind=kind, dos_from=dos, page_type=page_type)
+    return p
+
+
+def test_a_junk_page_carrying_the_page_before_on():
+    rules = engine.load_rules()
+    pages = [_page(28, "main", f"{HEADER}\nNotice of Privacy Practices\nYour rights ...", "2026-02-23", "Consent and Authorization"),
+             _page(29, "junk", f"{HEADER}\nOur Legal Duty\nDate: 2/23/2026 9:00 AM\nElectronically signed by David Reynolds")]
+    document = [17, None]
+    why = cs.carries_on(pages, document, 1, {}, rules)
+    assert why and "same DOS 2026-02-23" in why
+    # Near-misses: another date; nothing shared but the date.
+    other = [pages[0], _page(29, "junk", f"{HEADER}\nDate: 3/01/2026")]
+    assert cs.carries_on(other, document, 1, {}, rules) is None
+    bare = [_page(28, "main", "Notice of Privacy Practices\nYour rights", "2026-02-23"),
+            _page(29, "junk", "Our Legal Duty\nDate: 2/23/2026")]
+    assert cs.carries_on(bare, document, 1, {}, rules) is None
+
+
+def test_the_carried_on_page_joins_the_document():
+    rules = engine.load_rules()
+    a = _page(28, "main", "Notice of Privacy Practices\nYour rights regarding your information.", "2026-02-23",
+              "Consent and Authorization")
+    b = _page(29, "main", "Reason for Appointment\nWe may change our practices at any time.", page_type="Lab Report")
+    rows = engine.assign([a, b], rules)
+    assert rows[0]["document_seq"] != rows[1]["document_seq"]  # a visit heading: a break
+    b.joins_previous = True
+    rows = engine.assign([a, b], rules)
+    assert rows[0]["document_seq"] == rows[1]["document_seq"] and rows[1]["tag"] == "last"
+
+
+def test_patient_signature_counts_as_signed():
+    names = bj_stage.member_name_words([{"member_name": "Reynolds, David"}])
+    page = "A copy of this Notice is available.\nElectronically signed on 2/23/2026 7:55:42 AM by David Reynolds"
+    assert bj_stage.patient_signed([page], names) == "electronically signed"
+    assert bj_stage.patient_signed(["Electronically signed by Peter Hale MD"], names) is None  # not the member
+    assert bj_stage.patient_signed(["David Reynolds\nPolicy text"], names) is None  # no sign-off line
+    inputs = method.PageInputs(text=page, pass_no=2, signed=True, patient_signed="electronically signed",
+                               bert={"p_keep": 0.2, "p_junk": 0.7})
+    verdict = method.decide(inputs)
+    assert verdict.code == method.CODE_MAIN and "signed by the patient" in verdict.reason

@@ -124,6 +124,9 @@ class PageInput:
     duplicate_of: Any = None
     # A Visual page (page-tag document_type visual, few words; blank_junk.method.is_visual).
     visual: bool = False
+    # 2026-11-29 (user): a junk page continuity made Main because it carries the page before it on
+    # (same date of service and visit number / header line): it always joins that page.
+    joins_previous: bool = False
 
     @property
     def located(self) -> bool:
@@ -333,6 +336,16 @@ def foot(page: PageInput, rules: Rules) -> list[str]:
     if page.located:
         return [l.text for l in page.lines if l.bottom is not None and l.bottom > rules.foot_bottom]
     return [l.text for l in page.lines[-rules.foot_lines :]] if page.lines else []
+
+
+def same_encounter(a: PageInput, b: PageInput, rules: Rules) -> dict[str, bool]:
+    """Two pages of one encounter by the pair evidence (as the gap score reads it): the same visit
+    / encounter number, the same running header line (not another visit on the same template)."""
+    visit = bool((a.visit_ids | visit_numbers(a.text)) & (b.visit_ids | visit_numbers(b.text)))
+    ids_a, ids_b = running_header.header_ids(head(a, rules)), running_header.header_ids(head(b, rules))
+    other_visit = bool(ids_a and ids_b and not ids_a & ids_b)
+    header = repeated_line(head(a, rules), head(b, rules), rules.semantic.furniture_min_chars) and not other_visit
+    return {"visit": visit, "header": bool(header)}
 
 
 def body(page: PageInput, rules: Rules) -> list[Line]:
@@ -640,6 +653,15 @@ def score_gap(
         gap.confidence = _ruled_confidence(gap, rules)
         gap.evidence["visual_join"] = "Visual page joins the page before it"
         gap.flags.append("Visual page: always joins the previous page")
+    # 2026-11-29 (user): a junk page made Main because it carries a on (stage._unjunk_inside_notes:
+    # same date of service and visit number / header line) joins a -- never over a signed page or
+    # a Demographics boundary.
+    if (b.joins_previous and a.kind == "main" and b.kind == "main"
+            and "signature_break" not in gap.evidence and "demographics_boundary" not in gap.evidence):
+        gap.is_break, gap.decided_by, gap.level = False, "decisive", "high"
+        gap.confidence = _ruled_confidence(gap, rules)
+        gap.evidence["carried_on"] = "a junk page carrying the page before it on (same DOS and visit / header)"
+        gap.flags.append("carried-on page: always joins the previous page")
     # "<Section> (continued)" at the top of b, and a names that section (its heading, or
     # its own "(continued)" line): the print runs on (2026-11-01, user). Over a visit
     # heading, a date change, a Demographics or summary boundary -- never over a signed

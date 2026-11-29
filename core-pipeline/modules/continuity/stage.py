@@ -528,12 +528,77 @@ _KEEP_JUNK = ("R1", "R2", "short_page:", "short_page_contained_in_page_id:", "IN
               "R4a", "R4b", "R4c", "R4d")
 
 
+# 2026-11-29 (user): a junk page right after a content page (blank pages between at most) that
+# shares its date of service and its visit number or running header line carries that page on:
+# Main, and it joins that page's document (engine: PageInput.joins_previous).
+CARRIED_ON_MARK = "unjunked_carried_on:"
+UNJUNK_CARRIED_ON = True
+
+
 def _unjunked(final: Optional[dict[str, Any]]) -> Optional[str]:
-    """The junk subtype of a page an earlier run unjunked inside a Progress Note."""
+    """The junk subtype of a page an earlier run unjunked (inside a Progress Note, or carrying
+    the page before it on)."""
     reason = str((final or {}).get("reason") or "")
-    if not reason.startswith(UNJUNK_MARK):
+    for mark in (UNJUNK_MARK, CARRIED_ON_MARK):
+        if reason.startswith(mark):
+            return reason[len(mark):].split(" (", 1)[0].strip() or "Others"
+    return None
+
+
+def text_dates(text: str) -> frozenset[str]:
+    """The dates printed on a page, ISO form (kv_extract's date reader)."""
+    from modules.blank_junk.method import ANY_DATE
+    from modules.extraction.util.dates import canonical_date
+
+    out = set()
+    for found in ANY_DATE.finditer(text or ""):
+        try:
+            value = canonical_date(found.group(0))
+        except Exception:  # noqa: BLE001 - a date it cannot read is no date
+            value = None
+        if value:
+            out.add(str(value))
+    return frozenset(out)
+
+
+def _join_previous(inputs: list[PageInput], i: int) -> None:
+    """Page i joins the content page before it (blank pages between at most) and, having no page
+    type of its own (the stages after blank / junk skipped it as junk), reads as that page's kind."""
+    item = inputs[i]
+    item.joins_previous = True
+    k = i - 1
+    while k >= 0 and inputs[k].kind == "blank":
+        k -= 1
+    if k >= 0 and not item.page_type:
+        source = inputs[k]
+        item.page_type, item.page_subtype, item.names = source.page_type, source.page_subtype, source.names
+
+
+def carries_on(
+    inputs: list[PageInput], document: list[Any], i: int, page_dates: dict[Any, frozenset[str]], rules: Any,
+) -> Optional[str]:
+    """Why page i carries the content page before it on, else None (2026-11-29, user): that page
+    (blank pages between at most) is in a document; its date of service is among page i's dates
+    (kv_extract's, page i being junk has no DOS of its own); and the two share a visit number or
+    the running header line. Returns e.g. "page 28: same DOS 2026-02-23, same visit number"."""
+    from modules.continuity.engine import same_encounter
+
+    if not UNJUNK_CARRIED_ON:
         return None
-    return reason[len(UNJUNK_MARK):].split(" (", 1)[0].strip() or "Others"
+    k = i - 1
+    while k >= 0 and inputs[k].kind == "blank":
+        k -= 1
+    if k < 0 or inputs[k].kind != "main" or document[k] is None:
+        return None
+    prev, page = inputs[k], inputs[i]
+    dos = getattr(prev, "dos_from", "")
+    if not dos or dos not in (page_dates.get(page.page_id) or frozenset()) | text_dates(getattr(page, "text", "")):
+        return None
+    same = same_encounter(prev, page, rules)
+    why = [label for key, label in (("visit", "same visit number"), ("header", "same header line")) if same[key]]
+    if not why:
+        return None
+    return f"page {prev.page_number}: same DOS {dos}, {', '.join(why)}"
 
 
 def _unjunk_inside_notes(
@@ -562,7 +627,15 @@ def _unjunk_inside_notes(
         after = next((document[k] for k in range(i + 1, len(inputs)) if document[k] is not None), None)
         return before is not None and before == after and first_type.get(before) == "Progress Note"
 
+    from modules.blank_junk.stage import extracted_dos
+
+    by_name = {getattr(item, "page_name", None): item.page_id for item in inputs}
+    page_dates = ({by_name[name]: dates for name, dates in extracted_dos(chart_name).items() if name in by_name}
+                  if UNJUNK_CARRIED_ON else {})
+    by_id = {item.page_id: i for i, item in enumerate(inputs)}
+
     unjunk, rejunk = [], []
+    carried: dict[Any, str] = {}  # page id -> why it carries the page before it on
     for i, item in enumerate(inputs):
         final = bj.get(item.page_id) or {}
         earlier = _unjunked(final)
@@ -572,19 +645,32 @@ def _unjunk_inside_notes(
                 continue
             if inside_note(i):
                 unjunk.append((item, item.junk_subtype or "Others"))
-        elif earlier is not None and not inside_note(i):
-            rejunk.append((item, earlier))
+            else:
+                why = carries_on(inputs, document, i, page_dates, rules)
+                if why:
+                    carried[item.page_id] = why
+                    unjunk.append((item, item.junk_subtype or "Others"))
+        elif earlier is not None:
+            why = carries_on(inputs, document, i, page_dates, rules) if str(final.get("reason") or "").startswith(CARRIED_ON_MARK) else None
+            if why:
+                _join_previous(inputs, i)
+            elif not inside_note(i):
+                rejunk.append((item, earlier))
     if not (unjunk or rejunk):
-        return rows
+        return assign(inputs, rules) if any(getattr(item, "joins_previous", False) for item in inputs) else rows
     with connect() as conn:
         for item, subtype in unjunk:
+            why = carried.get(item.page_id)
+            reason = (f"{CARRIED_ON_MARK}{subtype} (carries {why} on -> Main)" if why
+                      else f"{UNJUNK_MARK}{subtype} (junk inside a Progress Note, not a short page -> Main)")
             revise_blank_junk_final(
-                conn, item.page_id, blank_junk_flag="not_blank_junk", duplicate_of_page_id=None,
-                reason=f"{UNJUNK_MARK}{subtype} (junk inside a Progress Note, not a short page -> Main)",
+                conn, item.page_id, blank_junk_flag="not_blank_junk", duplicate_of_page_id=None, reason=reason,
             )
             item.kind, item.junk_subtype = "main", ""
             item.text = (texts or {}).get(item.page_id) or item.text
             item.lines = item.lines or text_lines(item.text)
+            if why:
+                _join_previous(inputs, by_id[item.page_id])
         for item, subtype in rejunk:
             revise_blank_junk_final(
                 conn, item.page_id, blank_junk_flag="junk", duplicate_of_page_id=None,
@@ -592,8 +678,8 @@ def _unjunk_inside_notes(
             )
             item.kind, item.junk_subtype = "junk", subtype
         _rewrite_junk_csv(conn, chart_id, chart_name)
-    logger.info("continuity chart=%s junk inside a Progress Note: %d -> Main, %d back to junk",
-                chart_name, len(unjunk), len(rejunk))
+    logger.info("continuity chart=%s junk inside a Progress Note / carrying the page before on: %d -> Main "
+                "(%d carried on), %d back to junk", chart_name, len(unjunk), len(carried), len(rejunk))
     return assign(inputs, rules)
 
 

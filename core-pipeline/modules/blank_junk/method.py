@@ -502,6 +502,9 @@ class PageInputs:
     # non-blank page: a stamp, not its own signing (stage._classify, 2026-11-15).
     neighbour_signed: bool = False
     signature_known: bool = False  # the KV signature output was there to read
+    # 2026-11-29 (user): the patient signed the page (stage.patient_signed: a sign-off line naming
+    # the member); ``signed`` is set with it. The phrase, for the record.
+    patient_signed: Optional[str] = None
     provider: bool = False  # provider details extracted (kv_extract's provider name / credentials); pass 2
     no_ink: bool = False  # the HW stage found no ink (blank_page / faint_marks_only)
     # 2026-11-19 (user): a handwritten / mixed or bad-quality (Low) page pass 1 never judged:
@@ -1276,6 +1279,9 @@ def decide(inputs: PageInputs) -> Verdict:
         return ruled(CODE_MAIN, "HW", f"HW: {inputs.hw_area_pct:g}% handwritten > {hw_limit:g}% -> Main", 0.90)
     step("G3")
     if signature_keeps(inputs.signed, p_junk, inputs.neighbour_signed):
+        if inputs.patient_signed:
+            votes["patient_signed"] = inputs.patient_signed
+            return ruled(CODE_MAIN, "R4", f"R4 signed by the patient ('{inputs.patient_signed}' with the member's name) -> Main")
         return ruled(CODE_MAIN, "R4", "R4 signed (Electronic Signature, not repeated nearby) -> Main")
     step("G4")
     lab = lab_result_words(inputs)

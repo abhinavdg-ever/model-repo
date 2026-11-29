@@ -49,6 +49,7 @@ from common.db import (
     get_blank_junk_reasons,
     get_ocr_texts,
     get_quality_map,
+    list_manifest_members,
     low_quality_page_ids,
     non_printed_page_ids,
     mark_blank_junk_final,
@@ -1452,6 +1453,37 @@ def repeated_lines(mine_text: str, other_text: str,
     return [a or b for a, b in zip(out, bottom[::-1])]
 
 
+def member_name_words(manifest_rows: list[dict[str, Any]]) -> list[frozenset[str]]:
+    """Each manifest member's name as its words (2+ letters, lower case): "Reynolds, David" ->
+    {"reynolds", "david"}."""
+    out = []
+    for row in manifest_rows or ():
+        words = frozenset(w for w in re.findall(r"[a-z]+", str(row.get("member_name") or "").lower()) if len(w) > 1)
+        if len(words) >= 2:
+            out.append(words)
+    return out
+
+
+def patient_signed(texts: Any, names: list[frozenset[str]]) -> Optional[str]:
+    """2026-11-29 (user): the patient signed the page -- a sign-off line (canon signed_undo.phrases:
+    "Electronically signed ... by David Reynolds", "Signature: ...") naming the member, first and
+    last name, on that line or the next. Counts like kv_extract's Electronic Signature (G3 / S11).
+    Returns the phrase, else None (no page text)."""
+    if not names:
+        return None
+    pattern = method.sign_off_pattern()
+    for text in texts or ():
+        lines = [line for line in (text or "").splitlines() if line.strip()]
+        for k, line in enumerate(lines):
+            found = pattern.search(line)
+            if not found:
+                continue
+            words = set(re.findall(r"[a-z]+", " ".join(lines[k:k + 2]).lower()))
+            if any(name <= words for name in names):
+                return found.group(0).lower()
+    return None
+
+
 UNDO_REASON = "pass1_undone_signed"
 UNDO_ENGINES = ("docling", "azuredocintel")  # (a): Final OCR 1, then Final OCR 2
 
@@ -2119,7 +2151,7 @@ def _pass_entry(row: dict[str, Any], pass_no: int) -> dict[str, Any]:
         "card", "card_near_miss", "index_page", "fax_cover", "signature_log", "edge_lines", "keep_veto",
         "flipped_model", "not_blank_provider", "not_blank_date", "stage1_blank_overruled", "llm",
         "r4_not_alone", "r4_overruled", "protocol_keep_overruled", "fax_unsigned", "invoice_kept",
-        "invoice_not_kept", "signature_repeated", "short_page_confidence_cap", "signed_undo", "pass1_signed_guard",
+        "invoice_not_kept", "signature_repeated", "short_page_confidence_cap", "signed_undo", "pass1_signed_guard", "patient_signed",
         "review_required") if votes.get(k)}
     if extra:
         entry["notes"] = extra
@@ -2343,6 +2375,7 @@ def _run_pass(
             non_printed = non_printed_page_ids(conn, chart_id)
             low_ids = low_quality_page_ids(conn, chart_id)
             quality = get_quality_map(conn, chart_id)
+            manifest_rows = list_manifest_members(conn, chart_id=chart_id) if pass_no == 2 else []
             # Final OCR 1 page objects, so the model reads them as b_jnk v3 does.
             docling_pages: dict[int, dict[str, Any]] = {}
             engine_texts: dict[int, dict[str, str]] = {}
@@ -2471,6 +2504,16 @@ def _run_pass(
 
             signed_names = signed_page_names(ctx.chart_name)
             signed_ids = {page["id"] for page in ctx.pages if page["page_name"] in signed_names}
+            # 2026-11-29 (user): a page the patient signed is a signed page too.
+            names = member_name_words(manifest_rows)
+            for pid, page_inputs in inputs.items():
+                if pid in signed_ids:
+                    continue
+                phrase = patient_signed((engine_texts.get(pid) or {}).values(), names)
+                if phrase:
+                    signed_ids.add(pid)
+                    page_inputs.signed = True
+                    page_inputs.patient_signed = phrase
             details = signature_details(ctx.chart_name)
             signatures = {page["id"]: details[page["page_name"]] for page in ctx.pages if page["page_name"] in details}
         classified = _classify(
