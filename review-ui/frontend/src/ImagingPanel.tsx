@@ -386,14 +386,14 @@ const NOT_MEASURED = "Not Available";
  * (core-pipeline modules/ocr/readability.py). A page of an older run has none: its page-tag
  * visibility is shown as Yes / No (2026-11-29, user; was Visible / Not visible). */
 function fmtReadability(
-  page: Pick<ImagingPageResult, "isReadable" | "isVisible" | "readabilityRule" | "readabilityReview">,
+  page: Pick<ImagingPageResult, "isReadable" | "isVisible" | "readabilityRule">,
   processed = true,
 ): string {
   if (!processed) return YET_TO_PROCESS;
-  // Readability v2 (2026-11-28): R0 = a blank page, Not Applicable; the review band is marked.
+  // Readability v2 (2026-11-28): R0 = a blank page, Not Applicable. Plain Yes / No, no review mark
+  // (2026-11-29, user).
   if (page.readabilityRule === "R0") return "Not Applicable (blank page)";
-  const review = page.readabilityReview ? " · Review" : "";
-  if (page.isReadable === true || page.isReadable === false) return (page.isReadable ? "Yes" : "No") + review;
+  if (page.isReadable === true || page.isReadable === false) return page.isReadable ? "Yes" : "No";
   if (page.isVisible === null || page.isVisible === undefined) return NOT_MEASURED;
   // 2026-11-29 (user): an older run's visibility reads Yes / No too.
   return page.isVisible ? "Yes" : "No";
@@ -2948,7 +2948,6 @@ export function imageQualityRows(pages: ImagingPageResult[]): QualityRow[] {
     // and Low quality with a match rate under 50% (below).
     if (page.isReadable === false) reasons.push(`Not readable${page.readabilityWhy ? ` (${page.readabilityWhy})` : ""}`);
     else if (page.isReadable == null && page.isVisible === false) reasons.push("Not readable");
-    else if (page.readabilityReview) reasons.push(`Readability: review${page.readabilityWhy ? ` (${page.readabilityWhy})` : ""}`);
     const rate = page.ocrMatchRate;
     const finalLow = (page.pageQualityTag ?? "").trim().toLowerCase() === "low";
     if (rate != null) {
