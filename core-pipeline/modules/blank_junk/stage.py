@@ -639,7 +639,7 @@ def _in_order_share(mine: list[str], theirs: list[str]) -> float:
 # S-A5 S2, S-A6 S3), tier 2 keeps (S-K1 S11, S-K2 S12, S-K3 S7, S-K4 S8, S-K5 S9), tier 3 weak junk
 # (S-W1 S10, S-W2 S13, S-W3 S16 tiny page, S-W4 S14), then the model.
 SHORT_ORDER = method.SHORT_CHECKS[:-1]  # S15 is the "no rule fired" outcome
-SHORT_V2_TIER = {"S4": 1, "S5": 1, "S6": 1, "S1": 1, "S2": 1, "S3": 1, "S11": 2, "S12": 2, "S7": 2, "S8": 2,
+SHORT_V2_TIER = {"S4": 1, "S5": 1, "S6": 1, "S17": 1, "S1": 1, "S2": 1, "S3": 1, "S11": 2, "S12": 2, "S7": 2, "S8": 2,
                  "S9": 2, "S10": 3, "S13": 3, "S16": 3, "S14": 3}
 
 # 2026-11-28 (user): a page is compared with its neighbour on one OCR engine, in this order.
@@ -869,6 +869,23 @@ def short_verdict(
             return out(CODE_OTHERS, "SR", f"all {len(page_lines)} lines are on the previous / next page "
                                           "(running header / footer only) -> Junk / Others", 1.0)
         return None
+
+    def check_S17() -> Optional[dict[str, Any]]:
+        # S-A9 (2026-11-29, user): the previous / next page's header block plus a title bar
+        # ("Scanned Administrative Forms") -- 3+ lines shared with a neighbour, and of its own nothing
+        # or one title-like line. Not with its own Electronic Signature or a handwritten region; a
+        # date, name or provider inside the shared header never keeps it.
+        cfg = _short_canon().get("header_plus_title") or {}
+        least = int(cfg.get("min_shared_lines", 3))
+        shared = sum(theirs_flags)
+        if shared < least or (pid in signed and not repeated) or method.handwriting_found(own.hw_area_pct):
+            return None
+        left = [line for line in own_lines if not running_marker_line(line)]
+        if len(left) > 1 or (left and not header_title_line(left[0], cfg)):
+            return None
+        what = "and a title" if left else "and nothing else"
+        return out(CODE_OTHERS, "S17", f"{shared} lines shared with the previous / next page {what} -> Junk / Others",
+                   evidence.past_cut(shared, least - 1, least + 4))
 
     def check_S7() -> Optional[dict[str, Any]]:
         if prev_id is not None and len(added) >= ADDED_WORDS_TO_CARRY:
@@ -1134,6 +1151,35 @@ def _plain_words(line: str) -> set[str]:
     return {w for w in unique_words(text) if not any(ch.isdigit() for ch in w)}
 
 
+TITLE_SMALL_WORDS = {"of", "and", "the", "for", "to", "in", "on", "a", "an", "or", "by", "with", "&"}
+
+
+def header_title_line(line: str, cfg: Optional[dict[str, Any]] = None) -> bool:
+    """S-A9's title (2026-11-29, user): at most title_max_words (6) words, each capitalised (small
+    words aside), no date, number, sign-off word or clinical term (canon
+    short.header_plus_title.clinical_terms, or a Progress Note section name)."""
+    from modules.blank_junk.pn_headers import clinical_sections_on
+
+    cfg = cfg if cfg is not None else (_short_canon().get("header_plus_title") or {})
+    text = re.sub(r"[#*|_=\-]", " ", line or "").strip()
+    words = re.findall(r"[A-Za-z']+", text)
+    if not words or len(words) > int(cfg.get("title_max_words", 6)) or text.endswith((".", "?", "!", ":")):
+        return False
+    if re.search(r"\d", text) or method.ANY_DATE.search(text) or method.sign_off_word(text):
+        return False
+    # The more specific short rules keep theirs: End of Report (S2, Cover Page), a next-page pointer
+    # (S3), a label / value field (S1).
+    if method.END_OF_REPORT.search(text) or NEXT_PAGE_NOTE.search(text) or META_FIELD.search(text):
+        return False
+    if not all(w[0].isupper() or w.lower() in TITLE_SMALL_WORDS for w in words):
+        return False
+    low = " ".join(w.lower() for w in words)
+    terms = [str(t).lower() for t in cfg.get("clinical_terms") or ()]
+    if any(re.search(rf"(?<![a-z]){re.escape(t)}(?![a-z])", low) for t in terms):
+        return False
+    return not clinical_sections_on(text, ())
+
+
 def _title_like(line: str) -> bool:
     """A section title rather than content (2026-11-20, user: "EKG/Stress Test" alone under the
     running header is junk): 1-5 words, no digits, every word capitalised, no sentence end."""
@@ -1177,6 +1223,37 @@ def _line_on(key: str, theirs: set[str], joined: Optional[str] = None) -> bool:
             continue
         diff = [(a, b) for a, b in zip(words, other_words) if a != b]
         if len(diff) == 1 and _number_pair(*diff[0]):
+            return True
+    return _fuzzy_on(key, theirs)
+
+
+def _short_canon() -> dict[str, Any]:
+    return method.canon().raw.get("short") or {}
+
+
+def _fuzzy_key(key: str) -> str:
+    return re.sub(r"\d", "#", key or "")
+
+
+def _fuzzy_on(key: str, theirs: Any) -> bool:
+    """2026-11-29 (user): an OCR-noisy copy of the neighbour's line -- the _line_keys with digits as
+    '#' match at canon short.line_match_at (0.85, difflib ratio) or more; lines of at least
+    short.line_match_min_chars letters / digits only."""
+    from difflib import SequenceMatcher
+
+    cfg = _short_canon()
+    at = float(cfg.get("line_match_at", 0.85))
+    least = int(cfg.get("line_match_min_chars", 8))
+    if at >= 1.0 or len(_compact(key)) < least:
+        return False
+    mine = _fuzzy_key(key)
+    matcher = SequenceMatcher(None, autojunk=False)
+    matcher.set_seq2(mine)
+    for other in theirs:
+        if len(_compact(other)) < least:
+            continue
+        matcher.set_seq1(_fuzzy_key(other))
+        if matcher.real_quick_ratio() >= at and matcher.quick_ratio() >= at and matcher.ratio() >= at:
             return True
     return False
 
@@ -1346,8 +1423,11 @@ def repeated_lines(mine_text: str, other_text: str,
     their_keys = [_line_key(line) for line in their_lines]
     pairs = set(zip(their_keys, their_keys[1:]))
     out = [False] * len(mine)
+    # Which of the neighbour's lines each line matches (_line_on: exact, spacing, a number, or
+    # 2026-11-29 fuzzy at canon short.line_match_at).
+    matches = [{j for j, theirs in enumerate(their_keys) if _line_on(key, {theirs})} for key in keys]
     for i in range(len(mine) - 1):
-        if (keys[i], keys[i + 1]) in pairs:
+        if (keys[i], keys[i + 1]) in pairs or any(j + 1 in matches[i + 1] for j in matches[i]):
             out[i] = out[i + 1] = True
     _edge_walk(keys, their_keys, out)
     bottom = [False] * len(mine)

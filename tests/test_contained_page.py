@@ -145,7 +145,8 @@ def test_s6_few_new_words_headers_junk_else_main(monkeypatch):
     page1 = HEADER + "\n" + BODY + "\n" + FOOTER
     texts = {1: page1, 2: HEADER + "\nInsurance Guarantor Information\n" + FOOTER}
     rows = _short(texts, {2: ("Insurance Guarantor Information",)})
-    assert rows[2]["flag"] == "junk" and "header" in rows[2]["reason"]
+    # 2026-11-29 (user): S-A9 (S17, header plus a title) now decides it, before S14.
+    assert rows[2]["flag"] == "junk" and ("header" in rows[2]["reason"] or "S17" in rows[2]["reason"])
     rows = _run({1: page1, 2: HEADER + "\naddendum 12 01/02/2026\n" + FOOTER})
     assert rows[2]["flag"] == "junk" and "of its own" in rows[2]["reason"]
     # v2 (2026-11-29): 2-4 words of its own no longer keep the page -- the model decides.
@@ -341,8 +342,11 @@ def test_a_line_differing_in_one_number_still_matches():
     theirs = {stage._line_key("Printed on 5/26/26 11:43 AM"), stage._line_key("Acct 1234 Visit 3")}
     assert stage._line_on(stage._line_key("Printed on 5/26/26 11:44 AM"), theirs)
     assert stage._line_on(stage._line_key("Acct 1234 Visit 4"), theirs)
-    assert not stage._line_on(stage._line_key("Printed on 5/27/26 11:43 AM"), theirs)   # another date
-    assert not stage._line_on(stage._line_key("Acct 9999 Visit 4"), theirs)             # two numbers differ
+    # 2026-11-29 (user): fuzzy matching reads digits as '#' -- another date or other numbers in the
+    # same running line are the same line now; other words are not.
+    assert stage._line_on(stage._line_key("Printed on 5/27/26 11:43 AM"), theirs)       # another date
+    assert stage._line_on(stage._line_key("Acct 9999 Visit 4"), theirs)                 # two numbers differ
+    assert not stage._line_on(stage._line_key("Reviewed on 5/26/26 by RN"), theirs)
 
 
 def test_a_lab_table_carried_onto_a_short_page_is_main(monkeypatch):
@@ -401,7 +405,8 @@ def test_lines_joined_differently_by_the_ocr_still_match(monkeypatch):
     rows = _run({1: P18, 2: P19})
     assert rows[2]["flag"] == "junk", rows[2]["reason"]
     rows = _short({1: P18, 2: P19}, {2: ("EKG/Stress Test",)})
-    assert rows[2]["flag"] == "junk" and "header" in rows[2]["reason"]
+    # 2026-11-29 (user): S-A9 (S17, header plus a title) now decides it, before S14.
+    assert rows[2]["flag"] == "junk" and ("header" in rows[2]["reason"] or "S17" in rows[2]["reason"])
 
 
 def test_a_nextgen_contents_page_of_encounters_and_items():

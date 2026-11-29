@@ -854,6 +854,7 @@ CHECK_NAMES = {
     "S9": "note header + words", "S10": "fax routing", "S11": "signature / provider of its own",
     "S12": "measurements / doses", "S13": "same words as a neighbour", "S14": "words of its own",
     "S15": "5+ own words: to the model", "S16": "tiny page (under 15 characters, no date / provider)",
+    "S17": "header plus a title (S-A9)",
     "V1": "card", "V2": "visual, under 20 words: keep",
     "G1": "card (visual-typed page or strong evidence)", "G2": "handwriting > 30%", "G3": "signature",
     "G4": "lab result", "G5": "medication list", "G6": "clinical content", "G7": "card", "G8": "fax header, unsigned",
@@ -869,7 +870,7 @@ PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V2"), "general": ("G1", "G2",
 PASS2_CHECKS = (PASS2_COMMON + PASS2_ROUTES["short"] + PASS2_ROUTES["visual"] + PASS2_ROUTES["general"]
                 + PASS2_ROUTES["others"])
 # The Short route's checks in the order they run (stage.SHORT_ORDER, then S15 "to the model").
-SHORT_CHECKS = ("S4", "S5", "S6", "S1", "S2", "S3", "S11", "S12", "S7", "S8", "S9", "S10", "S13", "S16", "S14", "S15")
+SHORT_CHECKS = ("S4", "S5", "S6", "S17", "S1", "S2", "S3", "S11", "S12", "S7", "S8", "S9", "S10", "S13", "S16", "S14", "S15")
 # Old tags (still passed to ``ruled`` for the strength) -> the ID shown when no step is open.
 RULE_IDS = {"KEEP99": "O3", "LLM": "O4", "INVOICE": "O2", "R5": "O1"}
 KEEP99_ID = "O3"
