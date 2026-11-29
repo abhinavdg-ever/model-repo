@@ -55,6 +55,10 @@ PASS 2 (final OCR text + the model)
 
 **R0**: nothing fired. Main for now; pass 2 decides.
 
+**Pass-1 guard (2026-11-29):** R1c, R1d, R1e / R1f, R2a and R2b never fire when stage 1 found any handwritten region on the page (`handwritten_area_pct` above canon `signed_undo.min_hw_area_pct`, 0) or the Tesseract text has a sign-off word (canon `signed_undo.phrases`: signed, electronically / digitally signed, e-signed, signed by, co-signed, signature, authenticated by, attested by). The page goes on to pass 2 (`votes.pass1_signed_guard` says why).
+
+**U1 signed page (pass 2, 2026-11-29): the one exception to the pass-1 lock.** For every page pass 1 locked as Blank or Junk (never Duplicate), pass 2 reads its Final OCR 1 (Docling) text, Final OCR 2 if present, and stage 1's handwriting. It is undone when (a) a sign-off phrase is on a line of its own, i.e. a line not on the previous / next page (a running "Electronically signed by …" footer does not count), or (b) stage 1 found a handwritten region and a sign-off phrase is anywhere on the page in any engine's text. Result: **Main**, reason `pass1_undone_signed: <pass-1 rule> undone, …`, review, confidence 0.80 (canon `signed_undo.confidence`); `staging/blank_junk.json` records it as rule U1 with `undid`. Later stages read the page like any other (continuity no longer reads it from Tesseract only); Final OCR 2 still skips it, so Azure is not paid. It has no section headers (stage 6 ran before pass 2).
+
 ## 4. Pass 2 — Common (every page, in order)
 
 | ID | Check | Verdict |
@@ -74,16 +78,17 @@ Then the page takes **one route**.
 
 **Short** means no text line in the middle of the page (25%–75% of the height) and no ink there: the text sits only at the top, the bottom, or both. A page over 30% handwritten, or a visual page, takes the Visual / General route instead.
 
-**The page's own lines.** These are lines not on the previous / next page. A line is the neighbour's when it is part of a run of 2+ lines in the same order there, or part of the running header / footer matched from the page edge. Placeholders ("None recorded.", "N/A") are not content. Matching ignores case, spacing, page numbers and one differing number.
+**The page's own lines.** These are lines not on the previous / next page. A line is the neighbour's when it is part of a run of 2+ lines in the same order there, or part of the running header / footer matched from the page edge. Placeholders ("None recorded.", "N/A") are not content. Matching ignores case, spacing, page numbers and one differing number. Since 2026-11-29 matching is also fuzzy: two lines match when their keys, digits read as "#", are 85%+ alike (difflib ratio, canon `short.line_match_at`; lines of 8+ letters / digits), so an OCR-noisy copy of the running header, or the same line with another date, is the neighbour's.
 
 | ID | Check | Verdict |
 |---|---|---|
-| S1 | Document cover sheet: own lines are only label / value fields (Date, Type, Subject, Approved By …), 3+, one naming the document | Junk / Cover Page |
+| S1 | Document cover sheet: own lines are only label / value fields (Date, Type, Subject, Approved By, and since 2026-11-29 Document Name, Provider, Upload(ed) Date, Size, File Name, Pages …), 3+, one naming the document (Type, Document Type, Subject, Category, Document Name). A "Provider:" field inside such a box does not count as a provider for S11 | Junk / Cover Page |
 | S2 | "End of Report" is all it has of its own | Junk / Cover Page |
 | S3 | Its only own content points to another page ("Continued on next page", "See next page") | Junk / Others |
 | **S4** | **Header / footer only, 1–2 lines**: every line in the top 15% / bottom 8%, at most 2 at the top and 2 at the bottom, each a page number / running label (Patient, DOB, Page, Printed, Fax) or repeated on a neighbour; no signature, provider or credentials | **Blank** |
 | S5 | Running header / footer only (more lines): every line at the edges, each a running line, at least one page number / label; no signature / provider / credentials | Junk / Others |
 | **S6** | **Every line is on a neighbour** (the running header and footer, however many lines). A provider or date in it does not keep it; its own signature does | **Junk / Others** |
+| **S17** (S-A9) | **Header plus a title** (2026-11-29): 3+ lines shared with the previous or next page, and of its own nothing or one title-like line (≤ 6 words, capitalised, no date, number, sign-off word or clinical term; canon `short.header_plus_title`). Not with its own Electronic Signature or a handwritten region; a date, name or provider in the shared header does not keep it. Runs right after S6 | **Junk / Others** |
 | S7 | The previous page ends in a Progress Note header (in its bottom third) and this page has 2+ words of its own | Main |
 | S8 | The previous page ends in a signature and this page's own lines carry a date (signer / date carried over), 2+ own words | Main |
 | S9 | A Progress Note header on its own lines + 3 other words | Main |

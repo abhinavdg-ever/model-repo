@@ -102,11 +102,14 @@ The dashed line: a locked pass-1 verdict goes straight to the final verdict. Tod
 
 **Guards on B3, B5, J1 and J2** (B1, B2, B4 measure ink, so they need none): the page is not visual, its handwritten share is under 5%, and it has no provider, credential or electronic signature.
 
+**Signed guard (2026-11-29, user):** B3, B4, B5, J1 and J2 (R1c, R1d, R1e / R1f, R2b, R2a) also never fire when stage 1 found any handwritten region on the page or the Tesseract text has a sign-off word (canon `signed_undo.phrases`). The page goes to pass 2.
+
 **Moved to pass 2:** R2c (under 15 characters). It reads a few characters of Tesseract text, which is where Tesseract is least reliable; on the final OCR it becomes a detector in the Short route. **Stays in pass 1 only:** the cover mark (R2a, now J2), at any position on the page; pass 2 has no cover-mark rule.
 
 ### The never-undo contract
 
 - A pass-1 Blank, Junk or Duplicate is **locked**: pass 2 skips the page (`skipped: settled in pass 1`), Azure OCR is not paid for it, and later stages leave it out. Only a reviewer can change it.
+- **U1 signed page (2026-11-29, user): the one exception.** In pass 2, a page pass 1 locked as Blank or Junk (never Duplicate) is undone when (a) a sign-off phrase is on a line of its own in Final OCR 1 / Final OCR 2 (not on the previous / next page), or (b) stage 1 found a handwritten region and a sign-off phrase is anywhere on the page in any engine's text. Result: Main, reason `pass1_undone_signed`, review, confidence 0.80; `staging/blank_junk.json` records rule U1 and the pass-1 rule it undid. Later stages include the page (it has Docling text); Azure stays unpaid.
 - **Regret flag:** Final OCR 1 still runs on every page. When a locked page's Final OCR 1 text has 25+ words and any clinical evidence (a Progress Note header, an ICD-10 code, 2+ doses, a lab result group or an electronic signature), the page gets `review: pass1_regret`. The verdict does not change; the flag goes to the review queue and to the pass-1 precision report.
 - Each pass-1 rule's precision on reviewed pages is reported weekly in `metrics`, so a rule that starts making mistakes is seen before it hurts.
 
@@ -168,6 +171,8 @@ The model is not asked on visual pages under 20 words: it has too little text to
 
 ### Short route (text only at the top and / or bottom)
 
+**Line matching (2026-11-29, user):** a line is the neighbour's when its key, digits read as "#", matches a neighbour line at 0.85 or more (difflib ratio, canon `short.line_match_at`), so an OCR-noisy copy of the header is shared.
+
 First the page's **own lines** are found: lines not shared with the previous or next page (same OCR engine for all three, placeholder values such as "None recorded" count as no content), as today.
 
 | ID | Tier | Rule | Fires when | Verdict | Was |
@@ -175,9 +180,10 @@ First the page's **own lines** are found: lines not shared with the previous or 
 | S-A1 | 1 | Header / footer only, 1–2 lines | Every line in the header or footer band, at most 2 at each edge, each a running marker or on a neighbour; unsigned | **Blank** | S4 |
 | S-A2 | 1 | Running header / footer only | Every line a running line, with a page number or running label; unsigned | Junk / Others | S5 |
 | S-A3 | 1 | Every line on a neighbour | All lines are the previous or next page's; its own non-repeated electronic signature keeps it; a provider or date in the shared header / footer does not | Junk / Others | S6 |
-| S-A4 | 1 | Document cover sheet | Own lines are only label / value fields, 3+ fields, one naming the document, no value over 6 words | Junk / Cover Page | S1 |
+| S-A4 | 1 | Document cover sheet | Own lines are only label / value fields, 3+ fields, one naming the document, no value over 6 words. Labels include (2026-11-29) Document Name, Provider, Upload / Uploaded Date, Size, File Name, Pages; Document Name names the document; a Provider field in the box is not a provider for S-K1 | Junk / Cover Page | S1 |
 | S-A5 | 1 | End of Report | "End of Report" is all of its own lines | Junk / Cover Page | S2 |
 | S-A6 | 1 | Next-page pointer | Its only own content points to another page | Junk / Others | S3 |
+| S-A9 | 1 | Header plus a title (2026-11-29) | 3+ lines shared with the previous or next page; of its own nothing or one title-like line (≤ 6 words, no date, number, sign-off word or clinical term). No own signature, no handwritten region; a date, name or provider in the shared header never keeps it. Runs right after S-A3 | Junk / Others | S17 |
 | S-A8 | 1 | Financials heading | A line or heading that is only "Financial(s)" or "Financial Summary" | Junk / Others | R4a |
 | S-K1 | 2 | Its own signature or provider | Electronic signature not repeated on a neighbour, or a provider not printed in the same spot on a neighbour | Main | S11 |
 | S-K2 | 2 | Measurements or doses | Own lines hold a medication list, a lab result group, an ICD-10 code, or 2+ measurements | Main | S12 |

@@ -952,6 +952,10 @@ def short_verdict(
         # (region and name) on the previous / next page is a running line, not this page's own.
         # Without a provider position, a provider the neighbours do not have at all.
         neighbour_inputs = [inputs.get(n) for n in (prev_id, next_id) if n is not None]
+        # 2026-11-29 (user): a "Provider:" field inside a document details box is not the page's
+        # provider (the box names who the document was filed under).
+        if own.provider and provider_in_cover_box(own_lines):
+            return None
         if own.provider:
             if own.provider_spot is not None:
                 repeated_provider = any(same_spot(own.provider_spot, getattr(n, "provider_spot", None)) for n in neighbour_inputs)
@@ -1268,13 +1272,26 @@ def _line_key(line: str) -> str:
 # 2026-11-21 (user): a document cover sheet -- an EHR's "Document Details" page: label / value
 # fields only (Date, Type, Subject, Approved By, Comments ...), at least 3, one of them naming
 # the document (Type / Document Type / Subject / Category), each value a few words.
-META_LABEL = (r"(?:document\s+type|document\s+date|type|subject|category|description|approved\s+by|reviewed\s+by"
-              r"|author|created\s+by|status|comments?|received(?:\s+date)?|scanned\s+(?:by|date)|uploaded\s+by"
+# 2026-11-29 (user): an upload details box -- Document Name, Provider, Upload(ed) Date, Size, File
+# Name, Pages -- is a cover sheet too (70071191 p20).
+META_LABEL = (r"(?:document\s+name|document\s+type|document\s+date|file\s+name|type|subject|category|description"
+              r"|approved\s+by|reviewed\s+by|author|created\s+by|status|comments?|received(?:\s+date)?"
+              r"|scanned\s+(?:by|date)|uploaded\s+by|uploaded\s+date|upload\s+date|provider|size|pages"
               r"|filed\s+by|date)")
 META_FIELD = re.compile(rf"(?:^|(?<=\s)){META_LABEL}\s*:", re.IGNORECASE)
-META_NAMING = {"type", "document type", "subject", "category"}
+META_NAMING = {"type", "document type", "subject", "category", "document name"}
 META_MIN_FIELDS = 3
 META_MAX_VALUE_WORDS = 6
+
+
+def provider_in_cover_box(lines: list[str]) -> bool:
+    """A "Provider:" label / value field among the page's own lines that sit in a document details
+    box: META_MIN_FIELDS+ label fields on those lines, one naming the document (2026-11-29, user)."""
+    labels: list[str] = []
+    for line in lines or ():
+        body = line.strip().strip("#*|").strip()
+        labels += [" ".join(m.group(0).rstrip(": ").lower().split()) for m in META_FIELD.finditer(body)]
+    return "provider" in labels and len(labels) >= META_MIN_FIELDS and bool(META_NAMING & set(labels))
 
 
 def cover_sheet_fields(lines: list[str]) -> Optional[list[str]]:
