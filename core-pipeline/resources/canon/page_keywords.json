@@ -240,13 +240,17 @@
      "letter_close": [
       "Sincerely",
       "Regards"
-     ]
+     ],
+     "order_title_pattern": "\\b(?:orders?|order\\(s\\)|requisitions?|referrals?)\\s*$",
+     "order_title_comment": "2026-11-29 (user): an order page is not a note -- the rule does not fire when a title-zone line of at most max_header_words words, with no ':', ends in Order(s) / Requisition / Referral ('Follow Up Orders', 'Physician Orders', 'Lab Requisition')."
     },
     "yields_to": [
      "Discharge Summary",
      "Operative Note",
-     "Procedure Note"
-    ]
+     "Procedure Note",
+     "Order and Requisition"
+    ],
+    "yields_to_comment": "2026-11-29 (user): Order and Requisition added -- the page-leaf model more than model_sure_other_l1 sure of an order wins over the note headers ('Diagnoses' + 'Follow Up' on a Follow Up Orders page)."
    }
   ],
   "family_order_on_tie": [

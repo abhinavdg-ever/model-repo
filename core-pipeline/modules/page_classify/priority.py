@@ -11,7 +11,9 @@ checked after the keyword gates and before the rank points (``leaf.decide``). Se
    zone, or at least ``min_headers`` of the rule's headers (procedure: and fewer than
    ``without_groups`` note-section groups).
 4. ``progress_note_headers``: a visit header, one strong header, or headers from
-   ``min_groups`` note groups -- never on a letter (opens "Dear", closes "Sincerely").
+   ``min_groups`` note groups -- never on a letter (opens "Dear", closes "Sincerely") nor on an
+   order page (an order title in the title zone, 2026-11-29); it yields to a sure model for
+   Order and Requisition too.
 
 The first rule that fires restricts the winner to its family, unless the model is more than
 ``model_sure_other_l1`` (0.90) sure of a family the rule ``yields_to``.
@@ -116,6 +118,20 @@ def is_letter(text: str, not_when: dict[str, Any]) -> bool:
         and any(line.split()[0] in closes for line in lines)
 
 
+def order_title(zone: str, not_when: dict[str, Any], max_words: int) -> Optional[str]:
+    """2026-11-29 (user): the title zone's order title ("Follow Up Orders", "Physician Orders",
+    "Lab Requisition"): a line of at most ``max_words`` words, no ':', matching ``order_title_pattern``."""
+    pattern = not_when.get("order_title_pattern")
+    if not pattern:
+        return None
+    rx = re.compile(pattern, re.I)
+    for line in (zone or "").split("\n"):
+        text = re.sub(r"[#*|_]", " ", line).strip()
+        if text and ":" not in text and len(text.split()) <= max_words and rx.search(text):
+            return text
+    return None
+
+
 def rule_fires(rule: dict[str, Any], text: str, headings: tuple[str, ...]) -> Optional[dict[str, Any]]:
     """Why ``rule`` fires on the page ({"title": ...} / {"headers": [...]} ...), else None."""
     max_words = int(settings().get("max_header_words", 6))
@@ -123,6 +139,8 @@ def rule_fires(rule: dict[str, Any], text: str, headings: tuple[str, ...]) -> Op
         if is_letter(text, rule.get("not_when") or {}):
             return None
         zone = leaf_canon.title_zone(text, headings)
+        if order_title(zone, rule.get("not_when") or {}, max_words):
+            return None
         for pattern in rule.get("visit_header_patterns") or ():
             if re.search(pattern, zone, re.I):
                 return {"visit_header": True}
