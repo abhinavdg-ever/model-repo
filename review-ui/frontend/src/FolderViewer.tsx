@@ -1030,7 +1030,8 @@ export default function FolderViewer({
       handwrittenOrPrinted: p.handwrittenOrPrinted,
       handwrittenOrPrintedConfidence: p.handwrittenOrPrintedConfidence ?? null,
       documentType: p.documentType ?? null,
-      isVisible: p.isVisible ?? null,
+      // 2026-11-29 (user): readability as Yes / No (an older run: its visibility).
+      isVisible: yesNo(p.isReadable ?? p.isVisible),
       handwrittenAreaPct: p.handwrittenAreaPct ?? null,
       orientationAngle: p.orientationAngle,
       tiltAngle: p.tiltAngle,
@@ -1105,7 +1106,7 @@ export default function FolderViewer({
         p.handwrittenOrPrinted,
         p.handwrittenOrPrintedConfidence ?? "",
         p.documentType ?? "",
-        p.isVisible ?? "",
+        yesNo(p.isReadable ?? p.isVisible) ?? "",
         p.handwrittenAreaPct ?? "",
         p.orientationAngle,
         p.tiltAngle,
@@ -1899,4 +1900,9 @@ export default function FolderViewer({
     </SetChartReviewContext.Provider>
     </ChartReviewContext.Provider>
   );
+}
+
+/** true / false -> "Yes" / "No"; null stays null. */
+function yesNo(value: boolean | null | undefined): string | null {
+  return value === true ? "Yes" : value === false ? "No" : null;
 }

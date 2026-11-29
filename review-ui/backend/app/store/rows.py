@@ -431,7 +431,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                         fields["isReadable"] = routing["is_readable"]
                         fields["readabilityWhy"] = routing.get("readability_why") or ""
                 # The is_readable column (migrations/2026-11-28.sql) wins over the routing copy;
-                # NULL on an older run: the UI shows its visibility (Visible / Not visible).
+                # NULL on an older run: the UI shows its visibility as Yes / No.
                 column = more[1] if len(more) > 1 else None
                 if isinstance(column, str):
                     column = {"true": True, "false": False}.get(column.strip().lower())

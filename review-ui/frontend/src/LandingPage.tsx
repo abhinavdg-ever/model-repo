@@ -287,7 +287,8 @@ const RESULTS_COLUMNS: ResultsColumn[] = [
   { header: "handwrittenOrPrinted", value: (p) => p.handwrittenOrPrinted },
   { header: "handwrittenOrPrintedConfidence", value: (p) => p.handwrittenOrPrintedConfidence ?? "" },
   { header: "documentType", value: (p) => p.documentType ?? "" },
-  { header: "isVisible", value: (p) => p.isVisible ?? "", truth: (gt) => gt.isVisible },
+  // 2026-11-29 (user): readability as Yes / No (an older run: its visibility).
+  { header: "isVisible", value: (p) => yesNo(p.isReadable ?? p.isVisible) ?? "", truth: (gt) => gt.isVisible },
   { header: "handwrittenAreaPct", value: (p) => p.handwrittenAreaPct ?? "" },
   { header: "orientationAngle", value: (p) => p.orientationAngle, truth: (gt) => gt.rotation },
   { header: "tiltAngle", value: (p) => p.tiltAngle },
@@ -1639,4 +1640,9 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
       ) : null}
     </div>
   );
+}
+
+/** true / false -> "Yes" / "No"; null stays null. */
+function yesNo(value: boolean | null | undefined): string | null {
+  return value === true ? "Yes" : value === false ? "No" : null;
 }
