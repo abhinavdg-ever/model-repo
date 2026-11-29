@@ -744,14 +744,34 @@ def _continuity_ml_run(chart_name: str, inputs: list[PageInput], rows: list[dict
                "model_breaks": sum(d["break"] for d in decisions),
                # For continuity.json's pairs; popped before the summary is stored.
                "_pairs": pairs}
-    try:
-        path = staging_dir(chart_name) / SHADOW_FILE
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"version": 1, "chart": chart_name,
-                                    **{k: v for k, v in summary.items() if k != "_pairs"},
-                                    "model": ml_model.status(), "disagreements": disagree}, indent=1), encoding="utf-8")
-    except OSError as exc:
-        logger.warning("continuity chart=%s shadow file not written: %s", chart_name, exc)
+    from common.staging_files import pct, with_summary, write_json
+
+    rows_simple = [{
+        "pages": f"{d['page_before']} -> {d['page_after']}",
+        "written": ("the model's answer: " if CONTINUITY_MODE == "ml" else "the rules' answer: ")
+        + ("New document" if (d["model"] if CONTINUITY_MODE == "ml" else d["rules"]) == "break" else "Same document"),
+        "rules_say": "New document" if d["rules"] == "break" else "Same document",
+        "model_says": "New document" if d["model"] == "break" else "Same document",
+        "model_chance_of_break": pct(d.get("p_break")),
+        "model_decided_by": d.get("decided_by"),
+    } for d in disagree]
+    body = with_summary(
+        {"version": 2, "chart_name": chart_name,
+         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+         **{k: v for k, v in summary.items() if k != "_pairs"},
+         "model": ml_model.status(), "disagreements": disagree},
+        {"what": "Pairs of neighbouring content pages where the continuity model and the rules disagree "
+                 "on whether a new document starts. CONTINUITY_MODE=ml: the model's answer is written; "
+                 "shadow: the rules' answer is written. No page text.",
+         "fields": {"pages": "the two content pages, 'A -> B' (junk pages between them are skipped)",
+                    "written": "which answer went into continuity.json and the database",
+                    "rules_say / model_says": "each side's answer",
+                    "model_chance_of_break": "the model's chance that B starts a new document",
+                    "model_decided_by": "the model's step that settled it (a hard rule, the clue model, ...)",
+                    "points / disagreements / model_breaks": "pairs compared, pairs that disagree, breaks the model made"}},
+        rows_simple)
+    if write_json(staging_dir(chart_name) / SHADOW_FILE, body) is None:
+        logger.warning("continuity chart=%s shadow file not written", chart_name)
     if CONTINUITY_MODE == "ml":
         rows = assign(inputs, rules, model=pairs)
     logger.info("continuity ML chart=%s mode=%s points=%d disagreements=%d", chart_name, CONTINUITY_MODE,

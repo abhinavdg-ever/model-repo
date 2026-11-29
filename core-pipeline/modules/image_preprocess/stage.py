@@ -763,18 +763,69 @@ def _write_rotation_json(chart_name: str, measured: list[dict[str, Any]]) -> Opt
             "page_number": item.get("page_number"),
             **(rot.get("debug") or {"note": f"no detector output ({rot.get('method')})"}),
         }
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({
-            "version": 1,
-            "chart_name": chart_name,
-            "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "pages": dict(sorted(pages.items(), key=lambda kv: (kv[1].get("page_number") or 0, kv[0]))),
-        }, indent=2, default=str), encoding="utf-8")
-    except OSError as exc:
-        logger.warning("staging/rotation.json not written for %s: %s", chart_name, exc)
+    from common.staging_files import with_summary, write_json
+
+    pages = dict(sorted(pages.items(), key=lambda kv: (kv[1].get("page_number") or 0, kv[0])))
+    body = with_summary({
+        "version": 2,
+        "chart_name": chart_name,
+        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "pages": pages,
+    }, ROTATION_ABOUT, [_rotation_row(name, page) for name, page in pages.items()])
+    if write_json(path, body, indent=2) is None:
+        logger.warning("staging/rotation.json not written for %s", chart_name)
         return None
     return path
+
+
+ROTATION_ABOUT = {
+    "what": "Was each page turned, flipped or tilted, and was it straightened? Stage 1 asks two detectors "
+            "(Tesseract OSD and an OpenCV letter-shape check) and confirms the turn by reading the page.",
+    "fields": {
+        "status": "Upright | Turned N degrees | Mirrored | Tilted | Not measured",
+        "decision": "the turn / flip / tilt kept for the page",
+        "decided_by": "which method settled it",
+        "probability": "how sure the turn is",
+        "detectors_agree": "Yes when Tesseract OSD and OpenCV gave the same turn",
+        "features": "each detector's answer and how well the page reads as English at the chosen turn",
+    },
+}
+
+
+def _rotation_row(name: str, page: dict[str, Any]) -> dict[str, Any]:
+    """rotation.json 'summary' (2026-11-29, user): one plain-English row per page."""
+    from common.staging_files import drop_empty, pct, yes_no
+
+    if page.get("error") or "decision" not in page:
+        return drop_empty({"page": name, "page_number": page.get("page_number"), "status": "Not measured",
+                           "why": page.get("error") or page.get("note")})
+    d = page.get("decision") or {}
+    turn, tilt = int(d.get("turn") or 0), float(d.get("tilt") or 0.0)
+    parts = []
+    if turn:
+        parts.append(f"Turned {turn} degrees")
+    if d.get("mirrored"):
+        parts.append("Mirrored")
+    if abs(tilt) >= 0.5:
+        parts.append(f"Tilted {tilt:+.1f} degrees")
+    osd, cv, read = page.get("osd") or {}, page.get("opencv") or {}, page.get("read") or {}
+    return drop_empty({
+        "page": name,
+        "page_number": page.get("page_number"),
+        "status": ", ".join(parts) or "Upright",
+        "decided_by": d.get("method"),
+        "probability": pct(d.get("confidence")),
+        "detectors_agree": yes_no(page.get("agree")),
+        "features": drop_empty({
+            "Tesseract OSD says": None if osd.get("rotation") is None else f"{osd['rotation']} degrees",
+            "Tesseract OSD confidence": osd.get("confidence"),
+            "OpenCV says": None if cv.get("rotation") is None else f"{cv['rotation']} degrees",
+            "OpenCV letters / lines seen": None if cv.get("letters") is None else f"{cv.get('letters')} / {cv.get('lines')}",
+            "English words at the chosen turn": pct(read.get("english_share")),
+            "Reads as English": yes_no(read.get("reads")),
+            "Note": read.get("note") or cv.get("note") or osd.get("note"),
+        }),
+    })
 
 
 _ROTATION_LOG_LOCK = __import__("threading").Lock()

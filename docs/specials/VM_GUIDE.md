@@ -464,7 +464,8 @@ goes out with the chart, next to `imaging/` at the write path (Blob or local). E
 with `about` (what the file answers, each field in words) and `summary` (one plain-English row per
 page: status, the rule that decided, its probability, the features), then the detail:
 `blank_junk.json`, `readability.json`, `page_classification.json` (model top 3 with
-probabilities, keywords found), `continuity.json` (one row per pair of pages), `extraction.json`.
+probabilities, keywords found), `continuity.json` (one row per pair of pages), `rotation.json` (turn / flip / tilt per page),
+`continuity_shadow.json` and `sequencing_shadow.json` (where a model and the rules disagree), `extraction.json`.
 
 ---
 

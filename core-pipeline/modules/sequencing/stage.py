@@ -248,8 +248,6 @@ def _sequencing_shadow(chart_name: str, mains: list[dict[str, Any]], names: dict
     staging/sequencing_shadow.json (page names, how far each moved, held pages; no text). The written
     order stays the rules'. "ml" waits for the text model (Brief 2 Q3): the clue model alone fixes too
     few shuffles at a safe gain bar, so it runs as shadow and says so."""
-    import json
-
     from common.config import SEQUENCING_MODE, staging_dir
     from modules.continuity.ml import clues as cclues
     from modules.continuity.ml import model as cmodel
@@ -284,13 +282,32 @@ def _sequencing_shadow(chart_name: str, mains: list[dict[str, Any]], names: dict
                "moved": len(moves), "held": len(held)}
     if SEQUENCING_MODE == "ml":
         summary["note"] = "ml waits for the text model (Brief 2 Q3): ran as shadow, the rules order is written"
-    try:
-        path = staging_dir(chart_name) / SHADOW_FILE
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"version": 1, "chart": chart_name, **summary, "settings": settings,
-                                    "moves": moves, "held": held, "windows": res.windows}, indent=1), encoding="utf-8")
-    except OSError as exc:
-        logger.warning("page_sequencing chart=%s shadow file not written: %s", chart_name, exc)
+    from datetime import datetime, timezone
+
+    from common.staging_files import with_summary, write_json
+
+    rows_simple = [{"page": m["page"],
+                    "would_move": f"{abs(m['moved_by'])} place{'s' if abs(m['moved_by']) != 1 else ''} "
+                                  f"{'later' if m['moved_by'] > 0 else 'earlier'}",
+                    "written": "no (the rules' order is written)"} for m in moves]
+    rows_simple += [{"page": name, "would_move": "held: the repair was not sure enough to move it",
+                     "written": "no"} for name in held if name]
+    body = with_summary(
+        {"version": 2, "chart_name": chart_name,
+         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+         **summary, "settings": settings, "moves": moves, "held": held, "windows": res.windows},
+        {"what": "The page-order repair (it moves a content page at most 5 places, inside one document) runs "
+                 "beside the rules; this lists the moves it would make. The rules' order is what is written "
+                 "(SEQUENCING_MODE=shadow). No page text.",
+         "fields": {"page": "the page the repair would move",
+                    "would_move": "how many places, earlier or later, in the content-page order",
+                    "written": "whether the move was applied",
+                    "pages / groups / moved / held": "content pages, repair groups, pages it would move, pages it held",
+                    "hard_boundaries / soft_boundaries": "document breaks the repair may not / may cross",
+                    "settings": "min_gain (how much better an order must score) and the mismatch cut"}},
+        rows_simple)
+    if write_json(staging_dir(chart_name) / SHADOW_FILE, body) is None:
+        logger.warning("page_sequencing chart=%s shadow file not written", chart_name)
     return summary
 
 

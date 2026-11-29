@@ -110,3 +110,17 @@ def test_staging_debug_sends_staging(monkeypatch):
     monkeypatch.setenv("STAGING_DEBUG", "true")
     assert export_chart.subdirs_for(export_chart.SKIP_ORIG_PAGES)[-1] == "staging"
     assert "staging" in export_chart.subdirs_for(export_chart.ALL_FILES)
+
+
+def test_rotation_summary():
+    from modules.image_preprocess import stage as ip
+
+    page = {"page_number": 1, "osd": {"rotation": 180, "confidence": 4.2}, "opencv": {"rotation": 180, "letters": 300, "lines": 20},
+            "agree": True, "read": {"english_share": 0.82, "reads": True},
+            "decision": {"turn": 180, "mirrored": False, "tilt": 1.2, "method": "osd+read", "confidence": 0.93}}
+    row = ip._rotation_row("1.png", page)
+    assert row["status"] == "Turned 180 degrees, Tilted +1.2 degrees" and row["probability"] == "93%"
+    assert row["detectors_agree"] == "Yes" and row["features"]["English words at the chosen turn"] == "82%"
+    assert ip._rotation_row("2.png", {"page_number": 2, "error": "bad image"})["status"] == "Not measured"
+    upright = {**page, "decision": {"turn": 0, "mirrored": False, "tilt": 0.1, "method": "osd", "confidence": 0.9}}
+    assert ip._rotation_row("3.png", upright)["status"] == "Upright"
