@@ -2,7 +2,8 @@
 with its label and the clues ``clues.py`` computes -- the same code the pipeline runs -- written
 for ``training/continuity/clue-model`` to train on. Labels are never edited here: the meeting
 points, ``doc_breaks``, ``unsure`` and ``split`` come from the reviewed documents
-(``Training/segmentation_training_data/continuity/document_pairs.csv``, split by chart, frozen).
+(``Training/segmentation_training_data/continuity/document_pairs.csv``, split by chart, frozen),
+plus ``label_corrections.csv`` and the reviewer-added pairs of ``added_pairs.jsonl`` (2026-11-29).
 
     python -m modules.continuity.ml.build_data \\
         --labels "<Training>/segmentation_training_data/continuity" \\
@@ -71,6 +72,35 @@ def apply_corrections(pairs: list[dict[str, str]], labels: Path) -> int:
     return changed
 
 
+ADDED = "added_pairs.jsonl"
+
+
+def added_rows(labels: Path, scores: dict[str, float]) -> list[dict[str, Any]]:
+    """2026-11-29 (user): reviewer-added meeting points from production charts (``added_pairs.jsonl``
+    beside the labels, the text model's format: pair_id, doc_breaks, unsure, split, group_n / _n1,
+    tail_n = page n's end, head_n1 = page n+1's start). Their clues come from those two texts (page
+    types: none; the neighbour clues NaN)."""
+    path = labels / ADDED
+    if not path.is_file():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        r = json.loads(line)
+        chart, page_n, page_n1 = (r["pair_id"].split("|") + ["", ""])[:3]
+        recs = [{"text": r.get("tail_n") or "", "L1": "", "L2": "", "visual": None},
+                {"text": r.get("head_n1") or "", "L1": "", "L2": "", "visual": None}]
+        clue = chart_rows(recs)[0]
+        ids = {"pair_id": r["pair_id"], "chart_id": chart, "page_n": page_n, "page_n1": page_n1, "image_n": "",
+               "image_n1": "", "split": r.get("split") or "train", "doc_breaks": int(r["doc_breaks"]),
+               "unsure": int(r.get("unsure") or 0), "group_n": r.get("group_n") or "", "group_n1": r.get("group_n1") or "",
+               "L1_n": "", "L1_n1": ""}
+        out.append({**ids, **{k: clue.get(k) for k in FEATURES}, **{k: clue.get(k) for k in REPORT_ONLY},
+                    **({TEXT_CLUE: scores.get(r["pair_id"], math.nan)} if scores else {})})
+    return out
+
+
 def text_scores(path: Optional[Path]) -> dict[str, float]:
     """pair_id -> p_break_text from the text model's scores_break.csv (out-of-fold for train / val,
     the final model for test: never a score the text model learned that pair from)."""
@@ -121,8 +151,10 @@ def build(labels: Path, text: Path, types_file: Optional[Path],
                                  **{k: clue.get(k) for k in REPORT_ONLY},
                                  **({TEXT_CLUE: scores.get(c["pair_id"], math.nan)} if scores else {})})
             chain = [p] if p is not None else []
+    added = added_rows(labels, scores)
+    rows.extend(added)
     return rows, {"pairs_in": len(pairs), "rows_out": len(rows), "pages_without_text": len(missing),
-                  "reviewer_corrections_applied": corrected,
+                  "reviewer_corrections_applied": corrected, "reviewer_added_pairs": len(added),
                   "text_scores": len(scores),
                   "page_types": "predicted" if predicted else "reviewed"}
 

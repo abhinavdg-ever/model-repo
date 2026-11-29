@@ -1130,9 +1130,16 @@ def assign(pages: Sequence[PageInput], rules: Optional[Rules] = None,
 PAGE_N_OF_N = re.compile(r"\bpage\s*(\d{1,3})\s*(?:of|/)\s*(\d{1,3})\b", re.IGNORECASE)
 
 
+# 2026-11-29: the first word of a page carrying the previous one on is at least this long. On the
+# 2,007 reviewed meeting points the rule fired 49 times with 3+ letters (10 real breaks: short OCR
+# fragments), 16 times with 7+ (none a break).
+MID_SENTENCE_MIN_LETTERS = 7
+
+
 def mid_sentence_carry(a: PageInput, b: PageInput, rules: Rules) -> Optional[str]:
     """2026-11-29 (user): b carries a's text on -- b's first line of its own (the running header /
-    footer lines both share left out) starts in lower case ("healthy."), a's last line of its own
+    footer lines both share left out) starts with a lower-case word of MID_SENTENCE_MIN_LETTERS+
+    letters ("healthy."), a's last line of its own
     ends with no sentence end ("Diet", a heading cut from its content), and the two share a running
     header or footer line. Returns why, else None."""
     min_chars = rules.semantic.furniture_min_chars
@@ -1147,7 +1154,7 @@ def mid_sentence_carry(a: PageInput, b: PageInput, rules: Rules) -> Optional[str
     if not a_rest or not b_rest:
         return None
     first = (b_rest[0].raw or "").strip()
-    if not first or not starts_mid_thought(first) or not re.match(r"[a-z]{3,}", first):
+    if not first or not starts_mid_thought(first) or not re.match(rf"[a-z]{{{MID_SENTENCE_MIN_LETTERS},}}", first):
         return None
     if not cut_mid_sentence(a_rest[-1].raw or a_rest[-1].text):
         return None

@@ -136,6 +136,7 @@ def page_feats(r):
         'head_toks': toks(h[:3]), 'tail_toks': toks(tl[-3:]),
         'n_chars': len(t), 'n_lines': len(lines(t)),
         'last_line_len': len(tl[-1]) if tl else 0,
+        'first_line': h[0] if h else '', 'tail_lines': tl,
     }
 
 
@@ -196,8 +197,24 @@ def pair_feats(a, b, fa, fb):
         'same_specialty': int((a.get('specialty') or '') == (b.get('specialty') or '')),
         'a_chars': fa['n_chars'], 'b_chars': fb['n_chars'],
         'a_short_tail': int(fa['last_line_len'] < 25),
+        'b_starts_lower': int(bool(RE_LOWER_START.match(fb['first_line']))),
+        'a_cut_open': int(cut_open(fa['tail_lines'], fb['tail_lines'])),
     }
     return f
+
+
+# 2026-11-29 (user): a page that opens mid-sentence ("healthy." under page A's "Diet").
+RE_LOWER_START = re.compile(r'[a-z]{3,}')
+RE_TERMINAL = re.compile(r'[.!?:;)\]"]\s*$')
+RE_DIGITS = re.compile(r'\d+')
+
+
+def cut_open(a_tail, b_tail):
+    """Page A's last line of its own -- lines B's tail repeats (the running footer, digits aside)
+    left out -- ends with no sentence end."""
+    theirs = {RE_DIGITS.sub('#', l.lower()) for l in b_tail}
+    own = [l for l in a_tail if RE_DIGITS.sub('#', l.lower()) not in theirs]
+    return bool(own) and not RE_TERMINAL.search(own[-1])
 
 
 # --- signature types (Brief 3 section 2.2a) ------------------------------------------------------
@@ -328,6 +345,9 @@ FEATURES = (
     'same_L1', 'same_L2', 'same_specialty', 'a_chars', 'b_chars', 'a_short_tail', 'visual_a', 'visual_b',
     'l1_in_top5_b', 'l1_in_top5_a', 'type_change_weak',
     *(f'prev_{c}' for c in NEIGHBOUR), *(f'next_{c}' for c in NEIGHBOUR),
+    # 2026-11-29 (user): appended -- page B starts mid-sentence, page A's last own line is cut off.
+    # The deployed model reads only its settings.json features, so these wait for the next retrain.
+    'b_starts_lower', 'a_cut_open',
 )
 
 
