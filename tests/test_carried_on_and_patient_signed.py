@@ -63,3 +63,44 @@ def test_the_name_printed_over_the_sign_off_line_counts():
     assert bj_stage.patient_signed([block], names) == "electronically signed"
     far = "Reynolds David\nline\nline\nline\nElectronically signed on 2/23/2026"
     assert bj_stage.patient_signed([far], names) is None
+
+
+MODEL_BREAK = {"p_break": 0.9, "break": True, "decided_by": "model", "score": 4.4, "evidence": "model"}
+
+
+def test_an_untitled_page_with_the_same_dos_joins_over_the_model():
+    """2026-11-29 (user): page 29 (no title, 2/23/2026) carries page 28's notice on, even when the
+    continuity model says break."""
+    rules = engine.load_rules()
+    a = _page(28, "main", "Notice of Privacy Practices\nIndividual Rights\nRequest Restrictions: you may ask us.",
+              "2026-02-23", "Consent and Authorization")
+    b = _page(29, "main", "Confidential Communications: you may ask us to write to you.\nOur Legal Duty",
+              "2026-02-23", "Consent and Authorization")
+    model = {(28, 29): MODEL_BREAK}
+    rows = engine.assign([a, b], rules, model=model)
+    assert rows[0]["document_seq"] == rows[1]["document_seq"], rows[1]["evidence"]
+    # Near-misses: another date; a title of its own; a signed page before it.
+    other = _page(29, "main", b.text, "2026-03-01", "Consent and Authorization")
+    assert len({r["document_seq"] for r in engine.assign([a, other], rules, model=model)}) == 2
+    titled = _page(29, "main", b.text, "2026-02-23", "Consent and Authorization")
+    titled.title_hit = True
+    assert len({r["document_seq"] for r in engine.assign([a, titled], rules, model=model)}) == 2
+    # A signed page that is not its document's first page ends it: no join after it.
+    first = _page(27, "main", "Notice of Privacy Practices\nHow We Use Your PHI", "2026-02-23", "Consent and Authorization")
+    signed = _page(28, "main", "Individual Rights\nRequest Restrictions: you may ask us.", "2026-02-23",
+                   "Consent and Authorization")
+    signed.signed = True
+    rows = engine.assign([first, signed, b], rules, model={(27, 28): {**MODEL_BREAK, "break": False, "p_break": 0.1},
+                                                         (28, 29): MODEL_BREAK})
+    assert rows[1]["document_seq"] != rows[2]["document_seq"]
+
+
+def test_a_carried_on_page_joins_over_the_model():
+    rules = engine.load_rules()
+    a = _page(28, "main", "Notice of Privacy Practices", "2026-02-23", "Consent and Authorization")
+    b = _page(29, "main", "Our Legal Duty\nWe are required by law.", page_type="Consent and Authorization")
+    b.title_hit = True  # the untitled rule cannot fire; joins_previous does
+    model = {(28, 29): MODEL_BREAK}
+    assert len({r["document_seq"] for r in engine.assign([a, b], rules, model=model)}) == 2
+    b.joins_previous = True
+    assert len({r["document_seq"] for r in engine.assign([a, b], rules, model=model)}) == 1

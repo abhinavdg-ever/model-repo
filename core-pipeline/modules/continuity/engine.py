@@ -653,15 +653,6 @@ def score_gap(
         gap.confidence = _ruled_confidence(gap, rules)
         gap.evidence["visual_join"] = "Visual page joins the page before it"
         gap.flags.append("Visual page: always joins the previous page")
-    # 2026-11-29 (user): a junk page made Main because it carries a on (stage._unjunk_inside_notes:
-    # same date of service and visit number / header line) joins a -- never over a signed page or
-    # a Demographics boundary.
-    if (b.joins_previous and a.kind == "main" and b.kind == "main"
-            and "signature_break" not in gap.evidence and "demographics_boundary" not in gap.evidence):
-        gap.is_break, gap.decided_by, gap.level = False, "decisive", "high"
-        gap.confidence = _ruled_confidence(gap, rules)
-        gap.evidence["carried_on"] = "a junk page carrying the page before it on (same DOS and visit / header)"
-        gap.flags.append("carried-on page: always joins the previous page")
     # "<Section> (continued)" at the top of b, and a names that section (its heading, or
     # its own "(continued)" line): the print runs on (2026-11-01, user). Over a visit
     # heading, a date change, a Demographics or summary boundary -- never over a signed
@@ -683,6 +674,10 @@ def score_gap(
             gap.evidence["consent_boundary"] = f"{a.page_type or '-'} / {b.page_type or '-'}: consent apart from a note"
             gap.flags.append("consent page beside a Progress Note: always a break")
     return gap
+
+
+# 2026-11-29 (user): an untitled page with the previous page's DOS joins it (score_gap).
+UNTITLED_SAME_DOS_JOINS = True
 
 
 def is_consent(page: "PageInput", rules: Rules) -> bool:
@@ -1111,6 +1106,7 @@ def assign(pages: Sequence[PageInput], rules: Optional[Rules] = None,
             decision = (model or {}).get((pages[prev].page_id, page.page_id))
             if decision is not None:
                 _apply_model(gap, decision)
+            _join_rules(gap, pages[prev], page, rules, a_opens)
             _running_header_rule(gap, pages[prev], page, rules, a_opens)
             gaps[(prev, i)] = gap
             if gap.is_break:
@@ -1129,6 +1125,39 @@ def assign(pages: Sequence[PageInput], rules: Optional[Rules] = None,
     if model is None:
         segments = _final_pass(pages, segments, gaps, rules)
     return _rows(pages, scored, segments, gaps, rules)
+
+
+def _join_rules(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: bool) -> None:
+    """2026-11-29 (user): b carries a's document on -- over the rules' score and the clue model
+    alike (as the running header's rules; the running header may still break it after):
+      * b is a junk page continuity made Main because it carries a on (``joins_previous``:
+        stage._unjunk_inside_notes, same DOS and visit number / header line);
+      * b has no title of its own and a's date of service (the back pages of a consent / notice).
+    Never after a signed page (it ends its document), across a Demographics / summary / consent
+    boundary, onto a visit heading or a printed "page 1 of N"."""
+    if a.kind != "main" or b.kind != "main" or not gap.is_break:
+        return
+    if rules.signature_breaks and a.signed and not a_opens:
+        return
+    if is_demographics(a, rules) != is_demographics(b, rules):
+        return
+    fa, fb = (a.page_type or "").casefold(), (b.page_type or "").casefold()
+    if fa != fb and (fa in rules.standalone_families or fb in rules.standalone_families):
+        return
+    a_consent, b_consent = is_consent(a, rules), is_consent(b, rules)
+    if a_consent != b_consent and (fb if a_consent else fa) in rules.consent_apart_from:
+        return
+    if b.joins_previous:
+        key, why = "carried_on", "a junk page carrying the page before it on (same DOS and visit / header)"
+    elif (UNTITLED_SAME_DOS_JOINS and not b.title_hit and not visit_heading(b, rules)
+          and a.dos_from and b.dos_from and a.dos == b.dos and not (b.printed and b.printed[0] == 1)):
+        key, why = "untitled_same_dos", f"no title of its own, the same date of service ({b.dos_from})"
+    else:
+        return
+    gap.is_break, gap.decided_by, gap.level = False, "decisive", "high"
+    gap.confidence = _ruled_confidence(gap, rules)
+    gap.evidence[key] = why
+    gap.flags.append(f"{why}: always joins the previous page")
 
 
 def _running_header_rule(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: bool) -> None:
