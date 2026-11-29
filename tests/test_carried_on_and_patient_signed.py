@@ -55,3 +55,11 @@ def test_patient_signature_counts_as_signed():
                                bert={"p_keep": 0.2, "p_junk": 0.7})
     verdict = method.decide(inputs)
     assert verdict.code == method.CODE_MAIN and "signed by the patient" in verdict.reason
+
+
+def test_the_name_printed_over_the_sign_off_line_counts():
+    names = bj_stage.member_name_words([{"member_name": "Reynolds, David"}])
+    block = "Date: 2/23/2026 9:00 AM\nReynolds David\nPablo Reynolds\nElectronically signed on 2/23/2026 7:55 AM by Dav1d Reyno1ds"
+    assert bj_stage.patient_signed([block], names) == "electronically signed"
+    far = "Reynolds David\nline\nline\nline\nElectronically signed on 2/23/2026"
+    assert bj_stage.patient_signed([far], names) is None

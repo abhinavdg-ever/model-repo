@@ -1467,7 +1467,7 @@ def member_name_words(manifest_rows: list[dict[str, Any]]) -> list[frozenset[str
 def patient_signed(texts: Any, names: list[frozenset[str]]) -> Optional[str]:
     """2026-11-29 (user): the patient signed the page -- a sign-off line (canon signed_undo.phrases:
     "Electronically signed ... by David Reynolds", "Signature: ...") naming the member, first and
-    last name, on that line or the next. Counts like kv_extract's Electronic Signature (G3 / S11).
+    last name, on that line, the next, or the two above it (the signature block's printed name). Counts like kv_extract's Electronic Signature (G3 / S11).
     Returns the phrase, else None (no page text)."""
     if not names:
         return None
@@ -1478,7 +1478,9 @@ def patient_signed(texts: Any, names: list[frozenset[str]]) -> Optional[str]:
             found = pattern.search(line)
             if not found:
                 continue
-            words = set(re.findall(r"[a-z]+", " ".join(lines[k:k + 2]).lower()))
+            # The signer's name on the sign-off line, the line after it, or the two above it (a
+            # signature block prints the name over "Electronically signed ...").
+            words = set(re.findall(r"[a-z]+", " ".join(lines[max(0, k - 2):k + 2]).lower()))
             if any(name <= words for name in names):
                 return found.group(0).lower()
     return None
