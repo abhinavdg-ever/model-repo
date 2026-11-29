@@ -63,7 +63,7 @@ export const METRICS: {
   {
     id: "pageType",
     label: "Page Type",
-    rule: "The client label mapped to our L1 > L2 > L3. Match = our Final or Extracted path starts with it; Partial (0.5) = same L1 or a listed neighbour. A page Blank / Junk or Duplicate = Yes (not Partial) on both sides is a Match whatever its type; on one side only, No Match.",
+    rule: "The client label mapped to our L1 > L2 > L3. Match = our Final or Extracted path starts with it; Partial (0.5) = same L1 or a listed neighbour. A page Blank / Junk or Duplicate = Yes (not Partial) on both sides is a Match whatever its type; Blank / Junk on one side only, No Match. A pipeline duplicate carries its original page's type and is scored on it.",
   },
   {
     id: "codeable",
@@ -211,14 +211,19 @@ export function notScoredForPeople(page: ImagingPageResult): boolean {
 
 /** Page Type (2026-11-16, user): a page Blank / Junk = Yes or Duplicate = Yes (not Partial) on
  * both sides is a Match whatever type each gives (a Blank / Junk page keeps its type, e.g.
- * Letter/Fax; a duplicate shows Not Found); on one side only, a No Match. */
+ * Letter/Fax); on one side only, a No Match. Since 2026-11-29 the pipeline's duplicate shows its
+ * original's type and is scored on it unless the ground truth calls it a duplicate too. */
 export function pageTypeOut(page: ImagingPageResult): { gt: boolean; pipeline: boolean } {
   const gt = page.groundTruth;
   const gtBlankJunk = gt ? (blankJunkTruth(gt) ?? "").toLowerCase().startsWith("yes") : false;
   const pipelineBlankJunk = (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
+  const gtOut = gtBlankJunk || gtDuplicate(gt?.isDuplicate) === "yes";
+  // 2026-11-29 (user): the pipeline's duplicate carries its original's Page Type (Extracted and
+  // Final) and is scored on it against a typed ground-truth page; it is "out" only where the
+  // ground truth leaves the page out too (Blank / Junk or Duplicate: a Match whatever the type).
   return {
-    gt: gtBlankJunk || gtDuplicate(gt?.isDuplicate) === "yes",
-    pipeline: pipelineBlankJunk || page.isDuplicate === true,
+    gt: gtOut,
+    pipeline: pipelineBlankJunk || (page.isDuplicate === true && gtOut),
   };
 }
 

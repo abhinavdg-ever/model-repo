@@ -2226,9 +2226,9 @@ function PageDetails({
   const pageTypeKnown = Boolean(sections.junk || sections.codeable);
   const pageParts = splitPageType(page.pageType);
   const typeOut = pageTypeOut(page);
-  // 2026-11-16 (user): only a duplicate (Yes, not Partial) shows its Page Type and Subtype as
-  // Not Found on the pipeline side; a Blank / Junk page shows its type (Letter/Fax, Others ...).
-  const pipelineDup = page.isDuplicate === true && pageTypeKnown;
+  // 2026-11-29 (user): a duplicate shows its original page's Page Type and Subtype (Extracted and
+  // Final; the backend copies them) -- no longer Not Found.
+  const pipelineDup = false;
   // Final: the document's first-page type; a page outside any document keeps its own.
   const finalParts = splitPageType(page.finalPageType || page.pageType);
   const codeableKnown =
@@ -3495,8 +3495,8 @@ function DocSummary({
             const bits = pageBits(p, sections);
             const pageParts = splitPageType(p.pageType);
             const typeKnown = Boolean(sections.junk || sections.codeable);
-            // A duplicate: Page Type / Subtype read Not Found (display only).
-            const typeOutShown = typeKnown && p.isDuplicate === true;
+            // 2026-11-29 (user): a duplicate shows its original's Page Type / Subtype.
+            const typeOutShown = false;
             return (
             <tr key={`${p.pageNumber}-${p.fileName}`} id={pageRowId(p.fileName)}>
               <td>{p.pageNumber}</td>

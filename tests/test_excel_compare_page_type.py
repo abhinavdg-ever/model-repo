@@ -70,3 +70,34 @@ def test_check_list_matches_forms_and_questionnaires():
     assert _verdict("Check list", "Forms and Questionnaires", "Assessment") == "match"
     assert _verdict("Check list", "Operative Note", "Pre-operative") == "match"
     assert _verdict("Check list", "Progress Note", "Others") == "mismatch"
+
+
+def test_superbill_and_billing_are_full_matches():
+    """2026-11-29 (user): Superbill and Billing page match each other in full."""
+    from app.services.excel_compare.page_type_canon import verdict as _verdict
+
+    assert _verdict("Superbill", "Administrative", "Billing & Invoices") == "match"
+    assert _verdict("Billing Page", "Administrative", "Superbill") == "match"
+    assert _verdict("Invoice", "Administrative", "Superbill") == "match"
+
+
+def test_a_duplicate_takes_its_originals_page_type():
+    """2026-11-29 (user): a duplicate shows its original's Page Type (Extracted and Final)."""
+    from app.core.schemas import ImagingPageResult
+    from app.services.imaging_overlays import inherit_duplicate_blank_junk
+
+    original = ImagingPageResult(pageNumber=3, fileName="3.png", pageType="Progress Note / Others",
+                                 finalPageType="Progress Note / Others", blankOrJunk="No")
+    dup = ImagingPageResult(pageNumber=9, fileName="9.png", pageType="Not Available", isDuplicate=True,
+                            duplicateOf="3.png", blankOrJunk="No")
+    out = inherit_duplicate_blank_junk([original, dup])
+    assert out[1].pageType == "Progress Note / Others" and out[1].finalPageType == "Progress Note / Others"
+
+
+def test_hipaa_notice_and_notice_are_full_matches():
+    """2026-11-29 (user): HIPAA Notice & Consent and Notice match each other in full."""
+    from app.services.excel_compare.page_type_canon import verdict as _verdict
+
+    assert _verdict("Notice", "Consent and Authorization", "HIPAA Notice & Consent") == "match"
+    assert _verdict("HIPAA Notice", "Patient Communication", "Notice") == "match"
+    assert _verdict("HIPAA and Privacy", "Patient Communication", "Notice") == "match"

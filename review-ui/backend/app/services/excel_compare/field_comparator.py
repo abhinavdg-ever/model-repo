@@ -459,7 +459,10 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
     # Page Type / Subtype (2026-11-16, user, as the Accuracy View): a page blank / junk or a
     # duplicate (Yes) on both sides matches whatever its type; on one side only, it does not.
     gt_out = page_type_out(gt_row)
-    system_out = page_type_out(system_row)
+    # 2026-11-29 (user): the algo's duplicate carries its original's type and is scored on it
+    # against a typed ground-truth page; it is out only where the ground truth leaves the page
+    # out too (blank / junk or a duplicate).
+    system_out = says_blank_or_junk(system_row) or (says_duplicate(system_row) and gt_out)
     # Both sides blank / junk: the page agrees, every field with it (2026-10-29, user).
     both_skipped = system_skipped and says_blank_or_junk(gt_row)
 

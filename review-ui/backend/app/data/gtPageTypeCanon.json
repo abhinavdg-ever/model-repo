@@ -126,12 +126,14 @@
       "status": "mapped",
       "full": [
         "Consent and Authorization > HIPAA Notice & Consent",
-        "Consent and Authorization > General Consent"
+        "Consent and Authorization > General Consent",
+        "Patient Communication > Notice"
       ],
       "partial": [
         "Consent and Authorization",
         "Progress Note > Signature"
-      ]
+      ],
+      "note": "2026-11-29 (user): HIPAA Notice & Consent and Notice are a full match for each other."
     },
     "appointmet": {
       "label": "Appointmet",
@@ -224,36 +226,39 @@
       "standard": "Billing / Invoice",
       "status": "mapped",
       "full": [
-        "Administrative > Billing & Invoices"
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
       ],
       "partial": [
-        "Administrative",
-        "Administrative > Superbill"
-      ]
+        "Administrative"
+      ],
+      "note": "2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
     },
     "bilingpages": {
       "label": "Biling Pages",
       "standard": "Billing / Invoice",
       "status": "mapped",
       "full": [
-        "Administrative > Billing & Invoices"
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
       ],
       "partial": [
-        "Administrative",
-        "Administrative > Superbill"
-      ]
+        "Administrative"
+      ],
+      "note": "2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
     },
     "billingnotice": {
       "label": "Billing notice",
       "standard": "Billing / Invoice",
       "status": "mapped",
       "full": [
-        "Administrative > Billing & Invoices"
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
       ],
       "partial": [
-        "Administrative",
-        "Administrative > Superbill"
-      ]
+        "Administrative"
+      ],
+      "note": "2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
     },
     "biopsyreport": {
       "label": "biopsy Report",
@@ -365,7 +370,8 @@
       ],
       "partial": [
         "Administrative"
-      ]
+      ],
+      "note": "2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
     },
     "chartsummary": {
       "label": "Chart Summary",
@@ -500,24 +506,28 @@
       "standard": "Superbill / Coding Summary",
       "status": "mapped",
       "full": [
-        "Administrative > Superbill"
+        "Administrative > Superbill",
+        "Administrative > Billing & Invoices"
       ],
       "partial": [
         "Administrative",
         "Progress Note > Visit Diagnosis"
-      ]
+      ],
+      "note": "2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
     },
     "codingsummary": {
       "label": "Coding Summary",
       "standard": "Superbill / Coding Summary",
       "status": "mapped",
       "full": [
-        "Administrative > Superbill"
+        "Administrative > Superbill",
+        "Administrative > Billing & Invoices"
       ],
       "partial": [
         "Administrative",
         "Progress Note > Visit Diagnosis"
-      ]
+      ],
+      "note": "2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
     },
     "colonoscopy": {
       "label": "Colonoscopy",
@@ -860,13 +870,14 @@
       "standard": "Discharge Notification",
       "status": "mapped",
       "full": [
-        "Patient Communication > Notice"
+        "Patient Communication > Notice",
+        "Consent and Authorization > HIPAA Notice & Consent"
       ],
       "partial": [
         "Discharge Summary",
         "Consent and Authorization"
       ],
-      "note": "e.g. Medicare discharge notice to the patient."
+      "note": "e.g. Medicare discharge notice to the patient. 2026-11-29 (user): HIPAA Notice & Consent and Notice are a full match for each other."
     },
     "dischargerecord": {
       "label": "Discharge Record",
@@ -1238,12 +1249,13 @@
       "standard": "Billing / Invoice",
       "status": "mapped",
       "full": [
-        "Administrative > Billing & Invoices"
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
       ],
       "partial": [
-        "Administrative",
-        "Administrative > Superbill"
-      ]
+        "Administrative"
+      ],
+      "note": "2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
     },
     "evaluation": {
       "label": "Evaluation",
@@ -1533,12 +1545,13 @@
       "standard": "Billing / Invoice",
       "status": "mapped",
       "full": [
-        "Administrative > Billing & Invoices"
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
       ],
       "partial": [
-        "Administrative",
-        "Administrative > Superbill"
-      ]
+        "Administrative"
+      ],
+      "note": "2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
     },
     "inpatientevaluation": {
       "label": "Inpatient Evaluation",
@@ -1659,24 +1672,26 @@
       "standard": "Billing / Invoice",
       "status": "mapped",
       "full": [
-        "Administrative > Billing & Invoices"
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
       ],
       "partial": [
-        "Administrative",
-        "Administrative > Superbill"
-      ]
+        "Administrative"
+      ],
+      "note": "2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
     },
     "invoicepage": {
       "label": "Invoice Page",
       "standard": "Billing / Invoice",
       "status": "mapped",
       "full": [
-        "Administrative > Billing & Invoices"
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
       ],
       "partial": [
-        "Administrative",
-        "Administrative > Superbill"
-      ]
+        "Administrative"
+      ],
+      "note": "2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
     },
     "kneeprocedurenote": {
       "label": "Knee Procedure Note",
@@ -2030,12 +2045,13 @@
       "standard": "Notice",
       "status": "mapped",
       "full": [
-        "Patient Communication > Notice"
+        "Patient Communication > Notice",
+        "Consent and Authorization > HIPAA Notice & Consent"
       ],
       "partial": [
-        "Patient Communication",
-        "Consent and Authorization > HIPAA Notice & Consent"
-      ]
+        "Patient Communication"
+      ],
+      "note": "2026-11-29 (user): HIPAA Notice & Consent and Notice are a full match for each other."
     },
     "nurshingchart": {
       "label": "Nurshing Chart",
@@ -2630,12 +2646,13 @@
       "status": "mapped",
       "full": [
         "Consent and Authorization > HIPAA Notice & Consent",
-        "Consent and Authorization > General Consent"
+        "Consent and Authorization > General Consent",
+        "Patient Communication > Notice"
       ],
       "partial": [
-        "Consent and Authorization",
-        "Patient Communication > Notice"
-      ]
+        "Consent and Authorization"
+      ],
+      "note": "2026-11-29 (user): HIPAA Notice & Consent and Notice are a full match for each other."
     },
     "policypages": {
       "label": "Policy Pages",
@@ -2643,12 +2660,13 @@
       "status": "mapped",
       "full": [
         "Consent and Authorization > HIPAA Notice & Consent",
-        "Consent and Authorization > General Consent"
+        "Consent and Authorization > General Consent",
+        "Patient Communication > Notice"
       ],
       "partial": [
-        "Consent and Authorization",
-        "Patient Communication > Notice"
-      ]
+        "Consent and Authorization"
+      ],
+      "note": "2026-11-29 (user): HIPAA Notice & Consent and Notice are a full match for each other."
     },
     "postoperativecall": {
       "label": "Postoperative call",
@@ -3233,12 +3251,14 @@
       "standard": "Superbill / Coding Summary",
       "status": "mapped",
       "full": [
-        "Administrative > Superbill"
+        "Administrative > Superbill",
+        "Administrative > Billing & Invoices"
       ],
       "partial": [
         "Administrative",
         "Progress Note > Visit Diagnosis"
-      ]
+      ],
+      "note": "2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
     },
     "telemetry": {
       "label": "Telemetry",
@@ -3494,12 +3514,13 @@
       "standard": "HIPAA Notice & Consent",
       "status": "mapped",
       "full": [
-        "Consent and Authorization > HIPAA Notice & Consent"
+        "Consent and Authorization > HIPAA Notice & Consent",
+        "Patient Communication > Notice"
       ],
       "partial": [
         "Consent and Authorization"
       ],
-      "note": "v29.3 renamed HIPAA and Privacy to HIPAA Notice & Consent; ground truth saved with the old name still scores."
+      "note": "v29.3 renamed HIPAA and Privacy to HIPAA Notice & Consent; ground truth saved with the old name still scores. 2026-11-29 (user): HIPAA Notice & Consent and Notice are a full match for each other."
     },
     "demographics": {
       "label": "Demographics",
@@ -3749,13 +3770,14 @@
       "standard": "Infusion Billing",
       "status": "mapped",
       "full": [
-        "Administrative > Billing & Invoices"
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
       ],
       "partial": [
         "Administrative",
         "Procedure Note > Infusion and Chemotherapy"
       ],
-      "note": "2026-11-16 (user): from the GT page-type review."
+      "note": "2026-11-16 (user): from the GT page-type review. 2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
     },
     "physicaltherapyevaluationsummary": {
       "label": "physical therapy evaluation summary",
@@ -4285,24 +4307,26 @@
       "standard": "billing document",
       "status": "mapped",
       "full": [
-        "Administrative > Billing & Invoices"
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
       ],
       "partial": [
         "Administrative"
       ],
-      "note": "2026-11-16 (user): from the GT page-type review."
+      "note": "2026-11-16 (user): from the GT page-type review. 2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
     },
     "billingdocuments": {
       "label": "billing documents",
       "standard": "billing documents",
       "status": "mapped",
       "full": [
-        "Administrative > Billing & Invoices"
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
       ],
       "partial": [
         "Administrative"
       ],
-      "note": "2026-11-16 (user): from the GT page-type review."
+      "note": "2026-11-16 (user): from the GT page-type review. 2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
     },
     "ecg12report": {
       "label": "ECG 12 report",
@@ -4358,13 +4382,14 @@
       "status": "ambiguous",
       "full": [
         "Administrative > Appointment Record",
-        "Patient Communication > Notice"
+        "Patient Communication > Notice",
+        "Consent and Authorization > HIPAA Notice & Consent"
       ],
       "partial": [
         "Administrative",
         "Patient Communication"
       ],
-      "note": "2026-11-16 (user): from the GT page-type review."
+      "note": "2026-11-16 (user): from the GT page-type review. 2026-11-29 (user): HIPAA Notice & Consent and Notice are a full match for each other."
     },
     "dispositionsummary": {
       "label": "Disposition summary",
@@ -4702,6 +4727,74 @@
       ],
       "partial": [],
       "note": "2026-11-16 (user): from the GT page-type review."
+    },
+    "billingpage": {
+      "label": "Billing Page",
+      "standard": "Billing / Invoice",
+      "status": "mapped",
+      "full": [
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
+      ],
+      "partial": [
+        "Administrative"
+      ],
+      "note": "2026-11-29 (user): the correctly spelled label. 2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
+    },
+    "billingpages": {
+      "label": "Billing Pages",
+      "standard": "Billing / Invoice",
+      "status": "mapped",
+      "full": [
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
+      ],
+      "partial": [
+        "Administrative"
+      ],
+      "note": "2026-11-29 (user): the correctly spelled label. 2026-11-29 (user): Superbill and Billing & Invoices are a full match for each other."
+    },
+    "hipaa": {
+      "label": "HIPAA",
+      "standard": "HIPAA Notice & Consent",
+      "status": "mapped",
+      "full": [
+        "Consent and Authorization > HIPAA Notice & Consent",
+        "Patient Communication > Notice"
+      ],
+      "partial": [
+        "Consent and Authorization",
+        "Patient Communication"
+      ],
+      "note": "2026-11-29 (user). 2026-11-29 (user): HIPAA Notice & Consent and Notice are a full match for each other."
+    },
+    "hipaanotice": {
+      "label": "HIPAA Notice",
+      "standard": "HIPAA Notice & Consent",
+      "status": "mapped",
+      "full": [
+        "Consent and Authorization > HIPAA Notice & Consent",
+        "Patient Communication > Notice"
+      ],
+      "partial": [
+        "Consent and Authorization",
+        "Patient Communication"
+      ],
+      "note": "2026-11-29 (user). 2026-11-29 (user): HIPAA Notice & Consent and Notice are a full match for each other."
+    },
+    "hipaanoticeandconsent": {
+      "label": "HIPAA Notice and Consent",
+      "standard": "HIPAA Notice & Consent",
+      "status": "mapped",
+      "full": [
+        "Consent and Authorization > HIPAA Notice & Consent",
+        "Patient Communication > Notice"
+      ],
+      "partial": [
+        "Consent and Authorization",
+        "Patient Communication"
+      ],
+      "note": "2026-11-29 (user). 2026-11-29 (user): HIPAA Notice & Consent and Notice are a full match for each other."
     }
   }
 }

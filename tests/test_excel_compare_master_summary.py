@@ -495,9 +495,12 @@ def test_page_type_on_blank_junk_and_duplicate_pages():
     # Ground truth duplicate, algo a normal page with the same type: No Match.
     assert result({"Duplicate": "Yes", "Page Type": "Progress Note"},
                   {"Duplicate": "No", "Page Type": "Progress Note"}) == (False, False)
-    # Algo duplicate, ground truth a typed normal page: No Match; Partial is not a duplicate.
+    # Algo duplicate, ground truth a typed normal page (2026-11-29, user): scored on the type the
+    # duplicate carries (its original's); Partial is not a duplicate.
     assert result({"Duplicate": "No", "Page Type": "Progress Note"},
                   {"Duplicate": "Yes", "Page Type": "Not Found"})[0] is False
+    assert result({"Duplicate": "No", "Page Type": "Progress Note"},
+                  {"Duplicate": "Yes", "Page Type": "Progress Note"})[0] is True
     assert result({"Duplicate": "Partial", "Page Type": "Progress Note"},
                   {"Duplicate": "Partial (to page 4)", "Page Type": "Progress Note"})[0] is True
     # Ground truth blank / junk, algo a normal typed page: No Match.
