@@ -122,3 +122,22 @@ def test_an_ed_note_then_a_radiology_report_of_the_same_visit_stays_apart():
     ed_open = _page(19, "main", "Emergency Documentation\nGlasgow Coma Score: 15", "2026-03-27", "Progress Note")
     assert len({r["document_seq"] for r in engine.assign([ed_open, rad], rules, model=model)}) == 2
     assert engine.ends_printed_run(ed) and not engine.ends_printed_run(ed_open)
+
+
+def test_a_page_starting_mid_sentence_joins_over_the_model():
+    """2026-11-29 (user): page A ends on 'Lifestyle / Diet', page B opens 'healthy.' then 'Home
+    Environment/Safety'; both carry the same footer. The model said break: they are one document."""
+    rules = engine.load_rules()
+    foot = "1 WilliamMiller 12/09/1960 05/28/2025 01:30 PM"
+    a = _page(40, "main", "Social History (Detailed)\nPreferred language is English.\nAlcohol\n"
+              "There is no history of alcohol use.\nLifestyle\nDiet\n" + foot, "2025-05-28", "Progress Note")
+    b = _page(41, "main", "healthy.\nHome Environment/Safety\nThe home has smoke detectors.\nAllergies\n"
+              "PHQ-9\nOver the last 2 weeks, how often have you been bothered\n" + foot, "", "Forms and Questionnaires")
+    model = {(40, 41): MODEL_BREAK}
+    rows = engine.assign([a, b], rules, model=model)
+    assert rows[0]["document_seq"] == rows[1]["document_seq"], rows[1]["evidence"]
+    # Near-misses: B opens with a capital (a new start); A ends with a full sentence; no shared footer.
+    for x, y in ((a, _page(41, "main", "Healthy.\n" + b.text.split("\n", 1)[1], "", "Forms and Questionnaires")),
+                 (_page(40, "main", a.text.replace("Diet\n", "Diet: healthy.\n"), "2025-05-28", "Progress Note"), b),
+                 (a, _page(41, "main", b.text.replace(foot, "Printed elsewhere"), "", "Forms and Questionnaires"))):
+        assert len({r["document_seq"] for r in engine.assign([x, y], rules, model=model)}) == 2

@@ -1130,6 +1130,33 @@ def assign(pages: Sequence[PageInput], rules: Optional[Rules] = None,
 PAGE_N_OF_N = re.compile(r"\bpage\s*(\d{1,3})\s*(?:of|/)\s*(\d{1,3})\b", re.IGNORECASE)
 
 
+def mid_sentence_carry(a: PageInput, b: PageInput, rules: Rules) -> Optional[str]:
+    """2026-11-29 (user): b carries a's text on -- b's first line of its own (the running header /
+    footer lines both share left out) starts in lower case ("healthy."), a's last line of its own
+    ends with no sentence end ("Diet", a heading cut from its content), and the two share a running
+    header or footer line. Returns why, else None."""
+    min_chars = rules.semantic.furniture_min_chars
+    shared = furniture([l.text for l in a.lines], [l.text for l in b.lines], min_chars)
+    def ordered(page: PageInput) -> list[Line]:
+        if page.located:
+            return sorted((l for l in page.lines if l.top is not None), key=lambda l: (l.top, l.bottom or l.top))
+        return list(page.lines)
+
+    a_rest = [l for l in ordered(a) if normalized_line(l.text) not in shared and l.text.strip()]
+    b_rest = [l for l in ordered(b) if normalized_line(l.text) not in shared and l.text.strip()]
+    if not a_rest or not b_rest:
+        return None
+    first = (b_rest[0].raw or "").strip()
+    if not first or not starts_mid_thought(first) or not re.match(r"[a-z]{3,}", first):
+        return None
+    if not cut_mid_sentence(a_rest[-1].raw or a_rest[-1].text):
+        return None
+    if not (repeated_line(foot(a, rules), foot(b, rules), min_chars)
+            or repeated_line(head(a, rules), head(b, rules), min_chars)):
+        return None
+    return "the page carries the previous page's text on (starts mid-sentence, the same running header / footer)"
+
+
 def ends_printed_run(page: PageInput) -> bool:
     """2026-11-29 (user): the page is the last of a printed run -- its printed "page N of N" (or
     any "Page N of N" in its text, e.g. "Page 3 of 3" beside a bundle's "Page 7 of 20"): its
@@ -1154,6 +1181,8 @@ def _join_rules(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: boo
       * b has no title of its own and a's date of service (the back pages of a consent / notice) --
         not when a ends its printed run ("Page 3 of 3") or the two are typed in other families
         (2026-11-29, user: an ED note's last page then a Radiology report of the same visit).
+      * b starts mid-sentence after a's cut-off last line, with the same running header / footer
+        (``mid_sentence_carry``, 2026-11-29, user).
     Never after a signed page (it ends its document), across a Demographics / summary / consent
     boundary, onto a visit heading or a printed "page 1 of N"."""
     if a.kind != "main" or b.kind != "main" or not gap.is_break:
@@ -1168,8 +1197,11 @@ def _join_rules(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: boo
     a_consent, b_consent = is_consent(a, rules), is_consent(b, rules)
     if a_consent != b_consent and (fb if a_consent else fa) in rules.consent_apart_from:
         return
+    carried = None if ends_printed_run(a) else mid_sentence_carry(a, b, rules)
     if b.joins_previous:
         key, why = "carried_on", "a junk page carrying the page before it on (same DOS and visit / header)"
+    elif carried:
+        key, why = "mid_sentence", carried
     elif (UNTITLED_SAME_DOS_JOINS and not b.title_hit and not visit_heading(b, rules)
           and a.dos_from and b.dos_from and a.dos == b.dos and not (b.printed and b.printed[0] == 1)
           and not ends_printed_run(a) and not other_family(a, b)):
