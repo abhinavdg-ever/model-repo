@@ -66,8 +66,9 @@ import {
   matchBand,
   matchCounts,
   OVERALL_STREAMS,
-  pageAccuracyCsv,
-  pageAccuracyTable,
+  pageAccuracyTableInBatches,
+  tableCsv,
+  type Table,
   chartAccuracyTable,
   scoreChart,
   duplicateScores,
@@ -1890,14 +1891,41 @@ function TruthToggle({ value, onChange }: { value: AccuracyTruth; onChange: (nex
 
 /** Download Page Level Accuracy (2026-11-16, user): verdicts only (the default), or with the
  * values each metric compared, as GT_ / Algo_ columns after the verdicts. Always a CSV. */
+/** Where a running accuracy download is (2026-11-29, user: show the pages as they are built and
+ * the file as it streams in). */
+type DownloadProgress = {
+  step: "pages" | "sending" | "receiving" | "csv";
+  done: number;
+  total: number | null;
+};
+
+function megabytes(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function progressText(progress: DownloadProgress): string {
+  const { step, done, total } = progress;
+  if (step === "pages") return `Building pages… ${done.toLocaleString()} / ${(total ?? 0).toLocaleString()}`;
+  if (step === "sending") return `Sending ${done.toLocaleString()} pages to the server… building the Excel file`;
+  if (step === "receiving") return total ? `Downloading… ${megabytes(done)} / ${megabytes(total)}` : `Downloading… ${megabytes(done)}`;
+  return "Excel failed: writing the CSV instead…";
+}
+
+function progressShare(progress: DownloadProgress): number | null {
+  if (progress.step === "sending" || progress.step === "csv" || !progress.total) return null;
+  return Math.min(1, progress.done / progress.total);
+}
+
 function PageAccuracyDownloadDialog({
   charts,
   pages,
+  progress,
   onCancel,
   onDownload,
 }: {
   charts: number;
   pages: number;
+  progress: DownloadProgress | null;
   onCancel: () => void;
   onDownload: (withValues: boolean) => void;
 }) {
@@ -1936,6 +1964,18 @@ function PageAccuracyDownloadDialog({
           {charts === 1 ? "" : "s"} (filters applied), as an Excel file with two tabs: Pages (page level,
           with each page's confidence) and Charts (chart level accuracy and confidence).
         </p>
+        {progress ? (
+          <div className="accuracy-download-progress" role="status" aria-live="polite">
+            <div className="accuracy-download-progress-bar">
+              {progressShare(progress) == null ? (
+                <span className="indeterminate" />
+              ) : (
+                <span style={{ width: `${Math.round((progressShare(progress) ?? 0) * 100)}%` }} />
+              )}
+            </div>
+            <p>{progressText(progress)}</p>
+          </div>
+        ) : null}
         <div className="download-results-choice" role="radiogroup" aria-label="What to include">
           {choices.map(([value, title, detail]) => (
             <label key={title} className={withValues === value ? "active" : undefined}>
@@ -1943,6 +1983,7 @@ function PageAccuracyDownloadDialog({
                 type="radio"
                 name="page-accuracy-download"
                 checked={withValues === value}
+                disabled={progress != null}
                 onChange={() => setWithValues(value)}
               />
               <span>
@@ -1960,10 +2001,11 @@ function PageAccuracyDownloadDialog({
             type="button"
             className="landing-file-viewer-btn landing-file-viewer-btn-primary"
             onClick={() => onDownload(withValues)}
+            disabled={progress != null}
             autoFocus
           >
             <Download size={14} aria-hidden="true" />
-            Download CSV
+            {progress ? "Downloading…" : "Download"}
           </button>
         </div>
       </div>
@@ -1986,6 +2028,8 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
     setTruth(next);
   };
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
+  const downloadAbort = useRef<AbortController | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Search, column filters, sort and page survive opening a chart and coming Back.
   // Newest run first, like the home page.
@@ -2296,6 +2340,8 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
 
   // 2026-11-19 (user): one .xlsx, two tabs: Pages (page level) and Charts (chart level). If
   // the server cannot build it, the page-level CSV as before.
+  // 2026-11-29 (user): the dialog stays open and shows the pages as they are built, then the
+  // file as it streams back; Cancel stops it.
   async function downloadPageAccuracy(withValues: boolean) {
     const day = new Date().toISOString().slice(0, 10);
     const save = (blob: Blob, name: string) => {
@@ -2306,17 +2352,37 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
+    const controller = new AbortController();
+    downloadAbort.current = controller;
+    const { signal } = controller;
+    let pages: Table | null = null;
     try {
-      const pages = pageAccuracyTable(filtered, withValues);
+      pages = await pageAccuracyTableInBatches(filtered, withValues,
+        (done, total) => setDownloadProgress({ step: "pages", done, total }), signal);
       const charts = chartAccuracyTable(filtered);
+      setDownloadProgress({ step: "sending", done: pages.rows.length, total: null });
       const blob = await downloadXlsx([
         { name: "Pages", header: pages.header, rows: pages.rows },
         { name: "Charts", header: charts.header, rows: charts.rows },
-      ]);
+      ], { signal, onProgress: (received, total) => setDownloadProgress({ step: "receiving", done: received, total }) });
       save(blob, `accuracy${withValues ? "_with_values" : ""}_${day}.xlsx`);
-    } catch {
-      save(new Blob(["\ufeff" + pageAccuracyCsv(filtered, withValues)], { type: "text/csv;charset=utf-8" }),
-        `page_level_accuracy${withValues ? "_with_values" : ""}_${day}.csv`);
+    } catch (error) {
+      if (!signal.aborted) {
+        setDownloadProgress({ step: "csv", done: 0, total: null });
+        try {
+          const table = pages ?? (await pageAccuracyTableInBatches(filtered, withValues, () => undefined, signal));
+          save(new Blob(["\ufeff" + tableCsv(table)], { type: "text/csv;charset=utf-8" }),
+            `page_level_accuracy${withValues ? "_with_values" : ""}_${day}.csv`);
+        } catch {
+          // cancelled while the CSV was built
+        }
+      } else if (!(error instanceof DOMException && error.name === "AbortError")) {
+        console.warn("accuracy download stopped", error);
+      }
+    } finally {
+      if (downloadAbort.current === controller) downloadAbort.current = null;
+      setDownloadProgress(null);
+      setDownloadOpen(false);
     }
   }
 
@@ -2326,10 +2392,13 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
         <PageAccuracyDownloadDialog
           charts={filtered.length}
           pages={filtered.reduce((sum, chart) => sum + chart.pages.length, 0)}
-          onCancel={() => setDownloadOpen(false)}
-          onDownload={(withValues) => {
-            downloadPageAccuracy(withValues);
+          progress={downloadProgress}
+          onCancel={() => {
+            downloadAbort.current?.abort();
             setDownloadOpen(false);
+          }}
+          onDownload={(withValues) => {
+            void downloadPageAccuracy(withValues);
           }}
         />
       ) : null}

@@ -89,7 +89,7 @@ def put_calibration(body: CalibrationRequest, user=Depends(current_user),
 
 from typing import Any as _Any  # noqa: E402
 
-from fastapi import Response  # noqa: E402
+from fastapi.responses import StreamingResponse  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
 XLSX_MAX_ROWS = 200_000
@@ -105,46 +105,88 @@ class XlsxRequest(BaseModel):
     sheets: list[XlsxSheet] = Field(min_length=1, max_length=10)
 
 
-def build_xlsx(sheets: list[XlsxSheet]) -> bytes:
-    """The sheets as one workbook: a bold, frozen header row, filters, column widths from the
-    content (at most 60). A cell like "85%" is written as the number 0.85 shown as a percent."""
-    import io
+def write_xlsx(sheets: list[XlsxSheet], out: _Any) -> None:
+    """The sheets as one workbook written to ``out``: a bold, frozen header row, filters, column
+    widths from the content (at most 60). A cell like "85%" is written as the number 0.85 shown as
+    a percent. Write-only (2026-11-29, user: the download streams): rows go out as they are laid
+    out, not held as cell objects."""
     import re
 
     from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
     from openpyxl.styles import Font
     from openpyxl.utils import get_column_letter
 
     pct = re.compile(r"^-?\d+(?:\.\d+)?%$")
-    book = Workbook()
-    book.remove(book.active)
+    bold = Font(bold=True)
+    book = Workbook(write_only=True)
     for sheet in sheets:
         ws = book.create_sheet(re.sub(r"[\[\]:*?/\\]", " ", sheet.name)[:31] or "Sheet")
-        ws.append(sheet.header)
-        for cell in ws[1]:
-            cell.font = Font(bold=True)
-        for row in sheet.rows[:XLSX_MAX_ROWS]:
-            ws.append(row)
-            for cell in ws[ws.max_row]:
-                if isinstance(cell.value, str) and pct.match(cell.value):
-                    cell.value = float(cell.value[:-1]) / 100
-                    cell.number_format = "0%"
+        rows = sheet.rows[:XLSX_MAX_ROWS]
+        for i, title in enumerate(sheet.header, start=1):
+            longest = max([len(str(title))] + [len(str(r[i - 1])) for r in rows[:500] if len(r) >= i])
+            ws.column_dimensions[get_column_letter(i)].width = min(60, max(8, longest + 2))
         ws.freeze_panes = "A2"
         if sheet.header:
-            ws.auto_filter.ref = ws.dimensions
-        for i, title in enumerate(sheet.header, start=1):
-            longest = max([len(str(title))] + [len(str(r[i - 1])) for r in sheet.rows[:500] if len(r) >= i])
-            ws.column_dimensions[get_column_letter(i)].width = min(60, max(8, longest + 2))
-    out = io.BytesIO()
+            ws.auto_filter.ref = f"A1:{get_column_letter(len(sheet.header))}{len(rows) + 1}"
+        header = []
+        for title in sheet.header:
+            cell = WriteOnlyCell(ws, value=title)
+            cell.font = bold
+            header.append(cell)
+        ws.append(header)
+        for row in rows:
+            out_row: list[_Any] = []
+            for value in row:
+                if isinstance(value, str) and pct.match(value):
+                    cell = WriteOnlyCell(ws, value=float(value[:-1]) / 100)
+                    cell.number_format = "0%"
+                    out_row.append(cell)
+                else:
+                    out_row.append(value)
+            ws.append(out_row)
     book.save(out)
+
+
+def build_xlsx(sheets: list[XlsxSheet]) -> bytes:
+    """write_xlsx into memory (tests, small tables)."""
+    import io
+
+    out = io.BytesIO()
+    write_xlsx(sheets, out)
     return out.getvalue()
 
 
+XLSX_CHUNK = 256 * 1024
+
+
 @router.post("/accuracy/xlsx")
-def accuracy_xlsx(body: XlsxRequest) -> Response:
-    """The Accuracy View's tables as an .xlsx, one sheet each (Pages, Charts)."""
-    return Response(
-        content=build_xlsx(body.sheets),
+def accuracy_xlsx(body: XlsxRequest) -> StreamingResponse:
+    """The Accuracy View's tables as an .xlsx, one sheet each (Pages, Charts). Streamed in chunks
+    with its Content-Length, so the browser shows how much has arrived (2026-11-29, user)."""
+    import tempfile
+
+    spool = tempfile.SpooledTemporaryFile(max_size=16 * 1024 * 1024)
+    try:
+        write_xlsx(body.sheets, spool)
+        size = spool.tell()
+        spool.seek(0)
+    except Exception:
+        spool.close()
+        raise
+
+    def chunks():
+        try:
+            while True:
+                block = spool.read(XLSX_CHUNK)
+                if not block:
+                    break
+                yield block
+        finally:
+            spool.close()
+
+    return StreamingResponse(
+        chunks(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": 'attachment; filename="accuracy.xlsx"'},
+        headers={"Content-Disposition": 'attachment; filename="accuracy.xlsx"', "Content-Length": str(size)},
     )

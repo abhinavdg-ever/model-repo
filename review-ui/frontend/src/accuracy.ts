@@ -1225,8 +1225,42 @@ function pct1(value: number | null | undefined): string {
 }
 
 export function pageAccuracyCsv(charts: ChartAccuracy[], withValues = false): string {
-  const { header, rows } = pageAccuracyTable(charts, withValues);
+  return tableCsv(pageAccuracyTable(charts, withValues));
+}
+
+export function tableCsv({ header, rows }: Table): string {
   return [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
+}
+
+/** pageAccuracyTable built a batch of charts at a time (about ``batchPages`` pages each),
+ * yielding to the browser between batches so the tab stays responsive and the dialog can show
+ * how many pages are done (2026-11-29, user). Throws "AbortError" when ``signal`` aborts. */
+export async function pageAccuracyTableInBatches(
+  charts: ChartAccuracy[],
+  withValues: boolean,
+  onPages: (done: number, total: number) => void,
+  signal?: AbortSignal,
+  batchPages = 200,
+): Promise<Table> {
+  const total = charts.reduce((sum, chart) => sum + chart.pages.length, 0);
+  const out: Table = { header: pageAccuracyTable([], withValues).header, rows: [] };
+  let done = 0;
+  onPages(0, total);
+  for (let start = 0; start < charts.length; ) {
+    if (signal?.aborted) throw new DOMException("Download cancelled", "AbortError");
+    let end = start;
+    let pages = 0;
+    while (end < charts.length && (end === start || pages + charts[end].pages.length <= batchPages)) {
+      pages += charts[end].pages.length;
+      end += 1;
+    }
+    out.rows.push(...pageAccuracyTable(charts.slice(start, end), withValues).rows);
+    done += pages;
+    onPages(done, total);
+    start = end;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  return out;
 }
 
 export function sumRates(rows: ClassRates[]): ClassRates {

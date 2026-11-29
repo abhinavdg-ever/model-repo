@@ -1265,14 +1265,32 @@ export async function downloadManualReviewSummary(input: ManualReviewInput, repo
 /** Tables as an .xlsx, one sheet each (2026-11-19, user: the Accuracy download, Pages + Charts). */
 export async function downloadXlsx(
   sheets: { name: string; header: string[]; rows: (string | number)[][] }[],
+  options: { signal?: AbortSignal; onProgress?: (received: number, total: number | null) => void } = {},
 ): Promise<Blob> {
   const res = await fetch("/api/accuracy/xlsx", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ sheets }),
+    signal: options.signal,
   });
   if (!res.ok) throw new Error(await errorText(res));
-  return res.blob();
+  // 2026-11-29 (user): the file streams in; report what has arrived against its Content-Length.
+  const type = res.headers.get("Content-Type") ?? "application/octet-stream";
+  const length = Number(res.headers.get("Content-Length"));
+  const total = Number.isFinite(length) && length > 0 ? length : null;
+  if (!res.body) return res.blob();
+  const reader = res.body.getReader();
+  const parts: BlobPart[] = [];
+  let received = 0;
+  options.onProgress?.(0, total);
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    received += value.byteLength;
+    options.onProgress?.(received, total);
+  }
+  return new Blob(parts, { type });
 }
 
 /** A chart marked Reviewed: its ground truth is frozen until an admin clears the mark. */
