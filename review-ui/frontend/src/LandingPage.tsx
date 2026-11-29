@@ -288,7 +288,7 @@ const RESULTS_COLUMNS: ResultsColumn[] = [
   { header: "handwrittenOrPrintedConfidence", value: (p) => p.handwrittenOrPrintedConfidence ?? "" },
   { header: "documentType", value: (p) => p.documentType ?? "" },
   // 2026-11-29 (user): readability as Yes / No (an older run: its visibility).
-  { header: "isVisible", value: (p) => yesNo(p.isReadable ?? p.isVisible) ?? "", truth: (gt) => gt.isVisible },
+  { header: "isReadable", value: (p) => yesNo(p.isReadable ?? p.isVisible) ?? "", truth: (gt) => gt.isVisible },
   { header: "handwrittenAreaPct", value: (p) => p.handwrittenAreaPct ?? "" },
   { header: "orientationAngle", value: (p) => p.orientationAngle, truth: (gt) => gt.rotation },
   { header: "tiltAngle", value: (p) => p.tiltAngle },

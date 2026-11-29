@@ -46,6 +46,7 @@ _HEADER = {
     "isinvoicepage": "is_invoice",
     "rotation": "rotation",
     "isvisible": "is_visible",
+    "isreadable": "is_visible",  # 2026-11-29: review-ui downloads name the column isReadable
     "renderingprovider": "rendering_provider",
     "providerspecialty": "provider_specialty",
     "providersignature": "provider_signature",

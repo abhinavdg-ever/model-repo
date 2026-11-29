@@ -20,7 +20,7 @@ CSV_HEADERS = [
     "handwrittenOrPrinted",
     "handwrittenOrPrintedConfidence",
     "documentType",
-    "isVisible",
+    "isReadable",
     "handwrittenAreaPct",
     "orientationAngle",
     "tiltAngle",
