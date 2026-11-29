@@ -1127,12 +1127,33 @@ def assign(pages: Sequence[PageInput], rules: Optional[Rules] = None,
     return _rows(pages, scored, segments, gaps, rules)
 
 
+PAGE_N_OF_N = re.compile(r"\bpage\s*(\d{1,3})\s*(?:of|/)\s*(\d{1,3})\b", re.IGNORECASE)
+
+
+def ends_printed_run(page: PageInput) -> bool:
+    """2026-11-29 (user): the page is the last of a printed run -- its printed "page N of N" (or
+    any "Page N of N" in its text, e.g. "Page 3 of 3" beside a bundle's "Page 7 of 20"): its
+    document ends there."""
+    if page.printed and page.printed[0] == page.printed[1]:
+        return True
+    return any(int(n) == int(m) for n, m in PAGE_N_OF_N.findall(page.text or ""))
+
+
+def other_family(a: PageInput, b: PageInput) -> bool:
+    """2026-11-29 (user): both pages are typed and their families differ (Progress Note / ED
+    documentation vs a Radiology report); Others and untyped pages differ from nothing."""
+    fa, fb = (a.page_type or "").strip().casefold(), (b.page_type or "").strip().casefold()
+    return bool(fa and fb and "others" not in (fa, fb) and fa != fb)
+
+
 def _join_rules(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: bool) -> None:
     """2026-11-29 (user): b carries a's document on -- over the rules' score and the clue model
     alike (as the running header's rules; the running header may still break it after):
       * b is a junk page continuity made Main because it carries a on (``joins_previous``:
         stage._unjunk_inside_notes, same DOS and visit number / header line);
-      * b has no title of its own and a's date of service (the back pages of a consent / notice).
+      * b has no title of its own and a's date of service (the back pages of a consent / notice) --
+        not when a ends its printed run ("Page 3 of 3") or the two are typed in other families
+        (2026-11-29, user: an ED note's last page then a Radiology report of the same visit).
     Never after a signed page (it ends its document), across a Demographics / summary / consent
     boundary, onto a visit heading or a printed "page 1 of N"."""
     if a.kind != "main" or b.kind != "main" or not gap.is_break:
@@ -1150,7 +1171,8 @@ def _join_rules(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: boo
     if b.joins_previous:
         key, why = "carried_on", "a junk page carrying the page before it on (same DOS and visit / header)"
     elif (UNTITLED_SAME_DOS_JOINS and not b.title_hit and not visit_heading(b, rules)
-          and a.dos_from and b.dos_from and a.dos == b.dos and not (b.printed and b.printed[0] == 1)):
+          and a.dos_from and b.dos_from and a.dos == b.dos and not (b.printed and b.printed[0] == 1)
+          and not ends_printed_run(a) and not other_family(a, b)):
         key, why = "untitled_same_dos", f"no title of its own, the same date of service ({b.dos_from})"
     else:
         return

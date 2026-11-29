@@ -104,3 +104,21 @@ def test_a_carried_on_page_joins_over_the_model():
     assert len({r["document_seq"] for r in engine.assign([a, b], rules, model=model)}) == 2
     b.joins_previous = True
     assert len({r["document_seq"] for r in engine.assign([a, b], rules, model=model)}) == 1
+
+
+def test_an_ed_note_then_a_radiology_report_of_the_same_visit_stays_apart():
+    """2026-11-29 (user): ED Documentation 'Page 3 of 3' then a Radiology CT report, both 3/27/2026:
+    the untitled same-DOS join does not apply (the run ended; another family)."""
+    rules = engine.load_rules()
+    ed = _page(19, "main", "Emergency Documentation\nGlasgow Coma Score: 15\nPage 3 of 3\nPage 7 of 20",
+               "2026-03-27", "Progress Note")
+    rad = _page(20, "main", "Radiology\nCT ABDOMEN AND PELVIS WITH CONTRAST\nFINDINGS:", "2026-03-27", "Lab Report")
+    model = {(19, 20): MODEL_BREAK}
+    assert len({r["document_seq"] for r in engine.assign([ed, rad], rules, model=model)}) == 2
+    # The run ended, even when both are typed alike.
+    rad_same = _page(20, "main", rad.text, "2026-03-27", "Progress Note")
+    assert len({r["document_seq"] for r in engine.assign([ed, rad_same], rules, model=model)}) == 2
+    # Another family alone stops it too.
+    ed_open = _page(19, "main", "Emergency Documentation\nGlasgow Coma Score: 15", "2026-03-27", "Progress Note")
+    assert len({r["document_seq"] for r in engine.assign([ed_open, rad], rules, model=model)}) == 2
+    assert engine.ends_printed_run(ed) and not engine.ends_printed_run(ed_open)
