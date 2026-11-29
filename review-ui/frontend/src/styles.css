@@ -7246,3 +7246,50 @@ input {
 .image-quality-table th:nth-child(4), .image-quality-table td:nth-child(4) { width: 12%; }
 .image-quality-table th:nth-child(5), .image-quality-table td:nth-child(5) { width: 14%; }
 .image-quality-table th:nth-child(6), .image-quality-table td:nth-child(6) { width: auto; }
+
+/* Accuracy View, By chart (2026-11-29, user: Overall in the same view, nothing spilling onto an extra
+   line): tighter cell padding, slightly smaller score text, each score line kept on one line, and the
+   Pages / date / Page Type / Codability columns as narrow as their content. */
+.accuracy-table th,
+.accuracy-table td {
+  padding: 0.28rem 0.38rem;
+}
+.accuracy-table .accuracy-cell,
+.accuracy-table .accuracy-cell.accuracy-cell-narrow,
+.accuracy-table .accuracy-cell.accuracy-cell-wide,
+.accuracy-table .accuracy-cell.accuracy-cell-member {
+  min-width: 0;
+  max-width: none;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.accuracy-table .accuracy-cell > strong {
+  font-size: 0.8rem;
+}
+.accuracy-table .accuracy-cell p {
+  font-size: 0.62rem;
+}
+.accuracy-table .accuracy-cell .accuracy-class-grid dt {
+  font-size: 0.5rem;
+}
+.accuracy-table .accuracy-cell .accuracy-class-grid dd {
+  font-size: 0.64rem;
+}
+.accuracy-table .accuracy-cell .accuracy-class-grid > div {
+  padding-left: 0.2rem;
+  padding-right: 0.2rem;
+}
+.accuracy-table td.landing-col-num {
+  width: 1%;
+  text-align: right;
+}
+.accuracy-table .accuracy-col-date {
+  width: 1%;
+  font-size: 0.66rem;
+}
+.accuracy-table thead th {
+  font-size: 0.6rem;
+}
+.accuracy-table .accuracy-chart-link {
+  font-size: 0.78rem;
+}
