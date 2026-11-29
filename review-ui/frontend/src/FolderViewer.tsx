@@ -406,11 +406,11 @@ export default function FolderViewer({
       }
       setIsFullscreen(on);
       // Entering fullscreen always starts at 100%; zoom then persists across pages.
-      if (on) {
-        setZoom(1);
-        resetPan();
-        setFsResultsOpen(false);
-      }
+      // 2026-11-29 (user): leaving it undoes the zoom / pan done there -- the page shows in
+      // place at 100%.
+      setZoom(1);
+      resetPan();
+      if (on) setFsResultsOpen(false);
     }
     document.addEventListener("fullscreenchange", onFsChange);
     return () => document.removeEventListener("fullscreenchange", onFsChange);
@@ -1659,6 +1659,29 @@ export default function FolderViewer({
                     <span className="ocr-page-label"> · {page.filename}</span>
                   ) : null}
                 </h2>
+                {/* 2026-11-29 (user): the page viewer is hidden while the output is expanded, so
+                    the pager comes here -- go to a page by number, or previous / next. */}
+                {outputExpanded && pageCount > 0 ? (
+                  <div className="pager-nav output-expanded-pager" role="group" aria-label="Pages">
+                    <button
+                      type="button"
+                      disabled={pageIndex <= 0}
+                      onClick={() => goToPage((i) => Math.max(0, i - 1))}
+                      aria-label="Previous page"
+                    >
+                      <ChevronLeft size={16} />
+                    </button>
+                    <PageJump pageIndex={pageIndex} pageCount={pageCount} onJump={(idx) => goToPage(idx)} />
+                    <button
+                      type="button"
+                      disabled={pageIndex >= pageCount - 1}
+                      onClick={() => goToPage((i) => Math.min(pageCount - 1, i + 1))}
+                      aria-label="Next page"
+                    >
+                      <ChevronRight size={16} />
+                    </button>
+                  </div>
+                ) : null}
               </div>
               {outputMode === "ocr" && (
                 <div className="ocr-toolbar-row">

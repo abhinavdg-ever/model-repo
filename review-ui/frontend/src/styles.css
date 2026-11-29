@@ -7331,3 +7331,13 @@ input {
   from { left: -30%; }
   to { left: 100%; }
 }
+
+/* 2026-11-29 (user): the pager in the expanded output pane's header (the page viewer is hidden). */
+.pane-header-main:has(.output-expanded-pager) {
+  justify-content: flex-start;
+}
+
+.pane-header-main .output-expanded-pager {
+  margin-left: auto;
+  flex: none;
+}
