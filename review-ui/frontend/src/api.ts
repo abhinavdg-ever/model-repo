@@ -571,6 +571,11 @@ export function createUser(body: { username: string; name: string; password: str
 }
 
 /** Admins only: a new password for an existing user; fails (404) when there is none. */
+/** Admins only (2026-11-29): a new role for an existing user. */
+export function setUserRole(body: { username: string; role: UserRole }): Promise<UserRow> {
+  return api("/api/users/role", { method: "PUT", body: JSON.stringify(body) });
+}
+
 export function resetUserPassword(body: { username: string; password: string }): Promise<UserRow> {
   return api("/api/users/password", { method: "PUT", body: JSON.stringify(body) });
 }

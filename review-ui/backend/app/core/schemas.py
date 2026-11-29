@@ -654,6 +654,15 @@ class NewUser(BaseModel):
     role: Literal["reviewer", "admin", "viewer"] = "reviewer"
 
 
+class RoleChange(BaseModel):
+    """An admin changes an existing user's role (2026-11-29, user: upgrade a user)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    username: str
+    role: str
+
+
 class PasswordReset(BaseModel):
     """An admin sets a new password for an existing user."""
 

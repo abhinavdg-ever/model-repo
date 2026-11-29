@@ -41,6 +41,12 @@ class FakeUsers:
             if row:
                 row["hash"] = hashed
             self._result = [(row["username"], row["name"], row["role"])] if row else []
+        elif text.startswith("UPDATE users SET role"):
+            role, username = params
+            row = self.rows.get(username.lower())
+            if row:
+                row["role"] = role
+            self._result = [(row["username"], row["name"], row["role"])] if row else []
         elif text.startswith("SELECT username, name, role, is_active"):
             self._result = [(r["username"], r["name"], r["role"], r["active"], None) for r in self.rows.values()]
 
@@ -80,6 +86,18 @@ def test_reset_only_changes_an_existing_users_password(table):
     user_admin.reset_password("db", "public", username="ajit.solanki", password="new-password")
     row = table.rows["ajit.solanki"]
     assert auth.verify_password("new-password", row["hash"]) and row["role"] == "admin"
+
+
+def test_an_admin_changes_another_users_role(table):
+    """2026-11-29 (user): upgrade a user's role; never your own, never to an unknown role."""
+    user_admin.create_user("db", "public", username="rev", name="", password="long-enough", role="reviewer")
+    assert user_admin.set_role("db", "public", username="REV", role="admin", by="ajit.solanki")["role"] == "admin"
+    assert table.rows["rev"]["role"] == "admin"
+    for kwargs, status in (({"username": "rev", "role": "owner"}, 400), ({"username": "nobody", "role": "admin"}, 404),
+                           ({"username": "Ajit.Solanki", "role": "viewer"}, 400)):
+        with pytest.raises(user_admin.UserError) as bad:
+            user_admin.set_role("db", "public", by="ajit.solanki", **kwargs)
+        assert bad.value.status == status
 
 
 def test_short_passwords_and_odd_usernames_are_refused(table):

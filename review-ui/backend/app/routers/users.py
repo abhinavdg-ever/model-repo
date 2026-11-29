@@ -8,7 +8,7 @@ from app.core.schemas import (
     LoginResponse,
     SignedInUserResponse,
     NewUser,
-    PasswordReset,
+    PasswordReset, RoleChange,
 )
 from app.services import user_admin
 from app.services.auth import SignedInUser, authenticate, issue_token
@@ -104,3 +104,19 @@ def reset_user_password(
     logger.info("password of %s reset by %s", changed["username"], admin.username)
     return changed
 
+
+
+@router.put("/users/role")
+def change_user_role(
+    body: RoleChange,
+    settings: Settings = Depends(get_settings),
+    user: SignedInUser | None = Depends(current_user),
+) -> dict:
+    """Admins only: a new role for an existing user (2026-11-29). 404 when there is none."""
+    admin = _admin_with_db(user, settings)
+    changed = _user_call(
+        user_admin.set_role, settings.database_url, settings.db_schema,
+        username=body.username, role=body.role, by=admin.username,
+    )
+    logger.info("role of %s set to %s by %s", changed["username"], changed["role"], admin.username)
+    return changed

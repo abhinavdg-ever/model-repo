@@ -267,7 +267,7 @@ export default function App() {
             onView={(folderId, mode = "ocr") =>
               navigate({ view: "folder", folderId, mode })
             }
-            onOpenAccuracy={() => navigate({ view: "accuracy" })}
+            onOpenAccuracy={isAdmin ? () => navigate({ view: "accuracy" }) : undefined}
             onOpenManualReview={() => navigate({ view: "manual-review" })}
           />
         ) : route.view === "manual-review" ? (
@@ -280,6 +280,11 @@ export default function App() {
               pathFor({ view: "folder", folderId, mode: "imaging", from: "manual-review", page })
             }
           />
+        ) : route.view === "accuracy" && !isAdmin ? (
+          // 2026-11-29 (user): Accuracy View is for admins only.
+          <div className="workspace">
+            <p className="accuracy-note">This page is for admins only.</p>
+          </div>
         ) : route.view === "accuracy" ? (
           <AccuracyView
             onBack={() => navigate({ view: "landing" })}

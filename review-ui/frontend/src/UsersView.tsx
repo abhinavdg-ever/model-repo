@@ -1,18 +1,20 @@
 import { useEffect, useState } from "react";
 import { formatIst } from "./istTime";
-import { ArrowLeft, Eye, EyeOff, KeyRound, UserPlus } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, KeyRound, ShieldCheck, UserPlus } from "lucide-react";
 import PageMessage from "./PageMessage";
+import { readSession } from "./session";
 import {
   createUser,
   errorDetail,
   listUsers,
   resetUserPassword,
+  setUserRole,
   type UserRole,
   type UserRow,
 } from "./api";
 
 type Props = { onBack: () => void };
-type Mode = "create" | "reset";
+type Mode = "create" | "reset" | "role";
 
 const MIN_PASSWORD = 8;
 const ROLE_LABEL: Record<UserRole, string> = { admin: "Admin", reviewer: "Reviewer", viewer: "Viewer" };
@@ -79,18 +81,25 @@ export default function UsersView({ onBack }: Props) {
       ? "Give a username"
       : mode === "create" && taken
         ? `${username.trim()} already exists: reset its password instead`
-        : mode === "reset" && !taken && users.length > 0
+        : mode !== "create" && !taken && users.length > 0
           ? `No user named ${username.trim()}: create it instead`
+          : mode === "role"
+            ? username.trim().toLowerCase() === (readSession()?.user.username ?? "").toLowerCase()
+              ? "You cannot change your own role: ask another admin"
+              : users.find((u) => u.username.toLowerCase() === username.trim().toLowerCase())?.role === role
+                ? `${username.trim()} is already ${roleLabel(role)}`
+                : null
           : password.length < MIN_PASSWORD
             ? `The password needs at least ${MIN_PASSWORD} characters`
             : password !== confirm
               ? "The two passwords differ"
               : null;
 
-  /** A row in the list: reset that user's password. */
+  /** A row in the list: reset that user's password (or, on Change role, pick that user). */
   function pick(user: UserRow) {
-    switchMode("reset");
+    if (mode !== "role") switchMode("reset");
     setUsername(user.username);
+    if (mode === "role") setRole(user.role as UserRole);
   }
 
   function switchMode(next: Mode) {
@@ -113,6 +122,9 @@ export default function UsersView({ onBack }: Props) {
         setUsername("");
         setName("");
         setRole("reviewer");
+      } else if (mode === "role") {
+        const changed = await setUserRole({ username: username.trim(), role });
+        setNotice(`${changed.username} is now ${roleLabel(changed.role)}.`);
       } else {
         const changed = await resetUserPassword({ username: username.trim(), password });
         setNotice(`Password reset for ${changed.username}.`);
@@ -121,7 +133,8 @@ export default function UsersView({ onBack }: Props) {
       setConfirm("");
       await load();
     } catch (err) {
-      setError(errorDetail(err, mode === "create" ? "Could not create the user" : "Could not reset the password"));
+      setError(errorDetail(err, mode === "create" ? "Could not create the user"
+        : mode === "role" ? "Could not change the role" : "Could not reset the password"));
     } finally {
       setBusy(false);
     }
@@ -172,18 +185,36 @@ export default function UsersView({ onBack }: Props) {
           >
             <KeyRound size={14} aria-hidden="true" /> Reset password
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "role"}
+            className={mode === "role" ? "active" : ""}
+            onClick={() => switchMode("role")}
+          >
+            <ShieldCheck size={14} aria-hidden="true" /> Change role
+          </button>
         </div>
         <p className="accuracy-note">
           {mode === "create"
             ? "A new sign-in. The username must not exist yet (letters are compared without case)."
-            : "A new password for an existing user. Their name and role stay as they are."}
+            : mode === "role"
+              ? "Upgrade (or change) an existing user's role. Their password stays as it is; it applies at their next sign-in."
+              : "A new password for an existing user. Their name and role stay as they are."}
         </p>
 
         <div className="playground-form">
           <label>
             <span>Username</span>
-            {mode === "reset" && users.length ? (
-              <select value={username} onChange={(e) => setUsername(e.target.value)}>
+            {mode !== "create" && users.length ? (
+              <select
+                value={username}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  const found = users.find((u) => u.username === e.target.value);
+                  if (mode === "role" && found) setRole(found.role as UserRole);
+                }}
+              >
                 <option value="">Choose a user…</option>
                 {users.map((u) => (
                   <option key={u.username} value={u.username}>
@@ -195,6 +226,16 @@ export default function UsersView({ onBack }: Props) {
               <input value={username} autoComplete="off" onChange={(e) => setUsername(e.target.value)} />
             )}
           </label>
+          {mode === "role" ? (
+            <label>
+              <span>New role</span>
+              <select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
+                <option value="reviewer">Reviewer</option>
+                <option value="admin">Admin</option>
+                <option value="viewer">Viewer</option>
+              </select>
+            </label>
+          ) : null}
           {mode === "create" ? (
             <>
               <label>
@@ -211,14 +252,18 @@ export default function UsersView({ onBack }: Props) {
               </label>
             </>
           ) : null}
-          <label>
-            <span>{mode === "create" ? "Password" : "New password"}</span>
-            <PasswordInput value={password} onChange={setPassword} />
-          </label>
-          <label>
-            <span>Confirm password</span>
-            <PasswordInput value={confirm} onChange={setConfirm} />
-          </label>
+          {mode !== "role" ? (
+            <>
+              <label>
+                <span>{mode === "create" ? "Password" : "New password"}</span>
+                <PasswordInput value={password} onChange={setPassword} />
+              </label>
+              <label>
+                <span>Confirm password</span>
+                <PasswordInput value={confirm} onChange={setConfirm} />
+              </label>
+            </>
+          ) : null}
           {problem && (username || password || confirm) ? <small className="playground-error">{problem}</small> : null}
           <div>
             <button
@@ -227,8 +272,9 @@ export default function UsersView({ onBack }: Props) {
               disabled={Boolean(problem) || busy}
               onClick={submit}
             >
-              {mode === "create" ? <UserPlus size={14} aria-hidden="true" /> : <KeyRound size={14} aria-hidden="true" />}
-              {busy ? "Saving…" : mode === "create" ? "Create user" : "Reset password"}
+              {mode === "create" ? <UserPlus size={14} aria-hidden="true" />
+                : mode === "role" ? <ShieldCheck size={14} aria-hidden="true" /> : <KeyRound size={14} aria-hidden="true" />}
+              {busy ? "Saving…" : mode === "create" ? "Create user" : mode === "role" ? "Change role" : "Reset password"}
             </button>
           </div>
         </div>
@@ -236,7 +282,9 @@ export default function UsersView({ onBack }: Props) {
 
       <section className="accuracy-section users-list" aria-label="Users">
         <h2>Users ({users.length})</h2>
-        <p className="accuracy-note">Click a user to reset their password.</p>
+        <p className="accuracy-note">
+          {mode === "role" ? "Click a user to change their role." : "Click a user to reset their password."}
+        </p>
         {loadError ? <PageMessage kind="error">{loadError}</PageMessage> : null}
         <table className="playground-users">
           <thead>
@@ -252,7 +300,7 @@ export default function UsersView({ onBack }: Props) {
             {users.map((u) => (
               <tr
                 key={u.username}
-                className={mode === "reset" && u.username === username ? "selected" : ""}
+                className={mode !== "create" && u.username === username ? "selected" : ""}
                 onClick={() => pick(u)}
                 tabIndex={0}
                 onKeyDown={(e) => {

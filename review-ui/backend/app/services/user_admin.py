@@ -1,4 +1,5 @@
-"""Admins' user management in review-ui: create a user, or reset a user's password.
+"""Admins' user management in review-ui: create a user, reset a user's password, or change a
+user's role (2026-11-29).
 
 The same table and hash format as utilities/create_user.py, but the two actions are
 kept apart: creating never touches an existing username (any case), and a reset
@@ -101,4 +102,29 @@ def reset_password(database_url: str, db_schema: str, *, username: str, password
     if row is None:
         raise UserError(404, f"No user named {username}: create it instead")
     backend.mirror("password reset", lambda store: _copy_user(database_url, db_schema, store, row[0]))
+    return {"username": row[0], "name": row[1], "role": row[2]}
+
+
+def set_role(database_url: str, db_schema: str, *, username: str, role: str, by: str) -> dict[str, Any]:
+    """A new role for an existing user (2026-11-29, user: upgrade a reviewer / viewer). 404 when
+    there is no such user; an admin cannot change their own role (so nobody locks themselves out)."""
+    username = (username or "").strip()
+    if role not in ROLES:
+        raise UserError(400, f"The role must be one of {', '.join(ROLES)}")
+    if username.casefold() == (by or "").strip().casefold():
+        raise UserError(400, "You cannot change your own role: ask another admin")
+    if backend.reads_cosmos():
+        doc = backend.cosmos().set_role(username, role)
+        if doc is None:
+            raise UserError(404, f"No user named {username}")
+        return {"username": doc.get("username"), "name": doc.get("name"), "role": doc.get("role")}
+    with connection(database_url, db_schema) as conn, conn.cursor() as cur:
+        cur.execute(
+            "UPDATE users SET role = %s WHERE lower(username) = lower(%s) RETURNING username, name, role",
+            (role, username),
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise UserError(404, f"No user named {username}")
+    backend.mirror("role change", lambda store: _copy_user(database_url, db_schema, store, row[0]))
     return {"username": row[0], "name": row[1], "role": row[2]}

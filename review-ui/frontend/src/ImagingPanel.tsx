@@ -54,7 +54,7 @@ import {
   type EncounterSeed,
 } from "./ReviewTables";
 import { memberDisplayName, properName } from "./properName";
-import { ClientViewContext, scoreFinalOnly } from "./clientView";
+import { ClientViewContext, isScoringAdmin, scoreFinalOnly } from "./clientView";
 import { QaTruthContext, isQaUser, qaKey, type QaPage } from "./qaColumn";
 import { dobMatchesManifest, nameMatchesManifest } from "./memberMatch";
 
@@ -1327,7 +1327,9 @@ function GroundTruthCell({
   const blankCross = blankNone && (memberBlank
     ? valueFound(row.processed)
     : valueFound(row.extracted) && !row.extracted.includes("2222"));
-  const mark = blankCross ? (
+  // 2026-11-29 (user): page-level accuracy (the tick / cross against the ground truth) is for
+  // admins only.
+  const mark = !isScoringAdmin() ? null : blankCross ? (
     <span className="imaging-gt-mark gt-mismatch" aria-label="No">✕</span>
   ) : blankNone ? (
     <span className="imaging-gt-mark" aria-label="Yes">✓</span>
@@ -1872,7 +1874,8 @@ function markTitle(mark: GtBit["mark"]): string {
 }
 
 function GtMarks({ bits }: { bits: GtBit[] }) {
-  if (bits.length === 0) return null;
+  // 2026-11-29 (user): page-level accuracy marks are for admins only.
+  if (bits.length === 0 || !isScoringAdmin()) return null;
   return (
     <span className="gt-marks">
       {bits.map((bit) => {
@@ -4106,7 +4109,7 @@ function SequencingTable({
           to Process until the page_sequencing stage writes results.
         </p>
       ) : null}
-      {marks.length > 0 ? (
+      {marks.length > 0 && isScoringAdmin() ? (
         <div className="sequence-break-summary">
           <p>
             Overall:{" "}
@@ -4171,9 +4174,9 @@ function SequencingTable({
                 ) : (
                   <>
                     {shown(p)}
-                    {mark === "match" ? <span className="cmp-match sequence-break-mark"> ✓</span> : null}
-                    {mark === "break" ? <span className="cmp-mismatch sequence-break-mark"> ✗</span> : null}
-                    {mark === "mismatch" ? (
+                    {mark === "match" && isScoringAdmin() ? <span className="cmp-match sequence-break-mark"> ✓</span> : null}
+                    {mark === "break" && isScoringAdmin() ? <span className="cmp-mismatch sequence-break-mark"> ✗</span> : null}
+                    {mark === "mismatch" && isScoringAdmin() ? (
                       <span
                         className="cmp-mismatch sequence-break-mark"
                         title={isJunkSequencePage(p) ? "Blank / junk in the Algo., Main in the ground truth" : "Main in the Algo., blank / junk in the ground truth"}

@@ -132,11 +132,11 @@ export default function UserProfileMenu({
             <div
               className="user-menu-item include-extracted-row"
               role="group"
-              aria-label="Data store"
+              aria-label="DB"
               title="Admins only, this browser only: read and write Postgres or Cosmos, to compare them. Everyone else stays on the deployment's store."
             >
               <Database size={14} aria-hidden="true" />
-              <span className="user-menu-switch-label">Data store</span>
+              <span className="user-menu-switch-label">DB</span>
               <span className="include-extracted">
                 {dbStores.map((store) => (
                   <button

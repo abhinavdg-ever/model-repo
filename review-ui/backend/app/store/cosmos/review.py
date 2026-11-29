@@ -264,6 +264,19 @@ class CosmosReviewStore:
 
         return self.modify("users", str(found["id"]), str(found["id"]), change)
 
+    def set_role(self, username: str, role: str) -> dict[str, Any] | None:
+        found = self.find_user(username)
+        if found is None:
+            return None
+
+        def change(doc):
+            if doc is None:
+                return None
+            doc.update(role=role, updated_at=_now())
+            return doc
+
+        return self.modify("users", str(found["id"]), str(found["id"]), change)
+
     def take_id(self) -> int:
         """One id from the charts container's counter document (shared with core-pipeline)."""
         taken: list[int] = []
