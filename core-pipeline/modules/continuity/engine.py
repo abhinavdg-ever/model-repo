@@ -676,7 +676,7 @@ def score_gap(
     return gap
 
 
-# 2026-11-29 (user): an untitled page with the previous page's DOS joins it (score_gap).
+# 2026-11-29 (user): Progress Note pages with the same DOS join (_join_rules).
 UNTITLED_SAME_DOS_JOINS = True
 
 
@@ -1173,11 +1173,9 @@ def ends_printed_run(page: PageInput) -> bool:
     return any(int(n) == int(m) for n, m in PAGE_N_OF_N.findall(page.text or ""))
 
 
-def other_family(a: PageInput, b: PageInput) -> bool:
-    """2026-11-29 (user): both pages are typed and their families differ (Progress Note / ED
-    documentation vs a Radiology report); Others and untyped pages differ from nothing."""
-    fa, fb = (a.page_type or "").strip().casefold(), (b.page_type or "").strip().casefold()
-    return bool(fa and fb and "others" not in (fa, fb) and fa != fb)
+def both_progress_notes(a: PageInput, b: PageInput) -> bool:
+    """Both pages typed Progress Note (the family)."""
+    return all((p.page_type or "").strip().casefold() == "progress note" for p in (a, b))
 
 
 def _join_rules(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: bool) -> None:
@@ -1185,9 +1183,11 @@ def _join_rules(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: boo
     alike (as the running header's rules; the running header may still break it after):
       * b is a junk page continuity made Main because it carries a on (``joins_previous``:
         stage._unjunk_inside_notes, same DOS and visit number / header line);
-      * b has no title of its own and a's date of service (the back pages of a consent / notice) --
-        not when a ends its printed run ("Page 3 of 3") or the two are typed in other families
-        (2026-11-29, user: an ED note's last page then a Radiology report of the same visit).
+      * a and b are Progress Note pages with the same date of service (2026-11-29, user: same date,
+        same type -> one note), b with no visit heading, a not ending a printed run ("Page 3 of
+        3"). Progress Notes only: on the 2,007 reviewed meeting points it fixed 1 model error and
+        broke none; across all families (consents, labs, letters of one day) it broke 5 the model
+        had right.
       * b starts mid-sentence after a's cut-off last line, with the same running header / footer
         (``mid_sentence_carry``, 2026-11-29, user).
     Never after a signed page (it ends its document), across a Demographics / summary / consent
@@ -1209,10 +1209,10 @@ def _join_rules(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: boo
         key, why = "carried_on", "a junk page carrying the page before it on (same DOS and visit / header)"
     elif carried:
         key, why = "mid_sentence", carried
-    elif (UNTITLED_SAME_DOS_JOINS and not b.title_hit and not visit_heading(b, rules)
+    elif (UNTITLED_SAME_DOS_JOINS and both_progress_notes(a, b) and not visit_heading(b, rules)
           and a.dos_from and b.dos_from and a.dos == b.dos and not (b.printed and b.printed[0] == 1)
-          and not ends_printed_run(a) and not other_family(a, b)):
-        key, why = "untitled_same_dos", f"no title of its own, the same date of service ({b.dos_from})"
+          and not ends_printed_run(a)):
+        key, why = "same_dos_note", f"Progress Note pages with the same date of service ({b.dos_from})"
     else:
         return
     gap.is_break, gap.decided_by, gap.level = False, "decisive", "high"

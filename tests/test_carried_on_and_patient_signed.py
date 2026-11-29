@@ -68,30 +68,29 @@ def test_the_name_printed_over_the_sign_off_line_counts():
 MODEL_BREAK = {"p_break": 0.9, "break": True, "decided_by": "model", "score": 4.4, "evidence": "model"}
 
 
-def test_an_untitled_page_with_the_same_dos_joins_over_the_model():
-    """2026-11-29 (user): page 29 (no title, 2/23/2026) carries page 28's notice on, even when the
-    continuity model says break."""
+def test_progress_note_pages_with_the_same_dos_join_over_the_model():
+    """2026-11-29 (user): same date, same type (Progress Note) -> one note, even when the continuity
+    model says break; consents (and other families) of one day are left to the model."""
     rules = engine.load_rules()
-    a = _page(28, "main", "Notice of Privacy Practices\nIndividual Rights\nRequest Restrictions: you may ask us.",
-              "2026-02-23", "Consent and Authorization")
-    b = _page(29, "main", "Confidential Communications: you may ask us to write to you.\nOur Legal Duty",
-              "2026-02-23", "Consent and Authorization")
-    model = {(28, 29): MODEL_BREAK}
+    a = _page(40, "main", "Progress Note\nHPI: abdominal pain.\nReview of Systems\nNegative except as noted",
+              "2025-05-28", "Progress Note")
+    b = _page(41, "main", "Progress Note\nPhysical Exam\nAbdomen soft, non-tender.", "2025-05-28", "Progress Note")
+    model = {(40, 41): MODEL_BREAK}
     rows = engine.assign([a, b], rules, model=model)
     assert rows[0]["document_seq"] == rows[1]["document_seq"], rows[1]["evidence"]
-    # Near-misses: another date; a title of its own; a signed page before it.
-    other = _page(29, "main", b.text, "2026-03-01", "Consent and Authorization")
+    # Near-misses: another date; two consents of one day; a printed run that ended; a signed note.
+    other = _page(41, "main", b.text, "2025-06-02", "Progress Note")
     assert len({r["document_seq"] for r in engine.assign([a, other], rules, model=model)}) == 2
-    titled = _page(29, "main", b.text, "2026-02-23", "Consent and Authorization")
-    titled.title_hit = True
-    assert len({r["document_seq"] for r in engine.assign([a, titled], rules, model=model)}) == 2
-    # A signed page that is not its document's first page ends it: no join after it.
-    first = _page(27, "main", "Notice of Privacy Practices\nHow We Use Your PHI", "2026-02-23", "Consent and Authorization")
-    signed = _page(28, "main", "Individual Rights\nRequest Restrictions: you may ask us.", "2026-02-23",
-                   "Consent and Authorization")
+    c1 = _page(28, "main", "Notice of Privacy Practices\nIndividual Rights", "2026-02-23", "Consent and Authorization")
+    c2 = _page(29, "main", "Consent for Treatment\nI agree to treatment.", "2026-02-23", "Consent and Authorization")
+    assert len({r["document_seq"] for r in engine.assign([c1, c2], rules, model={(28, 29): MODEL_BREAK})}) == 2
+    ended = _page(40, "main", a.text + "\nPage 2 of 2", "2025-05-28", "Progress Note")
+    assert len({r["document_seq"] for r in engine.assign([ended, b], rules, model=model)}) == 2
+    first = _page(39, "main", "Progress Note\nChief Complaint: pain", "2025-05-28", "Progress Note")
+    signed = _page(40, "main", a.text, "2025-05-28", "Progress Note")
     signed.signed = True
-    rows = engine.assign([first, signed, b], rules, model={(27, 28): {**MODEL_BREAK, "break": False, "p_break": 0.1},
-                                                         (28, 29): MODEL_BREAK})
+    rows = engine.assign([first, signed, b], rules, model={(39, 40): {**MODEL_BREAK, "break": False, "p_break": 0.1},
+                                                         (40, 41): MODEL_BREAK})
     assert rows[1]["document_seq"] != rows[2]["document_seq"]
 
 
@@ -99,7 +98,7 @@ def test_a_carried_on_page_joins_over_the_model():
     rules = engine.load_rules()
     a = _page(28, "main", "Notice of Privacy Practices", "2026-02-23", "Consent and Authorization")
     b = _page(29, "main", "Our Legal Duty\nWe are required by law.", page_type="Consent and Authorization")
-    b.title_hit = True  # the untitled rule cannot fire; joins_previous does
+    b.title_hit = True
     model = {(28, 29): MODEL_BREAK}
     assert len({r["document_seq"] for r in engine.assign([a, b], rules, model=model)}) == 2
     b.joins_previous = True
