@@ -146,6 +146,8 @@ A page over 20 words filed Junk / Cover Page becomes Junk / Others.
 4. **Exact** at any distance; within 3 pages only exact counts. Runs further apart: **Rule A** (≥ 98% next to a duplicate), **Rule B** (3 in a row, average ≥ 95%, none < 90%).
 5. **Conflicts**: two partial matches to one original → neither is a duplicate (Review: Conflict).
 6. **Labels**: **Yes (to page N)** = duplicate (Blank/Junk "No", values copied from the original). **Partial (to page N)** = a 100% match that a block stopped (stays Main). Only Yes counts in accuracy.
+7. **Duplicate encounter** (2026-11-29, continuity `duplicates.encounter_copies`): an encounter is a document's own pages plus the duplicate pages around and among them. When **over 50%** of its pages copy one other encounter (a duplicate, or a page whose closest earlier page matches at **over 95%**), its other pages become duplicates too, of the original encounter's page in the same position (reason `duplicate_encounter_of_page_id:`). **The date of service wins:** when a page of it was blocked by the DOS rule, or the original is a Progress Note whose dates differ, **none** of its pages is a duplicate (its duplicates become Main / Copy of, reason with "encounter not a duplicate").
+8. **Page type**: a duplicate shows its original's Page Type (Extracted and Final) in review-ui and is scored on it against a typed ground-truth page (2026-11-29).
 
 ## 10. After blank / junk
 

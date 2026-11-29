@@ -626,18 +626,21 @@ def _review_duplicates(
     texts: dict[int, str],
     bj: dict[int, dict[str, Any]],
     rules: Any,
+    blocked_ids: Optional[set[int]] = None,
 ) -> list[dict[str, Any]]:
     """The date-of-service block on duplicates (duplicates.dos_block, 2026-11-11, user): a
     blocked duplicate is a Main page again; a page an earlier run blocked is a duplicate again
     when the dates no longer differ. Documents are assigned again when anything changed."""
     from modules.blank_junk.stage import extracted_dos
 
+    blocked_ids = blocked_ids if blocked_ids is not None else set()
     by_name = {item.page_name: item.page_id for item in inputs}
     dos = {by_name[name]: dates for name, dates in extracted_dos(chart_name).items() if name in by_name}
     blocked = duplicates.dos_block(inputs, rows, dos)
     earlier = {item.page_id for item in inputs
                if _content_copy(bj.get(item.page_id)) or _carried_copy(bj.get(item.page_id))}
     restore = [item for item in inputs if item.page_id in earlier and item.page_id not in blocked]
+    blocked_ids.update(blocked)
     if not blocked and not restore:
         return rows
     same = duplicates.exact_text(texts)
@@ -675,6 +678,85 @@ def _review_duplicates(
     logger.info("continuity chart=%s date-of-service block: %d duplicate(s) -> Main, %d restored",
                 chart_name, len(blocked), len(restore))
     return assign(inputs, rules) if blocked else rows
+
+
+def _closest_pages(chart_name: str, inputs: list[PageInput]) -> dict[int, tuple[int, float]]:
+    """page id -> (its most similar earlier page's id, the similarity), from blank / junk's
+    staging/blank_junk.json duplicate record."""
+    from modules.blank_junk.stage import votes_path
+
+    try:
+        pages = json.loads(votes_path(chart_name).read_text(encoding="utf-8")).get("pages") or {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+    by_name = {item.page_name: item.page_id for item in inputs}
+    out: dict[int, tuple[int, float]] = {}
+    for name, page in pages.items():
+        dup = (page or {}).get("duplicate") if isinstance(page, dict) else None
+        if not isinstance(dup, dict) or name not in by_name:
+            continue
+        other, similarity = by_name.get(str(dup.get("closest_page") or "")), dup.get("similarity")
+        if other is not None and isinstance(similarity, (int, float)):
+            out[by_name[name]] = (other, float(similarity))
+    return out
+
+
+def _encounter_duplicates(
+    chart_id: int,
+    chart_name: str,
+    inputs: list[PageInput],
+    rows: list[dict[str, Any]],
+    texts: dict[int, str],
+    bj: dict[int, dict[str, Any]],
+    rules: Any,
+    dos_blocked: set[int],
+) -> list[dict[str, Any]]:
+    """The duplicate encounter (duplicates.encounter_copies, 2026-11-29, user): over half of an
+    encounter copies another encounter (pages matching at over 95%) -> its other pages are
+    duplicates too, of the page in the same position; unless the date-of-service logic stops
+    it, and then none of its pages is a duplicate. Documents are assigned again on a change."""
+    found = duplicates.encounter_copies(inputs, rows, _closest_pages(chart_name, inputs), dos_blocked)
+    if not found:
+        return rows
+    by_id = {item.page_id: item for item in inputs}
+    same = duplicates.exact_text(texts)
+    made = kept = 0
+    with connect() as conn:
+        for record in found:
+            if record["action"] == "duplicate":
+                first = next((by_id[t].page_number for t in record["targets"].values() if t in by_id), None)
+                for page_id, original in record["targets"].items():
+                    revise_blank_junk_final(
+                        conn, page_id, blank_junk_flag="duplicate", duplicate_of_page_id=original,
+                        reason=duplicates.encounter_reason(original, record, first),
+                    )
+                    item = by_id[page_id]
+                    item.kind, item.duplicate_of = "duplicate", original
+                    made += 1
+                continue
+            for page_id in record["pages"]:
+                item = by_id[page_id]
+                original = item.duplicate_of
+                if original is None:
+                    continue
+                was = f"{str((bj.get(page_id) or {}).get('reason') or '')}; {duplicates.ENCOUNTER_NOTE}"
+                exact = same(page_id, original)
+                revise_blank_junk_final(
+                    conn, page_id, blank_junk_flag="not_blank_junk",
+                    duplicate_of_page_id=original if exact else None,
+                    reason=duplicates.blocked_reason(original, exact, record["mine"], record["theirs"], was),
+                )
+                source = by_id.get(original)
+                item.kind, item.duplicate_of, item.text = "main", None, texts.get(page_id) or ""
+                item.lines = item.lines or text_lines(item.text)
+                if source is not None:
+                    item.page_type, item.page_subtype, item.names = source.page_type, source.page_subtype, source.names
+                    item.page_confidence, item.title_hit = source.page_confidence, source.title_hit
+                kept += 1
+        _rewrite_junk_csv(conn, chart_id, chart_name)
+    logger.info("continuity chart=%s duplicate encounters: %d page(s) -> duplicate, %d duplicate(s) -> Main "
+                "(date of service)", chart_name, made, kept)
+    return assign(inputs, rules)
 
 
 SHADOW_FILE = "continuity_shadow.json"
@@ -886,7 +968,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         rows = assign(inputs, rules)
         # 2026-11-11 (user): two Progress Note pages whose documents' Final DOS differ are never
         # duplicates (Duplicate_Logic.md block 1).
-        rows = _review_duplicates(chart_id, ctx.chart_name, inputs, rows, own_texts, bj, rules)
+        dos_blocked: set[int] = set()
+        rows = _review_duplicates(chart_id, ctx.chart_name, inputs, rows, own_texts, bj, rules, dos_blocked)
+        # 2026-11-29 (user): over half of an encounter duplicated -> the whole encounter, unless
+        # the date of service stops it (then none of it).
+        rows = _encounter_duplicates(chart_id, ctx.chart_name, inputs, rows, own_texts, bj, rules, dos_blocked)
         # The short page contained in a nearby page is junked in blank / junk pass 2 since
         # 2026-11-03 (user); continuity reads it as any junk page.
         # 2026-11-06 (user): a junk page inside a Progress Note that is not a short page is Main.
