@@ -24,3 +24,14 @@ def test_the_rule_yields_to_a_sure_order_model():
     assert fired.family is None and "yielded to model 1.00 Order and Requisition" in fired.yielded[0]
     unsure = ("Order and Requisition > Physician Order", 0.6)
     assert pr.decide(NOTE, (), {unsure[0]: 0.6}, unsure, 0.9).family == "Progress Note"
+
+
+def test_a_sure_model_weighs_more_in_the_confidence():
+    """2026-11-29 (user): over 90% sure, tiers B / C move half way back to the model's mass."""
+    from modules.page_classify import agreement as ag
+
+    s = ag.settings()
+    assert ag.page_type_confidence("C", 0.98, s) == round(0.735 + 0.5 * (0.98 - 0.735), 4)  # 0.8575, was 0.735
+    assert ag.page_type_confidence("B", 1.0, s) == 0.95                                     # was 0.90
+    assert ag.page_type_confidence("C", 0.85, s) == round(0.85 * 0.75, 4)                   # not sure: unchanged
+    assert ag.page_type_confidence("A", 0.98, s) == 0.98 and ag.page_type_confidence("E", 0.98, s) == 0.49

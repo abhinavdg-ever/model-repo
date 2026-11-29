@@ -37,7 +37,9 @@ def test_page_type_confidence_orders_the_tiers():
     p = 0.97
     values = [ag.page_type_confidence(t, p, S) for t in ag.TIERS]
     assert values == sorted(values, reverse=True)
-    assert values[0] == 0.97 and values[2] <= 0.79 and values[3] <= 0.69 and values[-1] <= 0.49
+    # 2026-11-29 (user): a model over 90% sure lifts B / C half way back to its mass (C 0.7275 -> 0.8488).
+    assert values[0] == 0.97 and values[2] == 0.8488 and values[3] <= 0.69 and values[-1] <= 0.49
+    assert ag.page_type_confidence("C", 0.85, S) <= 0.79  # not sure: as before
     # 2026-11-25 (user: no pile on): D and E follow the family probability, not one value each.
     low = [ag.page_type_confidence(t, 0.2, S) for t in ("D", "E")]
     assert low == [0.5, 0.3] and values[3] > low[0] and values[4] > low[1]
