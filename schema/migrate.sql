@@ -51,4 +51,6 @@ SET client_min_messages TO WARNING;
 \ir migrations/2026-11-25.sql
 \echo '2026-11-28  is_readable on ocr_quality_results and imaging_final'
 \ir migrations/2026-11-28.sql
+\echo '2026-11-29  member_verification_summary: split'
+\ir migrations/2026-11-29.sql
 \echo 'Done: the database matches schema/schema.sql.'

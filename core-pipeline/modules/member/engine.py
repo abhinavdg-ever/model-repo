@@ -57,6 +57,7 @@ from .rules.what_if_rules import (
     PAGE_VERIFIED,
     PAGE_WRONG_MEMBER,
     REJECT,
+    SPLIT,
     apply_what_if,
     count_wrong_member,
     page_status,
@@ -115,7 +116,7 @@ class RecordResult:
     pages_wrong_member: int
     pages_not_verified: int
     reject_threshold: int
-    document_decision: str    # V1: Accept / Reject
+    document_decision: str    # Accept / Reject / Split (2026-11-29)
     ner_enabled: bool
     model_id: Optional[str]
     pages: list[PageResult] = field(default_factory=list)
@@ -123,7 +124,7 @@ class RecordResult:
 
     @property
     def db_document_decision(self) -> str:
-        return "accept" if self.document_decision == ACCEPT else "reject"
+        return {ACCEPT: "accept", SPLIT: "split"}.get(self.document_decision, "reject")
 
 
 def expected_from_manifest(row: dict[str, Any]) -> dict[str, str]:
@@ -276,8 +277,15 @@ def verify_page(
     dob: str,
     member_id: str,
 ) -> bool:
-    dob_ok = is_present(dob)
-    id_ok = is_present(member_id)
+    # 2026-11-29 (user; client workbook rows 14, 23): the DOB / member ID read must BE the
+    # manifest's, not merely be there. A wrong DOB and an unreadable one both count as no DOB.
+    # A manifest without the value keeps the old test (present).
+    from .rules.field_match import dob_matches, member_id_matches
+
+    want_dob = (expected.get("DummyDOB") or "").strip()
+    want_id = (expected.get("MemberID") or "").strip()
+    dob_ok = is_present(dob) and (dob_matches(dob, want_dob) if is_present(want_dob) else True)
+    id_ok = is_present(member_id) and (member_id_matches(member_id, want_id) if is_present(want_id) else True)
     if name_mode == "3":
         status = verify_three_word_name(
             found_name,
@@ -322,8 +330,9 @@ def classify_page(
     return page_status(verified=verified, wrong_member=wrong_member)
 
 
-def document_verified(page_statuses: list[str], total: int) -> str:
-    return apply_what_if(page_statuses, total)
+def document_verified(page_statuses: list[str], total: int,
+                      wrong_page_numbers: Optional[list[int]] = None) -> str:
+    return apply_what_if(page_statuses, total, wrong_page_numbers)
 
 
 # --- chart-level driver -----------------------------------------------------
@@ -664,7 +673,8 @@ def verify_record(
 
     results.sort(key=lambda r: r.page_no)
     statuses = [r.page_status for r in results]
-    doc_status = document_verified(statuses, total)
+    doc_status = document_verified(
+        statuses, total, [r.page_no for r in results if r.page_status == PAGE_WRONG_MEMBER])
     threshold = reject_threshold(total)
 
     logger.info(
@@ -710,13 +720,16 @@ def summary_status(result: RecordResult) -> tuple[str, str]:
     # a member failure, and it must not mark a one-page junk chart failed.
     if result.pages_checked == 0:
         return "skipped", "all_blank_junk"
-    if result.document_decision == REJECT:
-        return "failed", "wrong_member_threshold"
-    if result.pages_verified > 0:
-        return "verified", "pages_verified"
     if not result.name_mode:
         return "needs_review", "manifest_name_incomplete"
-    return "needs_review", "no_page_verified"
+    if result.document_decision == SPLIT:
+        # 2026-11-29 (user): another member's pages, over the limit, all in the first / last 5 pages.
+        return "split", "wrong_member_at_chart_edges"
+    if result.document_decision == REJECT:
+        if result.pages_verified == 0:
+            return "failed", "requested_member_not_found"
+        return "failed", "wrong_member_threshold"
+    return "verified", "pages_verified"
 
 
 def page_result_to_v1_row(

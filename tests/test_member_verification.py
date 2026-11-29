@@ -40,6 +40,8 @@ from modules.member.rules.what_if_rules import (
     PAGE_VERIFIED,
     PAGE_WRONG_MEMBER,
     REJECT,
+    SPLIT,
+    allowed_wrong_pages,
     apply_what_if,
     count_wrong_member,
     reject_threshold,
@@ -240,35 +242,44 @@ class TestClassifyPage:
 
 class TestRejectThreshold:
     @pytest.mark.parametrize(
-        "pages,expected",
-        [(0, 2), (1, 2), (3, 2), (10, 2), (12, 4), (40, 8), (50, 10), (60, 10), (500, 10)],
+        "pages,allowed",
+        [(0, 0), (1, 1), (3, 1), (10, 1), (12, 2), (20, 2), (30, 3), (40, 4), (49, 5), (50, 5), (60, 5), (500, 5)],
     )
-    def test_twice_the_min_of_five_or_ten_percent(self, pages, expected):
-        """2026-10-28 (user): a buffer of 2x on the V1 threshold, at most 10."""
-        assert reject_threshold(pages) == expected
-
-    def test_matches_the_documented_formula(self):
-        for pages in range(1, 200):
-            assert reject_threshold(pages) == min(10, 2 * max(
-                1, min(5, math.ceil(pages * 0.10))
-            ))
+    def test_five_pages_at_50_else_ten_percent_rounded_up(self, pages, allowed):
+        """2026-11-29 (user; the client's workbook): 5 wrong-member pages allowed in a chart of
+        50+ pages, else 10% rounded up, no buffer; one more rejects."""
+        assert allowed_wrong_pages(pages) == allowed
+        assert reject_threshold(pages) == allowed + 1
 
 
 class TestDocumentDecision:
-    def test_below_threshold_accepts(self):
-        statuses = [PAGE_WRONG_MEMBER] * 3 + [PAGE_VERIFIED] * 9
+    def test_within_the_allowance_accepts(self):
+        statuses = [PAGE_WRONG_MEMBER] * 2 + [PAGE_VERIFIED] * 10
         assert apply_what_if(statuses, 12) == ACCEPT
 
-    def test_at_threshold_rejects(self):
-        statuses = [PAGE_WRONG_MEMBER] * 4 + [PAGE_VERIFIED] * 8
-        assert apply_what_if(statuses, 12) == REJECT
+    def test_over_the_allowance_rejects(self):
+        statuses = [PAGE_VERIFIED] * 3 + [PAGE_WRONG_MEMBER] * 3 + [PAGE_VERIFIED] * 6
+        assert apply_what_if(statuses, 12, [4, 5, 6]) == REJECT
+
+    def test_other_member_at_the_edges_splits(self):
+        """Over the limit, every other-member page in the first or last 5 pages: Split."""
+        statuses = [PAGE_WRONG_MEMBER] * 3 + [PAGE_VERIFIED] * 9
+        assert apply_what_if(statuses, 12, [1, 2, 12]) == SPLIT
+        big = [PAGE_WRONG_MEMBER] * 6 + [PAGE_VERIFIED] * 54
+        assert apply_what_if(big, 60, [1, 2, 3, 4, 5, 56]) == SPLIT
+        assert apply_what_if(big, 60, [1, 2, 3, 4, 30, 56]) == REJECT
 
     def test_no_pages_rejects(self):
         assert apply_what_if([], 0) == REJECT
 
-    def test_counts_only_wrong_member_pages(self):
+    def test_no_page_names_the_member_rejects(self):
+        """2026-11-29 (user): no information for the requested member -> Reject."""
         statuses = [PAGE_NOT_VERIFIED] * 20
         assert count_wrong_member(statuses) == 0
+        assert apply_what_if(statuses, 20) == REJECT
+
+    def test_counts_only_wrong_member_pages(self):
+        statuses = [PAGE_NOT_VERIFIED] * 18 + [PAGE_VERIFIED] * 2
         assert apply_what_if(statuses, 20) == ACCEPT
 
 
@@ -296,7 +307,7 @@ class TestVerifyRecord:
         exp = expected_from_manifest(manifest())
         pages = [{"page_no": 1, "page_name": "1.jpg", "text": "nothing"}]
         subset = verify_record("rec", pages, exp, "2", total_pages=100)
-        assert subset.reject_threshold == 10
+        assert subset.reject_threshold == 6
         assert subset.total_pages == 100
         assert subset.pages_checked == 1
 

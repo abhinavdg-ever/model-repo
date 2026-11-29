@@ -233,6 +233,40 @@ def _expand(tokens: list[str], start: int, end: int) -> tuple[int, int]:
     return start, end
 
 
+# Client workbook rows 43-48 (2026-11-29, user): for a three-name member, two names matching with a
+# DIFFERENT full third name ("Ronald Smith Jose", "Robert Smith John" for Robert Smith Jose) is
+# another person. The span keeps that third name instead of trimming to the member's two words.
+WRONG_KINDS = {TWO_FULL_WRONG}
+
+
+def person_word(token: str) -> bool:
+    """A word that can be part of a person's name: letters, not a label / ignore word / non-name,
+    and not on the name filter's lists ('Female', 'Clinic', 'Diagnosis' are not)."""
+    if not token.isalpha() or len(token) < 2 or is_label(token) or is_ignore(token) or is_non_name(token):
+        return False
+    try:
+        from modules.member.name_filter import _FILTER
+
+        rules = _FILTER.get()
+        word = token.casefold()
+        return word not in rules.never_in_name and word not in rules.not_names
+    except Exception:  # noqa: BLE001 - a missing canon: the shape test alone
+        return True
+
+
+def _keep_wrong(span: list[str], names: tuple[str, ...]) -> str:
+    """The member's words plus the other full name(s) right beside them, as written."""
+    hits = [i for i, token in enumerate(span) if _touches(token, *names)]
+    if not hits:
+        return " ".join(span)
+    lo, hi = hits[0], hits[-1]
+    while lo > 0 and person_word(span[lo - 1]) and not any(is_full(span[lo - 1], n) for n in names if n):
+        lo -= 1
+    while hi + 1 < len(span) and person_word(span[hi + 1]) and not any(is_full(span[hi + 1], n) for n in names if n):
+        hi += 1
+    return " ".join(span[lo : hi + 1])
+
+
 def _best_span(
     tokens: list[str],
     names: tuple[str, ...],
@@ -262,6 +296,12 @@ def _best_span(
                 if best_key is None or key > best_key:
                     best_key = key
                     best_text = _name_only(span, names)
+                    if kind in WRONG_KINDS:
+                        kept = _keep_wrong(span, names)
+                        # Only when the word kept is a person's name: "Robert Smith Female" stays
+                        # "Robert Smith" (the name filter's lists).
+                        if classify(tokenize(kept)) in WRONG_KINDS:
+                            best_text = kept
     return best_text
 
 

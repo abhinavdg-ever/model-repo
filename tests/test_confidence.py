@@ -117,9 +117,12 @@ def test_member_chart_value_is_an_agreement_rate():
     from modules.member.stage import _agreement_rate
 
     pages = [SimpleNamespace(db_page_status=s) for s in ("verified", "verified", "wrong_member", "not_verified")]
-    result = SimpleNamespace(pages_checked=4, pages=pages)
+    result = SimpleNamespace(pages_checked=4, pages_verified=2, pages=pages)
     assert _agreement_rate(result, "verified") == 0.5
     assert _agreement_rate(result, "failed") == 0.25
+    assert _agreement_rate(result, "split") == 0.25
+    # requested_member_not_found (2026-11-29): no page names the member, so every page agrees.
+    assert _agreement_rate(SimpleNamespace(pages_checked=3, pages_verified=0, pages=pages[2:]), "failed") == 1.0
     assert _agreement_rate(SimpleNamespace(pages_checked=0, pages=[]), "verified") is None
 
 

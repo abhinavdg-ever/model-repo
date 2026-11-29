@@ -294,7 +294,10 @@ def _agreement_rate(result: Any, status: str) -> Optional[float]:
     (``member_verification_summary.confidence``) and the CSV. None when nothing was checked."""
     if not result.pages_checked:
         return None
-    agreeing = "wrong_member" if status == "failed" else "verified"
+    if status == "failed" and not result.pages_verified:
+        # requested_member_not_found (2026-11-29): every page checked agrees -- none names the member.
+        return 1.0
+    agreeing = "wrong_member" if status in ("failed", "split") else "verified"
     backers = sum(1 for p in result.pages if p.db_page_status == agreeing)
     return round(backers / result.pages_checked, 4)
 

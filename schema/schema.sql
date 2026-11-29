@@ -1153,11 +1153,13 @@ CREATE TABLE member_verification_summary (
 
     final_status        VARCHAR(20) NOT NULL
                         CHECK (final_status IN (
-                            'verified','failed','needs_review','skipped'
+                            'verified','failed','needs_review','skipped','split'
                         )),
-    -- Accept / Reject from what_if_rules: wrong-member pages >= reject_threshold.
+    -- Accept / Reject / Split from what_if_rules (2026-11-29, the client's workbook): reject at
+    -- reject_threshold wrong-member pages (5 allowed at 50+ pages, else 10% rounded up), or no page
+    -- naming the member; split when those pages all sit in the first / last 5 pages.
     document_decision   VARCHAR(10)
-                        CHECK (document_decision IS NULL OR document_decision IN ('accept','reject')),
+                        CHECK (document_decision IS NULL OR document_decision IN ('accept','reject','split')),
 
     matched_member_list_id BIGINT REFERENCES manifest_member_list(id) ON DELETE SET NULL,
     matched_name        VARCHAR(255),

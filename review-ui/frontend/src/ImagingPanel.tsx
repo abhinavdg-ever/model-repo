@@ -2748,14 +2748,15 @@ function pageList(numbers: number[]): string {
 
 /** Member verification as the rejection rule reads it (2026-10-27, user): the manifest
  * member -- the pages its name was found on and the pages that verified (name with DOB or
- * Member ID) -- then every other name the pages carry, and the chart's verdict: Reject at
- * 2 x min(5, 10% of the pages) wrong-member pages, at most 10. */
+ * Member ID) -- then every other name the pages carry, and the chart's verdict (2026-11-29, the
+ * client's workbook): 5 wrong-member pages allowed at 50+ pages, else 10% rounded up; more
+ * rejects, or splits when they are all in the first / last 5 pages. */
 /** Member Verification (its own tab, 2026-10-27, user), with the manifest matching of the
  * accuracy and Page Details' (Yes) / (No) (memberMatch.ts) on the values the member stage
  * extracted: one row per name -- the manifest member, then every other name -- with its
  * pages, the pages whose name, DOB and Member ID match the manifest, and the pages that
  * match overall (the member's name with the DOB or the Member ID). Then the decision:
- * Reject at 2 x min(5, 10% of the pages) pages naming someone else, at most 10. */
+ * 5 pages naming someone else allowed at 50+ pages, else 10% rounded up; more rejects or splits. */
 /** The reviewer's Accept / Reject for the member, saved as chart ground truth
  * (chart_ground_truth, 2026-10-28, user). Like the other ground-truth cells: pick Accept or
  * Reject, it reads "Accept ✓", then Save (floppy) or Discard; a tick when the saved answer
@@ -3173,11 +3174,26 @@ function MemberVerificationTable({
   const nameRows = [member, ...[...others.values()].sort((x, y) => y.pages.length - x.pages.length)];
   const wrongPages = new Set([...others.values()].flatMap((row) => row.pages.map((p) => p.pageNumber)));
   const matched = checked.filter(overall);
-  // As the member stage (what_if_rules, 2026-10-28, user): 2x min(5, 10% of the pages), at most 10.
-  const threshold = Math.min(10, 2 * Math.max(1, Math.min(5, Math.ceil(pages.length * 0.1))));
-  const decision = checked.length === 0 ? "Skipped" : wrongPages.size >= threshold ? "Reject" : "Accept";
+  // As the member stage (what_if_rules, 2026-11-29, user; the client's workbook): 5 wrong-member
+  // pages allowed in a chart of 50+ pages, else 10% rounded up; one more rejects, or splits when every
+  // such page is in the first or last 5 pages. No page naming the member: Reject.
+  const allowed = pages.length >= 50 ? 5 : Math.ceil(pages.length * 0.1);
+  const threshold = allowed + 1;
+  const atEdges =
+    wrongPages.size > 0 && [...wrongPages].every((n) => n <= 5 || n > pages.length - 5);
+  const decision =
+    checked.length === 0
+      ? "Skipped"
+      : matched.length === 0
+        ? "Reject"
+        : wrongPages.size < threshold
+          ? "Accept"
+          : atEdges
+            ? "Split"
+            : "Reject";
   const stored = (summary.finalStatus ?? "").toLowerCase();
-  const storedDecision = stored === "failed" ? "Reject" : stored === "verified" ? "Accept" : null;
+  const storedDecision =
+    stored === "failed" ? "Reject" : stored === "verified" ? "Accept" : stored === "split" ? "Split" : null;
   const cell = (list: ImagingPageResult[]) =>
     list.length ? (
       <>
@@ -3230,7 +3246,9 @@ function MemberVerificationTable({
           {decision}
         </strong>{" "}
         · {matched.length} of {checked.length} pages matched · {wrongPages.size} wrong-member{" "}
-        {wrongPages.size === 1 ? "page" : "pages"} (Reject at {threshold} or more of {pages.length})
+        {wrongPages.size === 1 ? "page" : "pages"} ({allowed} allowed of {pages.length}; more rejects, or splits when
+        all are in the first or last 5 pages{matched.length === 0 && checked.length ? "; no page names the member: Reject" : ""})
+        {decision === "Split" ? ` · split pages: ${pageList([...wrongPages])}` : ""}
         {storedDecision && storedDecision !== decision ? ` · pipeline run said ${storedDecision} (re-run the member stage)` : ""}
       </p>
       <MemberDecisionGroundTruth folderId={folderId} decision={decision} />

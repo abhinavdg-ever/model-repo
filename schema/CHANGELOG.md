@@ -4,6 +4,8 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * Member verification Split (2026-11-29, migrations/2026-11-29.sql): member_verification_summary.final_status
+   and document_decision allow 'split' (wrong-member pages over the limit, all in the first / last 5 pages).
  * Readability v2 (2026-11-28, migrations/2026-11-28.sql): ocr_quality_results.readability_score /
    readability_confidence / readability_rule (R0-R5) / readability_review_required; imaging_final
    is_readable, readability_confidence, readability_rule moved / added at the end; page_ground_truth.is_readable
