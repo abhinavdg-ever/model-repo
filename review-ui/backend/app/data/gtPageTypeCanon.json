@@ -383,13 +383,13 @@
       "standard": "Checklist",
       "status": "ambiguous",
       "full": [
+        "Forms and Questionnaires",
         "Operative Note > Pre-operative"
       ],
       "partial": [
-        "Operative Note",
-        "Forms and Questionnaires > Others"
+        "Operative Note"
       ],
-      "note": "Usually a pre-op / procedure checklist."
+      "note": "Usually a pre-op / procedure checklist. 2026-11-29 (user): a checklist is a form -- Forms and Questionnaires (any L2) is a full match."
     },
     "chestsingle": {
       "label": "Chest Single",

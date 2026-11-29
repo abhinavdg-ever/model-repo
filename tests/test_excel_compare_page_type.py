@@ -60,3 +60,13 @@ def test_compare_fields_page_type_full_partial_and_text_fallback():
 
     # A label the canon does not know is compared as text, as before.
     assert page_type("Procedure Notes", {"Page Type": "Procedure Note", "Page Subtype": ""})["match"] is True
+
+
+def test_check_list_matches_forms_and_questionnaires():
+    """2026-11-29 (user): GT 'Check list' is a full match for Forms and Questionnaires (any L2)."""
+    from app.services.excel_compare.page_type_canon import verdict as _verdict
+
+    assert _verdict("Check list", "Forms and Questionnaires", "Others") == "match"
+    assert _verdict("Check list", "Forms and Questionnaires", "Assessment") == "match"
+    assert _verdict("Check list", "Operative Note", "Pre-operative") == "match"
+    assert _verdict("Check list", "Progress Note", "Others") == "mismatch"
