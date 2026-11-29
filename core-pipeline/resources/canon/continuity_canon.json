@@ -381,7 +381,11 @@
       "Problem List",
       "Demographics",
       "Immunization",
-      "Immunization Record"
+      "Immunization Record",
+      "Growth Chart",
+      "Prenatal Record",
+      "Antepartum Record",
+      "Clinical Summary"
     ]
   },
   "decision": {

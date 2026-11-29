@@ -317,6 +317,18 @@ class TestFinalValues:
                                    "dos_from": "2024-01-01"}])
         assert finals["dos_from"] == "2222-02-22" and finals["dos_default"]
 
+    def test_the_clients_additional_special_pages(self):
+        """2026-11-29 (user; the client's DOS rule 1): Growth Chart, Prenatal / Antepartum records and
+        Clinical Summary pages are 2222-02-22 too; a visit page is not."""
+        from modules.continuity.engine import document_finals
+
+        for page_type, subtype in (("Growth Chart", None), ("Prenatal Record", None), ("Antepartum Record", None),
+                                   ("Clinical Summary", "After-Visit Summary")):
+            finals = document_finals([{"page_type": page_type, "page_subtype": subtype, "dos_from": "2024-01-01"}])
+            assert finals["dos_from"] == "2222-02-22" and finals["dos_default"], page_type
+        finals = document_finals([{"page_type": "Progress Note", "page_subtype": None, "dos_from": "2024-01-01"}])
+        assert finals["dos_from"] == "2024-01-01"
+
     def test_dos_is_the_first_dated_pages(self):
         from modules.continuity.engine import document_finals
 
