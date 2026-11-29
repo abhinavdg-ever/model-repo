@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import { Info, X } from "lucide-react";
 
 import { LIVE_METRICS, accuracyPercent, scoreChart } from "./accuracy";
+import { isScoringAdmin } from "./clientView";
 import type { FolderDetail, ImagingDocumentResponse } from "./api";
 import {
   CONFIDENCE_FIELDS,
@@ -72,7 +73,8 @@ export default function ChartDetails({
     return { scored, cc, fieldRows, cross };
   }, [open, doc, folder?.name]);
 
-  if (!doc || doc.pages.length === 0) return null;
+  // 2026-11-29 (user): the Analysis card (accuracy and confidence) is for admins only.
+  if (!doc || doc.pages.length === 0 || !isScoringAdmin()) return null;
 
   const button = (
     <div className="mode-icon-group chart-details-group">
