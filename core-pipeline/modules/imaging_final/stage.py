@@ -515,13 +515,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 "handwritten_area_pct": _number(q.get("handwritten_area_pct")),
                 "is_visible": q.get("is_visible"),
                 # 2026-11-28 (user): Yes / No; NULL on a page routed before it (shown as visibility).
-                # Readability v2: R0 -- a Blank page is Not Applicable (NULL, rule R0, the Blank
-                # verdict's confidence).
-                "is_readable": None if (flag == "blank" and q.get("readability_rule")) else q.get("is_readable"),
+                # R0 -- a Blank page is Not Applicable (NULL, rule R0, the Blank verdict's confidence);
+                # 2026-11-29 (user): every Blank page, whether or not stage 5 measured it.
+                "is_readable": None if flag == "blank" else q.get("is_readable"),
                 "readability_confidence": (
                     _number((blank_junk.get(page_id) or {}).get("confidence"))
-                    if (flag == "blank" and q.get("readability_rule")) else _number(q.get("readability_confidence"))),
-                "readability_rule": "R0" if (flag == "blank" and q.get("readability_rule")) else q.get("readability_rule"),
+                    if flag == "blank" else _number(q.get("readability_confidence"))),
+                "readability_rule": "R0" if flag == "blank" else q.get("readability_rule"),
                 "quality_tag": q.get("quality_tag"),
                 "orientation_angle": _number(q.get("orientation_angle")),
                 "tilt_angle": _number(q.get("tilt_angle")),

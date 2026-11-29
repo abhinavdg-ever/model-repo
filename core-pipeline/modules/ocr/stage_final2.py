@@ -532,7 +532,7 @@ def _store_route(conn: Any, page_id: int, row: dict[str, Any], detail: dict[str,
     final = decision.get("final_quality")
     new_review = True if final == "low" and page_type(row) != "blank" and decision["row"] != 12 else before
     detail.pop("ocr_overlap", None)
-    # Readability (2026-11-29, user: the v2 rules R0-R5 are the only logic; docs/specials/
+    # Readability (2026-11-29, user: the rules R0-R6 are the only logic; docs/specials/
     # READABILITY_V2_LOGIC.md). Before Doc Intel (route_pages) there is no profile yet: nothing is
     # set, and the after-Doc-Intel pass writes it.
     extra: dict[str, Any] = {}
@@ -718,7 +718,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 decision = after_docintel(decision, [texts["tesseract"].get(page_id), docling, azure])
                 decision["final_ocr"] = final_ocr(decision, bool(azure.strip()), bool(docling.strip()))
                 # Readability (2026-11-28, user; docs/specials/READABILITY_V2_LOGIC.md): the profile
-                # and R1-R5 on the best text (R0 blank applied in imaging_final).
+                # and R1-R6 on the best text (R0 blank applied in imaging_final).
                 q = quality.get(page_id) or {}
                 detail_q = _detail(q) if q else {}
                 try:

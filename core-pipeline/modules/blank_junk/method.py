@@ -1093,7 +1093,7 @@ def decide(inputs: PageInputs) -> Verdict:
         end = END_OF_REPORT.search(text) if _word_count(text) < V2_END_OF_REPORT_MAX_WORDS else None
         if end is not None:
             return ruled(_junk_code("Cover Page"), "R1E",
-                         f"R1E '{end.group(0)}' on a page of < {COVER_MAX_WORDS} words -> Junk / Cover Page", 1.0,
+                         f"R1E '{end.group(0)}' on a page of < {V2_END_OF_REPORT_MAX_WORDS} words -> Junk / Cover Page", 1.0,
                          confidence=conf.pass1_rule())
         # 2026-11-20 (user): not a page with a date or a provider on it -- pass 2 judges it.
         # The tiny page (was R2c) is pass 2's Short route S16 (v2, 2026-11-29).

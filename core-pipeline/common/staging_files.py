@@ -45,6 +45,16 @@ def pct(value: Any, digits: int = 0) -> Optional[str]:
     return f"{number:.{digits}f}%"
 
 
+def pct_of_100(value: Any, digits: int = 0) -> Optional[str]:
+    """A value already in percent (12.5 -> "13%", 0.5 -> "1%" at 0 digits): never scaled."""
+    if value is None or value == "":
+        return None
+    try:
+        return f"{float(value):.{digits}f}%"
+    except (TypeError, ValueError):
+        return None
+
+
 def yes_no(value: Any) -> Optional[str]:
     if value is None:
         return None

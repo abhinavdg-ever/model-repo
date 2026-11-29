@@ -102,8 +102,10 @@ def document_rows(chart_name: str, doc: ImagingDocumentResponse) -> list[list[st
                 _cell(page.handwrittenOrPrinted),
                 _cell(page.handwrittenOrPrintedConfidence),
                 _cell(page.documentType),
-                # 2026-11-29 (user): readability as Yes / No; an older run's visibility, too.
-                _cell(page.isReadable if page.isReadable is not None else page.isVisible),
+                # 2026-11-29 (user): readability as Yes / No (an older run: its visibility); a Blank
+                # page is Not Applicable.
+                "Not Applicable" if "blank" in str(page.blankOrJunk or "").lower()
+                else _cell(page.isReadable if page.isReadable is not None else page.isVisible),
                 _cell(page.handwrittenAreaPct),
                 _cell(page.orientationAngle),
                 _cell(page.tiltAngle),

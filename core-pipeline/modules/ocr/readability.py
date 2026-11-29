@@ -1,5 +1,5 @@
 """Readability (2026-11-28, user; was Visibility): ``is_readable`` Yes / No per page, by the
-rules R0-R5 on the page's readability profile (``profile`` / ``decide_v2``; docs/specials/
+rules R0-R6 on the page's readability profile (``profile`` / ``decide_v2``; docs/specials/
 READABILITY_V2_LOGIC.md, thresholds in resources/canon/readability_canon.json). Since 2026-11-29
 (user) these are the only rules: the first version (visibility + Low quality + OCR mismatch +
 Tesseract gibberish) and the READABILITY_LOGIC switch are gone.
@@ -107,7 +107,7 @@ def gibberish(text: Optional[str]) -> dict[str, Any]:
     return out
 
 
-# --------------------------------------------------------------------------- rules R0-R5
+# --------------------------------------------------------------------------- rules R0-R6
 
 def _canon() -> dict[str, Any]:
     from modules.canon_store import CANON_DIR, CanonFile
@@ -362,7 +362,7 @@ STAGING_FILE = "readability.json"
 STAGING_VERSION = 1
 
 READABILITY_ABOUT = {
-    "what": "Can a person read each page? Written by Final OCR 2 (stage 5), by the rules R1-R5 "
+    "what": "Can a person read each page? Written by Final OCR 2 (stage 5), by the rules R1-R6 "
             "(readability_canon.json). One plain-English row per page; blank pages become 'Not Applicable' "
             "(R0) later, in the final output.",
     "fields": {
@@ -379,7 +379,7 @@ READABILITY_ABOUT = {
 
 
 def _features(decision: dict[str, Any], quality: dict[str, Any], profile_: Optional[dict[str, Any]]) -> dict[str, Any]:
-    from common.staging_files import drop_empty, pct, yes_no
+    from common.staging_files import drop_empty, pct, pct_of_100, yes_no
 
     p = profile_ or {}
     visible = quality.get("is_visible")
@@ -397,7 +397,7 @@ def _features(decision: dict[str, Any], quality: dict[str, Any], profile_: Optio
         "Page quality (final)": (decision.get("final_quality") or "").capitalize() or None,
         "Visibility model": None if visible is None else (
             ("visible" if visible else "not visible") + (f" ({pct(vis_conf)})" if vis_conf is not None else "")),
-        "Handwritten area": pct(quality.get("handwritten_area_pct")) if quality.get("handwritten_area_pct") is not None else None,
+        "Handwritten area": pct_of_100(quality.get("handwritten_area_pct"), 1),
         "Image sharpness": p.get("sharpness"),
         "Image contrast": p.get("contrast"),
         "Final OCR used": decision.get("final_ocr"),

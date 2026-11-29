@@ -1031,7 +1031,7 @@ export default function FolderViewer({
       handwrittenOrPrintedConfidence: p.handwrittenOrPrintedConfidence ?? null,
       documentType: p.documentType ?? null,
       // 2026-11-29 (user): readability as Yes / No (an older run: its visibility).
-      isReadable: yesNo(p.isReadable ?? p.isVisible),
+      isReadable: /\bblank\b/i.test(String(p.blankOrJunk ?? "")) ? "Not Applicable" : yesNo(p.isReadable ?? p.isVisible),
       handwrittenAreaPct: p.handwrittenAreaPct ?? null,
       orientationAngle: p.orientationAngle,
       tiltAngle: p.tiltAngle,
@@ -1106,7 +1106,7 @@ export default function FolderViewer({
         p.handwrittenOrPrinted,
         p.handwrittenOrPrintedConfidence ?? "",
         p.documentType ?? "",
-        yesNo(p.isReadable ?? p.isVisible) ?? "",
+        /\bblank\b/i.test(String(p.blankOrJunk ?? "")) ? "Not Applicable" : yesNo(p.isReadable ?? p.isVisible) ?? "",
         p.handwrittenAreaPct ?? "",
         p.orientationAngle,
         p.tiltAngle,

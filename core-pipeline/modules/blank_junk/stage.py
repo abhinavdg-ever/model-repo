@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from common.config import CORE_ROOT, page_image_path, staging_dir
-from common.staging_files import drop_empty, pct, with_summary, write_json, yes_no
+from common.staging_files import drop_empty, pct, pct_of_100, with_summary, write_json, yes_no
 from common.db import (
     NO_INK_HW_METHODS,
     connect,
@@ -1992,10 +1992,10 @@ def _page_features(stats: dict[str, Any]) -> dict[str, Any]:
     return drop_empty({
         "Words": text.get("words"),
         "Lines of text": text.get("lines"),
-        "Text covers (% of page)": pct(text.get("text_area_pct")) if text.get("text_area_pct") is not None else None,
-        "Text ends at (% down the page)": pct(text.get("content_ends_at_pct")) if text.get("content_ends_at_pct") is not None else None,
+        "Text covers (% of page)": pct_of_100(text.get("text_area_pct")),
+        "Text ends at (% down the page)": pct_of_100(text.get("content_ends_at_pct")),
         "Ink on the page": ink_words,
-        "Handwritten area": pct(stats.get("handwritten_area_pct")) if stats.get("handwritten_area_pct") is not None else None,
+        "Handwritten area": pct_of_100(stats.get("handwritten_area_pct"), 1),
         "Visual page (form / picture)": yes_no(stats.get("visual")),
         "Signed": yes_no(stats.get("signed")),
         "Neighbour page signed": yes_no(stats.get("neighbour_signed")),

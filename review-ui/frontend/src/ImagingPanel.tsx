@@ -385,11 +385,18 @@ const NOT_MEASURED = "Not Available";
 /** Is Readable (2026-11-28, user; was Visibility): Yes / No from the is_readable column
  * (core-pipeline modules/ocr/readability.py). A page of an older run has none: its page-tag
  * visibility is shown as Yes / No (2026-11-29, user; was Visible / Not visible). */
+/** A page whose Blank / Junk verdict is Blank ("Yes (Blank)"). */
+function isBlankPage(page: Pick<ImagingPageResult, "blankOrJunk">): boolean {
+  return /\bblank\b/i.test(String(page.blankOrJunk ?? ""));
+}
+
 function fmtReadability(
-  page: Pick<ImagingPageResult, "isReadable" | "isVisible" | "readabilityRule">,
+  page: Pick<ImagingPageResult, "isReadable" | "isVisible" | "readabilityRule" | "blankOrJunk">,
   processed = true,
 ): string {
   if (!processed) return YET_TO_PROCESS;
+  // 2026-11-29 (user): a Blank page is Not Applicable, whatever stage 5 measured.
+  if (isBlankPage(page)) return "Not Applicable (blank page)";
   // Readability v2 (2026-11-28): R0 = a blank page, Not Applicable. Plain Yes / No, no review mark
   // (2026-11-29, user).
   if (page.readabilityRule === "R0") return "Not Applicable (blank page)";
@@ -2931,28 +2938,22 @@ export function algorithmQuality(score: number | null | undefined): string | nul
 
 type QualityRow = { page: ImagingPageResult; quality: string | null; reasons: string[] };
 
-/** A Low page is listed when its final OCR match rate is under this (2026-11-19, user; 50% since 2026-11-21, was 20%). */
-export const REJECT_MATCH_BELOW = 0.5;
+/** Page Quality scores under this (0-1) are listed in Image Quality (2026-11-29, user: 40/100). */
+export const IMAGE_QUALITY_SCORE_BELOW = 0.4;
 
-/** Pages the page-tag model calls not visible, or Low quality with an OCR match rate under 50%
- * (2026-11-19, user; 2026-11-21: 50%, was 20%: the three engines' rate when Doc Intel read the page, else Docling vs
- * Tesseract). A page routed before the match rate was stored: the algorithm's Low, as before. */
+/** Image Quality in Rejection Rules (2026-11-29, user): a page that is not Blank and either Is
+ * Readable? No (an older run: its visibility No), or its Page Quality score under 40/100. */
 export function imageQualityRows(pages: ImagingPageResult[]): QualityRow[] {
   const out: QualityRow[] = [];
   for (const page of pages) {
+    if (isBlankPage(page)) continue;
     const quality = algorithmQuality(page.pageQualityConfidence);
     const reasons: string[] = [];
-    // 2026-11-28 (user): Is Readable No (not visible, or Low quality + match < 50% + Tesseract
-    // gibberish) is listed too.
-    // Readability v2 (2026-11-28): three reasons kept apart -- Not readable, Readability: review,
-    // and Low quality with a match rate under 50% (below).
     if (page.isReadable === false) reasons.push(`Not readable${page.readabilityWhy ? ` (${page.readabilityWhy})` : ""}`);
     else if (page.isReadable == null && page.isVisible === false) reasons.push("Not readable");
-    const rate = page.ocrMatchRate;
-    const finalLow = (page.pageQualityTag ?? "").trim().toLowerCase() === "low";
-    if (rate != null) {
-      if (finalLow && rate < REJECT_MATCH_BELOW) reasons.push(`Low quality, match rate ${Math.round(rate * 100)}%`);
-    } else if (quality === "Low") reasons.push("Low quality");
+    const raw = page.pageQualityConfidence;
+    const score = raw == null || Number.isNaN(raw) ? null : raw > 1 ? raw / 100 : raw;
+    if (score != null && score < IMAGE_QUALITY_SCORE_BELOW) reasons.push(`Page Quality score ${Math.round(score * 100)}/100`);
     if (reasons.length) out.push({ page, quality, reasons });
   }
   return out;
@@ -2966,9 +2967,7 @@ function ImageQualityTable({ rows, processed }: { rows: QualityRow[]; processed:
   return (
     <div className="member-rejection">
       <p className="rejection-note">
-        Pages not readable (not visible, or Page Quality Low with an OCR match rate under 50% and
-        Tesseract gibberish), or Low quality with an OCR match rate under 50% (three engines when Doc Intel
-        read the page, else Docling vs Tesseract):{" "}
+        Pages (not blank) that are not readable, or whose Page Quality score is under 40/100:{" "}
         <strong>{rows.length}</strong> ({pageList(rows.map((r) => r.page.pageNumber))}).
       </p>
       <table className="imaging-summary-table imaging-rejection-table">
