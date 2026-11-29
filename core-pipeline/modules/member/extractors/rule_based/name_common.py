@@ -249,7 +249,7 @@ def person_word(token: str) -> bool:
 
         rules = _FILTER.get()
         word = token.casefold()
-        return word not in rules.never_in_name and word not in rules.not_names
+        return word not in rules.never_in_name and word not in rules.not_names and word not in rules.pronouns
     except Exception:  # noqa: BLE001 - a missing canon: the shape test alone
         return True
 

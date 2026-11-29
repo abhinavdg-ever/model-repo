@@ -136,11 +136,11 @@ def test_three_engine_regrade_after_doc_intel():
     assert after_docintel(d, [SAME, SAME, SAME])["final_quality"] == "high"
     assert after_docintel(d, [SAME, SAME, "zzz"])["final_quality"] == "medium"
     assert after_docintel(d, ["aaa", "bbb", "ccc"])["final_quality"] == "low"
-    assert after_docintel({"row": 2, "final_quality": "medium", "docintel": True}, ["a", "b", "c"])["final_quality"] == "low"
+    assert after_docintel({"row": 2, "final_quality": "medium", "docintel": True}, ["alpha", "bravo", "charlie"])["final_quality"] == "low"
     # a visual page with few words (row 9, High, no Doc Intel): its Docling vs Tesseract match decides too
     assert after_docintel({"row": 9, "final_quality": "high", "docintel": False}, [SAME, "zzz", None])["final_quality"] != "high"
     # row 12 (settled in pass 1) keeps its grade
-    assert after_docintel({"row": 12, "final_quality": "high"}, ["a", "b", "c"])["final_quality"] == "high"
+    assert after_docintel({"row": 12, "final_quality": "high"}, ["alpha", "bravo", "charlie"])["final_quality"] == "high"
 
 
 def test_low_page_upgraded_after_doc_intel_and_final_match_rate():
@@ -154,7 +154,7 @@ def test_low_page_upgraded_after_doc_intel_and_final_match_rate():
     assert stay["final_quality"] == "low" and final_match_rate(stay) == 0.0
     assert final_match_rate({"overlap": 0.4}) == 0.4
     # a page Doc Intel did not read is re-graded on its own engines' match (2026-11-29, user)
-    assert after_docintel({"row": 1, "final_quality": "high", "docintel": False}, ["a", "b", "c"])["final_quality"] == "low"
+    assert after_docintel({"row": 1, "final_quality": "high", "docintel": False}, ["alpha", "bravo", "charlie"])["final_quality"] == "low"
 
 
 def test_a_missing_top_row_caps_the_match_rate():
@@ -201,3 +201,15 @@ def test_route_pages_stores_the_row_and_never_regrades_twice():
     quality = store.get_quality_map(1)
     assert quality[2]["quality_tag"] == "medium"
     assert quality[2]["quality_detail"]["routing"]["quality_before"] == "high"
+
+
+def test_the_match_rate_is_the_ocr_screens_and_ignores_markup():
+    """2026-11-29 (user; chart 70081224 page 25: 34% in Rejection Rules, 85% on the OCR screen): the
+    same words in three engines are a 100% match, Doc Intel's HTML table tags left out."""
+    from modules.ocr.routing import three_way_overlap
+
+    rows = ["benzonatate 200 mg capsule", "metformin 1000 mg tablet", "omeprazole 20 mg capsule"]
+    tess = "\n".join(f"{r} 05/12/24 filled" for r in rows)
+    azure = "<table>" + "".join(f"<tr><td>{r}</td><td>05/12/24</td><td>filled</td></tr>" for r in rows) + "</table>"
+    docling = "\n".join(f"| {r} | 05/12/24 | filled |" for r in rows)
+    assert three_way_overlap([tess, docling, azure]) == 1.0

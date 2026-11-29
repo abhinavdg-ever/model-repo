@@ -1691,7 +1691,7 @@ export default function FolderViewer({
                     title={matchRateTitle(ocrMatch)}
                     aria-label={`OCR match rate ${formatMatchRatePercent(ocrMatch.rate)}`}
                   >
-                    <span className="ocr-match-label">Match rate</span>
+                    <span className="ocr-match-label">Text Match Rate (across OCR)</span>
                     <span className="ocr-match-value">
                       {loadingOcr ? "…" : formatMatchRatePercent(ocrMatch.rate)}
                     </span>

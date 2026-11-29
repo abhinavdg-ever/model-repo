@@ -326,16 +326,9 @@ def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optio
                       f"text score {ts:.2f} ({words}{agree_txt}){ocr_txt}", True)
     else:
         rules["R4"] = "no"
-    if tokens >= min_tokens:
-        rules["R5"] = "no"
-    elif sharp is None or contrast is None or not ink:
-        rules["R5"] = "not measured"
-    elif sharp < sharp_below or contrast < contrast_below:
-        margin = max((sharp_below - sharp) / sharp_below, (contrast_below - contrast) / contrast_below)
-        return result(False, "R5", _band(float(ir.get("floor", 0.55)), float(ir.get("span", 0.25)), margin),
-                      f"{tokens} tokens, sharpness {sharp:.0f}, contrast {contrast:.0f}{ocr_txt}", True)
-    else:
-        rules["R5"] = "no"
+    # R5 (blurred / faint short page -> No) is off since 2026-11-29 (user: a short page is not judged
+    # on its image quality): a short page goes on to R6.
+    rules["R5"] = "off"
     # R6: Yes, the review band.
     f_floor, f_span = float(fb.get("floor", 0.50)), float(fb.get("span", 0.20))
     if enough:

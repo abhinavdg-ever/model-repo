@@ -423,6 +423,14 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     except ValueError:
                         routing = None
                 if isinstance(routing, dict):
+                    # 2026-11-29 (user): a short page (under 20 words read) is not judged on its image
+                    # quality -- its Page Quality score is floored at 50 so it is never listed as poor.
+                    profile = ((routing.get("readability") or {}).get("profile") or {}) if isinstance(
+                        routing.get("readability"), dict) else {}
+                    tokens = profile.get("tokens") if isinstance(profile, dict) else None
+                    score = fields.get("pageQualityConfidence")
+                    if isinstance(tokens, int) and tokens < 20 and isinstance(score, float):
+                        fields["pageQualityConfidence"] = max(score, 0.5 if score <= 1 else 50.0)
                     rate = routing.get("overlap_3") if routing.get("overlap_3") is not None else routing.get("overlap")
                     if isinstance(rate, (int, float)):
                         fields["ocrMatchRate"] = float(rate)

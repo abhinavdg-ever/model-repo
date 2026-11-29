@@ -1,6 +1,8 @@
 {
   "note": "Names the member stage throws out as not a person (2026-10-28, user): a candidate name read off a page is dropped when it has a digit, a word run into another ('MDOccurred'), more than max_words words, any word in never_in_name, or EVERY word (initials aside) in not_names or member_keywords_canon.json non_name / labels. One word that is not on those lists keeps it ('Alice M Green'). Deterministic, no model; extend the lists as new junk shows up. A name that matches the manifest member is never dropped.",
   "max_words": 4,
+  "pronouns_note": "2026-11-29 (user): a candidate name with a pronoun in it (\"Young Me\", \"Thank You\") is not a person -- dropped unless it is the manifest member (callers check the member first).",
+  "pronouns": ["me", "my", "mine", "myself", "you", "your", "yours", "yourself", "he", "him", "his", "himself", "she", "her", "hers", "herself", "we", "us", "our", "ours", "ourselves", "they", "them", "their", "theirs", "themselves", "it", "its", "itself"],
   "never_in_name": [
     "abnormal",
     "account",

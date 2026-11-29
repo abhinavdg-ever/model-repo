@@ -62,7 +62,8 @@ def test_r6_middle_band_is_yes_with_review_and_missing_values_lean_yes():
     assert nothing["is_readable"] is True and nothing["rule"] == "R6" and nothing["confidence"] == 0.5
 
 
-def test_r5_blurred_short_page(tmp_path):
+def test_a_short_page_is_not_judged_on_its_image(tmp_path):
+    """2026-11-29 (user): R5 (blurred / faint short page -> No) is off -- a short page goes on to R6."""
     from PIL import Image, ImageDraw, ImageFilter
 
     image = Image.new("L", (800, 1000), 255)
@@ -71,7 +72,7 @@ def test_r5_blurred_short_page(tmp_path):
     image.filter(ImageFilter.GaussianBlur(8)).save(path)
     p = prof(texts={"docling": "few words"}, image_path=path)
     out = r.decide_v2(p)
-    assert out["rule"] == "R5" and out["is_readable"] is False
+    assert out["rule"] == "R6" and out["is_readable"] is True and out["rules"]["R5"] == "off"
 
 
 def test_azure_word_confidence_and_agreement_pair():

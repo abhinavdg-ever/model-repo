@@ -124,12 +124,33 @@ def overlap(a: Optional[str], b: Optional[str]) -> Optional[float]:
     return ocr_overlap(a, b)
 
 
+# The Text Match Rate across OCR (2026-11-29, user): measured exactly as review-ui's OCR screen
+# measures it (ocrMatchRate.ts) -- each engine's set of distinct words of 2+ letters / digits, pairwise
+# Jaccard, averaged -- with markup left out first: Doc Intel writes tables as HTML (<table><tr><td>),
+# and counting every "td" as a word pulled a page whose engines agree (85% on screen) down to 34%.
+_MARKUP = re.compile(r"<!--.*?-->|<[^>]+>", re.DOTALL)
+_MATCH_TOKEN = re.compile(r"[^\W_]+")
+
+
+def match_tokens(text: Optional[str]) -> set[str]:
+    return {t for t in _MATCH_TOKEN.findall(_MARKUP.sub(" ", text or "").lower()) if len(t) > 1}
+
+
+def text_match(a: Optional[str], b: Optional[str]) -> Optional[float]:
+    """Jaccard of the two texts' distinct words; None when both are empty."""
+    sa, sb = match_tokens(a), match_tokens(b)
+    if not sa and not sb:
+        return None
+    return len(sa & sb) / len(sa | sb)
+
+
 def three_way_overlap(texts: list[Optional[str]]) -> Optional[float]:
-    """Average pairwise word overlap of the engines that have text (2 or more), else None."""
+    """The Text Match Rate across the engines that have text (2 or more): average pairwise
+    ``text_match``, else None."""
     have = [t for t in texts if (t or "").strip()]
     if len(have) < 2:
         return None
-    pairs = [overlap(a, b) for i, a in enumerate(have) for b in have[i + 1:]]
+    pairs = [text_match(a, b) for i, a in enumerate(have) for b in have[i + 1:]]
     pairs = [p for p in pairs if p is not None]
     return round(sum(pairs) / len(pairs), 4) if pairs else None
 

@@ -396,10 +396,10 @@ function fmtReadability(
 ): string {
   if (!processed) return YET_TO_PROCESS;
   // 2026-11-29 (user): a Blank page is Not Applicable, whatever stage 5 measured.
-  if (isBlankPage(page)) return "Not Applicable (blank page)";
+  if (isBlankPage(page)) return "Not Applicable";
   // Readability v2 (2026-11-28): R0 = a blank page, Not Applicable. Plain Yes / No, no review mark
   // (2026-11-29, user).
-  if (page.readabilityRule === "R0") return "Not Applicable (blank page)";
+  if (page.readabilityRule === "R0") return "Not Applicable";
   if (page.isReadable === true || page.isReadable === false) return page.isReadable ? "Yes" : "No";
   if (page.isVisible === null || page.isVisible === undefined) return NOT_MEASURED;
   // 2026-11-29 (user): an older run's visibility reads Yes / No too.
@@ -2938,6 +2938,23 @@ export function algorithmQuality(score: number | null | undefined): string | nul
 
 type QualityRow = { page: ImagingPageResult; quality: string | null; reasons: string[] };
 
+/** Why a page is Not readable, by its rule, in a few words (2026-11-29, user). */
+function notReadableReason(page: ImagingPageResult): string {
+  const rate = page.ocrMatchRate;
+  switch ((page.readabilityRule ?? "").toUpperCase()) {
+    case "R1":
+      return `Text match ${rate == null ? "under 50%" : `${Math.round(rate * 100)}%`} across OCR (< 50%)`;
+    case "R3":
+      return "Not visible (page-tag model), little text";
+    case "R4":
+      return "Text is gibberish";
+    case "R5":
+      return "Blurred / faint image";
+    default:
+      return "Not readable";
+  }
+}
+
 /** Page Quality scores under this (0-1) are listed in Image Quality (2026-11-29, user: 40/100). */
 export const IMAGE_QUALITY_SCORE_BELOW = 0.4;
 
@@ -2949,11 +2966,12 @@ export function imageQualityRows(pages: ImagingPageResult[]): QualityRow[] {
     if (isBlankPage(page)) continue;
     const quality = algorithmQuality(page.pageQualityConfidence);
     const reasons: string[] = [];
-    if (page.isReadable === false) reasons.push(`Not readable${page.readabilityWhy ? ` (${page.readabilityWhy})` : ""}`);
-    else if (page.isReadable == null && page.isVisible === false) reasons.push("Not readable");
+    // Sharp reasons (2026-11-29, user): what made the page unreadable, in a few words.
+    if (page.isReadable === false) reasons.push(notReadableReason(page));
+    else if (page.isReadable == null && page.isVisible === false) reasons.push("Not visible (page-tag model)");
     const raw = page.pageQualityConfidence;
     const score = raw == null || Number.isNaN(raw) ? null : raw > 1 ? raw / 100 : raw;
-    if (score != null && score < IMAGE_QUALITY_SCORE_BELOW) reasons.push(`Page Quality score ${Math.round(score * 100)}/100`);
+    if (score != null && score < IMAGE_QUALITY_SCORE_BELOW) reasons.push(`Page Quality ${Math.round(score * 100)}/100 (< 40)`);
     if (reasons.length) out.push({ page, quality, reasons });
   }
   return out;
@@ -2970,14 +2988,14 @@ function ImageQualityTable({ rows, processed }: { rows: QualityRow[]; processed:
         Pages (not blank) that are not readable, or whose Page Quality score is under 40/100:{" "}
         <strong>{rows.length}</strong> ({pageList(rows.map((r) => r.page.pageNumber))}).
       </p>
-      <table className="imaging-summary-table imaging-rejection-table">
+      <table className="imaging-summary-table imaging-rejection-table image-quality-table">
         <thead>
           <tr>
             <th scope="col">Page</th>
             <th scope="col">Printed / HW</th>
             <th scope="col">Page Quality</th>
             <th scope="col">Is Readable?</th>
-            <th scope="col">Match rate</th>
+            <th scope="col">Text Match Rate (across OCR)</th>
             <th scope="col">Why</th>
           </tr>
         </thead>

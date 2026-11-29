@@ -7227,3 +7227,22 @@ input {
 /* Accuracy: the testing user's Client / QA ground truth switch (2026-11-25). */
 .accuracy-truth-toggle { display: inline-flex; align-items: center; gap: 0.4rem; margin-right: 0.6rem; font-size: 0.78rem; }
 .accuracy-truth-label { color: var(--muted); font-weight: 600; }
+
+
+/* Image Quality (Rejection Rules, 2026-11-29, user): fixed widths -- the short columns stay narrow,
+   Why takes the rest and wraps. */
+.imaging-rejection-table.image-quality-table {
+  table-layout: fixed;
+}
+.image-quality-table th,
+.image-quality-table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.image-quality-table th:nth-child(1), .image-quality-table td:nth-child(1) { width: 7%; }
+.image-quality-table th:nth-child(2), .image-quality-table td:nth-child(2) { width: 11%; }
+.image-quality-table th:nth-child(3), .image-quality-table td:nth-child(3) { width: 17%; }
+.image-quality-table th:nth-child(4), .image-quality-table td:nth-child(4) { width: 12%; }
+.image-quality-table th:nth-child(5), .image-quality-table td:nth-child(5) { width: 14%; }
+.image-quality-table th:nth-child(6), .image-quality-table td:nth-child(6) { width: auto; }

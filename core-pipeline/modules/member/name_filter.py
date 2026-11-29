@@ -25,6 +25,7 @@ class NameFilter:
     max_words: int
     never_in_name: frozenset[str]
     not_names: frozenset[str]
+    pronouns: frozenset[str] = frozenset()
 
 
 def _build(data: dict[str, Any]) -> NameFilter:
@@ -32,6 +33,7 @@ def _build(data: dict[str, Any]) -> NameFilter:
         max_words=int(data.get("max_words", 4)),
         never_in_name=frozenset(str(w).casefold() for w in data.get("never_in_name") or []),
         not_names=frozenset(str(w).casefold() for w in data.get("not_names") or []),
+        pronouns=frozenset(str(w).casefold() for w in data.get("pronouns") or []),
     )
 
 
@@ -56,6 +58,9 @@ def looks_like_person(name: str) -> bool:
         return False
     words = [token.strip(".'-").casefold() for token in tokens]
     if any(word in rules.never_in_name for word in words):
+        return False
+    # 2026-11-29 (user): a pronoun in it ("Young Me", "Thank You", "His Wife") -- not a person.
+    if any(word in rules.pronouns for word in words):
         return False
     keywords = member_keywords()
     common = rules.not_names | keywords.non_name | keywords.labels
