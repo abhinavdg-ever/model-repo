@@ -576,7 +576,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
   const pageFolders = folders;
   const confidenceKey = folders.map((f) => f.id).join("|");
   useEffect(() => {
-    if (!confidenceKey) return undefined;
+    if (!confidenceKey || !isAdmin) return undefined;
     let cancelled = false;
     getFoldersConfidence(confidenceKey.split("|"))
       .then((found) => {
@@ -586,7 +586,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
     return () => {
       cancelled = true;
     };
-  }, [confidenceKey]);
+  }, [confidenceKey, isAdmin]);
   // Back from a chart: the scroll position too, once the rows are back (2026-11-16, user).
   const scrollRef = useScrollRestore("landing", !loading && folders.length > 0);
 
@@ -1064,6 +1064,8 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                       </ColumnFilterButton>
                     </span>
                   </th>
+                  {/* 2026-11-29 (user): the Confidence column is for admins only. */}
+                  {isAdmin ? (
                   <th
                     className={confidenceFilterOn(confidenceFilter) ? "is-filtered" : undefined}
                     title="Chart confidence: High = 80%+ of pages High; Low = 20%+ of pages Low; else Medium"
@@ -1075,6 +1077,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                       </ColumnFilterButton>
                     </span>
                   </th>
+                  ) : null}
                   <th className={runAfter ? "is-filtered" : undefined}>
                     <span className="column-th">
                       <button
@@ -1109,7 +1112,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
               <tbody>
                 {loading && folders.length === 0 ? (
                   <tr>
-                    <td colSpan={showQa ? 11 : 10} className="landing-history-empty">
+                    <td colSpan={(showQa ? 11 : 10) - (isAdmin ? 0 : 1)} className="landing-history-empty">
                       <div className="landing-empty-state">
                         <div className="landing-empty-icon">
                           <RefreshCw size={18} />
@@ -1120,7 +1123,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                   </tr>
                 ) : total === 0 ? (
                   <tr>
-                    <td colSpan={showQa ? 11 : 10} className="landing-history-empty">
+                    <td colSpan={(showQa ? 11 : 10) - (isAdmin ? 0 : 1)} className="landing-history-empty">
                       <div className="landing-empty-state">
                         <div className="landing-empty-icon">
                           <Inbox size={18} />
@@ -1191,6 +1194,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                           <BadgeCheck size={15} aria-hidden="true" />
                         </button>
                       </td>
+                      {isAdmin ? (
                       <td className="accuracy-col-confidence">
                         {confidence[folder.id]?.level ? (
                           <span
@@ -1203,6 +1207,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                           <span className="accuracy-conf-counts">-</span>
                         )}
                       </td>
+                      ) : null}
                       <td className="landing-col-updated">
                         {fmtUpdated(folder.last_updated_at)}
                       </td>

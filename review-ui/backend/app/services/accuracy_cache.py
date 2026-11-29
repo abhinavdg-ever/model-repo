@@ -134,7 +134,13 @@ SELECT
     jsonb_build_object('tier', pc.axes #>> '{leaf,agreement,tier}', 'leaf', pc.axes #>> '{leaf,leaf}',
                        'model_source', pc.axes #>> '{leaf,model_source}',
                        'model_top', pc.axes #> '{leaf,model_top}', 'keyword_top', pc.axes #> '{leaf,keyword_top}')
-        AS classification_agreement
+        AS classification_agreement,
+    -- Readability (2026-11-28, schema/migrations/2026-11-28.sql): the same two columns at the
+    -- end as schema.sql's view, read through to_jsonb so a database without them still works.
+    -- A replaced view must keep every column it had: without these the replace failed
+    -- ("cannot drop columns from view") once the migration had added them (2026-11-29).
+    to_jsonb(q) -> 'is_readable'                              AS algo_is_readable,
+    to_jsonb(f) ->> 'readability_rule'                        AS final_readability_rule
 FROM page_ground_truth g
 LEFT JOIN chart_list c
        ON c.chart_name = g.chart_name
@@ -234,7 +240,15 @@ def _ensure(conn, database_url: str, db_schema: str) -> None:
             return
         with conn.cursor() as cur:
             cur.execute("DROP TABLE IF EXISTS accuracy_snapshot")
-            cur.execute(_VIEW)
+            # A view the database already has in a newer shape must not stop the report: the
+            # replace is tried inside a savepoint and the existing view kept when it fails.
+            cur.execute("SAVEPOINT accuracy_view")
+            try:
+                cur.execute(_VIEW)
+                cur.execute("RELEASE SAVEPOINT accuracy_view")
+            except Exception as exc:  # noqa: BLE001
+                cur.execute("ROLLBACK TO SAVEPOINT accuracy_view")
+                logger.warning("v_accuracy_page not replaced, the existing view is used: %s", str(exc)[:200])
         _ready.add(key)
 
 
