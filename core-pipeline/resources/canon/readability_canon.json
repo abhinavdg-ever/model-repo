@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "2026-11-28 (user), renumbered 2026-11-29: Readability (docs/specials/READABILITY_V2_LOGIC.md). Every threshold of modules/ocr/readability.py; reloads on change. Rules, first that fires: R0 blank page -> Not Applicable; R1 (2026-11-29) the match rate across ALL engines (ocr_agreement) < match_below -> No (Tesseract gibberish named in the reason); R2 min_tokens+ tokens and text_score >= good_text_score -> Yes; R3 visibility model not visible at p >= not_visible_at and (under min_tokens tokens or text_score < not_visible_text_score) -> No; R4 text_score < poor_text_score and (Final Quality Low or ocr_agreement < agreement.low_below) -> No; R5 under min_tokens tokens, ink on the page, sharpness < image.sharpness_below or contrast < image.contrast_below -> No; R6 -> Yes. ocr_agreement = the average pairwise word overlap of every engine that read the page (Tesseract, Docling, Doc Intel). text_score = (2 x word_score + ocr_agreement) / 3; word_score = mean of dictionary share, shape share (and Azure mean word confidence when Azure read the page).",
+  "note": "2026-11-28 (user), renumbered 2026-11-29: Readability (docs/specials/READABILITY_V2_LOGIC.md). Every threshold of modules/ocr/readability.py; reloads on change. Rules, first that fires: R0 blank page -> Not Applicable; R1 (2026-11-29) the match rate across ALL engines (ocr_agreement) < match_below -> No (Tesseract gibberish named in the reason); R2 min_tokens+ tokens and text_score >= good_text_score -> Yes; R3 visibility model not visible at p >= not_visible_at and (under min_tokens tokens or text_score < not_visible_text_score) -> No; R4 text_score < poor_text_score and (Final Quality Low or ocr_agreement < agreement.low_below) -> No; R5 under min_tokens tokens, ink on the page, sharpness < image.sharpness_below or contrast < image.contrast_below -> No; R6 -> Yes. ocr_agreement = the average pairwise word overlap of every engine that read the page (Tesseract, Docling, Doc Intel). text_score = (2 x word_score + ocr_agreement) / 3; word_score = mean of dictionary share, shape share (and Azure mean word confidence when Azure read the page). Confidence (2026-11-29): every rule also reads the OCR evidence -- match margin = (ocr_agreement - match_below) / (1 - match_below); a Yes (R2, R6) is at most the band at that margin and at most confidence.tesseract_gibberish_cap when Tesseract reads gibberish; a No (R1, R3-R5) is the mean of factors: its rule's band, 1 - ocr_agreement (when measured) and 1.0 when Tesseract reads gibberish.",
   "min_tokens": 20,
   "good_text_score": 0.60,
   "poor_text_score": 0.30,
@@ -15,7 +15,8 @@
     "image_rule": {"floor": 0.55, "span": 0.25},
     "fallback": {"floor": 0.50, "span": 0.20, "nothing_measured": 0.50},
     "disagree_cap": 0.70,
-    "review_below": 0.70
+    "review_below": 0.70,
+    "tesseract_gibberish_cap": 0.70
   },
   "gibberish_below": 0.50,
   "not_applicable_label": "Not Applicable",

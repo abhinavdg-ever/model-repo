@@ -244,6 +244,16 @@ def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optio
 
     def result(value: Optional[bool], rule: str, confidence: float, reason: str, review: bool) -> dict[str, Any]:
         rules[rule] = "fired"
+        if value is False:
+            # 2026-11-29 (user): the OCR evidence is a factor of a Not readable answer's confidence --
+            # the mean of the rule's own confidence, 1 - the match across all engines (when measured;
+            # inversely proportional to it) and, when Tesseract reads gibberish, 1.0.
+            factors = [float(confidence)]
+            if agreement is not None:
+                factors.append(1.0 - float(agreement))
+            if p.get("tesseract_gibberish"):
+                factors.append(1.0)
+            confidence = min(0.99, max(0.01, sum(factors) / len(factors)))
         review = review or value is False or confidence < float(c.get("review_below", 0.70))
         return {"is_readable": value, "rule": rule, "score": score, "confidence": round(confidence, 4),
                 "review": bool(review), "reason": f"{rule}: {reason}", "rules": rules}
@@ -265,22 +275,35 @@ def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optio
         rules["R1"] = "not measured"
     elif agreement < match_below:
         gib = p.get("tesseract_gibberish")
-        margin = (match_below - agreement) / match_below
-        if gib:  # gibberish on Tesseract too: surer
-            margin = (margin + 1.0) / 2
-        return result(False, "R1", _band(t_floor, t_span, margin),
+        return result(False, "R1", _band(t_floor, t_span, (match_below - agreement) / match_below),
                       f"OCR engines agree {agreement:.0%} across {p.get('agreement_pair') or 'the engines'} (< {match_below:.0%})"
                       + (f"; Tesseract reads gibberish ({float(tess_score or 0.0):.0%} real words)" if gib else ""), True)
     else:
         rules["R1"] = "no"
+
+    # Every answer's confidence reads the OCR evidence too (2026-11-29, user). A Yes is never surer
+    # than the match across all engines allows (its margin above match_below: 0 at 50%, 1 at 100%;
+    # 0.5 when not measured), and at most gibberish_cap when Tesseract reads gibberish. A No averages
+    # its rule's band with 1 - the match and Tesseract's gibberish (result(), above).
+    match_margin = 0.5 if agreement is None else max(0.0, min(1.0, (agreement - match_below) / (1 - match_below)))
+    tess_gib = bool(p.get("tesseract_gibberish"))
+    gib_cap = float(c.get("tesseract_gibberish_cap", 0.70))
+
+    def yes_conf(value: float) -> float:
+        value = min(value, _band(t_floor, t_span, match_margin))
+        return min(value, gib_cap) if tess_gib else value
+
+    ocr_txt = "" if agreement is None else f"; all engines agree {agreement:.0%}"
+    ocr_txt += "; Tesseract gibberish" if tess_gib else ""
     if not enough:
         rules["R2"] = "not measured"
     elif ts >= good:
-        conf_ = _band(t_floor, t_span, (ts - good) / float(tr.get("margin_range", 0.30)))
+        conf_ = yes_conf(_band(t_floor, t_span, (ts - good) / float(tr.get("margin_range", 0.30))))
         if model_disagrees or engines_disagree:
             conf_ = min(conf_, float(c.get("disagree_cap", 0.70)))
         notes = "; model said not visible" if model_disagrees else ""
         notes += "; engines disagree" if engines_disagree else ""
+        notes += "; Tesseract gibberish" if tess_gib else ""
         return result(True, "R2", conf_, f"text score {ts:.2f} ({words}{agree_txt}){notes}",
                       model_disagrees or engines_disagree)
     else:
@@ -292,7 +315,7 @@ def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optio
         text_margin = 1.0 if tokens < min_tokens or ts is None else min(1.0, (nv_text - ts) / nv_text)
         margin = (min(1.0, (pnv - nv_at) / max(1e-6, 1 - nv_at)) + text_margin) / 2
         return result(False, "R3", _band(t_floor, t_span, margin),
-                      f"visibility model not visible ({pnv:.0%}) and the text is poor", True)
+                      f"visibility model not visible ({pnv:.0%}) and the text is poor{ocr_txt}", True)
     else:
         rules["R3"] = "no"
     low = (p.get("final_quality") or "").strip().lower() == "low"
@@ -300,7 +323,7 @@ def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optio
         rules["R4"] = "not measured"
     elif ts < poor and (low or (agreement is not None and agreement < low_below)):
         return result(False, "R4", _band(t_floor, t_span, (poor - ts) / poor),
-                      f"text score {ts:.2f} ({words}{agree_txt})", True)
+                      f"text score {ts:.2f} ({words}{agree_txt}){ocr_txt}", True)
     else:
         rules["R4"] = "no"
     if tokens >= min_tokens:
@@ -310,7 +333,7 @@ def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optio
     elif sharp < sharp_below or contrast < contrast_below:
         margin = max((sharp_below - sharp) / sharp_below, (contrast_below - contrast) / contrast_below)
         return result(False, "R5", _band(float(ir.get("floor", 0.55)), float(ir.get("span", 0.25)), margin),
-                      f"{tokens} tokens, sharpness {sharp:.0f}, contrast {contrast:.0f}", True)
+                      f"{tokens} tokens, sharpness {sharp:.0f}, contrast {contrast:.0f}{ocr_txt}", True)
     else:
         rules["R5"] = "no"
     # R6: Yes, the review band.
@@ -321,6 +344,7 @@ def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optio
         conf_ = _band(f_floor, f_span, (min(sharp, contrast) - sharp_below) / 60)
     else:
         conf_ = float(fb.get("nothing_measured", 0.50))
+    conf_ = yes_conf(conf_)
     mr = p.get("match_rate")
     review = (enough and poor <= ts < good) or engines_disagree or (
         low and mr is not None and mr < float(cfg.get("match_below", 0.50)))
@@ -328,7 +352,8 @@ def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optio
         f", sharpness {sharp:.0f}" if sharp is not None else "")
     if engines_disagree:
         why += f", engines disagree (agreement {agreement:.0%})"
-    return result(True, "R6", conf_, why, review)
+    why += ocr_txt.replace(";", ",")
+    return result(True, "R6", conf_, why, review or tess_gib)
 
 
 # --------------------------------------------------------------------------- staging/readability.json

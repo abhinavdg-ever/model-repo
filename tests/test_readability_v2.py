@@ -81,3 +81,16 @@ def test_azure_word_confidence_and_agreement_pair():
     assert p["best_engine"] == "azuredocintel" and p["azure_word_conf"] == 0.8
     # 2026-11-29 (user): the match across every engine, not the closest pair
     assert p["agreement_pair"].startswith("all engines") and p["ocr_agreement"] < 1.0
+
+
+def test_ocr_evidence_is_a_factor_of_the_confidence():
+    """2026-11-29 (user): a No's confidence averages its rule's own with 1 - the match across all
+    engines (inversely proportional, one factor of it, not all) and Tesseract's gibberish; a Yes is
+    never surer than the match allows."""
+    worse = r.decide_v2(prof(texts={"azuredocintel": GOOD, "docling": GOOD[:60], "tesseract": NOISE}))
+    assert worse["rule"] == "R1" and 0.5 < worse["confidence"] < 0.99
+    p = prof(texts={"azuredocintel": GOOD, "docling": GOOD[:60], "tesseract": NOISE})
+    assert worse["confidence"] != round(1 - p["ocr_agreement"], 4)  # a factor, not all of it
+    sure = r.decide_v2(prof())
+    shaky = r.decide_v2(prof(texts={"docling": GOOD, "tesseract": GOOD[: len(GOOD) * 2 // 3]}))
+    assert sure["rule"] == shaky["rule"] == "R2" and shaky["confidence"] < sure["confidence"]
