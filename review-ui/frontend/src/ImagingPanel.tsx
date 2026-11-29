@@ -384,7 +384,7 @@ const NOT_MEASURED = "Not Available";
 
 /** Is Readable (2026-11-28, user; was Visibility): Yes / No from the is_readable column
  * (core-pipeline modules/ocr/readability.py). A page of an older run has none: its page-tag
- * visibility is shown as it was, Visible / Not visible (2026-11-28, user). */
+ * visibility is shown as Yes / No (2026-11-29, user; was Visible / Not visible). */
 function fmtReadability(
   page: Pick<ImagingPageResult, "isReadable" | "isVisible" | "readabilityRule" | "readabilityReview">,
   processed = true,
@@ -395,7 +395,8 @@ function fmtReadability(
   const review = page.readabilityReview ? " · Review" : "";
   if (page.isReadable === true || page.isReadable === false) return (page.isReadable ? "Yes" : "No") + review;
   if (page.isVisible === null || page.isVisible === undefined) return NOT_MEASURED;
-  return page.isVisible ? "Visible" : "Not visible";
+  // 2026-11-29 (user): an older run's visibility reads Yes / No too.
+  return page.isVisible ? "Yes" : "No";
 }
 
 /** Handwritten share of the page as a band; the model's exact figure is
@@ -2556,7 +2557,7 @@ function PageDetails({
           sameValue(fmtReadability(page, sections.hw), fmtConfidence(
             page.readabilityConfidence ?? page.measuredConfidences?.visibility, sections.hw), {
             id: "visibility",
-            label: "Is Readable",
+            label: "Is Readable?",
             choices: VISIBILITY_CHOICES,
           }),
           sameValue(fmtQualityTag(page.pageQualityTag, qualityKnown), fmtMeasurement(page.pageQualityConfidence, qualityKnown), {
@@ -2684,7 +2685,7 @@ function PageDetails({
           {
             ...sameValue(fmtCodeable(page.isCodeable, page.pageType, codeableKnown), fmtConfidence(finalOr(page, "codability", null), Boolean(sections.codeable)), {
               id: "codeable",
-              label: "Is Codable Or Non-Codable",
+              label: "Is Codable or Not Codable?",
               truth: bits.codeable,
               choices: CODEABLE_CHOICES,
               key: true,
@@ -2946,7 +2947,7 @@ export function imageQualityRows(pages: ImagingPageResult[]): QualityRow[] {
     // Readability v2 (2026-11-28): three reasons kept apart -- Not readable, Readability: review,
     // and Low quality with a match rate under 50% (below).
     if (page.isReadable === false) reasons.push(`Not readable${page.readabilityWhy ? ` (${page.readabilityWhy})` : ""}`);
-    else if (page.isReadable == null && page.isVisible === false) reasons.push("Not visible");
+    else if (page.isReadable == null && page.isVisible === false) reasons.push("Not readable");
     else if (page.readabilityReview) reasons.push(`Readability: review${page.readabilityWhy ? ` (${page.readabilityWhy})` : ""}`);
     const rate = page.ocrMatchRate;
     const finalLow = (page.pageQualityTag ?? "").trim().toLowerCase() === "low";
@@ -2977,7 +2978,7 @@ function ImageQualityTable({ rows, processed }: { rows: QualityRow[]; processed:
             <th scope="col">Page</th>
             <th scope="col">Printed / HW</th>
             <th scope="col">Page Quality</th>
-            <th scope="col">Is Readable</th>
+            <th scope="col">Is Readable?</th>
             <th scope="col">Match rate</th>
             <th scope="col">Why</th>
           </tr>
@@ -3455,7 +3456,7 @@ function DocSummary({
             <th scope="col">Member ID</th>
             <th scope="col">Type (Printed/HW)</th>
             <th scope="col">Handwritten %</th>
-            <th scope="col">Is Readable</th>
+            <th scope="col">Is Readable?</th>
             <th scope="col">Page Quality</th>
             <th scope="col" title="How far the text sits rotated counter-clockwise from upright, as scanned">Orient.</th>
             <th scope="col">Tilt</th>
