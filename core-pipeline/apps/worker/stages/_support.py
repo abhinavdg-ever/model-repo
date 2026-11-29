@@ -102,6 +102,15 @@ def pass1_ruled_out(conn: Any, chart_id: int) -> set[int]:
     return settled
 
 
+def pass2_undone_ids(conn: Any, chart_id: int) -> set[int]:
+    """Pages pass 2 undid (U1, 2026-11-29, user: a signed page pass 1 made Blank / Junk is Main):
+    later stages read them like any other page. Final OCR 2 keeps the pass-1 lock (Azure unpaid)."""
+    from common.db import get_blank_junk_reasons
+
+    return {page_id for page_id, reason in get_blank_junk_reasons(conn, chart_id, pass_no=2).items()
+            if (reason or "").startswith("pass1_undone_signed")}
+
+
 @dataclass
 class StageContext:
     """Everything a stage needs to know before it starts working."""

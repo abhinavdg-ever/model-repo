@@ -584,6 +584,38 @@ def signature_keeps(signed: bool, p_junk: Optional[float], neighbour_signed: boo
     return p_junk is None or float(p_junk) < _thresholds()["signature_overruled_above"]
 
 
+_SIGN_OFF_CACHE: dict[tuple[str, ...], re.Pattern[str]] = {}
+
+
+def signed_undo_canon() -> dict[str, Any]:
+    """canon ``signed_undo`` (2026-11-29, user): the sign-off phrases, the handwriting share that
+    counts as a handwritten region, and U1's confidence."""
+    return canon().raw.get("signed_undo") or {}
+
+
+def sign_off_pattern() -> re.Pattern[str]:
+    """The canon sign-off phrases as one regex: whole words, any spacing / hyphen between words."""
+    phrases = tuple(str(p) for p in signed_undo_canon().get("phrases") or ())
+    if phrases not in _SIGN_OFF_CACHE:
+        parts = sorted({r"[\s\-]*".join(re.escape(w) for w in re.split(r"[\s\-]+", p.strip()) if w)
+                        for p in phrases if p.strip()}, key=len, reverse=True)
+        _SIGN_OFF_CACHE[phrases] = re.compile(
+            rf"(?<![A-Za-z])(?:{'|'.join(parts)})(?![A-Za-z])" if parts else r"(?!x)x", re.IGNORECASE)
+    return _SIGN_OFF_CACHE[phrases]
+
+
+def sign_off_word(text: Optional[str]) -> Optional[str]:
+    """The first sign-off phrase in ``text`` (signed, signature, attested by ...), else None."""
+    found = sign_off_pattern().search(text or "")
+    return found.group(0) if found else None
+
+
+def handwriting_found(hw_area_pct: Optional[float]) -> bool:
+    """Stage 1 measured a handwritten region on the page (canon signed_undo.min_hw_area_pct)."""
+    limit = float(signed_undo_canon().get("min_hw_area_pct", 0.0))
+    return hw_area_pct is not None and float(hw_area_pct) > limit
+
+
 def page_p_junk(inputs: "PageInputs") -> Optional[float]:
     """The raw p(junk) of a page's model scores, None when the model did not run."""
     return float(inputs.bert["p_junk"]) if inputs.bert else None
@@ -827,9 +859,11 @@ CHECK_NAMES = {
     "G4": "lab result", "G5": "medication list", "G6": "clinical content", "G7": "card", "G8": "fax header, unsigned",
     "O1": "model classifier", "O2": "invoice kept (Page Type Invoice)", "O3": "model p(keep) >= 99% veto",
     "O4": "LLM judge",
+    "U1": "signed page: pass 1's Blank / Junk undone",
 }
 PASS1_CHECKS = ("R1a", "R1b", "R1c", "R1d", "R1e", "R1f", "R2a", "R2b", "R0")
-PASS2_COMMON = ("R1a", "R1b", "R1c", "R1d", "R1e", "R1f", "R2a", "R2b", "R3", "R4a", "R4b", "R4c", "R4d", "R4e")
+# U1 (2026-11-29, user): the pass-1 undo runs first in pass 2, on pages pass 1 locked.
+PASS2_COMMON = ("U1", "R1a", "R1b", "R1c", "R1d", "R1e", "R1f", "R2a", "R2b", "R3", "R4a", "R4b", "R4c", "R4d", "R4e")
 PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V2"), "general": ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"),
                 "others": ("O1",)}
 PASS2_CHECKS = (PASS2_COMMON + PASS2_ROUTES["short"] + PASS2_ROUTES["visual"] + PASS2_ROUTES["general"]

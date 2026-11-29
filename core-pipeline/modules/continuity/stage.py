@@ -44,7 +44,7 @@ from common.db import (
 from common.config import staging_dir
 from common.db.paths import imaging_csv, write_csv
 from apps.worker.stages._support import (
-    INVOICE_DECIDED_BY, best_page_text, blank_junk_weights, mark_completed, pass1_ruled_out, stage_run,
+    INVOICE_DECIDED_BY, best_page_text, blank_junk_weights, mark_completed, pass1_ruled_out, pass2_undone_ids, stage_run,
 )
 from modules.blank_junk.method import text_is_visual
 from modules.continuity.engine import (
@@ -803,7 +803,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             details = get_additional_page_details_map(conn, chart_id)
             # Pages pass 1 settled are read as before Final OCR 1 ran on them (2026-10-22):
             # their Tesseract text, no Final layout -- that OCR changes nothing downstream.
-            settled = pass1_ruled_out(conn, chart_id)
+            # U1 (2026-11-29, user): a signed page pass 2 undid is read like any other page.
+            settled = pass1_ruled_out(conn, chart_id) - pass2_undone_ids(conn, chart_id)
 
         from modules.extraction.stage import ensure_staging
 

@@ -1355,6 +1355,86 @@ def repeated_lines(mine_text: str, other_text: str,
     return [a or b for a, b in zip(out, bottom[::-1])]
 
 
+UNDO_REASON = "pass1_undone_signed"
+UNDO_ENGINES = ("docling", "azuredocintel")  # (a): Final OCR 1, then Final OCR 2
+
+
+def text_neighbours(order: list[int], pid: int, engine_texts: dict[int, dict[str, str]]) -> list[int]:
+    """The previous and the next page (in page order) with any OCR text."""
+    at = order.index(pid)
+    has_text = lambda other: any((t or "").strip() for t in (engine_texts.get(other) or {}).values())  # noqa: E731
+    before = next((o for o in reversed(order[:at]) if has_text(o)), None)
+    after = next((o for o in order[at + 1:] if has_text(o)), None)
+    return [o for o in (before, after) if o is not None]
+
+
+def signed_undo(
+    pid: int,
+    *,
+    engine_texts: dict[int, dict[str, str]],
+    neighbours: list[int],
+    hw_area_pct: Optional[float],
+) -> Optional[dict[str, Any]]:
+    """U1 (2026-11-29, user): should pass 2 undo pass 1's Blank / Junk on this page? Fires when
+    (a) a sign-off phrase (canon signed_undo.phrases) is on a line of the page's own in Final OCR 1
+        or Final OCR 2 -- a line not on the previous / next page (_line_on, any of their engines),
+        so a running "Electronically signed by ..." footer does not count; or
+    (b) stage 1 found handwriting on the page and a sign-off phrase is anywhere on it, in any
+        engine's text (Tesseract too).
+    Returns {"condition": "a" | "b", "engine", "phrase"[, "handwritten_area_pct"]}, else None.
+    No page text is returned: the phrase is one of the canon's."""
+    mine = engine_texts.get(pid) or {}
+    pattern = method.sign_off_pattern()
+    their_keys: set[str] = set()
+    for other in neighbours:
+        for other_text in (engine_texts.get(other) or {}).values():
+            their_keys.update(k for k in (_line_key(line) for line in (other_text or "").splitlines()) if k)
+    joined = _joined(their_keys)
+    for engine in UNDO_ENGINES:
+        for line in (mine.get(engine) or "").splitlines():
+            found = pattern.search(line)
+            key = _line_key(line)
+            if found and key and not _line_on(key, their_keys, joined):
+                return {"condition": "a", "engine": engine, "phrase": found.group(0).lower()}
+    if method.handwriting_found(hw_area_pct):
+        for engine in (*UNDO_ENGINES, "tesseract"):
+            phrase = method.sign_off_word(mine.get(engine))
+            if phrase:
+                return {"condition": "b", "engine": engine, "phrase": phrase.lower(),
+                        "handwritten_area_pct": float(hw_area_pct or 0.0)}
+    return None
+
+
+def undo_row(page: dict[str, Any], hit: dict[str, Any]) -> dict[str, Any]:
+    """The pass-2 row of a page U1 undid: Main, review, canon confidence (0.80)."""
+    confidence = float(method.signed_undo_canon().get("confidence", 0.80))
+    why = (f"'{hit['phrase']}' on a line of its own ({hit['engine']})" if hit["condition"] == "a"
+           else f"handwriting ({hit['handwritten_area_pct']:g}%) and '{hit['phrase']}' ({hit['engine']})")
+    undid = hit.get("undid") or "pass 1"
+    votes = {"rule": "U1", "route": "pass-1 undo", "review_required": True, "signed_undo": hit,
+             "checks": [{"check": "U1", "result": f"fired: {why}"}]}
+    return _row_for(page, code=CODE_MAIN, reason=f"{UNDO_REASON}: {undid} undone, {why} -> Main, review",
+                    confidence=confidence, votes=votes, strength=confidence)
+
+
+def _pass1_rules(chart_name: str, reasons: dict[int, str], names: dict[int, str]) -> dict[int, str]:
+    """page_id -> the rule pass 1 decided by (blank_junk.json pass_1.rule; else the reason's tag)."""
+    try:
+        pages = json.loads(votes_path(chart_name).read_text(encoding="utf-8")).get("pages") or {}
+    except (OSError, ValueError, AttributeError):
+        pages = {}
+    out: dict[int, str] = {}
+    for pid, name in names.items():
+        entry = (pages.get(name) or {}).get("pass_1")
+        rule = entry.get("rule") if isinstance(entry, dict) else None
+        if not rule:
+            tag = re.match(r"[A-Za-z0-9]+", reasons.get(pid) or "")
+            rule = tag.group(0) if tag else None
+        if rule:
+            out[pid] = str(rule)
+    return out
+
+
 def _line_position(page_inputs: Optional["method.PageInputs"], line: str) -> Optional[float]:
     """Where ``line`` sits on its page (its top, a share of the height), from the OCR lines."""
     want = " ".join(re.findall(r"[a-z0-9]+", (line or "").lower()))
@@ -1942,7 +2022,8 @@ def _pass_entry(row: dict[str, Any], pass_no: int) -> dict[str, Any]:
         "card", "card_near_miss", "index_page", "fax_cover", "signature_log", "edge_lines", "keep_veto",
         "flipped_model", "not_blank_provider", "not_blank_date", "stage1_blank_overruled", "llm",
         "r4_not_alone", "r4_overruled", "protocol_keep_overruled", "fax_unsigned", "invoice_kept",
-        "invoice_not_kept", "signature_repeated", "short_page_confidence_cap") if votes.get(k)}
+        "invoice_not_kept", "signature_repeated", "short_page_confidence_cap", "signed_undo",
+        "review_required") if votes.get(k)}
     if extra:
         entry["notes"] = extra
     return entry
@@ -1960,6 +2041,7 @@ BLANK_JUNK_ABOUT = {
         "decided_in": "pass 1 (Tesseract text) or pass 2 (final OCR text), and the pass-2 route",
         "model_says": "the blank/junk model's chance that the page is a keep / junk / blank",
         "why": "the reason text stored with the page",
+        "undid": "U1 only: the pass-1 rule (e.g. R1d) a signed page's undo overturned",
         "features": "the page measurements the checks look at",
     },
 }
@@ -2046,6 +2128,8 @@ def _summary_rows(pages: dict[str, Any]) -> list[dict[str, Any]]:
                 f"closest page {dup['closest_page']} ({pct(dup.get('similarity'))} alike)"
                 if dup.get("closest_page") and dup.get("similarity") is not None else None),
             "why": why,
+            # U1 (2026-11-29, user): the pass-1 rule a signed page's undo overturned.
+            "undid": ((entry.get("notes") or {}).get("signed_undo") or {}).get("undid"),
             "features": _page_features(page.get("stats") or {}),
         }))
     return out
@@ -2165,6 +2249,7 @@ def _run_pass(
             # Final OCR 1 page objects, so the model reads them as b_jnk v3 does.
             docling_pages: dict[int, dict[str, Any]] = {}
             engine_texts: dict[int, dict[str, str]] = {}
+            undone: dict[int, dict[str, Any]] = {}  # U1: page_id -> what fired (pass 2)
 
             if pass_no == 1:
                 ocr_source = "tesseract"
@@ -2224,10 +2309,23 @@ def _run_pass(
                 # Eligible: non-printed + low-quality (never judged in pass 1),
                 # plus printed pages pass 1 did not already rule out.
                 not_eligible = sorted(pass1_ruled_out(conn, chart_id) & ctx.todo)
+                reasons = get_blank_junk_reasons(conn, chart_id, pass_no=1)
+                # U1 (2026-11-29, user): the one exception to the pass-1 lock -- a page pass 1 made
+                # Blank / Junk (never Duplicate) that is signed is undone: Main, review.
+                order = [page["id"] for page in ctx.pages]
+                rules_p1 = _pass1_rules(ctx.chart_name, reasons, {pid: names_by_id[pid] for pid in not_eligible})
+                for pid in not_eligible:
+                    if pass1.get(pid) == "duplicate":
+                        continue
+                    area = (quality.get(pid) or {}).get("handwritten_area_pct")
+                    hit = signed_undo(pid, engine_texts=engine_texts, neighbours=text_neighbours(order, pid, engine_texts),
+                                      hw_area_pct=float(area) if area is not None else None)
+                    if hit:
+                        undone[pid] = {**hit, "undid": rules_p1.get(pid) or "pass 1"}
+                not_eligible = [pid for pid in not_eligible if pid not in undone]
                 mark_skipped(conn, ctx, not_eligible, "blank_junk_pass1")
                 # DistilBERT was sure in pass 1 that the page is a keep (R5 keep, final):
                 # pass 2 does not judge it again.
-                reasons = get_blank_junk_reasons(conn, chart_id, pass_no=1)
                 kept = [pid for pid in ctx.todo if method.is_final_keep(reasons.get(pid))]
                 # 2026-11-02 (user): a final keep with Fax in its header and no signature is
                 # judged again, so the fax rule (method.fax_unsigned) can junk it.
@@ -2279,7 +2377,7 @@ def _run_pass(
             details = signature_details(ctx.chart_name)
             signatures = {page["id"]: details[page["page_name"]] for page in ctx.pages if page["page_name"] in details}
         classified = _classify(
-            ctx.pages, texts, ctx.todo, prior_main_ids=prior_mains,
+            ctx.pages, texts, ctx.todo - set(undone), prior_main_ids=prior_mains,
             inputs=inputs, docling_pages=docling_pages, best_matches=best_matches,
             signed_ids=signed_ids, signatures=signatures,
             needs_image=needs_image, image_paths=image_paths,
@@ -2289,6 +2387,8 @@ def _run_pass(
             engine_texts=engine_texts,
             chart_id=chart_id,
         )
+        pages_by_id = {page["id"]: page for page in ctx.pages}
+        classified.extend(undo_row(pages_by_id[pid], hit) for pid, hit in undone.items())
 
         with connect() as conn:
             for row in classified:
