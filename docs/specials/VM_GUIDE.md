@@ -459,6 +459,13 @@ review-ui at `http://172.20.4.170:4001`. Blob paths are case-sensitive: `raw_inp
 `core-pipeline/outputs/debug/`. From phase 3 they also go to Blob `debug/`. Turn it off on the
 VM unless you are chasing a problem.
 
+**Staging files** (`STAGING_DEBUG=true` in `.env`, default false): the chart's `staging/` folder
+goes out with the chart, next to `imaging/` at the write path (Blob or local). Each file starts
+with `about` (what the file answers, each field in words) and `summary` (one plain-English row per
+page: status, the rule that decided, its probability, the features), then the detail:
+`blank_junk.json`, `readability.json`, `page_classification.json` (model top 3 with
+probabilities, keywords found), `continuity.json` (one row per pair of pages), `extraction.json`.
+
 ---
 
 ## 7. When something is wrong

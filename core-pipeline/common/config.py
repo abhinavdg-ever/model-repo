@@ -234,6 +234,11 @@ ENCOUNTER_DEBUG = _flag("ENCOUNTER_DEBUG", False)
 # debug/ is never exported.
 KV_DEBUG = _flag("KV_DEBUG", False)
 
+# 2026-11-29 (user): also write the chart's staging/ folder (blank_junk.json, readability.json,
+# continuity.json, page_classification.json, ...) out with the chart, to blob or local
+# (apps/worker/jobs/export_chart.py; read through common/staging_files.staging_debug).
+STAGING_DEBUG = _flag("STAGING_DEBUG", False)
+
 
 # --- Member verification ----------------------------------------------------
 # GLiNER (the NER layer) is on by default: member verification reads names off

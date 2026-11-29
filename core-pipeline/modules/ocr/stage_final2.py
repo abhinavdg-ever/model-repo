@@ -748,6 +748,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 row = quality.get(page_id)
                 if row is not None:
                     _store_route(conn, page_id, row, _detail(row), decision)
+            # 2026-11-29 (user): staging/readability.json, one plain-English row per page.
+            try:
+                readability_mod.write_staging(ctx.chart_name, ctx.pages, decisions, get_quality_map(conn, chart_id))
+            except Exception as exc:  # noqa: BLE001 - a debugging file must never stop the stage
+                logger.warning("staging/readability.json not written: %s", exc)
         by_row = Counter(d["row"] for d in decisions.values())
         logger.info(
             "Final2: Doc Intel %d page(s) sent (%d failed); %d page(s) routed to Doc Intel, "

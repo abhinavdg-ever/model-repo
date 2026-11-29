@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from common.config import CORE_ROOT, page_image_path, staging_dir
+from common.staging_files import drop_empty, pct, with_summary, write_json, yes_no
 from common.db import (
     NO_INK_HW_METHODS,
     connect,
@@ -1979,6 +1980,109 @@ def _pass_entry(row: dict[str, Any], pass_no: int) -> dict[str, Any]:
     return entry
 
 
+BLANK_JUNK_ABOUT = {
+    "what": "Is each page Blank, Junk, a Duplicate, or a content page kept for coding? 'summary' has one "
+            "plain-English row per page; 'pages' below has every check of both passes for debugging.",
+    "fields": {
+        "status": "Kept (content page) | Blank | Junk (<kind>) | Duplicate of page N | Not judged",
+        "rule": "the check that decided (R = common checks, S = short page, V = visual page, G = general page, "
+                "O = model / others); see check_order",
+        "rule_meaning": "that check in words",
+        "probability": "how sure the decision is (the confidence written to the database)",
+        "decided_in": "pass 1 (Tesseract text) or pass 2 (final OCR text), and the pass-2 route",
+        "model_says": "the blank/junk model's chance that the page is a keep / junk / blank",
+        "why": "the reason text stored with the page",
+        "features": "the page measurements the checks look at",
+    },
+}
+
+_STATUS = {"Main": "Kept (content page)", "Blank": "Blank"}
+
+
+def _rule_meaning(rule: Optional[str]) -> Optional[str]:
+    if not rule:
+        return None
+    if rule == "duplicate":
+        return "same text as an earlier page"
+    rule = method.RULE_IDS.get(rule, method.SHORT_IDS.get(rule, rule)) if rule not in method.CHECK_NAMES else rule
+    return method.CHECK_NAMES.get(rule)
+
+
+def _page_features(stats: dict[str, Any]) -> dict[str, Any]:
+    """The page's measurements in words (no page text: the first / last line stay in 'pages')."""
+    ink = stats.get("ink") or {}
+    text = stats.get("text") or {}
+    if ink.get("no_ink"):
+        ink_words = "none"
+    elif ink.get("body_ink") is False:
+        ink_words = "only at the top / bottom edge"
+    elif ink:
+        ink_words = "yes, in the body"
+    else:
+        ink_words = None
+    match = stats.get("ocr_match_rate")
+    return drop_empty({
+        "Words": text.get("words"),
+        "Lines of text": text.get("lines"),
+        "Text covers (% of page)": pct(text.get("text_area_pct")) if text.get("text_area_pct") is not None else None,
+        "Text ends at (% down the page)": pct(text.get("content_ends_at_pct")) if text.get("content_ends_at_pct") is not None else None,
+        "Ink on the page": ink_words,
+        "Handwritten area": pct(stats.get("handwritten_area_pct")) if stats.get("handwritten_area_pct") is not None else None,
+        "Visual page (form / picture)": yes_no(stats.get("visual")),
+        "Signed": yes_no(stats.get("signed")),
+        "Neighbour page signed": yes_no(stats.get("neighbour_signed")),
+        "Provider named": yes_no(stats.get("provider")) if stats.get("provider") is not None else None,
+        "Member name found": yes_no(stats.get("member_name_found")),
+        "OCR engines agree": pct(match),
+        "Page type from stage 1": stats.get("document_type"),
+        "Headings found": len(text.get("headings") or []) or None,
+    })
+
+
+def _summary_rows(pages: dict[str, Any]) -> list[dict[str, Any]]:
+    """blank_junk.json 'summary' (2026-11-29, user): one plain-English row per page."""
+    out: list[dict[str, Any]] = []
+    for name, page in pages.items():
+        final = page.get("final") or {}
+        n = final.get("pass")
+        entry = page.get(f"pass_{n}") if n else None
+        entry = entry if isinstance(entry, dict) else {}
+        dup = page.get("duplicate") or {}
+        decision = final.get("decision")
+        if decision == "Duplicate" or (dup.get("duplicate") and decision in (None, "Duplicate")):
+            status = f"Duplicate of page {dup.get('copy_of')}" if dup.get("copy_of") is not None else "Duplicate"
+        elif decision:
+            status = _STATUS.get(decision, f"Junk ({decision})")
+        else:
+            status = "Not judged"
+        decided_in = None
+        if n:
+            decided_in = f"pass {n}"
+            if n == 2 and entry.get("route"):
+                decided_in += f", {entry['route']} route"
+        model = entry.get("model") if isinstance(entry.get("model"), dict) else None
+        why = final.get("why")
+        if not final:
+            why = next((page[k] for k in ("pass_2", "pass_1") if isinstance(page.get(k), str)), None)
+        out.append(drop_empty({
+            "page": name,
+            "page_number": page.get("page_number"),
+            "status": status,
+            "rule": final.get("rule"),
+            "rule_meaning": _rule_meaning(final.get("rule")),
+            "probability": pct(final.get("confidence")),
+            "decided_in": decided_in,
+            "model_says": drop_empty({"keep": pct(model.get("p_keep")), "junk": pct(model.get("p_junk")),
+                                      "blank": pct(model.get("p_blank"))}) if model else None,
+            "copy_check": dup.get("label") or (
+                f"closest page {dup['closest_page']} ({pct(dup.get('similarity'))} alike)"
+                if dup.get("closest_page") and dup.get("similarity") is not None else None),
+            "why": why,
+            "features": _page_features(page.get("stats") or {}),
+        }))
+    return out
+
+
 def _write_votes(
     chart_name: str,
     pass_no: int,
@@ -2063,14 +2167,17 @@ def _write_votes(
         "pages": pages,
     }
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(body, indent=1, default=str), encoding="utf-8")
-        tmp.replace(path)
-        path.with_name(DETAIL_FILE).unlink(missing_ok=True)
-    except OSError as exc:
-        logger.warning("could not write %s: %s", path, exc)
+        summary = _summary_rows(pages)
+    except Exception as exc:  # noqa: BLE001 - the summary is for people; never lose the file over it
+        logger.warning("blank_junk.json summary skipped: %s", exc)
+        summary = []
+    body = with_summary(body, BLANK_JUNK_ABOUT, summary)
+    if write_json(path, body) is None:
         return None
+    try:
+        path.with_name(DETAIL_FILE).unlink(missing_ok=True)
+    except OSError:
+        pass
     return path
 
 

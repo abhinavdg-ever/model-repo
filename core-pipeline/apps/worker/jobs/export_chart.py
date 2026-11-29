@@ -44,14 +44,22 @@ ALL_FILES = "all_files"
 WRITE_MODES = (SKIP_ORIG_PAGES, ALL_FILES)
 
 
+# STAGING_DEBUG=true (2026-11-29, user): the chart's staging/ JSONs (blank_junk, readability,
+# continuity, page_classification, extraction, ...) go out with it, to blob or local.
+STAGING_SUBDIR = "staging"
+
+
 def subdirs_for(write_mode: str) -> tuple[str, ...]:
+    from common.staging_files import staging_debug
+
+    extra = (STAGING_SUBDIR,) if staging_debug() else ()
     if write_mode == ALL_FILES:
-        return CHART_SUBDIRS
+        return CHART_SUBDIRS + extra
     if write_mode != SKIP_ORIG_PAGES:
         raise ValueError(
             f"unknown write_mode {write_mode!r} — use one of {', '.join(WRITE_MODES)}"
         )
-    return tuple(d for d in CHART_SUBDIRS if d != "pages")
+    return tuple(d for d in CHART_SUBDIRS if d != "pages") + extra
 
 
 def _files_to_write(root: Path, write_mode: str = SKIP_ORIG_PAGES) -> list[Path]:

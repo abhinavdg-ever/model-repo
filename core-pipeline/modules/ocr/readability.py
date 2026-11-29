@@ -341,3 +341,136 @@ def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optio
     if engines_disagree:
         why += f", engines disagree (agreement {agreement:.0%})"
     return result(True, "R5", conf_, why, review)
+
+
+# --------------------------------------------------------------------------- staging/readability.json
+
+STAGING_FILE = "readability.json"
+STAGING_VERSION = 1
+
+READABILITY_ABOUT = {
+    "what": "Can a person read each page? Written by Final OCR 2 (stage 5). One plain-English row per page; "
+            "blank pages become 'Not Applicable' later, in the final output.",
+    "fields": {
+        "is_readable": "Yes | No (what the database and the client file get)",
+        "logic": "v1 (today's rule) or v2 (READABILITY_LOGIC=v2); with shadow, v1 decides and v2 is shown beside it",
+        "rule": "the rule that decided (v1: V1-a not visible, V1-b low quality + OCR mismatch + gibberish, "
+                "V1-c no problem found; v2: R1-R5, see readability_canon.json)",
+        "probability": "how sure (v2: its confidence; v1: the visibility model's own confidence)",
+        "review": "Yes when a person should look at the page",
+        "why": "the reason in words",
+        "features": "the measurements the rules use",
+        "v2_shadow": "READABILITY_LOGIC=shadow only: v2's answer, not used yet",
+    },
+}
+
+
+def _v1_rule(decision: dict[str, Any]) -> tuple[str, str]:
+    why = str(decision.get("readability_why") or "")
+    if why.startswith("not visible"):
+        return "V1-a", "not visible (page-tag model)"
+    if why:
+        return "V1-b", "Page Quality Low + OCR engines disagree + Tesseract gibberish"
+    return "V1-c", "no problem found"
+
+
+def _features(decision: dict[str, Any], quality: dict[str, Any], profile_: Optional[dict[str, Any]]) -> dict[str, Any]:
+    from common.staging_files import drop_empty, pct, yes_no
+    from modules.ocr.routing import final_match_rate
+
+    tess = decision.get("tesseract_gibberish") or {}
+    visible = quality.get("is_visible")
+    vis_conf = ((quality.get("quality_detail") or {}).get("confidences") or {}).get("visibility")
+    out = {
+        "Page quality (final)": (decision.get("final_quality") or "").capitalize() or None,
+        "OCR engines agree": pct(final_match_rate(decision)),
+        "Tesseract real words": pct(tess.get("score")),
+        "Tesseract looks like gibberish": yes_no(tess.get("gibberish")),
+        "Visibility model": None if visible is None else (
+            ("visible" if visible else "not visible") + (f" ({pct(vis_conf)})" if vis_conf is not None else "")),
+        "Handwritten area": pct(quality.get("handwritten_area_pct")) if quality.get("handwritten_area_pct") is not None else None,
+        "Final OCR used": decision.get("final_ocr"),
+    }
+    if profile_:
+        out.update({
+            "Best OCR text from": profile_.get("best_engine"),
+            "Words read": profile_.get("tokens"),
+            "Dictionary words": pct(profile_.get("dictionary_share")),
+            "Well-formed words": pct(profile_.get("shape_share")),
+            "Azure word confidence": pct(profile_.get("azure_word_conf")),
+            "OCR agreement (closest engine)": pct(profile_.get("ocr_agreement")),
+            "Text score (0-100%)": pct(profile_.get("text_score")),
+            "Image sharpness": profile_.get("sharpness"),
+            "Image contrast": profile_.get("contrast"),
+        })
+    return drop_empty(out)
+
+
+def staging_rows(pages: list[dict[str, Any]], decisions: dict[int, dict[str, Any]],
+                 quality: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+    """readability.json 'summary' (2026-11-29, user): one row per page."""
+    from common.staging_files import drop_empty, pct, yes_no
+
+    rows = []
+    for page in pages:
+        decision = decisions.get(page["id"])
+        if decision is None:
+            continue
+        q = quality.get(page["id"]) or {}
+        detail = q.get("quality_detail")
+        if isinstance(detail, str):
+            try:
+                detail = json.loads(detail)
+            except ValueError:
+                detail = {}
+        q = {**q, "quality_detail": detail if isinstance(detail, dict) else {}}
+        v2 = decision.get("readability_v2") if isinstance(decision.get("readability_v2"), dict) else {}
+        logic = decision.get("readability_logic") or "v1"
+        uses_v2 = logic == "v2" and "rule" in v2
+        if uses_v2:
+            rule, meaning = v2.get("rule"), str(v2.get("reason") or "")
+            probability, review = v2.get("confidence"), v2.get("review")
+        else:
+            rule, meaning = _v1_rule(decision)
+            vis_conf = (q["quality_detail"].get("confidences") or {}).get("visibility")
+            probability, review = vis_conf, decision.get("is_readable") is False
+        row = {
+            "page": page["page_name"],
+            "page_number": page.get("page_number"),
+            "is_readable": yes_no(decision.get("is_readable")),
+            "logic": "v2" if uses_v2 else "v1",
+            "rule": rule,
+            "probability": pct(probability),
+            "review": yes_no(review),
+            "why": meaning if uses_v2 else (decision.get("readability_why") or meaning),
+            "features": _features(decision, q, v2.get("profile")),
+        }
+        if logic == "shadow" and "rule" in v2:
+            row["v2_shadow"] = drop_empty({
+                "is_readable": "Not Applicable" if v2.get("is_readable") is None else yes_no(v2.get("is_readable")),
+                "rule": v2.get("rule"), "probability": pct(v2.get("confidence")),
+                "review": yes_no(v2.get("review")), "why": v2.get("reason"),
+                "same_as_v1": yes_no(v2.get("is_readable") == decision.get("is_readable"))})
+        rows.append(drop_empty(row))
+    return rows
+
+
+def write_staging(chart_name: str, pages: list[dict[str, Any]], decisions: dict[int, dict[str, Any]],
+                  quality: dict[int, dict[str, Any]]) -> Optional[str]:
+    """``staging/readability.json`` (2026-11-29, user: one file per check, like blank_junk.json)."""
+    from datetime import datetime, timezone
+
+    from common.config import staging_dir
+    from common.staging_files import with_summary, write_json
+
+    rows = staging_rows(pages, decisions, quality)
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[row.get("is_readable") or "Unknown"] = counts.get(row.get("is_readable") or "Unknown", 0) + 1
+    body = with_summary({
+        "version": STAGING_VERSION, "chart_name": chart_name,
+        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "logic": readability_logic(), "counts": counts,
+    }, READABILITY_ABOUT, rows)
+    path = write_json(staging_dir(chart_name) / STAGING_FILE, body)
+    return str(path) if path else None

@@ -141,12 +141,72 @@ def _staged_entry(row: dict[str, Any], page_axes: Optional[page_result.PageResul
     }
 
 
+PAGE_TYPE_ABOUT = {
+    "what": "Which page type is each page (Extracted value), what the model predicted and which keywords were "
+            "found. 'summary' is one plain-English row per page; 'pages' below is the full answer.",
+    "fields": {
+        "page_type": "the Extracted page type / sub-type",
+        "probability": "how sure (the page type's confidence)",
+        "decided_by": "who chose it: model and keywords agree | model | keywords | a deciding (title) word | "
+                      "a priority rule | nothing matched (Others) | copied from the page it duplicates",
+        "needs_review": "Yes when a person should check it",
+        "model_top_3": "the model's three best page types, each with its probability",
+        "keyword_top_3": "the three page types with the most keyword points",
+        "keywords_found": "each keyword found for the chosen type: what kind of word it is and where it was seen",
+        "specialty / codability": "each with its probability",
+    },
+}
+
+_HOW = {"agree": "model and keywords agree", "model": "model", "keywords": "keywords",
+        "deciding": "a deciding (title) word", "priority": "a priority rule", "nothing": "nothing matched (Others)"}
+_ROLE = {"deciding": "deciding word (decides on its own)", "must_have": "must-have word",
+         "good_to_have": "supporting word", "negative": "rules this type out", "shared": "shared word"}
+
+
+def _summary_row(name: str, entry: dict[str, Any]) -> dict[str, Any]:
+    from common.staging_files import drop_empty, pct, yes_no
+
+    axes = entry.get("axes") or {}
+    leaf = axes.get("leaf") or {}
+    decided = str(entry.get("decided_by") or "")
+    how = _HOW.get(leaf.get("how") or "", leaf.get("how"))
+    if decided.startswith("duplicate_of:"):
+        how = f"copied from the page it duplicates (page id {decided.split(':', 1)[1]})"
+    keywords = []
+    for node, lists in (leaf.get("hits") or {}).items():
+        for role, terms in (lists or {}).items():
+            for term, where in (terms or {}).items():
+                keywords.append(drop_empty({"keyword": term, "kind": _ROLE.get(role, role), "found_in": where,
+                                            "for_type": node}))
+    page_type = " / ".join(x for x in (entry.get("page_type"), entry.get("page_subtype")) if x) or None
+    rule = (leaf.get("priority_rule") or {}).get("rule") if isinstance(leaf.get("priority_rule"), dict) else None
+    return drop_empty({
+        "page": name,
+        "page_number": entry.get("page_number"),
+        "page_type": page_type,
+        "probability": pct(entry.get("confidence")),
+        "decided_by": how or decided or None,
+        "priority_rule": rule,
+        "needs_review": yes_no(entry.get("needs_review")),
+        "model_top_3": [{"type": m.get("path"), "probability": pct(m.get("score"))}
+                        for m in (leaf.get("model_top") or [])[:3]],
+        "keyword_top_3": [{"type": k.get("path"), "points": k.get("score")}
+                          for k in (leaf.get("keyword_top") or [])[:3]],
+        "keywords_found": keywords[:25],
+        "specialty": drop_empty({"value": axes.get("specialty"), "probability": pct(axes.get("specialty_confidence"))}),
+        "codability": drop_empty({"value": axes.get("codeability"),
+                                  "probability": pct(axes.get("codeability_confidence"))}),
+        "ocr_used": entry.get("ocr_source"),
+    })
+
+
 def write_staged(chart_name: str, pages: dict[str, dict[str, Any]]) -> Optional[Path]:
-    """``staging/page_classification.json``: ``pages`` keyed by page name, written
-    atomically (a temp file, then replace) like blank_junk.json."""
+    """``staging/page_classification.json``: a plain-English 'summary' (2026-11-29, user), then
+    ``pages`` keyed by page name, written atomically like blank_junk.json."""
     from datetime import datetime, timezone
 
-    path = staging_path(chart_name)
+    from common.staging_files import with_summary, write_json
+
     body = {
         "version": STAGING_VERSION,
         "chart_name": chart_name,
@@ -154,14 +214,12 @@ def write_staged(chart_name: str, pages: dict[str, dict[str, Any]]) -> Optional[
         "pages": pages,
     }
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(body, indent=1, default=str), encoding="utf-8")
-        tmp.replace(path)
-    except OSError as exc:
-        logger.warning("could not write %s: %s", path, exc)
-        return None
-    return path
+        summary = [_summary_row(name, entry) for name, entry in pages.items()]
+        summary.sort(key=lambda r: (r.get("page_number") is None, r.get("page_number") or 0, r["page"]))
+    except Exception as exc:  # noqa: BLE001 - never lose the file over the summary
+        logger.warning("page_classification.json summary skipped: %s", exc)
+        summary = []
+    return write_json(staging_path(chart_name), with_summary(body, PAGE_TYPE_ABOUT, summary))
 
 
 def read_staged(chart_name: str) -> dict[str, dict[str, Any]]:
@@ -377,7 +435,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 page_id = page["id"]
                 row, page_axes, source = built[page_id]
                 upsert_page_classification(conn, chart_id=chart_id, page_id=page_id, **row)
-                staged[page["page_name"]] = _staged_entry(row, page_axes, source)
+                staged[page["page_name"]] = {"page_number": page.get("page_number"),
+                                             **_staged_entry(row, page_axes, source)}
                 if page_id in ctx.todo:
                     mark_completed(conn, ctx, page_id)
 

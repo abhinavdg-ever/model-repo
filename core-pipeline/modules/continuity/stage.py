@@ -347,6 +347,62 @@ def _pairs_view(inputs: list[PageInput], rows: list[dict[str, Any]],
     return out
 
 
+CONTINUITY_ABOUT = {
+    "what": "Where does one document end and the next begin? 'summary' has one plain-English row per pair of "
+            "neighbouring pages; 'documents' lists the documents; 'pages' and 'pairs' below have every signal.",
+    "fields": {
+        "pages": "the two neighbouring pages, 'A -> B'",
+        "result": "Same document | New document starts at B",
+        "decided_by": "what settled it (the rules, the model, a fixed rule such as a demographics page)",
+        "probability": "how sure the result is (the page's continuity confidence)",
+        "model_chance_of_break": "the continuity model's chance that B starts a new document (when it ran)",
+        "text_model_chance_of_break": "the text model's chance, from A's closing paragraph and B's opening one",
+        "rules": "the rule score (positive = break, negative = runs on), how sure, and the rules' own answer",
+        "reasons": "the strongest signals, in words, with their points",
+        "text_flow": "does A end mid-sentence, does B start mid-thought, how alike the closing / opening wording is",
+        "review": "Yes when a person should check B",
+    },
+}
+
+
+def _summary_rows(pairs: list[dict[str, Any]], pages: dict[str, Any],
+                  rows_by_name: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """continuity.json 'summary' (2026-11-29, user): one plain-English row per neighbouring pair."""
+    from common.staging_files import drop_empty, pct, yes_no
+
+    out = []
+    for pair in pairs:
+        if pair.get("against"):
+            continue
+        a, b = pair["p1"], pair["p2"]
+        row = rows_by_name.get(b) or {}
+        rules = pair.get("rules") or {}
+        model = pair.get("model") or {}
+        text = pair.get("text_continuity") or {}
+        gap = (pages.get(a) or {}).get("this_to_next")
+        brk = pair.get("final_decision") == "Break"
+        out.append(drop_empty({
+            "pages": f"{a} -> {b}",
+            "kinds": f"{pair.get('p1_kind')} -> {pair.get('p2_kind')}",
+            "result": f"New document starts at {b}" if brk else "Same document",
+            "decided_by": pair.get("decided_by"),
+            "probability": pct(row.get("confidence")),
+            "model_chance_of_break": pct(model.get("p_break")),
+            "text_model_chance_of_break": pct(text.get("text_model_p_break")),
+            "rules": drop_empty({"score": rules.get("score"), "how_sure": rules.get("level"),
+                                 "answer": rules.get("decision")}),
+            "reasons": (gap or {}).get("because") if isinstance(gap, dict) else None,
+            "text_flow": drop_empty({
+                "A ends mid-sentence": yes_no(text.get("ends_mid_sentence")) if text else None,
+                "B starts mid-thought": yes_no(text.get("starts_mid_thought")) if text else None,
+                "Wording alike (words)": pct(text.get("word_similarity")),
+                "Wording alike (characters)": pct(text.get("char_similarity")),
+            }),
+            "review": yes_no(row.get("review_required")),
+        }))
+    return out
+
+
 def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str, Any]], rules: Any,
                   model_pairs: Optional[dict[tuple[int, int], dict[str, Any]]] = None) -> str:
     """``continuity.json``: the documents, then each page's gap before (prev_to_this), gap
@@ -434,6 +490,14 @@ def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str,
         "documents": list(detail_documents.values()),
         "pages": detail_pages,
     }
+    try:
+        summary = _summary_rows(payload["pairs"], pages, {i.page_name: r for i, r in zip(inputs, rows)})
+    except Exception as exc:  # noqa: BLE001 - never lose the file over the summary
+        logger.warning("continuity.json summary skipped: %s", exc)
+        summary = []
+    from common.staging_files import with_summary
+
+    payload = with_summary(payload, CONTINUITY_ABOUT, summary)
     for target, body in ((path, payload), (path.with_name(DETAIL_FILE), detail)):
         tmp = target.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(body, indent=2, default=str), encoding="utf-8")
