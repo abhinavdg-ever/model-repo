@@ -373,13 +373,11 @@ def _classify(
             words_of[page_id] = frozenset(unique_words(texts.get(page_id) or ""))
         return words_of[page_id]
 
-    def _short_verdict(pid: int, logic: str = "v1") -> Optional[dict[str, Any]]:
+    def _short_verdict(pid: int) -> Optional[dict[str, Any]]:
         return short_verdict(pid, texts=texts, inputs=inputs or {}, around=around,
                              headers=headers_by_id or {}, signed=signed,
                              repeated=_repeated_signature(pid) is not None, words=_words,
-                             engine_texts=engine_texts, logic=logic)
-
-    logic_mode = blank_junk_logic()
+                             engine_texts=engine_texts)
 
     from modules.blank_junk import llm_judge
 
@@ -444,28 +442,9 @@ def _classify(
             if (page_inputs.document_type in method.CARD_DOCUMENT_TYPES
                     and len(_words(page_id)) <= CARD_BARCODE_MAX_WORDS and (image_paths or {}).get(page_id)):
                 page_inputs.barcode = read_barcode((image_paths or {})[page_id])
-        # Blank / Junk v2 (2026-11-28, user): BLANK_JUNK_LOGIC v1 (default) | v2 | shadow -- in shadow
-        # v1 decides and v2's verdict is recorded beside it (blank_junk.json "v2"; differences listed).
-        deciding = "v2" if logic_mode == "v2" else "v1"
-        if deciding == "v2" and page_inputs.pass_no == 2 and find_duplicates:
-            page_inputs.short_verdict = _short_verdict(page_id, "v2")
-        page_inputs.logic = deciding
+        # 2026-11-29 (user): the route + four-tier ladder (docs/specials/BLANK_JUNK_V2_LOGIC.md) is
+        # the only logic; the old chain and its switch are gone.
         verdict = method.post_process(method.decide(page_inputs), page_inputs)
-        if logic_mode == "shadow":
-            from dataclasses import replace as _dc_replace
-
-            other = _dc_replace(page_inputs, logic="v2",
-                                short_verdict=_short_verdict(page_id, "v2") if (
-                                    page_inputs.pass_no == 2 and find_duplicates) else page_inputs.short_verdict)
-            try:
-                shadow = method.decide(other)
-                verdict.votes["v2"] = {
-                    "verdict": CLASSIFICATION_LABELS.get(shadow.code, "Main"), "rule": shadow.rule,
-                    "why": shadow.reason, "route": shadow.votes.get("route"), "tier": shadow.votes.get("tier"),
-                    "same": shadow.code == verdict.code,
-                }
-            except Exception as exc:  # noqa: BLE001 - the shadow must never stop the stage
-                verdict.votes["v2"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
         if page_inputs.pass_no == 2 and page_inputs.short_verdict:
             verdict = _llm_review(page_id, verdict, page_inputs)
         if page_inputs.short_verdict:
@@ -653,20 +632,11 @@ def _in_order_share(mine: list[str], theirs: list[str]) -> float:
     return sum(block.size for block in matcher.get_matching_blocks()) / len(mine)
 
 
-def blank_junk_logic() -> str:
-    """BLANK_JUNK_LOGIC (2026-11-28, user): v1 (today, the default) | v2 | shadow (v1 decides, v2 recorded)."""
-    import os
-
-    value = (os.environ.get("BLANK_JUNK_LOGIC") or "v1").strip().lower()
-    return value if value in ("v1", "v2", "shadow") else "v1"
-
-
-# 2026-11-28 (user, Blank / Junk v2): the short checks' order. v1: today's first-fire order. v2
+# The short checks' order (2026-11-28, user; the only order since 2026-11-29)
 # (docs/specials/BLANK_JUNK_V2_LOGIC.md): tier 1 strong junk (S-A1 S4, S-A2 S5, S-A3 S6, S-A4 S1,
 # S-A5 S2, S-A6 S3), tier 2 keeps (S-K1 S11, S-K2 S12, S-K3 S7, S-K4 S8, S-K5 S9), tier 3 weak junk
 # (S-W1 S10, S-W2 S13, S-W3 S16 tiny page, S-W4 S14), then the model.
-SHORT_V1_ORDER = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12", "S13", "S14")
-SHORT_V2_ORDER = ("S4", "S5", "S6", "S1", "S2", "S3", "S11", "S12", "S7", "S8", "S9", "S10", "S13", "S16", "S14")
+SHORT_ORDER = method.SHORT_CHECKS[:-1]  # S15 is the "no rule fired" outcome
 SHORT_V2_TIER = {"S4": 1, "S5": 1, "S6": 1, "S1": 1, "S2": 1, "S3": 1, "S11": 2, "S12": 2, "S7": 2, "S8": 2,
                  "S9": 2, "S10": 3, "S13": 3, "S16": 3, "S14": 3}
 
@@ -685,7 +655,6 @@ def short_verdict(
     repeated: bool,
     words: Any,
     engine_texts: Optional[dict[int, dict[str, str]]] = None,
-    logic: str = "v1",
 ) -> Optional[dict[str, Any]]:
     """The short page's outcome (2026-11-19, user), or None when the page is not short:
     {"code": a CODE_* (or None: on to the classifier), "rule": "S1".., "why": "..."}.
@@ -1042,12 +1011,8 @@ def short_verdict(
         if titles_only and all(titles_only):
             return out(CODE_OTHERS, "S6", f"only a title of its own ({', '.join(sorted(left)[:5])}) -> Junk / Others",
                        evidence.past_cut(len(left), FEW_NEW_WORDS, 0))
-        if logic == "v2":
-            # v2 S-M1: 2-4 words of its own no longer default to Main -- the model decides.
-            return out(None, "S7", f"{len(left)} word(s) on lines of its own: the model decides")
-        return out(CODE_MAIN, "S6", f"{len(left)} word(s) on lines of its own ({', '.join(sorted(left)[:8])}) -> Main",
-                   evidence.past_cut(len(left), 1.5, FEW_NEW_WORDS))
-        return None
+        # v2 S-M1: 2-4 words of its own no longer default to Main -- the model decides.
+        return out(None, "S7", f"{len(left)} word(s) on lines of its own: the model decides")
 
     def check_S16() -> Optional[dict[str, Any]]:
         # v2 S-W3 (was pass 1's R2c): a tiny page -- under MIN_TEXT_CHARS characters of text, no
@@ -1058,10 +1023,7 @@ def short_verdict(
                        evidence.past_cut(chars, method.MIN_TEXT_CHARS, 0))
         return None
 
-    if logic == "v2":
-        sequence = SHORT_V2_ORDER
-    else:
-        sequence = SHORT_V1_ORDER
+    sequence = SHORT_ORDER
     table = {name: fn for name, fn in locals().items() if name.startswith("check_S")}
     for name in sequence:
         step(name)
@@ -1965,10 +1927,7 @@ def _pass_entry(row: dict[str, Any], pass_no: int) -> dict[str, Any]:
                                    "checks": _checks_view(votes["short_page_checks"], method.SHORT_CHECKS)}
         else:
             entry["short_page"] = "not a short page (text in the middle of the page, or a visual / handwritten page)"
-    if votes.get("v2"):
-        entry["v2"] = votes["v2"]  # BLANK_JUNK_LOGIC=shadow: v2's verdict beside v1's
-    if votes.get("logic"):
-        entry["logic"] = votes["logic"]
+    if votes.get("tier"):
         entry["tier"] = votes.get("tier")
     extra = {k: votes[k] for k in (
         "card", "card_near_miss", "index_page", "fax_cover", "signature_log", "edge_lines", "keep_veto",
@@ -2148,14 +2107,6 @@ def _write_votes(
         "chart_name": chart_name,
         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "passes_run": passes_run,
-        # BLANK_JUNK_LOGIC=shadow: every page where v2's verdict differs from v1's, both rules.
-        "v2_differences": [
-            {"page": name, "pass": key, "v1": entry.get("verdict"), "v1_rule": entry.get("rule"),
-             "v2": entry["v2"].get("verdict"), "v2_rule": entry["v2"].get("rule"), "v2_route": entry["v2"].get("route")}
-            for name, page in pages.items() for key in ("pass_1", "pass_2")
-            if isinstance((entry := page.get(key)), dict) and isinstance(entry.get("v2"), dict)
-            and entry["v2"].get("same") is False
-        ],
         "check_order": {
             "pass_1": [method.check_label(c) for c in method.PASS1_CHECKS],
             "pass_2_common": [method.check_label(c) for c in method.PASS2_COMMON],

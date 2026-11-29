@@ -2,6 +2,8 @@
 
 Nov 28, 2026 · @Algodel
 
+> **Status 2026-11-29:** built, and R0–R5 are the only readability rules. There is no `READABILITY_LOGIC` switch and no shadow run (user: v2 replaces the first version). The steps below that mention `v1 | v2 | shadow` describe the plan as written.
+
 ## At a glance
 
 **v2 judges readability on the best OCR text we have, not on Tesseract alone: a page is readable when that text reads as words and the OCR engines agree on them, not readable when it does not (and the page is poor or the engines disagree), and judged on the image when there are too few words.** The visibility model becomes a second opinion, blank pages become Not Applicable, and every answer carries a rule, a score and a review flag for close calls.

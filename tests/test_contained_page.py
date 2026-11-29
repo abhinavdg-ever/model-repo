@@ -148,8 +148,9 @@ def test_s6_few_new_words_headers_junk_else_main(monkeypatch):
     assert rows[2]["flag"] == "junk" and "header" in rows[2]["reason"]
     rows = _run({1: page1, 2: HEADER + "\naddendum 12 01/02/2026\n" + FOOTER})
     assert rows[2]["flag"] == "junk" and "of its own" in rows[2]["reason"]
+    # v2 (2026-11-29): 2-4 words of its own no longer keep the page -- the model decides.
     rows = _run({1: page1, 2: HEADER + "\naddendum newword\n" + FOOTER})
-    assert rows[2]["flag"] == "not_blank_junk" and "S14" in rows[2]["reason"]
+    assert "S14" not in rows[2]["reason"] and rows[2]["reason"].startswith("O1")
 
 
 def test_s6_dates_and_numbers_are_not_words_of_its_own(monkeypatch):
@@ -280,7 +281,9 @@ def test_sf_a_short_fax_routing_page_is_junk_even_with_a_provider(monkeypatch):
     inputs[1].content_bottom, inputs[2].content_bottom = 0.9, 0.12
     inputs[2].provider, inputs[2].provider_spot = True, ("header", frozenset({"jane", "roe"}))
     rows = {r["page_id"]: r for r in stage._classify(pages, texts, set(texts), inputs=inputs, find_duplicates=True)}
-    assert rows[2]["flag"] == "junk" and "S10" in rows[2]["reason"]
+    # v2 (2026-11-29): a provider of its own (S11, tier 2 keep) is checked before the fax routing
+    # block (S10, tier 3 weak junk), so the page is kept.
+    assert rows[2]["flag"] == "not_blank_junk" and "S11" in rows[2]["reason"]
     assert method.fax_routing("Fax: 330-555-0142") is None                      # no To / From line
     assert method.fax_routing("To: Dr Roe\nFax # 330.555.0142") is not None
 

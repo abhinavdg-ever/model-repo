@@ -40,25 +40,28 @@ def test_blank_junk_summary(monkeypatch, tmp_path):
     assert two["status"] == "Not judged" and two["why"].startswith("skipped: handwritten")
 
 
-def test_readability_summary_v1_and_shadow():
+def test_readability_summary():
     from modules.ocr import readability
 
-    pages = [{"id": 1, "page_name": "1.png", "page_number": 1}, {"id": 2, "page_name": "2.png", "page_number": 2}]
+    pages = [{"id": 1, "page_name": "1.png", "page_number": 1}, {"id": 2, "page_name": "2.png", "page_number": 2},
+             {"id": 3, "page_name": "3.png", "page_number": 3}]
     decisions = {
-        1: {"is_readable": True, "readability_why": "", "final_quality": "high", "final_ocr": "azuredocintel",
-            "tesseract_gibberish": {"score": 0.9, "gibberish": False}},
-        2: {"is_readable": False, "readability_why": "not visible (page-tag model)", "final_quality": "low",
-            "readability_logic": "shadow",
-            "readability_v2": {"is_readable": False, "rule": "R2", "confidence": 0.8, "review": True,
-                               "reason": "R2: not visible", "profile": {"best_engine": "docling", "tokens": 5}}},
+        1: {"final_quality": "high", "final_ocr": "azuredocintel",
+            "readability": {"is_readable": True, "rule": "R1", "confidence": 0.93, "review": False,
+                            "reason": "R1: text score 0.88", "profile": {"best_engine": "azuredocintel", "tokens": 240,
+                                                                        "dictionary_share": 0.91, "text_score": 0.88}}},
+        2: {"final_quality": "low",
+            "readability": {"is_readable": False, "rule": "R2", "confidence": 0.8, "review": True,
+                            "reason": "R2: not visible", "profile": {"best_engine": "docling", "tokens": 5}}},
+        3: {"readability": {"error": "ValueError: bad image"}},
     }
     quality = {2: {"is_visible": False, "quality_detail": json.dumps({"confidences": {"visibility": 0.95}})}}
-    one, two = readability.staging_rows(pages, decisions, quality)
-    assert one["is_readable"] == "Yes" and one["rule"] == "V1-c" and one["logic"] == "v1"
-    assert one["features"]["Tesseract real words"] == "90%"
-    assert two["is_readable"] == "No" and two["rule"] == "V1-a" and two["probability"] == "95%"
+    one, two, three = readability.staging_rows(pages, decisions, quality)
+    assert one["is_readable"] == "Yes" and one["rule"] == "R1" and one["probability"] == "93%"
+    assert one["features"]["Dictionary words"] == "91%" and one["features"]["Words read"] == 240
+    assert two["is_readable"] == "No" and two["review"] == "Yes"
     assert two["features"]["Visibility model"] == "not visible (95%)"
-    assert two["v2_shadow"]["rule"] == "R2" and two["v2_shadow"]["same_as_v1"] == "Yes"
+    assert three["is_readable"] == "Not measured"
 
 
 def test_page_type_summary_keywords_and_model():

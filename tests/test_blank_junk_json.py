@@ -37,7 +37,7 @@ def test_one_file_with_checks_stats_skips_and_final(monkeypatch, tmp_path):
     assert one["pass_2"] == "skipped: settled in pass 1"
     checks = {c["check"]: c["result"] for c in one["pass_1"]["checks"]}
     assert checks["R1a no ink"] == "no" and checks["R1d one line at the top / bottom"].startswith("fired")
-    assert checks["R2c tiny page"] == "not reached"
+    assert "R2c tiny page" not in checks  # moved to the Short route (S16), 2026-11-29
     assert one["stats"]["text"]["first_line"] == "Patient: X" and one["stats"]["text"]["last_line"] == "3"
 
     two = pages["2.png"]

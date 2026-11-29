@@ -2,6 +2,8 @@
 
 Nov 28, 2026 · @Algodel
 
+> **Status 2026-11-29:** built, and it is the only blank / junk logic. There is no `BLANK_JUNK_LOGIC` switch and no shadow run (user: v2 replaces the old chain). The steps below that mention `v1 | v2 | shadow` describe the plan as written.
+
 ## At a glance
 
 **Pass 1 decides only sure-shot cases and never gets undone; pass 2 sends every other page down one of three routes (Visual, Short, General), each running the same four-tier ladder, then post-processing handles invoices, continuations, duplicates and confidence.** The checks mostly stay; they are regrouped so that a rule's power (does it beat clinical evidence or not) is set by its tier, not by where it sits in a 45-step chain.

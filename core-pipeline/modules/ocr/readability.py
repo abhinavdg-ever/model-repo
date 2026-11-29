@@ -1,11 +1,8 @@
-"""Readability (2026-11-28, user; was Visibility): ``is_readable`` Yes / No per page.
-
-No when the page-tag model calls the page not visible, or when all three hold:
-
-* Page Quality is Low (the routing's Final Quality);
-* the OCR match rate is under 50% (the three engines' when Doc Intel read the page, else
-  Docling vs Tesseract);
-* Tesseract's text is gibberish.
+"""Readability (2026-11-28, user; was Visibility): ``is_readable`` Yes / No per page, by the
+rules R0-R5 on the page's readability profile (``profile`` / ``decide_v2``; docs/specials/
+READABILITY_V2_LOGIC.md, thresholds in resources/canon/readability_canon.json). Since 2026-11-29
+(user) these are the only rules: the first version (visibility + Low quality + OCR mismatch +
+Tesseract gibberish) and the READABILITY_LOGIC switch are gone.
 
 Gibberish (2026-11-28, user: both tests combined). Tesseract's tokens, numbers / dates /
 punctuation left out, are scored twice:
@@ -27,7 +24,6 @@ from functools import lru_cache
 from typing import Any, Optional
 
 GIBBERISH_BELOW = 0.5
-MATCH_BELOW = 0.5
 MIN_TOKENS = 20
 _TOKEN = re.compile(r"[A-Za-z][A-Za-z'\-]*")
 
@@ -111,27 +107,7 @@ def gibberish(text: Optional[str]) -> dict[str, Any]:
     return out
 
 
-def is_readable(*, is_visible: Optional[bool], final_quality: Optional[str], match_rate: Optional[float],
-                tesseract_gibberish: Optional[bool]) -> tuple[bool, str]:
-    """(is_readable, why not)."""
-    if is_visible is False:
-        return False, "not visible (page-tag model)"
-    low = (final_quality or "").strip().lower() == "low"
-    bad_match = match_rate is not None and float(match_rate) < MATCH_BELOW
-    if low and bad_match and tesseract_gibberish:
-        return False, f"Page Quality Low, OCR match {float(match_rate):.0%}, Tesseract gibberish"
-    return True, ""
-
-
-# --------------------------------------------------------------------------- v2
-
-def readability_logic() -> str:
-    """READABILITY_LOGIC (2026-11-28, user): v1 (today, the default) | v2 | shadow (v1 writes, v2 recorded)."""
-    import os
-
-    value = (os.environ.get("READABILITY_LOGIC") or "v1").strip().lower()
-    return value if value in ("v1", "v2", "shadow") else "v1"
-
+# --------------------------------------------------------------------------- rules R0-R5
 
 def _canon() -> dict[str, Any]:
     from modules.canon_store import CANON_DIR, CanonFile
@@ -349,61 +325,44 @@ STAGING_FILE = "readability.json"
 STAGING_VERSION = 1
 
 READABILITY_ABOUT = {
-    "what": "Can a person read each page? Written by Final OCR 2 (stage 5). One plain-English row per page; "
-            "blank pages become 'Not Applicable' later, in the final output.",
+    "what": "Can a person read each page? Written by Final OCR 2 (stage 5), by the rules R1-R5 "
+            "(readability_canon.json). One plain-English row per page; blank pages become 'Not Applicable' "
+            "(R0) later, in the final output.",
     "fields": {
         "is_readable": "Yes | No (what the database and the client file get)",
-        "logic": "v1 (today's rule) or v2 (READABILITY_LOGIC=v2); with shadow, v1 decides and v2 is shown beside it",
-        "rule": "the rule that decided (v1: V1-a not visible, V1-b low quality + OCR mismatch + gibberish, "
-                "V1-c no problem found; v2: R1-R5, see readability_canon.json)",
-        "probability": "how sure (v2: its confidence; v1: the visibility model's own confidence)",
-        "review": "Yes when a person should look at the page",
+        "rule": "the rule that decided: R1 good text, R2 visibility model says not visible and the text is poor, "
+                "R3 poor text with Low quality or OCR engines disagreeing, R4 short page with a blurred / faint "
+                "image, R5 none of these (Yes, for review)",
+        "probability": "how sure the answer is (the rule's confidence)",
+        "review": "Yes when a person should look at the page (every No, and any answer under 70% sure)",
         "why": "the reason in words",
         "features": "the measurements the rules use",
-        "v2_shadow": "READABILITY_LOGIC=shadow only: v2's answer, not used yet",
     },
 }
 
 
-def _v1_rule(decision: dict[str, Any]) -> tuple[str, str]:
-    why = str(decision.get("readability_why") or "")
-    if why.startswith("not visible"):
-        return "V1-a", "not visible (page-tag model)"
-    if why:
-        return "V1-b", "Page Quality Low + OCR engines disagree + Tesseract gibberish"
-    return "V1-c", "no problem found"
-
-
 def _features(decision: dict[str, Any], quality: dict[str, Any], profile_: Optional[dict[str, Any]]) -> dict[str, Any]:
-    from common.staging_files import drop_empty, pct, yes_no
-    from modules.ocr.routing import final_match_rate
+    from common.staging_files import drop_empty, pct
 
-    tess = decision.get("tesseract_gibberish") or {}
+    p = profile_ or {}
     visible = quality.get("is_visible")
     vis_conf = ((quality.get("quality_detail") or {}).get("confidences") or {}).get("visibility")
-    out = {
+    return drop_empty({
+        "Best OCR text from": p.get("best_engine"),
+        "Words read": p.get("tokens"),
+        "Dictionary words": pct(p.get("dictionary_share")),
+        "Well-formed words": pct(p.get("shape_share")),
+        "Azure word confidence": pct(p.get("azure_word_conf")),
+        "OCR agreement (closest engine)": pct(p.get("ocr_agreement")),
+        "Text score": pct(p.get("text_score")),
         "Page quality (final)": (decision.get("final_quality") or "").capitalize() or None,
-        "OCR engines agree": pct(final_match_rate(decision)),
-        "Tesseract real words": pct(tess.get("score")),
-        "Tesseract looks like gibberish": yes_no(tess.get("gibberish")),
         "Visibility model": None if visible is None else (
             ("visible" if visible else "not visible") + (f" ({pct(vis_conf)})" if vis_conf is not None else "")),
         "Handwritten area": pct(quality.get("handwritten_area_pct")) if quality.get("handwritten_area_pct") is not None else None,
+        "Image sharpness": p.get("sharpness"),
+        "Image contrast": p.get("contrast"),
         "Final OCR used": decision.get("final_ocr"),
-    }
-    if profile_:
-        out.update({
-            "Best OCR text from": profile_.get("best_engine"),
-            "Words read": profile_.get("tokens"),
-            "Dictionary words": pct(profile_.get("dictionary_share")),
-            "Well-formed words": pct(profile_.get("shape_share")),
-            "Azure word confidence": pct(profile_.get("azure_word_conf")),
-            "OCR agreement (closest engine)": pct(profile_.get("ocr_agreement")),
-            "Text score (0-100%)": pct(profile_.get("text_score")),
-            "Image sharpness": profile_.get("sharpness"),
-            "Image contrast": profile_.get("contrast"),
-        })
-    return drop_empty(out)
+    })
 
 
 def staging_rows(pages: list[dict[str, Any]], decisions: dict[int, dict[str, Any]],
@@ -424,34 +383,21 @@ def staging_rows(pages: list[dict[str, Any]], decisions: dict[int, dict[str, Any
             except ValueError:
                 detail = {}
         q = {**q, "quality_detail": detail if isinstance(detail, dict) else {}}
-        v2 = decision.get("readability_v2") if isinstance(decision.get("readability_v2"), dict) else {}
-        logic = decision.get("readability_logic") or "v1"
-        uses_v2 = logic == "v2" and "rule" in v2
-        if uses_v2:
-            rule, meaning = v2.get("rule"), str(v2.get("reason") or "")
-            probability, review = v2.get("confidence"), v2.get("review")
-        else:
-            rule, meaning = _v1_rule(decision)
-            vis_conf = (q["quality_detail"].get("confidences") or {}).get("visibility")
-            probability, review = vis_conf, decision.get("is_readable") is False
-        row = {
+        r = decision.get("readability") if isinstance(decision.get("readability"), dict) else {}
+        if "rule" not in r:
+            rows.append(drop_empty({"page": page["page_name"], "page_number": page.get("page_number"),
+                                    "is_readable": "Not measured", "why": r.get("error")}))
+            continue
+        rows.append(drop_empty({
             "page": page["page_name"],
             "page_number": page.get("page_number"),
-            "is_readable": yes_no(decision.get("is_readable")),
-            "logic": "v2" if uses_v2 else "v1",
-            "rule": rule,
-            "probability": pct(probability),
-            "review": yes_no(review),
-            "why": meaning if uses_v2 else (decision.get("readability_why") or meaning),
-            "features": _features(decision, q, v2.get("profile")),
-        }
-        if logic == "shadow" and "rule" in v2:
-            row["v2_shadow"] = drop_empty({
-                "is_readable": "Not Applicable" if v2.get("is_readable") is None else yes_no(v2.get("is_readable")),
-                "rule": v2.get("rule"), "probability": pct(v2.get("confidence")),
-                "review": yes_no(v2.get("review")), "why": v2.get("reason"),
-                "same_as_v1": yes_no(v2.get("is_readable") == decision.get("is_readable"))})
-        rows.append(drop_empty(row))
+            "is_readable": "Not Applicable" if r.get("is_readable") is None else yes_no(r.get("is_readable")),
+            "rule": r.get("rule"),
+            "probability": pct(r.get("confidence")),
+            "review": yes_no(r.get("review")),
+            "why": r.get("reason"),
+            "features": _features(decision, q, r.get("profile")),
+        }))
     return rows
 
 
@@ -470,7 +416,7 @@ def write_staging(chart_name: str, pages: list[dict[str, Any]], decisions: dict[
     body = with_summary({
         "version": STAGING_VERSION, "chart_name": chart_name,
         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "logic": readability_logic(), "counts": counts,
+        "counts": counts,
     }, READABILITY_ABOUT, rows)
     path = write_json(staging_dir(chart_name) / STAGING_FILE, body)
     return str(path) if path else None

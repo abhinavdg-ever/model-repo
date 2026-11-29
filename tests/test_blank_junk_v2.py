@@ -22,7 +22,7 @@ def bert(p_junk, label="JUNK_OTHERS", flag=None, p_blank=0.0):
 
 def v2(text, **kw):
     kw.setdefault("bert", bert(0.5))
-    return decide(PageInputs(text=text, pass_no=2, document_type=kw.pop("document_type", "printed"), logic="v2", **kw))
+    return decide(PageInputs(text=text, pass_no=2, document_type=kw.pop("document_type", "printed"), **kw))
 
 
 def test_tier1_beats_a_keep_and_the_veto_saves_a_sure_keep():
@@ -55,21 +55,12 @@ def test_visual_route_needs_no_model():
 
 
 def test_pass1_trims():
-    tiny = decide(PageInputs(text="ab 12", pass_no=1, document_type="printed", logic="v2"))
+    tiny = decide(PageInputs(text="ab 12", pass_no=1, document_type="printed"))
     assert tiny.rule != "R2c" and tiny.code == method.CODE_MAIN  # R2c moved to pass 2's Short route
-    assert decide(PageInputs(text="ab 12", pass_no=1, document_type="printed")).rule == "R2c"  # v1 unchanged
     report = "Patient report printed for the record " + "word " * 12 + "\nEnd of Report"
-    assert decide(PageInputs(text=report, pass_no=1, document_type="printed", logic="v2")).rule == "R2b"  # < 25 words
-    assert decide(PageInputs(text=report, pass_no=1, document_type="printed")).rule != "R2b"  # v1: < 10 words
+    assert decide(PageInputs(text=report, pass_no=1, document_type="printed")).rule == "R2b"  # < 25 words
 
 
 def test_r4c_is_kept_and_never_vetoed():
     v = v2(FILLER, bert=bert(0.0, p_blank=0.99))
     assert v.rule == "R4c" and v.code != method.CODE_MAIN
-
-
-def test_blank_junk_logic_switch(monkeypatch):
-    monkeypatch.setenv("BLANK_JUNK_LOGIC", "shadow")
-    assert stage.blank_junk_logic() == "shadow"
-    monkeypatch.setenv("BLANK_JUNK_LOGIC", "nonsense")
-    assert stage.blank_junk_logic() == "v1"

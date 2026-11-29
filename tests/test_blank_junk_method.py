@@ -86,8 +86,8 @@ class TestRules:
 
     def test_r1_under_15_characters_is_junk_others(self):
         assert run("Page 3 of 7").rule != "R1"  # pass 2: pass 1 already judged it
-        verdict = run("Page 3 of 7", pass1_skipped=True)
-        assert (verdict.code, verdict.rule) == (classify.CODE_OTHERS, "R2c")
+        # 2026-11-29 (v2 only): the tiny page is the Short route's S16 now, not a text rule.
+        assert run("Page 3 of 7", pass1_skipped=True).rule != "R2c"
 
 
 
@@ -215,7 +215,7 @@ class TestDistilBertLadder:
         held = run(FILLER, signed=True, bert=bert(0.94))
         assert (held.code, held.rule) == (classify.CODE_MAIN, "G3")
         over = run(FILLER, signed=True, bert=bert(0.97, "JUNK_LETTER_FAX"))
-        assert over.rule == "O1" and over.code != classify.CODE_MAIN and "r4_overruled" in over.votes
+        assert over.rule == "O1" and over.code != classify.CODE_MAIN
 
 
     def test_no_model_keeps_the_page_for_review(self):
@@ -358,7 +358,8 @@ class TestSimplifiedLadder:
         assert run("This page intentionally left blank", pass_no=1).code == method.CODE_BLANK
         assert run("ACCEPT", pass_no=1).code == classify.CODE_COVER_PAGE
         assert run("UNACCEPT  COVER", pass_no=1).code == classify.CODE_COVER_PAGE
-        assert run("x.7 :", pass_no=1).code == classify.CODE_OTHERS  # under 15 characters
+        # The tiny page (under 15 characters) is pass 2's Short route S16 since 2026-11-29 (v2 only).
+        assert run("x.7 :", pass_no=1).rule == "R0"
         v = run(JUNK_TEXT, pass_no=1, bert=bert(0.99))  # the model is not read in pass 1
         assert (v.code, v.rule) == (method.CODE_MAIN, "R0")
         # 2026-11-08: a cover mark (or End of Report) with fewer than 10 words on the page; 10 or
@@ -369,7 +370,8 @@ class TestSimplifiedLadder:
         assert run("Accept this invoice please today, thank you very much indeed", pass_no=1).rule == "R0"
         v = run("*** End of Report *** printed 01/02/2024 by lab", pass_no=1)
         assert (v.code, v.rule) == (classify.CODE_COVER_PAGE, "R2b")
-        assert run("End of Report for the patient seen in clinic today with notes", pass_no=1).rule == "R0"
+        # v2 (2026-11-29): End of Report counts on a page under 25 words (was 10).
+        assert run("End of Report for the patient seen in clinic today with notes", pass_no=1).rule == "R2b"
 
     def test_a_card_comes_before_the_visual_keep(self):
         v = run(CARD_TEXT, document_type="visual", bert=bert(0.5))
@@ -395,8 +397,10 @@ class TestSimplifiedLadder:
         assert run(FILLER, bert=b).code == method.CODE_MAIN
         b = bert(0.0)
         b["service"]["flag"] = "BLANK"
-        # 2026-11-05 (user): the classifier's Blank is Junk / Others.
-        assert run(FILLER, bert=b).code == classify.CODE_OTHERS
+        # v2 (2026-11-29): a BLANK top label on a page with text is set aside -- p(keep) vs p(junk)
+        # decides, with review.
+        blank_label = run(FILLER, bert=b)
+        assert blank_label.code != method.CODE_BLANK and blank_label.votes.get("review_required")
         assert run(FILLER, bert=bert(0.10)).code == method.CODE_MAIN
 
     def test_no_model_is_main_for_review(self):
@@ -514,7 +518,7 @@ class TestCardKeeps:
         assert run(WEAK_CARD, document_type="printed", bert=bert(0.5), signed=True).rule == "G3"
         assert run(CARD_TEXT, document_type="printed", bert=bert(0.5), signed=True).code == classify.CODE_CARDS
         v = run(CARD_TEXT, document_type="printed", bert=bert(0.005))
-        assert (v.code, v.rule) == (method.CODE_MAIN, "G1")
+        assert v.code == method.CODE_MAIN and v.rule in ("G1", "O3")  # v2: the model's 99% keep veto
 
     def test_otherwise_a_card_is_junk_cards(self):
         v = run(CARD_TEXT, document_type="printed", bert=bert(0.5))
@@ -582,8 +586,8 @@ class TestVerdictConfidence2026_11_14:
         assert run("", pass_no=1, no_ink=True).confidence == 1.0
         assert run("", pass_no=1).confidence == 1.0  # no text
         assert run("blank", pass_no=1).confidence == 0.95
-        tiny = run("abc 12", pass_no=1)
-        assert (tiny.code, tiny.confidence, tiny.strength) == (classify.CODE_OTHERS, 0.95, 1.0)
+        tiny = run("abc 12", pass_no=1)  # the tiny page waits for pass 2's Short route (S16)
+        assert (tiny.code, tiny.rule) == (method.CODE_MAIN, "R0")
         deferred = run(FILLER, pass_no=1)
         assert (deferred.code, deferred.rule, deferred.confidence) == (method.CODE_MAIN, "R0", 0.4)
 

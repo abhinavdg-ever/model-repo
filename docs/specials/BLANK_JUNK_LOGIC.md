@@ -1,5 +1,7 @@
 # Blank / Junk Logic
 
+> **2026-11-29:** pass 2 now runs only the v2 route + four-tier ladder ([`BLANK_JUNK_V2_LOGIC.md`](BLANK_JUNK_V2_LOGIC.md)); the pass-2 chain below is the old order, kept for its check descriptions. Pass 1: R2c (tiny page) moved to the Short route as S16, R2a (cover mark) is pass 1 only, R2b counts under 25 words, and R1e / R1f / R2a / R2b are skipped on visual, 5%+ handwritten, provider / credential / signed pages.
+
 As built on 2026-11-28. Code: `core-pipeline/modules/blank_junk/` (`method.py` the checks, `stage.py` the Short route, duplicates and the JSON file, `card_rules.py` cards). Thresholds: `resources/canon/blank_junk_context_canon.json`.
 
 ## 1. Overview

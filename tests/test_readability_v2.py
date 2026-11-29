@@ -70,10 +70,3 @@ def test_azure_word_confidence_and_agreement_pair():
     p = prof(texts={"azuredocintel": GOOD, "docling": GOOD, "tesseract": NOISE}, azure_raw=raw)
     assert p["best_engine"] == "azuredocintel" and p["azure_word_conf"] == 0.8
     assert p["agreement_pair"] == "azuredocintel vs docling"  # the closest engine, not the 3-way average
-
-
-def test_logic_switch(monkeypatch):
-    monkeypatch.setenv("READABILITY_LOGIC", "shadow")
-    assert r.readability_logic() == "shadow"
-    monkeypatch.delenv("READABILITY_LOGIC")
-    assert r.readability_logic() == "v1"
