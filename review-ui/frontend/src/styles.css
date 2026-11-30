@@ -7356,3 +7356,9 @@ input {
   margin-left: auto;
   flex: none;
 }
+
+/* 2026-11-30 (user): Color by Accuracy is greyed out on a chart with no ground truth. */
+.viewer-menu-panel label.is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
