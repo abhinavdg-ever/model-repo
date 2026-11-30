@@ -1783,7 +1783,8 @@ input {
    A border plus a light wash over the thumbnail, in the Advantmed greens —
    solid for blank/junk, dashed and deeper for a duplicate. */
 .filmstrip-thumb.mark-blank-junk,
-.filmstrip-thumb.mark-duplicate {
+.filmstrip-thumb.mark-duplicate,
+.filmstrip-thumb.mark-non-readable {
   position: relative;
   --mark-border: var(--brand-500);
   --mark-style: solid;
@@ -1809,8 +1810,16 @@ input {
   --mark-wash: rgba(47, 111, 176, 0.2);
 }
 
+/* Non-readable (2026-11-30, user): purple, dotted, apart from the blank / junk and duplicate marks. */
+.filmstrip-thumb.mark-non-readable {
+  --mark-border: #7b4fa6;
+  --mark-style: dotted;
+  --mark-wash: rgba(123, 79, 166, 0.2);
+}
+
 .filmstrip-thumb.mark-blank-junk::after,
-.filmstrip-thumb.mark-duplicate::after {
+.filmstrip-thumb.mark-duplicate::after,
+.filmstrip-thumb.mark-non-readable::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -5346,6 +5355,12 @@ input {
   border-color: #2f6fb0;
   border-style: dashed;
   background: rgba(47, 111, 176, 0.2);
+}
+
+.key-non-readable {
+  border-color: #7b4fa6;
+  border-style: dotted;
+  background: rgba(123, 79, 166, 0.2);
 }
 
 /* Show Corrected Images: a bar along the thumbnail's foot (beside any Blank/Junk or

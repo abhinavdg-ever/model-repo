@@ -118,6 +118,14 @@ function findImagingPage(
 
 /** A corrected file exists only when orientation or tilt was actually applied. */
 /** How stage 1 corrected the page: turned (orientation) wins over straightened (tilt). */
+/** Is Readable? = No on the page (2026-11-30, user): its readability, else an older run's visibility;
+ * a blank page (Not Applicable) never is. */
+function isNonReadable(page: ImagingPageResult | null | undefined): boolean {
+  if (!page) return false;
+  if ((page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes (blank") || page.readabilityRule === "R0") return false;
+  return (page.isReadable ?? page.isVisible) === false;
+}
+
 function correctionKind(page: ImagingPageResult | null | undefined): "orientation" | "tilt" | null {
   if (!page) return null;
   const orient = Number(page.orientationAngle);
@@ -245,6 +253,7 @@ export default function FolderViewer({
   const [showCorrected, setShowCorrected] = useState(false);
   const [highlightBlankJunk, setHighlightBlankJunk] = useState(false);
   const [highlightDuplicate, setHighlightDuplicate] = useState(false);
+  const [highlightNonReadable, setHighlightNonReadable] = useState(false);
   // 2026-11-19 (user): the ☰ menu can colour the thumbnails by page confidence.
   const [colorByConfidence, setColorByConfidence] = useState(false);
   // 2026-11-25 (user): colour by the page's confidence or by one metric's (e.g. Orientation:
@@ -528,7 +537,10 @@ export default function FolderViewer({
       else if (ours) marks.push("mark-blank-junk mark-bj-ours");
       else if (truth) marks.push("mark-blank-junk mark-bj-truth");
     }
-    // Show Corrected Images: the pages stage 1 corrected, an orientation fix darker than a tilt.
+    // 2026-11-30 (user): Highlight Non-Readable -- Is Readable? = No (older runs: not visible); a
+    // blank page is Not Applicable, never marked.
+    if (highlightNonReadable && isNonReadable(imaging)) marks.push("mark-non-readable");
+    // Show Corrected Orientation: the pages stage 1 corrected, an orientation fix darker than a tilt.
     const corrected = showCorrected ? correctionKind(imaging) : null;
     if (corrected) marks.push(corrected === "orientation" ? "mark-corrected mark-orient" : "mark-corrected mark-tilt");
     return marks.join(" ");
@@ -1387,13 +1399,14 @@ export default function FolderViewer({
                   </button>
                   {viewMenuOpen ? (
                     <div className="viewer-menu-panel" role="menu">
+                      {/* 2026-11-30 (user): in this order. */}
                       <label>
                         <input
                           type="checkbox"
                           checked={showCorrected}
                           onChange={() => setShowCorrected((on) => !on)}
                         />
-                        Show Corrected Images
+                        Show Corrected Orientation
                       </label>
                       {showCorrected ? (
                         <div className="viewer-menu-key" aria-label="Corrected page marks">
@@ -1420,10 +1433,36 @@ export default function FolderViewer({
                       <label>
                         <input
                           type="checkbox"
+                          checked={highlightDuplicate}
+                          onChange={() => setHighlightDuplicate((on) => !on)}
+                        />
+                        Highlight Duplicate
+                      </label>
+                      {highlightDuplicate ? (
+                        <div className="viewer-menu-key" aria-label="Duplicate highlight colour">
+                          <span><i className="key-swatch key-duplicate" /> Duplicate</span>
+                        </div>
+                      ) : null}
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={highlightNonReadable}
+                          onChange={() => setHighlightNonReadable((on) => !on)}
+                        />
+                        Highlight Non-Readable
+                      </label>
+                      {highlightNonReadable ? (
+                        <div className="viewer-menu-key" aria-label="Non-readable highlight colour">
+                          <span><i className="key-swatch key-non-readable" /> Is Readable? = No</span>
+                        </div>
+                      ) : null}
+                      <label>
+                        <input
+                          type="checkbox"
                           checked={colorByConfidence}
                           onChange={() => setColorByConfidence((on) => !on)}
                         />
-                        Colour by Confidence
+                        Color by Confidence
                       </label>
                       {colorByConfidence ? (
                         <div className="viewer-menu-key" aria-label="Confidence colours">
@@ -1441,19 +1480,6 @@ export default function FolderViewer({
                           <span><i className="key-swatch key-conf-high" /> High</span>
                           <span><i className="key-swatch key-conf-medium" /> Medium</span>
                           <span><i className="key-swatch key-conf-low" /> Low</span>
-                        </div>
-                      ) : null}
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={highlightDuplicate}
-                          onChange={() => setHighlightDuplicate((on) => !on)}
-                        />
-                        Highlight Duplicate
-                      </label>
-                      {highlightDuplicate ? (
-                        <div className="viewer-menu-key" aria-label="Duplicate highlight colour">
-                          <span><i className="key-swatch key-duplicate" /> Duplicate</span>
                         </div>
                       ) : null}
                     </div>
