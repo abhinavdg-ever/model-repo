@@ -35,9 +35,10 @@ def test_confidence_columns_read_as_the_chart_view():
     assert "Confidence: Provider Credentials" not in cols
 
 
-def test_discharge_summary_codability_is_low_at_most():
+def test_discharge_summary_codability_is_not_capped():
+    """2026-11-30 (user): the 49% cap is undone; a Discharge page's Codability confidence stands."""
     page = _page(pageType="Discharge Summary", finalConfidences={"codability": 0.95})
-    assert database_system.confidence_columns(page)["Confidence: Codable / Non-Codable"] == "49"
+    assert database_system.confidence_columns(page)["Confidence: Codable / Non-Codable"] == "95"
 
 
 def test_an_unscored_page_has_no_confidences():

@@ -125,9 +125,9 @@ confidences (a feature with no confidence is left out; at least 20%) -- is the p
 is that score banded (High 80%+, Medium 50-80%, Low under 50%). Page Confidence and Page Score are
 now the same number. (2026-11-22 to 11-29 the level came from (High - Low) / features, NPS-like.)
 
-**Discharge Summary** (2026-11-25, user): on a page whose Final page type is a Discharge Summary,
-Codability reads at most 49% (Low), after any calibration, so such a page is never High on
-Codability. Applied when read (frontend and the History twin); the stored value is unchanged.
+**Discharge Summary** (2026-11-30, user): no cap. The 49% cap on a Discharge Summary's Codability
+(2026-11-25) is undone: a Discharge page is scored on Codability (the pipeline's Discharge against a
+ground-truth Codable is a Match), so its own confidence stands.
 
 **Chart** (2026-11-23, user):
 

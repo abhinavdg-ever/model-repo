@@ -164,19 +164,16 @@ export function fitKnots(points: [number, number][], binPages = 25, minPages = 3
   return knots;
 }
 
-/** A Discharge Summary page's Codability is Low at most (2026-11-25, user): it always gets a look. */
-export const DISCHARGE_CODABILITY_CAP = 0.49;
+/** A Discharge Summary page. (Its Codability was capped at 49% from 2026-11-25; undone 2026-11-30,
+ * user: a Discharge page is now scored on Codability -- Discharge vs a ground-truth Codable is a
+ * Match -- so its own confidence stands.) */
 export function isDischargeSummary(pageType: string | null | undefined): boolean {
   return (pageType ?? "").split(" (")[0].trim().toLowerCase() === "discharge summary";
 }
 
 function fieldValue(page: ImagingPageResult, key: string): number | null {
   const raw = rawFieldValue(page, key);
-  const value = raw == null || !calibration[key] ? raw : applyKnots(calibration[key], raw);
-  if (value != null && key === "codability" && isDischargeSummary(page.finalPageType)) {
-    return Math.min(value, DISCHARGE_CODABILITY_CAP);
-  }
-  return value;
+  return raw == null || !calibration[key] ? raw : applyKnots(calibration[key], raw);
 }
 
 /** A feature's confidence as the pipeline stored it (no calibration): what a refit measures. */

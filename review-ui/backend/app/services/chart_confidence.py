@@ -75,9 +75,6 @@ def is_critical(page_type: Any) -> bool:
     return family in {t.casefold() for t in CRITICAL_PAGE_TYPES}
 
 
-DISCHARGE_CODABILITY_CAP = 0.49
-
-
 def is_discharge_summary(page_type: Any) -> bool:
     return str(page_type or "").split(" (")[0].strip().lower() == "discharge summary"
 
@@ -113,9 +110,7 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
                 from app.services.confidence_calibration import apply
 
                 values[key] = apply(calibration[key], values[key])
-            if key == "codability" and is_discharge_summary(page_type):
-                # 2026-11-25 (user): a Discharge Summary's Codability is Low at most, as the frontend.
-                values[key] = min(values[key], DISCHARGE_CODABILITY_CAP)
+            # 2026-11-30 (user): the Discharge Summary Codability cap (49%) is undone, as the frontend.
     if not values:
         return None
     # 2026-11-30 (user): the Page Score (the features' average) is the value; its band the level.

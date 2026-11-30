@@ -133,7 +133,7 @@ def _page_type(shown: str | None) -> tuple[str, str]:
 
 def confidence_columns(page: ImagingPageResult, calibration: dict | None = None) -> dict[str, str]:
     """``Confidence: <field>`` -> whole percent, for the fields the page has a confidence for."""
-    from app.services.chart_confidence import DISCHARGE_CODABILITY_CAP, MEMBER_NOT_FOUND, _num, is_discharge_summary
+    from app.services.chart_confidence import MEMBER_NOT_FOUND, _num
     from app.services.confidence_calibration import apply
 
     final = page.finalConfidences or {}
@@ -151,8 +151,6 @@ def confidence_columns(page: ImagingPageResult, calibration: dict | None = None)
         value = round(value, 4)
         if key in (calibration or {}):
             value = apply(calibration[key], value)
-        if key == "codability" and is_discharge_summary(page.finalPageType or page.pageType):
-            value = min(value, DISCHARGE_CODABILITY_CAP)
         out[CONFIDENCE_PREFIX + field] = str(round(value * 100))
     return out
 
