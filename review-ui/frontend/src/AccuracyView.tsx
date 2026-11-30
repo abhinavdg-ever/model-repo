@@ -1574,8 +1574,12 @@ function measuresFor(column: ScoreColumn) {
 /** Filters keyed by column, then by measure. */
 type Filters = Partial<Record<ScoreColumn, ColumnRanges>>;
 
+const NO_TALLY: Tally = { yes: 0, no: 0, maybe: 0, scored: 0, na: 0 };
+
+/** A column's tally; a column that is no longer a metric (a saved view from before it was removed,
+ * e.g. Readability, 2026-11-30) reads as nothing scored instead of breaking the page. */
 function columnTally(row: ChartAccuracy, column: ScoreColumn): Tally {
-  return column === "overall" ? row.overall : row.metrics[column];
+  return (column === "overall" ? row.overall : row.metrics[column]) ?? NO_TALLY;
 }
 
 function inRange(value: number | null, range: Range | undefined): boolean {
@@ -2070,7 +2074,15 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
   }>("accuracy", {
     query: "", page: 1, sortKey: "run", sortDir: "desc", filters: {}, runAfter: null, meta: {}, runs: [], batches: [],
   });
-  const { query, page, sortKey, sortDir, filters } = view;
+  // 2026-11-30: a saved sort / filter on a column that no longer exists (Readability moved to
+  // Additional Metrics) is dropped, not read.
+  const known = new Set<string>(["overall", ...METRICS.map((metric) => metric.id)]);
+  const { query, page, sortDir } = view;
+  const sortKey: SortKey = ["name", "run", "verified", "pages"].includes(view.sortKey) || known.has(view.sortKey)
+    ? view.sortKey : "run";
+  const filters: Filters = useMemo(() => Object.fromEntries(
+    Object.entries(view.filters ?? {}).filter(([column]) => ["overall", ...METRICS.map((metric) => metric.id)].includes(column)),
+  ) as Filters, [view.filters]);
   const runAfter = view.runAfter ?? null;
   const meta = useMemo(() => view.meta ?? {}, [view.meta]);
   const runs = useMemo(() => view.runs ?? [], [view.runs]);
