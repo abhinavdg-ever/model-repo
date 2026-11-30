@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, Filter, Search, X } from "lucide-react";
 
 /** A table column's filter: an icon button at the right of the header title and a popover
@@ -86,17 +87,23 @@ export function ColumnFilterButton({
         {icon}
         {text}
       </button>
-      {anchor ? (
-        <div
-          ref={popoverRef}
-          className={`column-filter-popover${popoverClassName ? ` ${popoverClassName}` : ""}`}
-          style={{ top: anchor.top, left: anchor.left, width, maxHeight: anchor.maxHeight }}
-          role="dialog"
-          aria-label={`Filter ${label}`}
-        >
-          {children(() => setAnchor(null))}
-        </div>
-      ) : null}
+      {/* 2026-11-30: on the page, not inside the header cell -- a sticky header cell is its own
+          stacking layer, so the header cells after it painted over the popover (it looked
+          transparent). */}
+      {anchor
+        ? createPortal(
+            <div
+              ref={popoverRef}
+              className={`column-filter-popover${popoverClassName ? ` ${popoverClassName}` : ""}`}
+              style={{ top: anchor.top, left: anchor.left, width, maxHeight: anchor.maxHeight }}
+              role="dialog"
+              aria-label={`Filter ${label}`}
+            >
+              {children(() => setAnchor(null))}
+            </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }
