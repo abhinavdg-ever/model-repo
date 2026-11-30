@@ -21,7 +21,6 @@ import { CALIBRATED_FEATURES, STRICT_FEATURES, bandFor, chartScore, currentCalib
 import { downloadXlsx, formatBatchLabel, formatRunLabel, getAccuracyReport, getAllQaGroundTruth, saveCalibration } from "./api";
 import { accuracyTruth, isQaUser, setAccuracyTruth, type AccuracyTruth } from "./qaColumn";
 import { qaGroundTruth } from "./ImagingPanel";
-import { isScoringAdmin } from "./clientView";
 import { saveAccuracyOrder } from "./chartSequence";
 import { useScrollRestore, useViewState } from "./viewState";
 import {
@@ -45,7 +44,7 @@ import {
 } from "./columnFilter";
 import { formatRunAfter as fmtRunAfter, ranAfter, RunAfterForm } from "./runAfter";
 import { readGroundTruthSource } from "./groundTruthSource";
-import { scoreFinalOnly } from "./clientView";
+import { SCORING_MODES, isClientCopy, isScoringAdmin, scoringMode, setScoringModeChoice } from "./clientView";
 import {
   LIVE_METRICS,
   METRICS,
@@ -89,6 +88,8 @@ type Props = {
   onOpenChart: (folderId: string) => void;
   /** The chart's URL, so it can open in a new tab. */
   chartHref: (folderId: string) => string;
+  /** 2026-11-30 (user): the E | F | B choice changed -- everything is scored again. */
+  onScoringChange?: () => void;
 };
 
 function percentLabel(tally: Tally): string {
@@ -1889,7 +1890,7 @@ let lastRows: { source: string; rows: ChartAccuracy[] } | null = null;
 
 /** The cache holds rows scored one way: the ground-truth source and Final only or not. */
 function scoringKey(): string {
-  return `${readGroundTruthSource()}|${scoreFinalOnly() ? "final" : "better"}|${accuracyTruth()}`;
+  return `${readGroundTruthSource()}|${scoringMode()}|${accuracyTruth()}`;
 }
 
 /** 2026-11-25 (user): the testing user scores on Client or QA ground truth (this browser). */
@@ -2037,7 +2038,7 @@ function PageAccuracyDownloadDialog({
   );
 }
 
-export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) {
+export default function AccuracyView({ onBack, onOpenChart, chartHref, onScoringChange }: Props) {
   const cached = lastRows?.source === scoringKey() ? lastRows.rows : null;
   const [allRows, setRows] = useState<ChartAccuracy[]>(cached ?? []);
   // Nothing to show yet: the full Calculating panel. Cached rows on screen: a small note.
@@ -2446,6 +2447,29 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
           <div className="workspace-title">
             <h1>Accuracy View</h1>
           </div>
+          {/* 2026-11-30 (user): what accuracy scores on, on top -- Only E | Only F | Both (also in
+              the profile menu; the client's copy is always Only F). */}
+          {isScoringAdmin() && !isClientCopy() ? (
+            <span className="include-extracted accuracy-scoring-mode" role="group" aria-label="Score accuracy on"
+              title="Only E: the Extracted values. Only F: the Final values. Both: the better of Final and Extracted.">
+              {SCORING_MODES.map(({ mode, short, label }) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`include-extracted-option${scoringMode() === mode ? " is-active" : ""}`}
+                  aria-pressed={scoringMode() === mode}
+                  title={`Score on ${label}`}
+                  onClick={() => {
+                    if (scoringMode() === mode) return;
+                    setScoringModeChoice(mode);
+                    onScoringChange?.();
+                  }}
+                >
+                  {short}
+                </button>
+              ))}
+            </span>
+          ) : null}
         </div>
         {!loading ? (
           <div className="accuracy-refresh">

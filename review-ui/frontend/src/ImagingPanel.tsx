@@ -54,7 +54,7 @@ import {
   type EncounterSeed,
 } from "./ReviewTables";
 import { memberDisplayName, properName } from "./properName";
-import { ClientViewContext, isScoringAdmin, scoreFinalOnly } from "./clientView";
+import { ClientViewContext, isScoringAdmin, scoreExtractedOnly, scoreFinalOnly } from "./clientView";
 import { QaTruthContext, isQaUser, qaKey, type QaPage } from "./qaColumn";
 import { dobMatchesManifest, nameMatchesManifest } from "./memberMatch";
 
@@ -1023,6 +1023,7 @@ function qaMark(row: CompareRow, qa: string): "match" | "partial" | "mismatch" |
   };
   const qaNone = !valueFound(value);
   if (qaNone) return !valueFound(row.processed) ? "match" : "mismatch";
+  if (scoreExtractedOnly()) return same(row.extracted) ? "match" : "mismatch";
   if (same(row.processed) || (!scoreFinalOnly() && same(row.extracted))) return "match";
   return "mismatch";
 }
@@ -1035,6 +1036,8 @@ function enteredMark(
 ): "match" | "partial" | "mismatch" | null {
   // Either the Final or the Extracted value matching is a match (2026-10-26, user); the
   // client's copy scores the Final alone (2026-10-27, user).
+  // 2026-11-30 (user): Only E -- the Extracted value alone.
+  if (scoreExtractedOnly()) return groundTruthMark(extracted, truth, presence);
   const againstFinal = groundTruthMark(final, truth, presence);
   if (againstFinal !== "mismatch" || scoreFinalOnly()) return againstFinal;
   return groundTruthMark(extracted, truth, presence) === "match" ? "match" : "mismatch";
@@ -1932,7 +1935,9 @@ function pageBits(page: ImagingPageResult, sections: ImagingSectionsProcessed) {
   const bits = extractedBits(page, sections);
   if (!page.finalDosFrom && !page.finalDosTo && !page.finalCodeable) return bits;
   // The client's copy: the Final alone (scoreFinalOnly).
-  const pick = scoreFinalOnly() ? (_own: GtBit[], final: GtBit[]) => final : better;
+  const pick = scoreFinalOnly()
+    ? (_own: GtBit[], final: GtBit[]) => final
+    : scoreExtractedOnly() ? (own: GtBit[], _final: GtBit[]) => own : better;
   const finalBits = groundTruthBits({
     ...extractedInput(page, sections),
     dosFrom: page.finalDosFrom || page.dosFrom,
@@ -2664,6 +2669,7 @@ function PageDetails({
               const final = pageTypeVerdict(truth, finalParts.family, finalParts.subtype, page.pageTypeSemantic);
               if (scoreFinalOnly()) return final === "match" || final === "partial" || final === "mismatch" ? final : null;
               const own = pageTypeVerdict(truth, pageParts.family, pageParts.subtype, page.pageTypeSemantic);
+              if (scoreExtractedOnly()) return own === "match" || own === "partial" || own === "mismatch" ? own : null;
               if (final === "match" || own === "match") return "match";
               if (final === "partial" || own === "partial") return "partial";
               return final === "mismatch" || own === "mismatch" ? "mismatch" : null;

@@ -1,3 +1,4 @@
+import { SCORING_MODES, type ScoringMode } from "./clientView";
 import { useEffect, useRef, useState } from "react";
 import { ClipboardList, Database, FlaskConical, Gauge, Layers, LogOut, Search, Users } from "lucide-react";
 import { type DbStore } from "./dbBackend";
@@ -19,9 +20,10 @@ type Props = {
   onOpenReviewLog?: () => void;
   /** Include Extracted: Yes scores on the better of Final and Extracted; No on the Final
    * alone, and every tab hides the Extracted values, as the client's copy does. */
-  includeExtracted?: boolean;
+  /** 2026-11-30 (user): what accuracy scores on -- Only E | Only F | Both. */
+  scoringMode?: ScoringMode;
   /** Admins only: given, the menu's Yes / No can be switched; otherwise it shows the setting. */
-  onToggleIncludeExtracted?: (on: boolean) => void;
+  onChangeScoringMode?: (mode: ScoringMode) => void;
   /** Admins only (2026-11-14): the store this browser reads, and the ones it can switch to. */
   dbStore?: DbStore;
   dbStores?: DbStore[];
@@ -41,8 +43,8 @@ export default function UserProfileMenu({
   onOpenUsers,
   onOpenSearch,
   onOpenReviewLog,
-  includeExtracted = true,
-  onToggleIncludeExtracted,
+  scoringMode = "both",
+  onChangeScoringMode,
   dbStore,
   dbStores = [],
   onChangeDbStore,
@@ -102,29 +104,27 @@ export default function UserProfileMenu({
           <div
             className="user-menu-item include-extracted-row"
             role="group"
-            aria-label="Include Extracted"
-            title="Yes: scored on the better of Final and Extracted. No: on the Final alone, and the Extracted values are hidden (as the client's copy shows them)."
+            aria-label="Score accuracy on"
+            title="Only E: the Extracted values. Only F: the Final values (the Extracted column is hidden, as the client's copy shows it). Both: the better of Final and Extracted."
           >
             <Layers size={14} aria-hidden="true" />
-            <span className="user-menu-switch-label">Include Extracted</span>
+            <span className="user-menu-switch-label">Score on</span>
             <span className="include-extracted">
-              {(["Yes", "No"] as const).map((choice) => {
-                const on = choice === "Yes";
-                return (
-                  <button
-                    key={choice}
-                    type="button"
-                    className={`include-extracted-option${includeExtracted === on ? " is-active" : ""}`}
-                    aria-pressed={includeExtracted === on}
-                    disabled={!onToggleIncludeExtracted}
-                    onClick={() => {
-                      if (includeExtracted !== on) onToggleIncludeExtracted?.(on);
-                    }}
-                  >
-                    {choice}
-                  </button>
-                );
-              })}
+              {SCORING_MODES.map(({ mode, short, label }) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`include-extracted-option${scoringMode === mode ? " is-active" : ""}`}
+                  aria-pressed={scoringMode === mode}
+                  title={`Score on ${label}`}
+                  disabled={!onChangeScoringMode}
+                  onClick={() => {
+                    if (scoringMode !== mode) onChangeScoringMode?.(mode);
+                  }}
+                >
+                  {short}
+                </button>
+              ))}
             </span>
           </div>
 

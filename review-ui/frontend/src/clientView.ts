@@ -34,25 +34,49 @@ export function isScoringAdmin(): boolean {
   return admin;
 }
 
-function choice(): boolean | null {
+/** What accuracy scores on (2026-11-30, user: "Only E | Only F | Both"): the Extracted values only,
+ * the Final values only, or the better of the two. Stored per browser; an older "yes" (Final only)
+ * reads as "final", "no" as "both". */
+export type ScoringMode = "extracted" | "final" | "both";
+export const SCORING_MODES: { mode: ScoringMode; short: string; label: string }[] = [
+  { mode: "extracted", short: "Only E", label: "Extracted values only" },
+  { mode: "final", short: "Only F", label: "Final values only" },
+  { mode: "both", short: "Both", label: "the better of Final and Extracted" },
+];
+
+function choice(): ScoringMode | null {
   try {
     const stored = localStorage.getItem(CHOICE_KEY);
-    return stored === "yes" ? true : stored === "no" ? false : null;
+    if (stored === "yes" || stored === "final") return "final";
+    if (stored === "no" || stored === "both") return "both";
+    return stored === "extracted" ? "extracted" : null;
   } catch {
     return null;
   }
 }
 
-export function setFinalOnlyChoice(on: boolean): void {
+export function setScoringModeChoice(mode: ScoringMode): void {
   try {
-    localStorage.setItem(CHOICE_KEY, on === byDefault ? "" : on ? "yes" : "no");
+    localStorage.setItem(CHOICE_KEY, mode === (byDefault ? "final" : "both") ? "" : mode);
   } catch {
     /* storage blocked: the default stays */
   }
 }
 
-export function scoreFinalOnly(): boolean {
-  if (clientCopy) return true;
+export function setFinalOnlyChoice(on: boolean): void {
+  setScoringModeChoice(on ? "final" : "both");
+}
+
+export function scoringMode(): ScoringMode {
+  if (clientCopy) return "final";
   const chosen = admin ? choice() : null;
-  return chosen ?? byDefault;
+  return chosen ?? (byDefault ? "final" : "both");
+}
+
+export function scoreFinalOnly(): boolean {
+  return scoringMode() === "final";
+}
+
+export function scoreExtractedOnly(): boolean {
+  return scoringMode() === "extracted";
 }

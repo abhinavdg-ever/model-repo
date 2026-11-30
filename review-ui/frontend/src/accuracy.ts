@@ -15,7 +15,7 @@ import {
   type GtBit,
 } from "./groundTruth";
 import { DEFAULT_DOS, NON_VISIT_DOS, splitPageType } from "./ImagingPanel";
-import { scoreFinalOnly } from "./clientView";
+import { scoreExtractedOnly, scoreFinalOnly } from "./clientView";
 import { dobMatchesManifest, nameMatchesManifest } from "./memberMatch";
 
 export type Verdict = "yes" | "maybe" | "no";
@@ -703,6 +703,7 @@ function dosVerdict(bits: { dosFrom: GtBit[]; dosTo: GtBit[] }): Verdict | null 
  * partial on either is Partial (0.5), neither is No Match (0). */
 function finalOrExtracted(final: Verdict | null, extracted: Verdict | null): Verdict | null {
   if (scoreFinalOnly()) return final;
+  if (scoreExtractedOnly()) return extracted;
   if (final === null && extracted === null) return null;
   if (final === "yes" || extracted === "yes") return "yes";
   if (final === "maybe" || extracted === "maybe") return "maybe";
@@ -712,6 +713,7 @@ function finalOrExtracted(final: Verdict | null, extracted: Verdict | null): Ver
 /** Match when the Final or the Extracted value matches, else No Match: no Partial. */
 function finalOrExtractedMatch(final: Verdict | null, extracted: Verdict | null): Verdict | null {
   if (scoreFinalOnly()) return final === null ? null : final === "yes" ? "yes" : "no";
+  if (scoreExtractedOnly()) return extracted === null ? null : extracted === "yes" ? "yes" : "no";
   if (final === null && extracted === null) return null;
   return final === "yes" || extracted === "yes" ? "yes" : "no";
 }
@@ -807,7 +809,13 @@ function pageScores(
   const extractedDated = Boolean(pipelineDate(page.dosFrom) || pipelineDate(page.dosTo));
   const gtDated = !blankOrJunk && (!noValue(page.groundTruth?.dosFrom) || !noValue(page.groundTruth?.dosTo));
   const finalOnly = scoreFinalOnly();
-  const dosCall: PresenceCall = finalOnly
+  // 2026-11-30 (user): Only E -- the Extracted DOS alone.
+  const extractedOnly = scoreExtractedOnly();
+  const dosCall: PresenceCall = extractedOnly
+    ? gtDated
+      ? { expected: true, predicted: extractedDated, verdict: dosVerdict(bits) === "yes" ? "yes" : "no" }
+      : { expected: false, predicted: extractedDated, verdict: extractedDated ? "no" : "yes" }
+    : finalOnly
     ? gtDated
       ? {
           expected: true,
@@ -851,11 +859,11 @@ function pageScores(
     let counted = 0;
     let matches = 0;
     for (const [field, own, fin, finalDate, ownDate] of fields) {
-      const found = finalOnly ? Boolean(finalDate) : Boolean(finalDate || ownDate);
+      const found = finalOnly ? Boolean(finalDate) : extractedOnly ? Boolean(ownDate) : Boolean(finalDate || ownDate);
       const labelled = labeled(own) || labeled(fin);
       let cell: string | null;
       if (labelled) {
-        const matched = labeled(fin) && grade(fin) === "yes"
+        const matched = !extractedOnly && labeled(fin) && grade(fin) === "yes"
           ? true
           : !finalOnly && labeled(own) && grade(own) === "yes";
         cell = matched ? "match" : "no_match";

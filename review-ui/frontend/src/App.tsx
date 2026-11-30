@@ -12,7 +12,7 @@ import LoginPage from "./LoginPage";
 import UserProfileMenu from "./UserProfileMenu";
 import { fetchDbBackendInfo, getAppConfig, loadCalibration, type AppConfig, type OutputMode } from "./api";
 import { readDbChoice, readsFrom, storeLabel, writeDbChoice, type DbBackendInfo, type DbStore } from "./dbBackend";
-import { ClientViewContext, isClientCopy, scoreFinalOnly, setFinalOnlyChoice, setScoreFinalOnly, setScoringAdmin } from "./clientView";
+import { ClientViewContext, isClientCopy, scoreFinalOnly, scoringMode, setScoreFinalOnly, setScoringAdmin, setScoringModeChoice } from "./clientView";
 import { clearSession, initialsOf, readSession, writeSession, type Session } from "./session";
 
 
@@ -226,11 +226,11 @@ export default function App() {
             onOpenUsers={isAdmin ? () => guardedNavigate({ view: "users" }) : undefined}
             onOpenSearch={isAdmin ? () => guardedNavigate({ view: "search" }) : undefined}
             onOpenReviewLog={() => guardedNavigate({ view: "review-log" })}
-            includeExtracted={!scoreFinalOnly()}
-            onToggleIncludeExtracted={
+            scoringMode={scoringMode()}
+            onChangeScoringMode={
               isAdmin && !isClientCopy()
-                ? (on) => {
-                    setFinalOnlyChoice(!on);
+                ? (mode) => {
+                    setScoringModeChoice(mode);
                     setScoring((n) => n + 1);
                   }
                 : undefined
@@ -291,6 +291,7 @@ export default function App() {
             onOpenChart={(folderId) =>
               navigate({ view: "folder", folderId, mode: "imaging", from: "accuracy" })
             }
+            onScoringChange={() => setScoring((n) => n + 1)}
             chartHref={(folderId) =>
               pathFor({ view: "folder", folderId, mode: "imaging", from: "accuracy" })
             }

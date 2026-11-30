@@ -7362,3 +7362,9 @@ input {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* 2026-11-30 (user): Only E | Only F | Both, beside the Accuracy View's title. */
+.accuracy-scoring-mode {
+  margin-left: 0.9rem;
+  align-self: center;
+}
