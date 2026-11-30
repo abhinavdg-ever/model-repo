@@ -595,9 +595,9 @@ function PrecisionRecallTable({ tp, fp, fn }: { tp: number; fp: number; fn: numb
   );
 }
 
-/** "Additional Metrics": a link at the top right of By metric (above Orientation) opening
- * Visibility Match % and Invoice Accuracy for the charts shown. Not part of the seven streams. */
-function AdditionalMetrics({ extra }: { extra: ExtraCounts }) {
+/** "Additional Metrics": a link at the top right of By metric (above Orientation) opening Invoice,
+ * Readability (2026-11-30, user) and Duplicate for the charts shown. Not part of the seven streams. */
+function AdditionalMetrics({ extra, readability }: { extra: ExtraCounts; readability: ClassRates }) {
   const [place, setPlace] = useState<{ top: number; right: number } | null>(null);
   const linkRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -662,6 +662,17 @@ function AdditionalMetrics({ extra }: { extra: ExtraCounts }) {
                 <p className="accuracy-extra-rule">
                   Pages where the ground truth or the pipeline says Invoice. Ground truth: Is Invoice = Yes or 1, or
                   Invoice as its Page Type (an invoice is a Main page, not Junk). Pipeline: its Final Page Type is Invoice (Invoice Page).
+                </p>
+              </section>
+              <section className="accuracy-info-section">
+                <h4>Readability</h4>
+                <PrecisionRecallTable tp={readability.tp} fn={readability.fn} fp={readability.fp} />
+                <p className="accuracy-extra-rule">
+                  Not readable = Yes: pages where the ground truth or the pipeline says Is Readable? = No.
+                  Match on every scored page: {readability.tp + readability.tn} of {readability.tp + readability.tn + readability.fp + readability.fn}
+                  {readability.tp + readability.tn + readability.fp + readability.fn
+                    ? ` (${Math.round((100 * (readability.tp + readability.tn)) / (readability.tp + readability.tn + readability.fp + readability.fn))}%)`
+                    : ""}. A blank page, Not Applicable or an unlabelled page is not scored.
                 </p>
               </section>
               <section className="accuracy-info-section">
@@ -1027,8 +1038,6 @@ const CONF_LEVELS: Level[] = ["high", "medium", "low"];
 const METRIC_FEATURE: Record<MetricId, string> = {
   member: "member", dos: "dos", blankJunk: "blank_junk", pageType: "page_type",
   codeable: "codability", signature: "provider", orientation: "orientation",
-  // 2026-11-30: no confidence feature yet (not one of the page confidence's seven).
-  readability: "readability",
 };
 
 type LevelScore = { pages: number; yes: number; maybe: number; no: number };
@@ -1813,7 +1822,6 @@ function rowRatesFor(row: ChartAccuracy, id: MetricId): ClassRates | undefined {
   if (id === "blankJunk") return row.blankJunkRates;
   if (id === "member") return row.memberRates;
   if (id === "orientation") return row.orientationRates;
-  if (id === "readability") return row.readabilityRates;
   if (id === "signature") return row.signatureRates;
   if (id === "dos") return row.dosRates;
   return undefined;
@@ -2312,21 +2320,17 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
         ? memberRates
         : id === "orientation"
           ? orientationRates
-          : id === "readability"
-            ? readabilityRates
-            : id === "signature"
-              ? signatureRates
-              : id === "dos"
-                ? dosRates
-                : undefined;
+          : id === "signature"
+            ? signatureRates
+            : id === "dos"
+              ? dosRates
+              : undefined;
   const ratesLabelFor = (id: MetricId) =>
     id === "member"
       ? "Name & DOB = Yes"
       : id === "orientation"
         ? "Rotated (not 0°) = Yes"
-        : id === "readability"
-          ? "Not readable = Yes"
-          : id === "signature"
+        : id === "signature"
           ? "Signature = Yes"
           : id === "dos"
             ? "Date = Yes"
@@ -2456,7 +2460,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
               <span className="accuracy-extra-links">
                 <TruthToggle value={truth} onChange={changeTruth} />
                 <ConfidenceMetrics rows={filtered} />
-                <AdditionalMetrics extra={extra} />
+                <AdditionalMetrics extra={extra} readability={readabilityRates} />
               </span>
             </div>
             <p className="accuracy-compared">
@@ -2494,7 +2498,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
                         overallByMetric[metric.id],
                         Boolean(metric.binary),
                         // DOS has its own Yes view (page counts), above.
-                        ["blankJunk", "orientation", "signature", "readability"].includes(metric.id) ? ratesFor(metric.id) : undefined,
+                        ["blankJunk", "orientation", "signature"].includes(metric.id) ? ratesFor(metric.id) : undefined,
                         ratesLabelFor(metric.id),
                         metric.id === "codeable" ? codableTables(codableMatrix) : [],
                       ).concat(metric.id === "signature" ? [credentialSection(signatureRates)] : [])}

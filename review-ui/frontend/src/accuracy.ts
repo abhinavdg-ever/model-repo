@@ -27,8 +27,7 @@ export type MetricId =
   | "pageType"
   | "codeable"
   | "signature"
-  | "orientation"
-  | "readability";
+  | "orientation";
 
 /** ``inOverall: false`` = scored, but not part of the page's overall match.
  * ``binary`` = Match or No Match only, never Partial (only Page Type has a Partial).
@@ -84,16 +83,6 @@ export const METRICS: {
     label: "Orientation",
     binary: true,
     rule: "Text angle (0 / 90 / 180 / 270) equals the ground truth; NA = 0°.",
-  },
-  {
-    // 2026-11-30 (user): Readability as a dimension, Yes / No like the others; not one of Overall's
-    // seven streams.
-    id: "readability",
-    label: "Readability",
-    tableLabel: "Readable",
-    binary: true,
-    inOverall: false,
-    rule: "Is Readable? Yes / No equals the ground truth's. A blank page is Not Applicable (not scored), and so is a page either side leaves unlabelled. Not part of Overall.",
   },
 ];
 
@@ -159,7 +148,7 @@ export type ChartAccuracy = {
   blankJunkRates: ClassRates;
   /** Class 1 = a rotated page (not 0°). */
   orientationRates: ClassRates;
-  /** Class 1 = a page that is not readable (2026-11-30, user). */
+  /** Readability (2026-11-30, user: in Additional Metrics, not a metric): Class 1 = not readable. */
   readabilityRates?: ClassRates;
   /** Class 1 = both the member's Name and DOB are on the page. */
   memberRates: ClassRates;
@@ -958,12 +947,6 @@ function pageScores(
       // Every page: a ground truth of NA (or none) is upright (0°), as is a page the rotation
       // stage left alone. Equal angles = Match, else No Match.
       orientation: orientationTurns(page).expected === orientationTurns(page).actual ? "yes" : "no",
-      // 2026-11-30 (user): Readability, Yes / No; Not Applicable / unlabelled on either side: not scored.
-      readability: (() => {
-        const expected = readabilityTruth(page);
-        const predicted = readabilityAlgo(page);
-        return expected == null || predicted == null ? null : expected === predicted ? "yes" : "no";
-      })(),
     },
     invoiceCall: page.groundTruth ? { expected: gtInvoice(page), predicted: algoInvoice(page) } : null,
     dupCell: dupTruth ? `dup|${dupTruth === "yes" ? "yes" : "no"}|${dupAlgo === "yes" ? "yes" : "no"}` : null,
