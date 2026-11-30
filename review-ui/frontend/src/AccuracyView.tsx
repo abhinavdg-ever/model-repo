@@ -1525,7 +1525,8 @@ type Range = { min: number; max: number };
 
 /** What a column can be filtered on: its Accuracy, and Precision / Recall / F1 of Class Yes
  * (Cred. Match in place of F1 for Provider Signature). */
-type Measure = "accuracy" | "precision" | "recall" | "f1" | "credMatch" | "invoiceMatch" | "duplicateMatch";
+type Measure = "accuracy" | "precision" | "recall" | "f1" | "credMatch" | "invoiceMatch" | "duplicateMatch"
+  | "readableAccuracy";
 type ColumnRanges = Partial<Record<Measure, Range>>;
 const RATE_MEASURES = [
   { key: "precision", label: "Precision", percent: precisionPercent },
@@ -1547,6 +1548,20 @@ function yesMatchPercent(rates: ClassRates | undefined): number | null {
 const BJ_EXTRA_MEASURES = [
   { key: "invoiceMatch", label: "Invoice Match", percent: (row: ChartAccuracy) => yesMatchPercent(row.invoiceRates) },
   { key: "duplicateMatch", label: "Duplicate Match", percent: (row: ChartAccuracy) => yesMatchPercent(row.duplicateRates) },
+] as const;
+
+/** Readable accuracy (2026-11-30, user): a chart's Readability match on its scored pages (matching /
+ * scored; blank, Not Applicable and unlabelled pages left out). Null when no page is scored. */
+function readableAccuracyPercent(row: ChartAccuracy): number | null {
+  const r = row.readabilityRates;
+  const total = r ? r.tp + r.tn + r.fp + r.fn : 0;
+  return r && total ? Math.round((100 * (r.tp + r.tn)) / total) : null;
+}
+
+/** Beside Orientation (2026-11-30, user): a slider for Readable Accuracy (Readability is an
+ * Additional Metric, not a column). */
+const ORIENTATION_EXTRA_MEASURES = [
+  { key: "readableAccuracy", label: "Readable Accuracy", percent: readableAccuracyPercent },
 ] as const;
 
 /** The rate measures a column offers: F1, or Cred. Match on Provider Signature. */
@@ -1576,7 +1591,7 @@ function passesFilters(row: ChartAccuracy, filters: Filters): boolean {
     for (const measure of RATE_MEASURES) {
       if (f[measure.key] && !inRange(rates ? measure.percent(rates) : null, f[measure.key])) return false;
     }
-    for (const measure of BJ_EXTRA_MEASURES) {
+    for (const measure of [...BJ_EXTRA_MEASURES, ...ORIENTATION_EXTRA_MEASURES]) {
       if (f[measure.key] && !inRange(measure.percent(row), f[measure.key])) return false;
     }
   }
@@ -1740,6 +1755,16 @@ function ColumnFilter({
                 <RangeSliders
                   key={measure.key}
                   label={`${measure.label} (Yes on either side)`}
+                  range={value?.[measure.key] ?? FULL_RANGE}
+                  onChange={(r) => set(measure.key, r)}
+                />
+              ))
+            : null}
+          {column === "orientation"
+            ? ORIENTATION_EXTRA_MEASURES.map((measure) => (
+                <RangeSliders
+                  key={measure.key}
+                  label={`${measure.label} (scored pages)`}
                   range={value?.[measure.key] ?? FULL_RANGE}
                   onChange={(r) => set(measure.key, r)}
                 />
