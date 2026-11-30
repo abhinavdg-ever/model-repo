@@ -27,7 +27,8 @@ export type MetricId =
   | "pageType"
   | "codeable"
   | "signature"
-  | "orientation";
+  | "orientation"
+  | "readability";
 
 /** ``inOverall: false`` = scored, but not part of the page's overall match.
  * ``binary`` = Match or No Match only, never Partial (only Page Type has a Partial).
@@ -83,6 +84,16 @@ export const METRICS: {
     label: "Orientation",
     binary: true,
     rule: "Text angle (0 / 90 / 180 / 270) equals the ground truth; NA = 0°.",
+  },
+  {
+    // 2026-11-30 (user): Readability as a dimension, Yes / No like the others; not one of Overall's
+    // seven streams.
+    id: "readability",
+    label: "Readability",
+    tableLabel: "Readable",
+    binary: true,
+    inOverall: false,
+    rule: "Is Readable? Yes / No equals the ground truth's. A blank page is Not Applicable (not scored), and so is a page either side leaves unlabelled. Not part of Overall.",
   },
 ];
 
@@ -148,6 +159,8 @@ export type ChartAccuracy = {
   blankJunkRates: ClassRates;
   /** Class 1 = a rotated page (not 0°). */
   orientationRates: ClassRates;
+  /** Class 1 = a page that is not readable (2026-11-30, user). */
+  readabilityRates?: ClassRates;
   /** Class 1 = both the member's Name and DOB are on the page. */
   memberRates: ClassRates;
   /** Member Stats: ground truth x pipeline counts (2026-11-14). */
@@ -373,6 +386,7 @@ const VALUE_COLUMNS: { name: string; extracted?: boolean }[] = [
   { name: "Provider Signature" },
   { name: "Provider Credentials" },
   { name: "Orientation" },
+  { name: "Readable" },
 ];
 
 const MEMBER_SIDE_TEXT: Record<MemberSide, string> = {
@@ -427,6 +441,8 @@ function pageValues(
     "Algo_Provider Credentials": text(raw.providerCredentials),
     "GT_Orientation": `${turns.expected}`,
     "Algo_Orientation": `${turns.actual}`,
+    "GT_Readable": readableText(readabilityTruth(raw)),
+    "Algo_Readable": readableText(readabilityAlgo(raw)),
   };
   return out;
 }
@@ -480,6 +496,41 @@ function orientationTurns(page: ImagingPageResult): { expected: number; actual: 
     expected: noValue(label) ? 0 : quarterTurn(label) ?? 0,
     actual: quarterTurn(page.orientationAngle) ?? 0,
   };
+}
+
+/** Readability (2026-11-30, user): the ground truth's Is Readable? (stored as is_visible): Yes / No;
+ * Not Applicable, a blank page or no label -> null (not scored). */
+export function readabilityTruth(page: ImagingPageResult): "yes" | "no" | null {
+  const gt = page.groundTruth;
+  if (!gt) return null;
+  if ((blankJunkTruth(gt) ?? "").toLowerCase().startsWith("yes (blank")) return null;
+  const t = text(gt.isVisible).toLowerCase();
+  if (!t || /not\s*applicable|^n\/?a$/.test(t)) return null;
+  if (/^(no|n|false|0)\b|not\s*(visible|readable)|non[-\s]?visible|unreadable/.test(t)) return "no";
+  if (/^(yes|y|true|1)\b|visible|readable/.test(t)) return "yes";
+  return null;
+}
+
+/** The pipeline's Is Readable?: its readability (older runs: stage 1's visibility); a blank page
+ * (Blank / Junk "Yes (Blank)", or rule R0) is Not Applicable -> null. */
+export function readabilityAlgo(page: ImagingPageResult): "yes" | "no" | null {
+  if ((page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes (blank")) return null;
+  if (page.readabilityRule === "R0") return null;
+  const value = page.isReadable ?? page.isVisible;
+  return value === true ? "yes" : value === false ? "no" : null;
+}
+
+function readableText(value: "yes" | "no" | null): string {
+  return value === "yes" ? "Yes" : value === "no" ? "No" : "Not Applicable";
+}
+
+/** Class 1 = a page that is not readable: not readable on both sides = TP, ground truth readable
+ * but the pipeline says not = FP, and so on. Pages not scored are left out. */
+function addReadabilityRates(rates: ClassRates, page: ImagingPageResult): void {
+  const expected = readabilityTruth(page);
+  const predicted = readabilityAlgo(page);
+  if (expected == null || predicted == null) return;
+  addRates(rates, expected === "no", predicted === "no");
 }
 
 /** Class 1 = a rotated page (not 0°). Rotated in the ground truth and found at
@@ -925,6 +976,12 @@ function pageScores(
       // Every page: a ground truth of NA (or none) is upright (0°), as is a page the rotation
       // stage left alone. Equal angles = Match, else No Match.
       orientation: orientationTurns(page).expected === orientationTurns(page).actual ? "yes" : "no",
+      // 2026-11-30 (user): Readability, Yes / No; Not Applicable / unlabelled on either side: not scored.
+      readability: (() => {
+        const expected = readabilityTruth(page);
+        const predicted = readabilityAlgo(page);
+        return expected == null || predicted == null ? null : expected === predicted ? "yes" : "no";
+      })(),
     },
     invoiceCall: page.groundTruth ? { expected: gtInvoice(page), predicted: algoInvoice(page) } : null,
     dupCell: dupTruth ? `dup|${dupTruth === "yes" ? "yes" : "no"}|${dupAlgo === "yes" ? "yes" : "no"}` : null,
@@ -1062,6 +1119,7 @@ export function scoreChart(
   >;
   const blankJunkRates = emptyRates();
   const orientationRates = emptyRates();
+  const readabilityRates = emptyRates();
   const memberRates = emptyRates();
   const memberMatrix: MemberMatrix = { cells: {}, excluded: 0 };
   const dosMatrix: MemberMatrix = { cells: {}, excluded: 0 };
@@ -1113,6 +1171,7 @@ export function scoreChart(
       addRates(blankJunkRates, scored.blankJunk.expected, scored.blankJunk.predicted);
     }
     addOrientationRates(orientationRates, page);
+    addReadabilityRates(readabilityRates, page);
     addExtra(extra, raw);
     // Class 1: both Name and DOB on the page (by the ground truth or the pipeline). A page
     // that is not scored for Member (both call it Blank / Junk, or nothing labelled) is left out.
@@ -1133,6 +1192,7 @@ export function scoreChart(
     overall,
     blankJunkRates,
     orientationRates,
+    readabilityRates,
     memberRates,
     memberMatrix,
     dosMatrix,

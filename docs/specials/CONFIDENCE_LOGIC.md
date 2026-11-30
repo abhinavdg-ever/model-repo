@@ -120,12 +120,10 @@ and DOB, 2026-11-23), DOS, Blank / Junk, Page Type, Codability, Provider Signatu
 or duplicate page counts Blank / Junk and Codability only. Each feature is banded High / Medium /
 Low as in section 1.
 
-**Page:** score = (High features - Low features) / features (like an NPS: Medium counts 0); the page's
-% = (1 + score) / 2, at least 20%, and its level is that % banded like any confidence.
-
-**Page Score** (2026-11-25, user): the plain average of the same features' confidences. It is shown
-beside the Page Confidence (Page Details, the page download's "Page Score %", its own tables in the
-Confidence Analysis Overview) and never sets a level or a colour: those stay the Page Confidence's.
+**Page** (2026-11-30, user): the **Page Score** -- the plain average of the counted features'
+confidences (a feature with no confidence is left out; at least 20%) -- is the page's %, and its level
+is that score banded (High 80%+, Medium 50-80%, Low under 50%). Page Confidence and Page Score are
+now the same number. (2026-11-22 to 11-29 the level came from (High - Low) / features, NPS-like.)
 
 **Discharge Summary** (2026-11-25, user): on a page whose Final page type is a Discharge Summary,
 Codability reads at most 49% (Low), after any calibration, so such a page is never High on
@@ -133,8 +131,9 @@ Codability. Applied when read (frontend and the History twin); the stored value 
 
 **Chart** (2026-11-23, user):
 
-1. **Score** = the pages' levels averaged with weights **High 1.0, Medium 0.6, Low 0**. A **critical
-   page** (Final page type Discharge Summary, Operative Note or Procedure Note) counts **twice**.
+1. **Score** (2026-11-30, user) = the average of its pages' **Page Scores**. A **critical page**
+   (Final page type Discharge Summary, Operative Note or Procedure Note) counts **twice**. (2026-11-23
+   to 11-29: the pages' levels weighted High 1.0, Medium 0.6, Low 0.)
 2. **Level** = the score banded like any confidence (2026-11-23, user: no guardrails):
 
 | Chart level | Score | Review |

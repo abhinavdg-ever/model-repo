@@ -7,14 +7,15 @@
  * everywhere: High >= 0.80, Medium 0.50-0.80, Low < 0.50. A feature with no confidence
  * (nothing read, a default value) is not counted.
  *
- * Page (2026-11-22, user: like an NPS, as the chart): score = (High fields - Low fields) / fields
- * counted, -1..+1 (Medium counts 0); its % = (1 + score) / 2, at least the 20% floor, banded like
- * any confidence. A Blank / Junk or duplicate page counts only what matters for it: Blank / Junk
- * and Codability.
+ * Page (2026-11-30, user): the Page Score -- the plain average of the counted fields' confidences --
+ * is the page's %, and its level is that score banded (High 80%+, Medium 50-80%, Low under 50%).
+ * (2026-11-22 to 11-29 the level was NPS-like: (High fields - Low fields) / fields; still reported
+ * as ``nps``.) A Blank / Junk or duplicate page counts only what matters for it: Blank / Junk and
+ * Codability.
  *
- * Chart (2026-11-23, user): score = the pages' levels averaged with weights High 1.0, Medium 0.6,
- * Low 0, a critical page (CRITICAL_PAGE_TYPES, its Final page type) counting twice; the level is
- * that score banded (High 80%+, Medium 50-80%, Low under 50%; no guardrails since 2026-11-23).
+ * Chart (2026-11-30, user): the average of its pages' scores, a critical page (CRITICAL_PAGE_TYPES,
+ * its Final page type) counting twice, banded the same way. (2026-11-23 to 11-29: the pages' levels
+ * weighted High 1.0, Medium 0.6, Low 0.)
  */
 import type { ImagingPageResult } from "./api";
 
@@ -243,10 +244,11 @@ export function pageConfidence(page: ImagingPageResult): PageConfidence {
   const counts: Record<Level, number> = { high: 0, medium: 0, low: 0 };
   for (const f of fields) counts[f.level] += 1;
   if (!fields.length) return { level: null, value: null, nps: null, score: null, counts, fields };
-  // 2026-11-22 (user): like an NPS over the page's fields, as the chart over its pages.
+  // 2026-11-30 (user): the level and % are the Page Score's (the average of the fields); the NPS-like
+  // count stays as ``nps`` for reference.
   const nps = npsScore(counts)!;
-  const score = round4(fields.reduce((sum, f) => sum + f.value, 0) / fields.length);
-  return { level: nps.level, value: nps.value, nps: nps.nps, score, counts, fields };
+  const score = round4(Math.max(FLOOR, fields.reduce((sum, f) => sum + f.value, 0) / fields.length));
+  return { level: band(score), value: score, nps: nps.nps, score, counts, fields };
 }
 
 /** Final page types (their family) whose Low page makes the whole chart Low and which count twice in
@@ -259,16 +261,16 @@ export function isCriticalPageType(pageType: string | null | undefined): boolean
   return CRITICAL_PAGE_TYPES.some((t) => t.toLowerCase() === family);
 }
 
-/** A chart's (or any set of pages') confidence from its pages' levels (2026-11-23, user): the
- * weighted score (High 1.0, Medium 0.6, Low 0; a critical page counts twice), and the level is that
- * score banded like any confidence (High 80%+, Medium 50-80%, Low under 50%). No guardrails. */
-export function chartScore(pages: { level: Level; critical: boolean }[]):
+/** A chart's (or any set of pages') confidence (2026-11-30, user): the average of its pages' Page
+ * Scores, a critical page counting twice, banded like any confidence (High 80%+, Medium 50-80%, Low
+ * under 50%). No guardrails. */
+export function chartScore(pages: { level: Level; value: number; critical: boolean }[]):
     { value: number; level: Level; reason: string; criticalLow: number } | null {
   if (!pages.length) return null;
   let sum = 0, weight = 0, criticalLow = 0;
   for (const p of pages) {
     const w = p.critical ? CRITICAL_WEIGHT : 1;
-    sum += CHART_WEIGHTS[p.level] * w;
+    sum += p.value * w;
     weight += w;
     if (p.level === "low" && p.critical) criticalLow += 1;
   }
@@ -291,13 +293,13 @@ export type ChartConfidence = {
 export function chartConfidence(pages: ImagingPageResult[]): ChartConfidence {
   const counts: Record<Level, number> = { high: 0, medium: 0, low: 0 };
   const byLevel: Record<Level, number[]> = { high: [], medium: [], low: [] };
-  const scored: { level: Level; critical: boolean }[] = [];
+  const scored: { level: Level; value: number; critical: boolean }[] = [];
   for (const page of pages) {
     const pc = pageConfidence(page);
     if (!pc.level || pc.value == null) continue;
     counts[pc.level] += 1;
     byLevel[pc.level].push(page.pageNumber);
-    scored.push({ level: pc.level, critical: isCriticalPageType(page.finalPageType) });
+    scored.push({ level: pc.level, value: pc.value, critical: isCriticalPageType(page.finalPageType) });
   }
   const score = chartScore(scored);
   if (!score) return { level: null, value: null, reason: null, counts, pages: byLevel };

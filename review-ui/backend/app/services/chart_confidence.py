@@ -6,11 +6,12 @@ The same rule as the frontend's ``confidenceLevel.ts`` (keep the two in step):
   Member DOB), DOS, Blank / Junk, Page Type, Codability, Provider Signature, Orientation -- each
   from ``imaging_final.confidences``. A Blank / Junk or duplicate page counts Blank / Junk and
   Codability only. High >= 0.80, Medium 0.50-0.80, Low < 0.50.
-* Page (2026-11-22, user: like an NPS, as the chart): score = (High features - Low features) /
-  features, -1..+1; its value = (1 + score) / 2, at least the 20% floor, banded like any confidence.
-* Chart (2026-11-23, user): score = the pages' levels averaged with weights High 1.0, Medium 0.6,
-  Low 0, a critical page (CRITICAL_PAGE_TYPES by its Final page type) counting twice; the level is
-  that score banded (High 0.80+, Medium 0.50-0.80, Low under 0.50; no guardrails since 2026-11-23).
+* Page (2026-11-30, user): the Page Score -- the plain average of the counted features' confidences,
+  at least the 20% floor -- is the page's value, and its level is that score banded (was NPS-like,
+  2026-11-22 to 11-29).
+* Chart (2026-11-30, user): the average of its pages' scores, a critical page (CRITICAL_PAGE_TYPES by
+  its Final page type) counting twice, banded (High 0.80+, Medium 0.50-0.80, Low under 0.50); was
+  the pages' levels weighted High 1.0 / Medium 0.6 / Low 0 (2026-11-23 to 11-29).
 * A page's % is capped by its level: Medium at most 79%, Low at most 49% (LEVEL_CAP).
 """
 
@@ -117,12 +118,9 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
                 values[key] = min(values[key], DISCHARGE_CODABILITY_CAP)
     if not values:
         return None
-    counts = {"high": 0, "medium": 0, "low": 0}
-    for key, v in values.items():
-        counts[band_for(key, v)] += 1
-    # 2026-11-22 (user): like an NPS over the page's features, as the chart over its pages.
-    scored = nps_level(counts)
-    return scored["level"], scored["value"], is_critical(page_type)
+    # 2026-11-30 (user): the Page Score (the features' average) is the value; its band the level.
+    score = round(max(FLOOR, sum(values.values()) / len(values)), 4)
+    return band(score), score, is_critical(page_type)
 
 
 def nps_level(counts: dict[str, int]) -> dict[str, Any]:
@@ -136,7 +134,8 @@ def nps_level(counts: dict[str, int]) -> dict[str, Any]:
 
 def chart_level(pages: Iterable[Optional[tuple]]) -> dict[str, Any]:
     """{level, value, reason, counts} of a chart from its pages' (level, value, critical); None =
-    a page not scored (2026-11-23, user: weighted levels; the level is the score's band)."""
+    a page not scored (2026-11-30, user: the pages' scores averaged, critical x2; the level is the
+    average's band)."""
     counts = {"high": 0, "medium": 0, "low": 0}
     total = weight = 0.0
     for page in pages:
@@ -145,7 +144,8 @@ def chart_level(pages: Iterable[Optional[tuple]]) -> dict[str, Any]:
         level, critical = page[0], bool(page[2]) if len(page) > 2 else False
         counts[level] += 1
         w = CRITICAL_WEIGHT if critical else 1.0
-        total += CHART_WEIGHTS[level] * w
+        # 2026-11-30 (user): the page's score (was its level's weight, CHART_WEIGHTS).
+        total += float(page[1]) * w
         weight += w
     n = sum(counts.values())
     if not n:
