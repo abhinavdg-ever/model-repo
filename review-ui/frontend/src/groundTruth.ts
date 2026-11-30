@@ -218,9 +218,16 @@ function codeableMark(
   if (missing(gt)) return [];
   const shown = displayCodeable(gt);
   if (!known || missing(pipeline)) return bit(shown, "unknown");
-  const leftNon = fold(shown).startsWith("non");
-  const rightNon = fold(displayCodeable(pipeline)).startsWith("non");
-  return bit(shown, leftNon === rightNon ? "match" : "mismatch");
+  // 2026-11-30 (user): Codable vs Codable or Discharge, Non-Codable vs Non-Codable; else a mismatch
+  // (a ground-truth Discharge or Not Sure too).
+  const side = (value: string) => {
+    const t = fold(displayCodeable(value));
+    return /discharge/.test(t) ? "discharge" : t.startsWith("non") || t.startsWith("not") ? "non" : /codable/.test(t) ? "codable" : "other";
+  };
+  const left = side(shown);
+  const right = side(pipeline ?? "");
+  const right_ = (left === "codable" && (right === "codable" || right === "discharge")) || (left === "non" && right === "non");
+  return bit(shown, right_ ? "match" : "mismatch");
 }
 
 /** Is Invoice set on the ground truth: Yes / Y / True / 1 (2026-11-14, user: is_invoice = 1

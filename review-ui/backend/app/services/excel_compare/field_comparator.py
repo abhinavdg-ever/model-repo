@@ -400,10 +400,29 @@ def _values_match(field_name, gt_raw, system_raw, gt_normalized, system_normaliz
     )
 
 
+def _codable_side(value):
+    text = normalize_codable(value)
+    if "discharge" in text:
+        return "discharge"
+    if text.startswith(("non", "not ")):
+        return "non codable"
+    return "codable" if text == "codable" else text
+
+
+def codable_match(gt_raw, system_raw):
+    """2026-11-30 (user): pipeline Codable vs ground truth Codable, pipeline Discharge vs ground truth
+    Codable, pipeline Non-Codable vs ground truth Non-Codable -- a match; anything else is not (a
+    ground-truth Discharge too)."""
+    gt, system = _codable_side(gt_raw), _codable_side(system_raw)
+    return (gt == "codable" and system in ("codable", "discharge")) or (gt == "non codable" and system == "non codable")
+
+
 def _one_value_match(field_name, gt_raw, system_raw, gt_normalized, system_normalized):
     if not has_value(gt_raw) and not has_value(system_raw):
         # "-" / N/A against the chart view's Not Found: none on both sides.
         return True
+    if field_name == "Codable / Non-Codable":
+        return codable_match(gt_raw, system_raw)
     if field_name in CREDENTIAL_FIELDS:
         return credentials_match(gt_raw, system_raw)
     if field_name in TEXT_CLASSIFICATION_FIELDS:

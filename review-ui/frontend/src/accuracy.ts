@@ -71,7 +71,7 @@ export const METRICS: {
     label: "Codable / Non-Codable",
     tableLabel: "Codability",
     binary: true,
-    rule: "Codable / Non-Codable equals the Final or Extracted value. A Blank / Junk page is Non-Codable on either side, so a page both call Blank / Junk is a Match. The pipeline's Discharge against a ground-truth Codable is a Match; any other Discharge (either side) is not scored.",
+    rule: "Pipeline Codable vs ground truth Codable = Match; pipeline Discharge vs ground truth Codable = Match; pipeline Non-Codable vs ground truth Non-Codable = Match; anything else = No Match. The better of Final and Extracted. A Blank / Junk page is Non-Codable on either side. Unlabelled pages are not scored.",
   },
   {
     id: "signature",
@@ -895,8 +895,8 @@ function pageScores(
   const pageTypeLabelled = labeled(bits.pageType) || labeled(finalBits.pageType);
   const typeOut = pageTypeOut(page);
 
-  // Codability on every labelled page; Discharge is Codable. A page the
-  // pipeline called blank / junk carries no codability: it is Non-Codable.
+  // Codability on every labelled page. A page the pipeline called blank / junk carries no
+  // codability: it is Non-Codable.
   // 2026-11-14 (user): a Blank / Junk page is Non-Codable on either side -- the pipeline's
   // whatever value it carries, the ground truth's when its Codable label is empty -- so a page
   // both call Blank / Junk matches; one only one side calls Blank / Junk is compared as usual.
@@ -904,48 +904,30 @@ function pageScores(
     page.groundTruth && blankOrJunk && noValue(page.groundTruth.codeable)
       ? { ...page.groundTruth, codeable: "Non-Codable" }
       : page.groundTruth;
-  const codeableBits = (value: string | null | undefined) =>
-    groundTruthBits({
-      ...input,
-      gt: gtForCodable,
-      isCodeable: pipelineBlankJunk ? "Non-Codable" : value,
-      codeableKnown: input.codeableKnown || pipelineBlankJunk,
-    }).codeable;
-  // A ground-truth Discharge page type is a Match for now.
-  // Codability Discharge (or a page type of exactly "Discharge"); not a Discharge Summary.
-  const gtDischarge = /^discharge$/i.test(text(page.groundTruth?.pageType)) || /discharge/i.test(text(page.groundTruth?.codeable));
-  // 2026-11-14 (user): Discharge is not scored (either side); a page both call Blank / Junk matches.
-  const pipelineDischarge = !pipelineBlankJunk && /discharge/i.test(text(page.finalCodeable) || text(page.isCodeable));
-  // 2026-11-28 (user): the pipeline's Discharge against a ground-truth Codable is a Match; against
-  // anything else it is still not scored.
-  const gtSaysCodable = (() => {
-    const t = text(gtForCodable?.codeable).toLowerCase();
-    return /cod/.test(t) && !/non|not/.test(t) && !/discharge/.test(t);
-  })();
-  const codeable = gtDischarge
-    ? null
-    : pipelineDischarge
-    ? (gtSaysCodable ? "yes" : null)
-    : blankOrJunk && pipelineBlankJunk
-    ? "yes"
-    : finalOrExtractedMatch(
-        single(codeableBits(text(page.finalCodeable) || page.isCodeable)),
-        single(codeableBits(page.isCodeable)),
-      );
-  // Codability Stats (2026-11-14, user): ground truth x pipeline. The pipeline's side is the
-  // value that matched (Final or Extracted), else the Final; a Blank / Junk page is Non-Codable.
+  // 2026-11-30 (user): plainly -- pipeline Codable vs ground truth Codable = Match; pipeline Discharge
+  // vs ground truth Codable = Match; pipeline Non-Codable vs ground truth Non-Codable = Match;
+  // anything else = No Match (a ground-truth Discharge too). An unlabelled page is not scored; the
+  // better of Final and Extracted counts (Final only when the view scores Final only).
   const codableSide = (value: string | null | undefined): string => {
     const t = text(value).toLowerCase();
     if (!t) return "none";
     if (/discharge/.test(t)) return "discharge";
-    return /non/.test(t) ? "non_codable" : /cod/.test(t) ? "codable" : "none";
+    return /non|not/.test(t) ? "non_codable" : /cod/.test(t) ? "codable" : "none";
   };
-  const gtCodable = gtDischarge ? "discharge" : codableSide(gtForCodable?.codeable);
-  const pipeCodable = pipelineBlankJunk
-    ? "non_codable"
-    : codeable === "yes" && gtCodable !== "none"
-      ? gtCodable
-      : codableSide(text(page.finalCodeable) || page.isCodeable);
+  const gtCodable = codableSide(gtForCodable?.codeable);
+  const pipeSide = (value: string | null | undefined): string => (pipelineBlankJunk ? "non_codable" : codableSide(value));
+  const finalSide = pipeSide(text(page.finalCodeable) || page.isCodeable);
+  const ownSide = pipeSide(page.isCodeable);
+  const codableVerdict = (side: string): Verdict | null => {
+    if (side === "none" && !(input.codeableKnown || pipelineBlankJunk)) return null;
+    const right = (gtCodable === "codable" && (side === "codable" || side === "discharge"))
+      || (gtCodable === "non_codable" && side === "non_codable");
+    return right ? "yes" : "no";
+  };
+  const codeable = gtCodable === "none" ? null : finalOrExtractedMatch(codableVerdict(finalSide), codableVerdict(ownSide));
+  // Codability Stats (2026-11-14, user): ground truth x pipeline. The pipeline's side is the value
+  // that matched (Final or Extracted), else the Final; a Blank / Junk page is Non-Codable.
+  const pipeCodable = codableVerdict(finalSide) !== "yes" && codableVerdict(ownSide) === "yes" ? ownSide : finalSide;
   // No "None" column (2026-11-14, user): a page the pipeline gave no codability is left out.
   const codableCell = gtCodable !== "none" && pipeCodable !== "none" ? `cod|${gtCodable}|${pipeCodable}` : null;
 

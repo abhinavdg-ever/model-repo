@@ -550,3 +550,18 @@ def test_junk_invoice_page_matches_a_gt_invoice_page():
     assert compare_fields({"Is Blank or Junk?": "No", "Page Type": "Invoice Page"}, algo, fields)["Page Type"]["match"]
     assert not compare_fields({"Is Blank or Junk?": "No", "Page Type": "Progress Note"}, algo, fields)["Page Type"]["match"]
     assert compare_fields({"Is Blank or Junk?": "Yes (Junk)", "Page Type": "Fax"}, algo, fields)["Page Type"]["match"]
+
+
+def test_codability_matching_rule():
+    """2026-11-30 (user): Codable-Codable, Discharge (pipeline)-Codable, Non-Codable-Non-Codable match;
+    everything else is a mismatch."""
+    from app.services.excel_compare.field_comparator import codable_match
+
+    assert codable_match("Codable", "Codable") and codable_match("Codable", "Discharge")
+    assert codable_match("Non-Codable", "Non Codable") and codable_match("non_codeable", "Non-Codable")
+    assert not codable_match("Non-Codable", "Discharge")
+    assert not codable_match("Discharge", "Codable") and not codable_match("Discharge", "Discharge")
+    assert not codable_match("Codable", "Non-Codable") and not codable_match("Non-Codable", "Codable")
+    fields = ["Codable / Non-Codable"]
+    assert compare_fields({"Codable / Non-Codable": "Codable"}, {"Codable / Non-Codable": "Discharge"}, fields)["Codable / Non-Codable"]["match"]
+    assert not compare_fields({"Codable / Non-Codable": "Discharge"}, {"Codable / Non-Codable": "Codable"}, fields)["Codable / Non-Codable"]["match"]
