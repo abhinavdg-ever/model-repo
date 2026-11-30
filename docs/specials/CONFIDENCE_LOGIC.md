@@ -122,8 +122,8 @@ Low as in section 1.
 
 **Page** (2026-11-30, user): the **Page Score** -- the plain average of the counted features'
 confidences (a feature with no confidence is left out; at least 20%) -- is the page's %, and its level
-is that score banded (High 80%+, Medium 50-80%, Low under 50%). Page Confidence and Page Score are
-now the same number. (2026-11-22 to 11-29 the level came from (High - Low) / features, NPS-like.)
+is that score banded (High 80%+, Medium 50-80%, Low under 50%). Shown as Page Confidence only (no
+separate Page Score since 2026-11-30). (2026-11-22 to 11-29 the level came from (High - Low) / features.)
 
 **Discharge Summary** (2026-11-30, user): no cap. The 49% cap on a Discharge Summary's Codability
 (2026-11-25) is undone: a Discharge page is scored on Codability (the pipeline's Discharge against a

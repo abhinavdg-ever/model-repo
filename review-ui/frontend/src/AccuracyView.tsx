@@ -1177,14 +1177,9 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
     // 2026-11-23 (user): per metric, its accuracy on the pages of each PAGE confidence band.
     const pageMetricBands = new Map<MetricId, LevelScore[]>();
     for (const metric of LIVE_METRICS) pageMetricBands.set(metric.id, Array.from({ length: BANDS.length }, emptyScore));
-    // 2026-11-25 (user): the same two tables by Page Score (the average of the page's metrics).
-    const scoreBands: LevelScore[] = Array.from({ length: BANDS.length }, emptyScore);
     // 2026-11-25 (user): per band, pages by how many streams match (0/7 .. 7/7).
     const streamRow = () => new Array<number>(OVERALL_STREAMS + 1).fill(0);
     const pageStreams = Array.from({ length: BANDS.length }, streamRow);
-    const scoreStreams = Array.from({ length: BANDS.length }, streamRow);
-    const scoreMetricBands = new Map<MetricId, LevelScore[]>();
-    for (const metric of LIVE_METRICS) scoreMetricBands.set(metric.id, Array.from({ length: BANDS.length }, emptyScore));
     const perFeature = new Map<string, Record<Level, number>>();
     const cross: Record<Level, LevelScore> = { high: emptyScore(), medium: emptyScore(), low: emptyScore() };
     const byMetric = new Map<MetricId, Record<Level, LevelScore>>();
@@ -1227,15 +1222,6 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
             if (verdict != null) addVerdict(pageMetricBands.get(metric.id)![bandIndex(pc.value)], verdict);
           }
           addVerdict(cross[pc.level], page.overall);
-        }
-        if (pc?.score != null) {
-          const i = bandIndex(pc.score);
-          if (page.overall) addVerdict(scoreBands[i], page.overall);
-          if (page.overall && page.matches != null) scoreStreams[i][page.matches] += 1;
-          for (const metric of LIVE_METRICS) {
-            const verdict = page.scores[metric.id];
-            if (verdict != null) addVerdict(scoreMetricBands.get(metric.id)![i], verdict);
-          }
         }
         // Each metric on every page the accuracy scores it (2026-11-19, user): Blank / Junk
         // pages included, with that metric's own confidence.
@@ -1280,7 +1266,7 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
       }
     }
     const chartMean = chartValues.length ? Math.round((100 * chartValues.reduce((s, x) => s + x, 0)) / chartValues.length) : null;
-    return { pageLevels, total, level: score?.level ?? null, reason: score?.reason ?? null, pageBands, pageMetricBands, scoreBands, scoreMetricBands, pageStreams, scoreStreams, chartBands, chartMetricBands, chartMean,
+    return { pageLevels, total, level: score?.level ?? null, reason: score?.reason ?? null, pageBands, pageMetricBands, pageStreams, chartBands, chartMetricBands, chartMean,
              mean: score ? Math.round(100 * score.value) : null, perFeature, cross, byMetric, pooled, deciles, agreement };
   }, [open, rows]);
 
@@ -1367,17 +1353,14 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
                 })() : (
                 <>
                 <BandTables title="Chart Confidence"
-                  note="The chart's confidence (its pages' levels, weighted). Pages counted under their chart's band."
+                  note="The chart's confidence (the average of its pages' confidences, critical pages twice). Pages counted under their chart's band."
                   unit="Chart"
                   bands={data.chartBands.map((b) => ({ ...emptyScore(), pages: b.pages, yes: b.yes, no: b.pages - b.yes }))}
                   charts={data.chartBands.map((b) => b.charts)}
                   metricBands={data.chartMetricBands} streams={data.chartBands.map((b) => b.streams)} />
-                <BandTables title="Page Confidence (basis level)" unit="Page"
-                  note="The page's level from how many of its metrics are High / Medium / Low. Colours everywhere follow this."
+                <BandTables title="Page Confidence" unit="Page"
+                  note="The average of the page's metric confidences, banded (High 80%+, Medium 50-80%, Low under 50%). Colours everywhere follow this."
                   bands={data.pageBands} metricBands={data.pageMetricBands} streams={data.pageStreams} />
-                <BandTables title="Page Score (basis average)" unit="Page"
-                  note="The plain average of the page's metric confidences. A number only: no colour or level comes from it."
-                  bands={data.scoreBands} metricBands={data.scoreMetricBands} streams={data.scoreStreams} />
                 </>
                 )}
               </div>
