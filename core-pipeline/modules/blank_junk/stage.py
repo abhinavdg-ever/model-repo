@@ -1610,8 +1610,7 @@ def signature_details(chart_name: str) -> dict[str, dict[str, str]]:
     with path.open(newline="", encoding="utf-8") as handle:
         return {str(row.get("page_name") or "").strip(): {k: str(row.get(k) or "") for k in keep}
                 for row in csv.DictReader(handle)
-                if str(row.get("signature_present") or "").strip().casefold() == "y"
-                and not str(row.get("source") or "").startswith("credentials")}
+                if str(row.get("signature_present") or "").strip().casefold() == "y"}
 
 
 def new_lines(text: str, before: frozenset[str]) -> str:
