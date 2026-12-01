@@ -289,6 +289,12 @@ rules' verdict. Every call's tokens are recorded on the run's `run_usage` row (p
 
 ### Rule 5: cards (`card_rules.py`)
 
+**Card words are canon** (2026-12-01): `resources/canon/card_words_canon.json` holds every insurance card
+group's words, English and Spanish in the same groups (grupo, grupo rx, núm. / número de contrato,
+número de miembro, miembro, asegurado, beneficiario, efectividad, copago, deducible, especialista,
+emergencia, laboratorio, radiología, farmacia, médico primario; tarjeta as the word "card"), matched
+without accents or case. Generic words (plan, hospital) never count on their own.
+
 **Strong evidence** (a licence or state ID, 3+ insurance groups, 3+ card-back lines, a Medicare /
 other ID card, a barcode with card words; 2026-11-21, user) is decided **before the keeps** on any
 page and **waives the text-area guard**: a card scanned into an EHR print has the print's header

@@ -73,7 +73,7 @@ from typing import Any, Optional
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from card_rules import detect as detect_card  # noqa: E402
+from card_rules import card_word, detect as detect_card  # noqa: E402
 from classify import (
     CODE_BLANK,
     CODE_CARDS,
@@ -1044,7 +1044,7 @@ def decide(inputs: PageInputs) -> Verdict:
             near_card = (subtype == "Invoice" and card is not None and bool(card.card_type)
                          and not any(b.startswith(("form:", "letter / statement:", "too long")) for b in card.blocked_by)
                          and not note_content(inputs))
-            if near_card and FACILITY_WORDS.search(text) and not CARD_WORD.search(text):
+            if near_card and FACILITY_WORDS.search(text) and not card_word(text):
                 near_card = False
                 votes["card_not_kept"] = "care provider's page, no 'card' on it"
             if near_card or "INSURANCE_ID" in str(service.get("audit_tag") or ""):
@@ -1805,7 +1805,7 @@ def terms_page(inputs: PageInputs) -> Optional[str]:
     return None
 
 
-CARD_WORD = re.compile(r"(?<![A-Za-z])cards?(?![A-Za-z])", re.IGNORECASE)
+# The word "card" (2026-12-01): card_rules.card_word, from canon (card / tarjeta).
 
 # 2026-11-15 (user): a care provider's own page (a surgery center's billing letter) the model
 # filed as an invoice, with no invoice wording on it: Main, and page classification decides.

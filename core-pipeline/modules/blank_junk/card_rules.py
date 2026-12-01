@@ -33,7 +33,6 @@ MAX_WORDS = 150
 #   the name kv_extract found) -- waived on strong evidence (2026-11-10, user, below);
 #   its text over at most 75% of the page (the box round every OCR word, share of the page;
 #   2026-11-07, user: was half).
-CARD_WORD = re.compile(r"\bcards?\b", re.I)
 NAME_WORD = re.compile(r"\bname\b|\bcard\s*holder\b|\bLN\b|\bFN\b", re.I)
 MAX_TEXT_AREA = 0.75
 # Enough evidence to need no name (2026-11-10, user: a card's back carries none): this many
@@ -50,75 +49,54 @@ def _rx(*patterns: str) -> list[re.Pattern]:
 # ---------------------------------------------------------------------------
 # Insurance card groups. Each group counts once, however many of its words match.
 # ---------------------------------------------------------------------------
-INSURANCE_GROUPS: dict[str, list[re.Pattern]] = {
-    "member id": _rx(
-        r"\bmember\s*(?:id|#|number|no\b)",
-        r"\bsubscriber\s*(?:id|#|number|no\b)",
-        r"\bid\s*card\s*#",
-        r"\bmbr\s*(?:id|#)",
-        # 2026-12-01 (user: a Spanish card slipped): a bare "ID:" label with an ID number, and the
-        # Spanish labels.
-        r"(?m)^\W*id\s*[:#]\s*[a-z]{0,4}\d{6,}",
-        r"\bn[uú]m(?:ero)?\.?\s*de\s*(?:miembro|socio|afiliado)",
-    ),
-    "group number": _rx(
-        r"\bgroup\s*(?:number|no\b|#|num\b|id\b)",
-        r"\bgrp\s*(?:#|no\b|number)",
-        r"(?m)^\W*grupo\b",
-    ),
-    "payer id": _rx(r"\bpayer\s*(?:id|#)", r"\bpayor\s*(?:id|#)"),
-    # OCR often cuts the first letter: "ixBIN", "xBIN".
-    "pharmacy codes": _rx(r"[a-z]?x\s?(?:bin|pcn|grp)\b", r"\brx\s*(?:id|group)\b",
-                          r"\bbin\s*/\s*pcn\b", r"\bgrupo\s*rx\b", r"\brx\s*bin\b"),
-    "payer name": _rx(
-        r"united\s*health\s*care", r"\buhc\b", r"\baetna\b", r"\bcigna\b", r"\bhumana\b",
-        r"blue\s*cross", r"blue\s*shield", r"\bbcbs\b", r"\banthem\b", r"\bkaiser\b",
-        r"\bmolina\b", r"\bambetter\b", r"\bwellcare\b", r"\bcentene\b", r"\bhighmark\b",
-        r"\btricare\b", r"\boptum\s*rx\b", r"express\s*scripts", r"\bcaremark\b",
-        r"\bpresbyterian\s*health\s*plan", r"\bblue\s*care\b", r"\bcarefirst\b",
-        r"\bwellpoint\b", r"\bcarelon\b", r"\bdevoted\s*health", r"\bclover\s*health",
-        r"\btriple\s*-?\s*s\s*(?:advantage|salud|vital)\b", r"\bmmm\s*healthcare\b",
-        r"\bscan\s*health", r"\bcaresource\b", r"\bamerigroup\b", r"\bmeridian\b",
-    ),
-    "plan words": _rx(
-        r"\((?:hmo|ppo|epo|pos|hmo-pos|hmo\s*pos|pffs|d-snp|snp)\)",
-        r"medicare\s*advantage",
-        r"medicare\s*r\s*x",
-        r"prescription\s*drug\s*coverage",
-        r"\bpcp\s*:?\s*\$\s*\d",
-        r"\bspecialist\s*:?\s*\$\s*\d",
-        r"\b(?:er|urgent\s*care|office\s*visit)\s*:?\s*\$\s*\d",
-        r"\bcopay\b",
-        r"\beffective\s*date\b",
-        r"\bplan\s*(?:code|id)\b",
-        # Spanish cards (2026-12-01): copays, effective date, the plan contract number.
-        r"\b(?:especialista|emergencia|sala\s*de\s*emergencia|laboratorio|radiolog[ií]a)\s*:?\s*\$\s*\d",
-        r"\befectividad\b",
-        r"\bn[uú]m\.?\s*(?:de\s*)?contrato\b",
-        r"\bH\d{4}\s*-\s*\d{3}\b",
-    ),
-    "card back": _rx(
-        r"\bfor\s*members\b",
-        r"\bfor\s*(?:pharmacists|pharmacy)\b",
-        r"\bproviders\s*:",
-        r"\bprovider\s*authorization",
-        r"\bmed(?:ical)?\s*claims\s*:",
-        r"\brx\s*claims\s*:",
-        r"submit\s*claims\s*to",
-        r"\btty\s*:?\s*711\b",
-        r"this\s*card\s*(?:does\s*not|is\s*not\s*a)\s*(?:guarantee|proof)",
-        r"benefit\s*award\s*card",
-        r"present\s*this\s*card",
-        r"possession\s*of\s*this\s*card",
-        r"pharmacist\s*use\s*only",
-        r"\bmember\s*services\s*:",
-        # 2026-11-19 (user): the lost-card line on a card's back.
-        r"if\s*found\s*,?\s*(?:please\s*)?return",
-        r"please\s*return\s*(?:this\s*card\s*)?to",
-        r"\bcustomer\s*service\s*:",
-        r"\bpharmacist\s*(?:help\s*desk|use)",
-    ),
-}
+# Insurance card words (2026-12-01, user: canon only, English and Spanish in the same groups):
+# resources/canon/card_words_canon.json -- per group its "terms" (literal, whole words) and its
+# "patterns" (regexes), all matched on the folded text (accents and case ignored).
+
+
+def fold(text: str) -> str:
+    """Lower case, accents off ("Núm. Contrato" -> "num. contrato"); same length as far as it can."""
+    import unicodedata
+
+    return "".join(ch for ch in unicodedata.normalize("NFKD", text or "") if not unicodedata.combining(ch)).lower()
+
+
+def _term_rx(term: str) -> re.Pattern:
+    """A literal term as a whole-word regex on folded text: spaces match any spacing, '.' is optional."""
+    words = [re.escape(w).replace(r"\.", r"\.?") for w in fold(term).split()]
+    return re.compile(r"(?<![a-z0-9])" + r"\s*".join(words) + r"(?![a-z0-9])")
+
+
+def _build_card_words(raw: dict) -> dict:
+    groups = {}
+    for name, entry in (raw.get("groups") or {}).items():
+        pats = [_term_rx(t) for t in entry.get("terms") or () if str(t).strip()]
+        pats += [re.compile(p, re.I) for p in entry.get("patterns") or ()]
+        groups[name] = pats
+    card_terms = (raw.get("card_word") or {}).get("terms") or ["card", "cards"]
+    return {"groups": groups, "card_word": [_term_rx(t) for t in card_terms]}
+
+
+def _card_canon():
+    from modules.canon_store import CANON_DIR, CanonFile
+
+    global _CARD_CANON
+    if _CARD_CANON is None:
+        _CARD_CANON = CanonFile(CANON_DIR / "card_words_canon.json", _build_card_words)
+    return _CARD_CANON.get()
+
+
+_CARD_CANON = None
+
+
+def insurance_groups() -> dict[str, list[re.Pattern]]:
+    return _card_canon()["groups"]
+
+
+def card_word(text: str) -> bool:
+    folded = fold(text)
+    return any(p.search(folded) for p in _card_canon()["card_word"])
+
 
 # Red, white and blue Medicare card: its own words are enough with one more group.
 MEDICARE_GROUP = _rx(
@@ -282,7 +260,8 @@ def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] =
     stamp = DOCUMENT_STAMP.search(text)
 
     # Card words, by kind.
-    ins = {name: _hits(pats, text) for name, pats in INSURANCE_GROUPS.items()}
+    folded = fold(text)
+    ins = {name: _hits(pats, folded) for name, pats in insurance_groups().items()}
     ins = {name: h for name, h in ins.items() if h}
     medicare = _hits(MEDICARE_GROUP, text)
     lic_title = _hits(LICENSE_TITLE, text)
@@ -363,7 +342,7 @@ def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] =
     cards = cards_on_page(text, kind, n_ins, back_lines)
     if words > max_words * cards:
         blocked.append(f"too long: {words} words" + (f" for {cards} cards" if cards > 1 else ""))
-    if not strong and not CARD_WORD.search(text):
+    if not strong and not card_word(text):
         blocked.append("no word 'card'")
     # A name must be on it (2026-11-05, user): a name label, or the member name kv_extract found
     # on the page -- unless the card words alone are strong evidence (2026-11-10, user).

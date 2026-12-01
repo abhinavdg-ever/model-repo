@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "status": "ACTIVE: read by modules/blank_junk/card_rules.py (insurance card words).",
+  "notes": [
+    "2026-12-01 (user): the insurance card words live here, English and Spanish, in the same groups. A card needs words from 2+ different groups (3+ = strong evidence: no name, no word 'card' needed); each group counts once.",
+    "Matching ignores accents and case: the page text and every term are folded (núm. = NUM., radiología = RADIOLOGIA) before matching.",
+    "'terms' are literal words / phrases, matched as whole words; a '.' in a term is optional ('núm.' also matches 'num'). 'patterns' are Python regexes, matched on the folded text.",
+    "Generic words (plan, hospital) never count on their own: do not add them as terms."
+  ],
+  "card_word": {
+    "terms": [
+      "card",
+      "cards",
+      "tarjeta",
+      "tarjetas"
+    ],
+    "note": "Without strong evidence a card needs one of these on the page."
+  },
+  "groups": {
+    "member id": {
+      "terms": [
+        "número de miembro",
+        "número de socio",
+        "número de afiliado",
+        "miembro",
+        "asegurado",
+        "beneficiario"
+      ],
+      "patterns": [
+        "\\bmember\\s*(?:id|#|number|no\\b)",
+        "\\bsubscriber\\s*(?:id|#|number|no\\b)",
+        "\\bid\\s*card\\s*#",
+        "\\bmbr\\s*(?:id|#)",
+        "(?m)^\\W*id\\s*[:#]\\s*[a-z]{0,4}\\d{6,}"
+      ]
+    },
+    "group number": {
+      "terms": [
+        "grupo"
+      ],
+      "patterns": [
+        "\\bgroup\\s*(?:number|no\\b|#|num\\b|id\\b)",
+        "\\bgrp\\s*(?:#|no\\b|number)"
+      ]
+    },
+    "payer id": {
+      "terms": [],
+      "patterns": [
+        "\\bpayer\\s*(?:id|#)",
+        "\\bpayor\\s*(?:id|#)"
+      ]
+    },
+    "pharmacy codes": {
+      "terms": [
+        "grupo rx",
+        "farmacia"
+      ],
+      "patterns": [
+        "[a-z]?x\\s?(?:bin|pcn|grp)\\b",
+        "\\brx\\s*(?:id|group)\\b",
+        "\\bbin\\s*/\\s*pcn\\b",
+        "\\brx\\s*bin\\b"
+      ]
+    },
+    "payer name": {
+      "terms": [],
+      "patterns": [
+        "united\\s*health\\s*care",
+        "\\buhc\\b",
+        "\\baetna\\b",
+        "\\bcigna\\b",
+        "\\bhumana\\b",
+        "blue\\s*cross",
+        "blue\\s*shield",
+        "\\bbcbs\\b",
+        "\\banthem\\b",
+        "\\bkaiser\\b",
+        "\\bmolina\\b",
+        "\\bambetter\\b",
+        "\\bwellcare\\b",
+        "\\bcentene\\b",
+        "\\bhighmark\\b",
+        "\\btricare\\b",
+        "\\boptum\\s*rx\\b",
+        "express\\s*scripts",
+        "\\bcaremark\\b",
+        "\\bpresbyterian\\s*health\\s*plan",
+        "\\bblue\\s*care\\b",
+        "\\bcarefirst\\b",
+        "\\bwellpoint\\b",
+        "\\bcarelon\\b",
+        "\\bdevoted\\s*health",
+        "\\bclover\\s*health",
+        "\\btriple\\s*-?\\s*s\\s*(?:advantage|salud|vital)\\b",
+        "\\bmmm\\s*healthcare\\b",
+        "\\bscan\\s*health",
+        "\\bcaresource\\b",
+        "\\bamerigroup\\b",
+        "\\bmeridian\\b"
+      ]
+    },
+    "plan words": {
+      "terms": [
+        "núm. de contrato",
+        "núm. contrato",
+        "número de contrato",
+        "efectividad",
+        "copago",
+        "deducible",
+        "especialista",
+        "emergencia",
+        "laboratorio",
+        "radiología",
+        "médico primario"
+      ],
+      "patterns": [
+        "\\((?:hmo|ppo|epo|pos|hmo-pos|hmo\\s*pos|pffs|d-snp|snp)\\)",
+        "medicare\\s*advantage",
+        "medicare\\s*r\\s*x",
+        "prescription\\s*drug\\s*coverage",
+        "\\bpcp\\s*:?\\s*\\$\\s*\\d",
+        "\\bspecialist\\s*:?\\s*\\$\\s*\\d",
+        "\\b(?:er|urgent\\s*care|office\\s*visit)\\s*:?\\s*\\$\\s*\\d",
+        "\\bcopay\\b",
+        "\\beffective\\s*date\\b",
+        "\\bplan\\s*(?:code|id)\\b",
+        "\\bH\\d{4}\\s*-\\s*\\d{3}\\b"
+      ]
+    },
+    "card back": {
+      "terms": [],
+      "patterns": [
+        "\\bfor\\s*members\\b",
+        "\\bfor\\s*(?:pharmacists|pharmacy)\\b",
+        "\\bproviders\\s*:",
+        "\\bprovider\\s*authorization",
+        "\\bmed(?:ical)?\\s*claims\\s*:",
+        "\\brx\\s*claims\\s*:",
+        "submit\\s*claims\\s*to",
+        "\\btty\\s*:?\\s*711\\b",
+        "this\\s*card\\s*(?:does\\s*not|is\\s*not\\s*a)\\s*(?:guarantee|proof)",
+        "benefit\\s*award\\s*card",
+        "present\\s*this\\s*card",
+        "possession\\s*of\\s*this\\s*card",
+        "pharmacist\\s*use\\s*only",
+        "\\bmember\\s*services\\s*:",
+        "if\\s*found\\s*,?\\s*(?:please\\s*)?return",
+        "please\\s*return\\s*(?:this\\s*card\\s*)?to",
+        "\\bcustomer\\s*service\\s*:",
+        "\\bpharmacist\\s*(?:help\\s*desk|use)"
+      ]
+    }
+  }
+}

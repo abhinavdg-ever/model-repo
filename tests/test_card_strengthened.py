@@ -42,3 +42,19 @@ def test_a_spanish_insurance_card_is_a_card():
     note = ("Nota de progreso\nEl paciente refiere dolor abdominal desde hace tres dias.\nPlan: laboratorio y "
             "seguimiento en dos semanas.\nCopago del laboratorio pendiente.\nFirmado por Dr. Roe")
     assert not cards.detect(note, text_area=0.6).is_card
+
+
+def test_card_words_come_from_canon_accent_and_case_free():
+    """2026-12-01 (user): the insurance card words are canon (card_words_canon.json), English and
+    Spanish in the same groups, matched without accents or case; plan / hospital never count."""
+    import card_rules as cards
+
+    groups = cards.insurance_groups()
+    hit = lambda group, text: any(p.search(cards.fold(text)) for p in groups[group])  # noqa: E731
+    assert hit("member id", "NUMERO DE MIEMBRO 123") and hit("member id", "Asegurado: Jane Doe")
+    assert hit("member id", "Member ID 123456")
+    assert hit("group number", "Grupo 80840") and hit("pharmacy codes", "Grupo RX TSSD")
+    assert hit("plan words", "Núm. Contrato H5774") and hit("plan words", "RADIOLOGÍA") and hit("plan words", "Médico Primario")
+    assert hit("plan words", "Copago $10") and hit("plan words", "Deducible")
+    assert not any(hit(g, "Plan Hospital") for g in groups)  # generic words: no group
+    assert cards.card_word("TARJETA DE MIEMBRO") and cards.card_word("Insurance Card") and not cards.card_word("discard")
