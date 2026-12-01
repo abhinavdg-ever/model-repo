@@ -404,6 +404,7 @@ def page_signature(staged_page: Optional[staging.StagedPage]) -> dict[str, Any]:
         staged_page.rows("electronic_signature"),
         staged_page.rows("provider_name"),
         staged_page.rows("provider_credentials"),
+        page_height=staged_page.height,
     )
     if fields.get("confidence") is None:
         # No signature and no provider: how sure the page has none (2026-10-25, user).
