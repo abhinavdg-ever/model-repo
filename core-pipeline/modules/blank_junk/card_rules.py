@@ -82,7 +82,6 @@ def _build_card_words(raw: dict) -> dict:
         + r")(?![a-z0-9])[^\n$]{0,24}\$\s*\d") if words else None
     specific = {name: [re.compile(p, re.I) for p in pats] for name, pats in (spec.get("patterns") or {}).items()}
     return {"groups": groups, "card_word": [_term_rx(t) for t in card_terms],
-            "logic": str(raw.get("card_logic") or "v1").strip().lower(),
             "copay_rx": copay_rx, "copay_min": int(copay.get("min_lines", 3)), "specific": specific,
             "counts_as": {k: v for k, v in (spec.get("counts_as") or {}).items() if k != "note"},
             "shape": {k: v for k, v in (raw.get("card_shape") or {}).items() if k != "note"}}
@@ -102,12 +101,6 @@ _CARD_CANON = None
 
 def insurance_groups() -> dict[str, list[re.Pattern]]:
     return _card_canon()["groups"]
-
-
-def card_logic() -> str:
-    """canon card_logic (2026-12-01, user): v1 | shadow | v2."""
-    value = _card_canon()["logic"]
-    return value if value in ("v1", "shadow", "v2") else "v1"
 
 
 def card_specific(text: str) -> list[str]:
@@ -293,7 +286,7 @@ def cards_on_page(text: str, kind: str, n_ins: int, back_lines: int) -> int:
 
 def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] = (),
            text_area: float | None = None, visual: bool = False, name_found: bool = False,
-           barcode: str | None = None, specific: bool = False) -> CardResult:
+           barcode: str | None = None) -> CardResult:
     """``headings``: the page's section headers (stage 6; no longer read, kept for callers);
     ``text_area``: the share of the page
     the text covers (None = not measured, the rule is then off); ``visual``: the page-tag model
@@ -307,16 +300,15 @@ def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] =
     ins = {name: _hits(pats, folded) for name, pats in insurance_groups().items()}
     ins = {name: h for name, h in ins.items() if h}
     spec = card_specific(text)
-    if specific:
-        # v2 (2026-12-01, user): each card-specific kind is one more card group.
-        # A kind that belongs to a group fills that group when it is missing -- never a second count.
-        counts_as = _card_canon()["counts_as"]
-        for kind_ in spec:
-            group = counts_as.get(kind_)
-            if group:
-                ins.setdefault(group, [kind_])
-            else:
-                ins[f"card-specific: {kind_}"] = [kind_]
+    # 2026-12-01 (user): each card-specific kind is a card group; one that belongs to a group fills
+    # that group when it is missing -- never a second count.
+    counts_as = _card_canon()["counts_as"]
+    for kind_ in spec:
+        group = counts_as.get(kind_)
+        if group:
+            ins.setdefault(group, [kind_])
+        else:
+            ins[f"card-specific: {kind_}"] = [kind_]
     medicare = _hits(MEDICARE_GROUP, text)
     lic_title = _hits(LICENSE_TITLE, text)
     id_title = _hits(STATE_ID_TITLE, text)

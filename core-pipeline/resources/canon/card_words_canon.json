@@ -151,10 +151,8 @@
       ]
     }
   },
-  "card_logic": "shadow",
-  "card_logic_note": "2026-12-01 (user): v1 | shadow | v2. v1: the card rule as it was. shadow: v1 decides, v2 (the card-specific patterns below counted as card groups) is computed and stored as card_v2 for the report. v2: v2 decides.",
   "card_specific": {
-    "note": "2026-12-01 (user, card step 2): what only a card prints. Each kind found counts as one more card group in v2. Matched on the folded text (accents and case off).",
+    "note": "2026-12-01 (user, card step 2): what only a card prints. Each kind found counts as a card group (one that belongs to a group fills that group once: counts_as). Matched on the folded text (accents and case off). One card rule, no versions.",
     "copay_table": {
       "note": "3+ service lines with a $ amount after them (PCP $0, Specialist $40, Especialista $0, ER $150 ...).",
       "min_lines": 3,

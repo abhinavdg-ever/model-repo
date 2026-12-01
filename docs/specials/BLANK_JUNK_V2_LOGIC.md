@@ -160,8 +160,9 @@ Today's exception "a page with a Financials heading is not short" goes: Financia
 **Each route is the ladder filled with its own detectors.** IDs are new and grouped by tier (A = strong junk, K = keep, W = weak junk, M = model); the last column gives today's ID, so nothing is lost.
 
 **Cards, measured (2026-12-01):** every pass-2 page with a card word records a `card_profile` (groups,
-gates, numbers; no text) for the card near-miss report (`utilities/card_report.py`); the card rows below
-(V-A1, G-A4, G-W1) decide as before.
+gates, numbers; no text) for the card near-miss report (`utilities/card_report.py`). The card rows below
+(V-A1, G-A4, G-W1) also count the card-specific patterns (copay table, Medicare number, RxBIN / PCN /
+Grp, member ID format, plan type, Puerto Rico payers) as card groups (2026-12-01).
 
 ### Visual route (typed visual, under 20 words)
 

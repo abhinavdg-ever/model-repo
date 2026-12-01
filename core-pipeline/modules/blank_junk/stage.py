@@ -2179,7 +2179,7 @@ def _pass_entry(row: dict[str, Any], pass_no: int) -> dict[str, Any]:
         "card", "card_near_miss", "index_page", "fax_cover", "signature_log", "edge_lines", "keep_veto",
         "flipped_model", "not_blank_provider", "not_blank_date", "stage1_blank_overruled", "llm",
         "r4_not_alone", "r4_overruled", "protocol_keep_overruled", "fax_unsigned", "invoice_kept",
-        "invoice_not_kept", "signature_repeated", "short_page_confidence_cap", "signed_undo", "pass1_signed_guard", "patient_signed", "card_profile", "card_v2",
+        "invoice_not_kept", "signature_repeated", "short_page_confidence_cap", "signed_undo", "pass1_signed_guard", "patient_signed", "card_profile",
         "review_required") if votes.get(k)}
     if extra:
         entry["notes"] = extra

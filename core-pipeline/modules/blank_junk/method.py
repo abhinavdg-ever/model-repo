@@ -73,7 +73,7 @@ from typing import Any, Optional
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from card_rules import card_logic, card_word, detect as detect_card  # noqa: E402
+from card_rules import card_word, detect as detect_card  # noqa: E402
 from classify import (
     CODE_BLANK,
     CODE_CARDS,
@@ -1198,22 +1198,10 @@ def decide(inputs: PageInputs) -> Verdict:
         votes["tier"] = 4
         return invoice_evidence(model_verdict(card_found), inputs)
 
-    # 2026-12-01 (user): canon card_logic -- v1 decides as before; shadow: v1 decides and v2 (card-specific
-    # patterns as card groups) is stored as card_v2 for the report; v2: v2 decides.
-    logic = card_logic()
-    card_runs = inputs.document_type in CARD_DOCUMENT_TYPES and not inputs.short_verdict
-
-    def run_card(v2: bool) -> Any:
-        return detect_card(text, headings=tuple(inputs.header_canon or inputs.headings or ()), text_area=inputs.text_area,
-                           visual=inputs.document_type == "visual", name_found=inputs.member_name_found,
-                           barcode=inputs.barcode, specific=v2)
-
-    card = run_card(logic == "v2") if card_runs else None
-    if card_runs and logic == "shadow":
-        v2 = run_card(True)
-        if v2.profile:
-            votes["card_v2"] = {"is_card": v2.is_card, "strong": v2.strong, "type": v2.card_type,
-                                "groups": v2.profile.get("groups", []), "gates": v2.profile.get("gates", [])}
+    card = (detect_card(text, headings=tuple(inputs.header_canon or inputs.headings or ()), text_area=inputs.text_area,
+                        visual=inputs.document_type == "visual", name_found=inputs.member_name_found,
+                        barcode=inputs.barcode)
+            if inputs.document_type in CARD_DOCUMENT_TYPES and not inputs.short_verdict else None)
     found = card if card is not None and card.is_card else None
     # 2026-12-01 (user): group names and gate codes only -- no page text in staging.
     if card is not None and card.is_card:
