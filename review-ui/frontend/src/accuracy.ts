@@ -820,7 +820,7 @@ function pageScores(
       ? {
           expected: true,
           predicted: pipelineDated || (finalFrom.startsWith(NON_VISIT_DOS) && extractedDated),
-          // A non-visit Final shows the page's own date beside it (E:): either matches.
+          // A non-visit Final shows the page's own date first, "(P: 2222-02-22)" after: either matches.
           verdict:
             dosVerdict(finalBits) === "yes" || (finalFrom.startsWith(NON_VISIT_DOS) && dosVerdict(bits) === "yes")
               ? "yes"

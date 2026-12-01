@@ -208,12 +208,32 @@ function finalDosValue(
 ): string {
   // imaging_final's Final DOS: the document's first dated page's date.
   const carried = side === "from" ? page.finalDosFrom : page.finalDosTo ?? page.finalDosFrom;
+  // 2026-12-01 (user): a non-visit page (Demographics ...) shows its own date first and the
+  // placeholder in brackets, "2026-08-05 (P: 2222-02-22)"; no date: "Not Found (P: 2222-02-22)".
+  if (carried && carried.trim().startsWith(NON_VISIT_DOS)) return nonVisitDos(extracted);
   if (carried) return displayIsoDates(carried);
   if (page.documentSeq != null) return extracted;
   if (!isContinuation(page)) return extracted;
   const date = spanDate(page, side, processed, skipped);
   if (date === NOT_FOUND || date === SKIPPED || date === YET_TO_PROCESS) return extracted;
   return date;
+}
+
+function nonVisitDos(extracted: string): string {
+  const own = valueFound(extracted) && !extracted.includes("2222") ? extracted : NOT_FOUND;
+  return `${own} (P: ${NON_VISIT_DOS})`;
+}
+
+/** A non-visit Final DOS ("<date or Not Found> (P: 2222-02-22)") against a labelled date
+ * (2026-12-01, user): the page's own date or the placeholder matching is a match; with no
+ * date found only the placeholder can. Only E: the Extracted date alone. */
+function nonVisitDosMark(extracted: string, truth: string): "match" | "mismatch" | null {
+  const own = valueFound(extracted) && !extracted.includes("2222") ? extracted : "";
+  if (scoreExtractedOnly()) return own ? groundTruthMark(own, truth) : "mismatch";
+  const options = [NON_VISIT_DOS, ...(own ? [own] : [])];
+  const marks = options.map((option) => groundTruthMark(option, truth));
+  if (marks.includes("match")) return "match";
+  return marks.every((mark) => mark === null) ? null : "mismatch";
 }
 
 /** Blank / junk — downstream member/DOS/encounter metrics were skipped. A duplicate is
@@ -2074,11 +2094,15 @@ function dosCompareRow(
     id: side === "from" ? "dos_from" : "dos_to",
     label: side === "from" ? "DOS From" : "DOS To",
     extracted,
-    // 2026-11-14 (user): the Final date only, no "(E: date)" beside it.
+    // 2026-11-14 (user): the Final date only, no "(E: date)" beside it; a non-visit page's
+    // own date leads its "(P: 2222-02-22)" (2026-12-01, user).
     processed: final,
     confidence,
     truth,
     key: true,
+    compare: final.endsWith(`(P: ${NON_VISIT_DOS})`)
+      ? (stored: string) => nonVisitDosMark(extracted, stored)
+      : undefined,
     // Only when the ground truth gives the page no date at all (From and To blank or NA):
     // a label with only From does not make a To a cross.
     blankIsNone:

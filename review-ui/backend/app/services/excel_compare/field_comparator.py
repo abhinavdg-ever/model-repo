@@ -374,9 +374,15 @@ _MANY = re.compile(r"\s*(?:\||\n|;)\s*")
 _LIST_MARK = re.compile(r"\s*\((?:yes|no)\)\s*$", re.IGNORECASE)
 
 
+# A non-visit page's Final DOS, "<date or Not Found> (P: 2222-02-22)": either value matches
+# (2026-12-01, user).
+_PLACEHOLDER = re.compile(r"\s*\(P:\s*([^)]*)\)\s*$")
+
+
 def _parts(value):
     """The values in one cell, marks dropped; the cell itself when it holds one."""
-    parts = [_LIST_MARK.sub("", part).strip() for part in _MANY.split(str(value or ""))]
+    text = _PLACEHOLDER.sub(r" | \1", str(value or ""))
+    parts = [_LIST_MARK.sub("", part).strip() for part in _MANY.split(text)]
     parts = [part for part in parts if part]
     return parts or [str(value or "")]
 
