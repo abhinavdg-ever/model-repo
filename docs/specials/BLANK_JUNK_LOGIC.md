@@ -51,6 +51,7 @@ PASS 2 (final OCR text + the model)
 |---|---|---|
 | R2a | Cover mark (Accept / Unaccept / Cover) on a page under 10 words | Junk / Cover Page |
 | R2b | "End of Report" on a page under 10 words | Junk / Cover Page |
+| **R2v** | **Visual page, no OCR text** (2026-12-01): stage 1 typed it Visual and the Tesseract text has no letter or digit. Pass 1 judges such a page (other Visual pages wait for pass 2) and its verdict is final: pass 2 and Final OCR 2 skip it | **Junk / Others (final)** |
 | R2c | Under 15 characters (no date / provider) | Junk / Others |
 
 **R0**: nothing fired. Main for now; pass 2 decides.

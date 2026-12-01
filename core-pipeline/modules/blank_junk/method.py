@@ -846,6 +846,7 @@ CHECK_NAMES = {
     "R1a": "no ink", "R1b": "stage-1 blank, no text", "R1c": "no text", "R1d": "one line at the top / bottom",
     "R1e": "the word 'blank'", "R1f": "'intentionally left blank'",
     "R2a": "cover mark", "R2b": "End of Report", "R2c": "tiny page (now S16)",
+    "R2v": "visual page with no OCR text (pass 1)",
     "R0": "no pass-1 rule: pass 2 decides",
     "R3": "Signature Log",
     "R4a": "Financials heading", "R4b": "retrieval cover sheet", "R4c": "model p(blank) > 98%",
@@ -865,7 +866,7 @@ CHECK_NAMES = {
     "O4": "LLM judge",
     "U1": "signed page: pass 1's Blank / Junk undone",
 }
-PASS1_CHECKS = ("R1a", "R1b", "R1c", "R1d", "R1e", "R1f", "R2a", "R2b", "R0")
+PASS1_CHECKS = ("R1a", "R1b", "R1c", "R2v", "R1d", "R1e", "R1f", "R2a", "R2b", "R0")
 # U1 (2026-11-29, user): the pass-1 undo runs first in pass 2, on pages pass 1 locked.
 PASS2_COMMON = ("U1", "R1a", "R1b", "R1c", "R1d", "R1e", "R1f", "R2a", "R2b", "R3", "R4a", "R4b", "R4c", "R4d", "R4e")
 PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V2"), "general": ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"),
@@ -882,6 +883,10 @@ LLM_ID = "O4"
 # The short page's old names -> IDs (stage.short_verdict).
 SHORT_IDS = {"SC": "S1", "SE": "S2", "SN": "S3", "SB": "S4", "SH": "S5", "SR": "S6", "S1": "S7", "S1S": "S8",
              "S2": "S9", "SF": "S10", "S3": "S11", "S4": "S12", "S5": "S13", "S6": "S14", "S7": "S15"}
+
+
+# 2026-12-01 (user): the pass-1 rule (and reason tag) for a Visual page with no OCR text.
+VISUAL_NO_TEXT_RULE = "R2v"
 
 
 def check_label(check_id: str) -> str:
@@ -1105,6 +1110,12 @@ def decide(inputs: PageInputs) -> Verdict:
     step("R1c")
     if not visual and chars == 0 and not provider and not signed_guard:
         return ruled(CODE_BLANK, "R1", "R1 blank: no text", confidence=conf.measured())
+    # 2026-12-01 (user): a page stage 1 typed Visual with no OCR text (no letter or digit in the
+    # Tesseract text) is Junk / Others -- pass 1 only, final there (stage.VISUAL_NO_TEXT_RULE locks it).
+    step("R2v")
+    if not pass2 and inputs.document_type == "visual" and not re.search(r"[A-Za-z0-9]", text) and not provider:
+        return ruled(_junk_code("Others"), VISUAL_NO_TEXT_RULE,
+                     f"{VISUAL_NO_TEXT_RULE} visual page with no OCR text -> Junk / Others", confidence=conf.measured())
 
     # ---- R1d (2026-11-28, user): a page with only one line at the top and / or one at the bottom
     # (a running header, a page number) and nothing between -> Blank. Pass 1 (settled there) and

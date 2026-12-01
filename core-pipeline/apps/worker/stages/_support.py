@@ -93,11 +93,16 @@ def pass1_ruled_out(conn: Any, chart_id: int) -> set[int]:
     are never settled in pass 1."""
     from common.db import get_blank_junk_flags, low_quality_page_ids, non_printed_page_ids
 
+    from common.db import get_blank_junk_reasons
+
     judged_in_pass2 = non_printed_page_ids(conn, chart_id) | low_quality_page_ids(conn, chart_id)
+    reasons = get_blank_junk_reasons(conn, chart_id, pass_no=1)
     settled = {
         page_id
         for page_id, flag in get_blank_junk_flags(conn, chart_id, pass_no=1).items()
-        if flag in BJ_EXCLUDE and page_id not in judged_in_pass2
+        # 2026-12-01 (user): a Visual page pass 1 made Junk for having no OCR text (R2v) is settled
+        # too, though Visual pages are otherwise judged in pass 2.
+        if flag in BJ_EXCLUDE and (page_id not in judged_in_pass2 or (reasons.get(page_id) or "").startswith("R2v"))
     }
     return settled
 

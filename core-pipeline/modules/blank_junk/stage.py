@@ -2389,8 +2389,15 @@ def _run_pass(
                 sources: dict[int, str] = {}
                 # Handwritten/uncertain/mixed + low-quality pages are judged
                 # in pass 2 on final OCR text — prelim is not trusted.
+                # 2026-12-01 (user): except a page typed Visual with no OCR text (no letter or
+                # digit): pass 1 judges it (R2v -> Junk / Others, final).
+                visual_no_text = {
+                    pid for pid in non_printed & ctx.todo
+                    if page_type(quality.get(pid)) == "visual"
+                    and not re.search(r"[A-Za-z0-9]", unwrap_ocr_content(texts.get(pid)))
+                }
                 mark_skipped(
-                    conn, ctx, sorted(non_printed & ctx.todo), "handwritten"
+                    conn, ctx, sorted((non_printed - visual_no_text) & ctx.todo), "handwritten"
                 )
                 mark_skipped(
                     conn,
