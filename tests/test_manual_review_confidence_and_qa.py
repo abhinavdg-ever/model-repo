@@ -31,7 +31,7 @@ def test_confidence_columns_read_as_the_chart_view():
     assert cols["Confidence: Codable / Non-Codable"] == "90"
     assert cols["Confidence: DOS From"] == cols["Confidence: DOS To"] == "88"
     assert cols["Confidence: Extracted Name"] == "95"
-    assert cols["Confidence: Extracted DOB"] == "80"       # not found on a scored page
+    assert cols["Confidence: Extracted DOB"] == "90"       # not found on a scored page (2026-12-01: 90%)
     assert "Confidence: Provider Credentials" not in cols
 
 

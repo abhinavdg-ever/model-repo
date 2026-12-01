@@ -221,8 +221,15 @@ def kv_row(score: Optional[float], model: Optional[float]) -> Optional[float]:
 
 def member_not_found() -> float:
     """A member Name / DOB / ID not found on the page (2026-11-23, user): ``member_not_found``
-    (0.80), until the member calibration measures how often "not found" is right."""
-    return round(float(settings().get("member_not_found", 0.8)), 4)
+    (0.90 since 2026-12-01, user; was 0.80), until the member calibration measures how often "not
+    found" is right."""
+    return round(float(settings().get("member_not_found", 0.9)), 4)
+
+
+def not_found() -> float:
+    """A value not found on the page -- DOS, encounter type (2026-12-01, user): ``not_found`` (0.90).
+    Not the duplicate check nor the Provider Signature."""
+    return round(float(settings().get("not_found", 0.9)), 4)
 
 
 def dropped(value: Optional[float] = None) -> float:

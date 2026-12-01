@@ -12,8 +12,7 @@ and a ground truth matching either is a match, as on the Accuracy tab (2026-10-2
 
 Values read as Page Details shows them (2026-10-29, user): a blank / junk page's member
 and DOS fields are Skipped, a value the stage did not find is Not Found, and a non-visit
-page's Final DOS is "<its own date> (P: 2222-02-22)", or "Not Found (P: 2222-02-22)" without one
-(2026-12-01, user; was "2222-02-22 (E: <its own date>)").
+page's Final DOS is its own date, or Not Found (2026-12-01, user; was "2222-02-22 (E: <its own date>)").
 """
 
 from __future__ import annotations
@@ -28,7 +27,7 @@ from .field_comparator import ALTERNATE_FIELDS, ALTERNATE_PREFIX, CONFIDENCE_PRE
 
 # Manual Review column -> the Final confidence it shows in brackets (2026-11-25, user). Read as
 # the chart view reads them: Page Type / Codability through the calibration curve, a Discharge
-# Summary's Codability at most 49%, a member field not found 80% on a scored page.
+# Summary's Codability at most 49%, a member field not found 90% on a scored page (80% before 2026-12-01).
 CONFIDENCE_KEYS = {
     "Extracted Name": "member_name",
     "Extracted DOB": "member_dob",
@@ -92,11 +91,10 @@ def _shown(value: object, skipped: bool) -> str:
 
 
 def _final_date(final: str, own: str) -> str:
-    """A non-visit page's Final DOS as Page Details shows it: its own date first, the
-    placeholder in brackets (2026-12-01, user)."""
+    """A non-visit page's Final DOS as Page Details shows it: its own date, else nothing (Not
+    Found) -- no 2222-02-22 (2026-12-01, user; older runs still store it)."""
     if final.startswith(NON_VISIT_DATE):
-        mine = own if own and not own.startswith(NON_VISIT_DATE) else NOT_FOUND
-        return f"{mine} (P: {NON_VISIT_DATE})"
+        return own if own and not own.startswith(NON_VISIT_DATE) else ""
     return final
 
 

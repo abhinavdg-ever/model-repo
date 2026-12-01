@@ -3,7 +3,7 @@
   "DOS_DEFAULT_DATE": "2222-02-02",
   "note_default": "DOS_DEFAULT_DATE is shown for a page with no date of its own (doc-level columns, review-ui downloads). It is never a page's Extracted DOS; it is the Final DOS of a stand-alone non-visit document (continuity_canon.json default_final_dos).",
   "DOS_NON_VISIT_DATE": "2222-02-22",
-  "note_non_visit": "DOS_NON_VISIT_DATE is the Final DOS of a stand-alone non-visit document: Demographics, Patient Information, Problem List, Immunizations ... (continuity_canon.json default_final_dos). Set apart from DOS_DEFAULT_DATE (a page with no date) on 2026-10-27 (user). Each page's Extracted DOS is untouched; review-ui shows it beside the Final as (E: date).",
+  "note_non_visit": "DOS_NON_VISIT_DATE is the Final DOS of a stand-alone non-visit document: Demographics, Patient Information, Problem List, Immunizations ... (continuity_canon.json default_final_dos). Set apart from DOS_DEFAULT_DATE (a page with no date) on 2026-10-27 (user). Each page's Extracted DOS is untouched; review-ui shows it beside the Final as (E: date). 2026-12-01 (user): no longer used -- a non-visit document's pages keep their own date, or none (continuity.engine.document_finals).",
   "edge_words": 20,
   "label_reach_chars": 40,
   "label_gap_words": [

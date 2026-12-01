@@ -21,7 +21,7 @@ import {
   savePageSequences,
 } from "./api";
 import { asManifestMember, credentialsVerdict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
-import { MEMBER_NOT_FOUND, levelLabel, pageConfidence } from "./confidenceLevel";
+import { MEMBER_NOT_FOUND, NOT_FOUND_CONFIDENCE, levelLabel, pageConfidence } from "./confidenceLevel";
 import {
   duplicateDisplayConfidence,
   formatDuplicateLabel,
@@ -208,9 +208,9 @@ function finalDosValue(
 ): string {
   // imaging_final's Final DOS: the document's first dated page's date.
   const carried = side === "from" ? page.finalDosFrom : page.finalDosTo ?? page.finalDosFrom;
-  // 2026-12-01 (user): a non-visit page (Demographics ...) shows its own date first and the
-  // placeholder in brackets, "2026-08-05 (P: 2222-02-22)"; no date: "Not Found (P: 2222-02-22)".
-  if (carried && carried.trim().startsWith(NON_VISIT_DOS)) return nonVisitDos(extracted);
+  // 2026-12-01 (user): no 2222-02-22 -- a non-visit page (Demographics ...) shows its own date, or
+  // Not Found (runs from before still store the placeholder).
+  if (carried && carried.trim().startsWith(NON_VISIT_DOS)) return extracted;
   if (carried) return displayIsoDates(carried);
   if (page.documentSeq != null) return extracted;
   if (!isContinuation(page)) return extracted;
@@ -219,21 +219,15 @@ function finalDosValue(
   return date;
 }
 
-function nonVisitDos(extracted: string): string {
-  const own = valueFound(extracted) && !extracted.includes("2222") ? extracted : NOT_FOUND;
-  return `${own} (P: ${NON_VISIT_DOS})`;
+/** A ground-truth DOS of 2222-02-22 (a non-visit page, as entered before 2026-12-01) matches
+ * whatever the page shows, its own date or Not Found (2026-12-01, user). */
+function nonVisitTruth(truth: string): boolean {
+  return truth.trim().startsWith(NON_VISIT_DOS);
 }
 
-/** A non-visit Final DOS ("<date or Not Found> (P: 2222-02-22)") against a labelled date
- * (2026-12-01, user): the page's own date or the placeholder matching is a match; with no
- * date found only the placeholder can. Only E: the Extracted date alone. */
-function nonVisitDosMark(extracted: string, truth: string): "match" | "mismatch" | null {
-  const own = valueFound(extracted) && !extracted.includes("2222") ? extracted : "";
-  if (scoreExtractedOnly()) return own ? groundTruthMark(own, truth) : "mismatch";
-  const options = [NON_VISIT_DOS, ...(own ? [own] : [])];
-  const marks = options.map((option) => groundTruthMark(option, truth));
-  if (marks.includes("match")) return "match";
-  return marks.every((mark) => mark === null) ? null : "mismatch";
+/** A value not found (no value, Not Found, Skipped is not one). */
+function notFoundValue(value: string): boolean {
+  return !valueFound(value) && value !== SKIPPED && value !== YET_TO_PROCESS;
 }
 
 /** Blank / junk — downstream member/DOS/encounter metrics were skipped. A duplicate is
@@ -311,13 +305,14 @@ const REVIEW_BELOW = 50;
 const MEMBER_CONF_KEYS = ["member_name", "member_dob", "member_id"];
 
 /** A member field's confidence (2026-11-23, user: a Not Found DOB showed the page's 55.7%): its own
- * Final confidence; a field not found with none reads MEMBER_NOT_FOUND (80%); a field read without
+ * Final confidence; a field not found reads MEMBER_NOT_FOUND (90%); a field read without
  * one shows the page's one member confidence only on rows from before the per-field confidences. */
 function memberFieldConfidence(page: ImagingPageResult, key: string, value: string | null | undefined): number | null {
-  const stored = page.finalConfidences?.[key];
-  if (typeof stored === "number") return stored;
   const found = (value ?? "").trim() !== "" && (value ?? "").trim().toLowerCase() !== "not found";
-  if (!found) return MEMBER_NOT_FOUND;  // 2026-11-23 (user): not found, no confidence -> 80%
+  const stored = page.finalConfidences?.[key];
+  if (found && typeof stored === "number") return stored;
+  // 2026-11-23 (user): not found -> 80%; 2026-12-01 (user): 90%, whatever an older run stored.
+  if (!found) return MEMBER_NOT_FOUND;
   if (MEMBER_CONF_KEYS.some((k) => typeof page.finalConfidences?.[k] === "number")) return null;
   return page.memberConfidence ?? null;
 }
@@ -2085,8 +2080,9 @@ function dosCompareRow(
     extracted === SKIPPED || extracted === YET_TO_PROCESS
       ? extracted
       : finalDosValue(page, extracted, side, processed, skipped);
+  // 2026-12-01 (user): Not Found reads NOT_FOUND_CONFIDENCE (90%).
   const confidence = fmtConfidence(
-    finalOr(page, "dos", page.dosConfidence),
+    notFoundValue(final) ? NOT_FOUND_CONFIDENCE : finalOr(page, "dos", page.dosConfidence),
     processed,
     skipped ? { skipped: true } : undefined,
   );
@@ -2094,15 +2090,13 @@ function dosCompareRow(
     id: side === "from" ? "dos_from" : "dos_to",
     label: side === "from" ? "DOS From" : "DOS To",
     extracted,
-    // 2026-11-14 (user): the Final date only, no "(E: date)" beside it; a non-visit page's
-    // own date leads its "(P: 2222-02-22)" (2026-12-01, user).
+    // 2026-11-14 (user): the Final date only, no "(E: date)" beside it.
     processed: final,
     confidence,
     truth,
     key: true,
-    compare: final.endsWith(`(P: ${NON_VISIT_DOS})`)
-      ? (stored: string) => nonVisitDosMark(extracted, stored)
-      : undefined,
+    compare: (stored: string) =>
+      nonVisitTruth(stored) ? "match" : enteredMark(extracted, final, stored, false),
     // Only when the ground truth gives the page no date at all (From and To blank or NA):
     // a label with only From does not make a To a cross.
     blankIsNone:
@@ -2626,7 +2620,11 @@ function PageDetails({
         {...sectionProps}
         title="Encounter Info"
         rows={[
-          sameValue(fmt(page.encounterType, encounterKnown, skip), fmtConfidence(finalOr(page, "encounter_type", page.encounterConfidence), Boolean(sections.encounter), skip), {
+          sameValue(fmt(page.encounterType, encounterKnown, skip), fmtConfidence(
+            // 2026-12-01 (user): Not Found reads 90%.
+            notFoundValue(fmt(page.encounterType, encounterKnown, skip)) ? NOT_FOUND_CONFIDENCE
+              : finalOr(page, "encounter_type", page.encounterConfidence),
+            Boolean(sections.encounter), skip), {
             id: "encounter",
             label: "Encounter Type",
             choices: ENCOUNTER_TYPE_CHOICES,

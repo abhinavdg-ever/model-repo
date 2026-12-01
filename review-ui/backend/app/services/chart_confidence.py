@@ -32,8 +32,13 @@ CRITICAL_PAGE_TYPES = ("Discharge Summary", "Operative Note", "Procedure Note")
 CHART_WEIGHTS = {"high": 1.0, "medium": 0.6, "low": 0.0}
 CRITICAL_WEIGHT = 2.0
 
-# 2026-11-23 (user): a member field with no confidence (not found) reads this.
-MEMBER_NOT_FOUND = 0.8
+# 2026-11-23 (user): a member field with no confidence (not found) reads this; 0.90 since
+# 2026-12-01 (user), as every Not Found (a DOS with none too).
+NOT_FOUND = 0.9
+MEMBER_NOT_FOUND = NOT_FOUND
+# 2026-12-01 (user): 5 points off the page's average for each feature below 75%.
+PENALTY_BELOW = 0.75
+PENALTY_EACH = 0.05
 FEATURES = ["member", "dos", "blank_junk", "page_type", "codability", "provider", "orientation"]
 BLANK_JUNK_FEATURES = {"blank_junk", "codability"}
 
@@ -95,11 +100,16 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
             continue
         if key == "member":
             # 2026-11-23 (user): the average of Name and DOB; one with no confidence (not found) reads
-            # MEMBER_NOT_FOUND (0.80).
+            # MEMBER_NOT_FOUND (0.90 since 2026-12-01).
             parts = [MEMBER_NOT_FOUND if v is None else v
                      for v in (_num(conf.get("member_name")), _num(conf.get("member_dob")))]
             # Only on a page the Final stage scored (any confidence of its own).
             value = sum(parts) / len(parts) if any(_num(v) is not None for v in conf.values()) else None
+        elif key == "dos":
+            # 2026-12-01 (user): no DOS (none stored on a scored page) reads NOT_FOUND (0.90).
+            value = _num(conf.get(key))
+            if value is None and any(_num(v) is not None for v in conf.values()):
+                value = NOT_FOUND
         else:
             value = _num(conf.get(key))
         if value is not None:
@@ -114,7 +124,9 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
     if not values:
         return None
     # 2026-11-30 (user): the Page Score (the features' average) is the value; its band the level.
-    score = round(max(FLOOR, sum(values.values()) / len(values)), 4)
+    # 2026-12-01 (user): less 5 points for each feature below 75%.
+    low = sum(1 for v in values.values() if v < PENALTY_BELOW)
+    score = round(max(FLOOR, sum(values.values()) / len(values) - PENALTY_EACH * low), 4)
     return band(score), score, is_critical(page_type)
 
 

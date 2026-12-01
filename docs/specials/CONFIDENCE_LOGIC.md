@@ -61,7 +61,7 @@ All numbers are in `core-pipeline/resources/canon/confidence_canon.json` and rel
 
 | Field | Confidence |
 |---|---|
-| **Member name / DOB** | raw: the KV row the shown value came from: score x `model_score` (score 0: `model_score`); found by the rules / GLiNER with no row: 0.60; dropped by post-processing: 0.60 or lower. Then **calibrated** per source (section 5a); a name / DOB / ID **not found: 0.80** (`member_not_found`, 2026-11-23, user), or once fitted the measured chance "not found" is right |
+| **Member name / DOB** | raw: the KV row the shown value came from: score x `model_score` (score 0: `model_score`); found by the rules / GLiNER with no row: 0.60; dropped by post-processing: 0.60 or lower. Then **calibrated** per source (section 5a); a name / DOB / ID **not found: 0.90** (`member_not_found`, 2026-11-23, user; 0.80 until 2026-12-01), or once fitted the measured chance "not found" is right |
 | **Member ID** | the mean of every ID row KV Extract accepted and selected |
 | **Member verification (chart)** | not a confidence: the agreement rate (pages agreeing / pages checked) |
 | **Provider signature** | the signature row's score x `model_score` (rules only: 0.60); several signers: their mean; a facility read as the provider: 0.60 or lower. No signature: 1 - the best model-scored candidate; KV read the page and offered none: 1.0 |
@@ -121,9 +121,15 @@ or duplicate page counts Blank / Junk and Codability only. Each feature is bande
 Low as in section 1.
 
 **Page** (2026-11-30, user): the **Page Score** -- the plain average of the counted features'
-confidences (a feature with no confidence is left out; at least 20%) -- is the page's %, and its level
+confidences (a feature with no confidence is left out; at least 20%), **less 5 points for each feature
+below 75%** (2026-12-01, user) -- is the page's %, and its level
 is that score banded (High 80%+, Medium 50-80%, Low under 50%). Shown as Page Confidence only (no
 separate Page Score since 2026-11-30). (2026-11-22 to 11-29 the level came from (High - Low) / features.)
+
+**Not Found** (2026-12-01, user): a value not found on the page -- DOS, encounter type, member name /
+DOB / ID -- reads **90%** (`not_found` / `member_not_found` in confidence_canon.json; review-ui reads
+90% for older runs too). Not the duplicate check (its own score) nor the Provider Signature (its
+credentials rule).
 
 **Discharge Summary** (2026-11-30, user): no cap. The 49% cap on a Discharge Summary's Codability
 (2026-11-25) is undone: a Discharge page is scored on Codability (the pipeline's Discharge against a
@@ -179,7 +185,7 @@ A source with under 30 labelled pages keeps its raw value. The raw value and sou
 
 **Manual Review** (2026-11-25, user): a database Pipeline Output value shows its confidence in brackets,
 "Progress Note (87%)", read as the chart view reads it (Page Type / Codability calibrated, a Discharge
-Summary's Codability at most 49%, a member field not found 80%). Shown on the screen only, never
+Summary's Codability at most 49%, a member field not found 90%). Shown on the screen only, never
 compared; an uploaded pipeline sheet has none. Code: `excel_compare/database_system.py`
 (`Confidence: <field>` columns), `ManualReviewView.tsx`.
 

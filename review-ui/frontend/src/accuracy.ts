@@ -688,7 +688,9 @@ function text(value: string | null | undefined): string {
  * (2222-02-02) as the Final DOS of a page with no date: that is no date. */
 function pipelineDate(value: string | null | undefined): string {
   const date = text(value);
-  return date.startsWith(DEFAULT_DOS) ? "" : date;
+  // 2026-12-01 (user): no 2222-02-22 either -- an older run's non-visit placeholder is no date, so
+  // the page's own date (or none) is its Final DOS.
+  return date.startsWith(DEFAULT_DOS) || date.startsWith(NON_VISIT_DOS) ? "" : date;
 }
 
 /** Each labelled date (From, To) must match exactly. A date that only shares
@@ -839,7 +841,10 @@ function pageScores(
   // view shows no mark there.
   // 2026-11-29 (user): as Member and Provider -- not scored only where both sides say Blank / Junk.
   const dosSkipped = Boolean(page.groundTruth) && notScoredForPeople(page);
-  const dos = dosSkipped ? null : dosCall.verdict;
+  // 2026-12-01 (user): a ground truth of 2222-02-22 (a non-visit page, entered before) matches
+  // whatever the page shows, its own date or none.
+  const gtNonVisit = [page.groundTruth?.dosFrom, page.groundTruth?.dosTo].some((v) => text(v).startsWith(NON_VISIT_DOS));
+  const dos = dosSkipped ? null : gtNonVisit ? "yes" : dosCall.verdict;
   // Duplicate (2026-11-14, user): Yes and Partial are both a duplicate.
   const dupTruth = gtDuplicate(page.groundTruth?.isDuplicate);
   const dupAlgo = algoDuplicate(page);

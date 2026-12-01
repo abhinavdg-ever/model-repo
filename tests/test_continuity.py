@@ -298,11 +298,12 @@ class TestFinalValues:
         assert [r["final_dos_from"] for r in rows] == ["2024-03-14"] * 3
         assert [r["final_page_type"] for r in rows] == ["Progress Note"] * 3
 
-    def test_a_stand_alone_non_visit_document_takes_the_default_dos(self):
+    def test_a_stand_alone_non_visit_document_keeps_each_pages_own_dos(self):
         # 2026-11-22: taxonomy names only (the canon page type "Patient Demographics" was retired).
+        # 2026-12-01 (user): no 2222-02-22 -- each page its own date, or none.
         rows = assign([page(1, dos_from="2024-03-14", dos_trust=5, page_type="Demographics"),
                        page(2, page_type="Demographics", page_confidence=0.9)])
-        assert [r["final_dos_from"] for r in rows] == ["2222-02-22"] * 2
+        assert [r["final_dos_from"] for r in rows] == ["2024-03-14", None]
         assert "is not a visit" in rows[0]["evidence"]
 
     def test_a_non_visit_page_inside_a_visit_takes_the_visit_dos(self):
@@ -315,7 +316,7 @@ class TestFinalValues:
 
         finals = document_finals([{"page_type": "Clinical Summary", "page_subtype": "Problem List",
                                    "dos_from": "2024-01-01"}])
-        assert finals["dos_from"] == "2222-02-22" and finals["dos_default"]
+        assert finals["dos_from"] is None and finals["dos_default"]
 
     def test_the_clients_additional_special_pages(self):
         """2026-11-29 (user; the client's DOS rule 1): Growth Chart, Prenatal / Antepartum records and
@@ -325,7 +326,7 @@ class TestFinalValues:
         for page_type, subtype in (("Growth Chart", None), ("Prenatal Record", None), ("Antepartum Record", None),
                                    ("Clinical Summary", "After-Visit Summary")):
             finals = document_finals([{"page_type": page_type, "page_subtype": subtype, "dos_from": "2024-01-01"}])
-            assert finals["dos_from"] == "2222-02-22" and finals["dos_default"], page_type
+            assert finals["dos_from"] is None and finals["dos_default"], page_type
         finals = document_finals([{"page_type": "Progress Note", "page_subtype": None, "dos_from": "2024-01-01"}])
         assert finals["dos_from"] == "2024-01-01"
 
@@ -636,8 +637,8 @@ class TestEncounterSignals:
         assert gap(rows[1])["decision"] == "break"
         assert gap(rows[1])["evidence"]["demographics_boundary"]
         assert rows[0]["document_seq"] != rows[1]["document_seq"]
-        # Standing alone, the Demographics document takes the default DOS.
-        assert rows[0]["final_dos_from"] == "2222-02-22"
+        # Standing alone, the Demographics document keeps its own DOS (2026-12-01, user).
+        assert rows[0]["final_dos_from"] == "2024-03-14"
         assert rows[1]["final_dos_from"] == "2024-03-14"
 
     def test_consecutive_demographics_pages_stay_together(self):

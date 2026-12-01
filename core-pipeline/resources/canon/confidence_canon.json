@@ -67,6 +67,8 @@
       }
     }
   },
-  "member_not_found": 0.8,
-  "member_not_found_note": "2026-11-23 (user): a member Name / DOB / ID not found on the page, with no measured 'not found' accuracy (modules.member.calibration): 0.80."
+  "member_not_found": 0.9,
+  "member_not_found_note": "2026-11-23 (user): a member Name / DOB / ID not found on the page, with no measured 'not found' accuracy (modules.member.calibration): 0.80. 2026-12-01 (user): 0.90, as every Not Found.",
+  "not_found": 0.9,
+  "not_found_note": "2026-12-01 (user): a value not found on the page (DOS, encounter type, member fields) reads 0.90. Not the duplicate check (its own score) nor the Provider Signature (its credentials rule)."
 }

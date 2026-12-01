@@ -16,7 +16,8 @@ Most Finals are the page's own value. Three are decided across a document:
   ``continuation_rule`` names the rule.
 * **Date of service**: the document's first dated page's; **encounter type**:
   its first page's (``continuity.engine.document_finals``; ``dos_source`` = document). A
-  stand-alone document of non-visit page types takes DOS_DEFAULT_DATE.
+  stand-alone document of non-visit page types shares no DOS: each page keeps its own date or none
+  (2026-12-01, user; was 2222-02-22).
 
 Blank and junk pages belong to no document and keep their own values. A
 duplicate page is skipped by every stage after blank/junk, so it takes the
@@ -289,19 +290,22 @@ def final_confidences(
         out["specialty"] = _own_or_carried(
             page_id, specialty_page,
             _number(page_result.stored(classification.get(specialty_page) or {}).get("specialty_confidence")))
+    # 2026-12-01 (user): a DOS or encounter type not found reads not_found (0.90).
     if dos_page is not None:
         out["dos"] = _own_or_carried(page_id, dos_page, _number((dos.get(dos_page) or {}).get("confidence")))
+    else:
+        out["dos"] = conf.not_found()
     encounter = encounters.get(encounter_page) or {}
     out["encounter_type"] = (
         _own_or_carried(page_id, encounter_page, _number(encounter.get("confidence")))
-        if _visit_setting(encounter.get("encounter_type")) else None
+        if _visit_setting(encounter.get("encounter_type")) else conf.not_found()
     )
     member = members.get(page_id) or {}
     if member_fields is None:
         # No extraction staging to read the fields' own confidences from: the row's one value
         # for each identifier it has.
         single = _number(member.get("confidence"))
-        # 2026-11-23 (user): a field not found reads member_not_found (0.80).
+        # 2026-11-23 (user): a field not found reads member_not_found (0.90 since 2026-12-01).
         member_fields = {
             field: single if member.get(column) not in (None, "") else (conf.member_not_found() if member else None)
             for field, column in (("name", "extracted_name"), ("dob", "extracted_dob"),
@@ -489,8 +493,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # DOS and encounter type: the document's (first dated page / first page) when
             # the page belongs to one, else its own.
             document = carried.get(page_id)
-            dates = document or own[page_id]
-            dos_origin = "document" if document else "page"
+            # A stand-alone non-visit document (dos_default): each page its own date, or none
+            # (2026-12-01, user; was 2222-02-22).
+            dates = own[page_id] if not document or document.get("dos_default") else document
+            dos_origin = "document" if document and not document.get("dos_default") else "page"
             with_specialty = has_specialty(verdict.page_type, verdict.page_subtype) and not signature_log
             # 2026-11-01 (user): a Codable page is Non-Codable when every provider credential
             # in its *document* is a non-codable one (RN, LPN, MA, PharmD ...): one nurse's
@@ -565,7 +571,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             in_document = document_of.get(page_id) or [page_id]
             type_pages = type_document_of.get(page_id) or [page_id]
             dated = (
-                None if document and document.get("dos_default")
+                page_id if document and document.get("dos_default") and dates["dos_from"]
+                else None if document and document.get("dos_default")
                 else next((pid for pid in in_document if own[pid]["dos_from"] == dates["dos_from"]), page_id)
                 if dates["dos_from"] else None
             )

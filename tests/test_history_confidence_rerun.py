@@ -13,15 +13,16 @@ def test_page_level_is_the_page_score_banded():
 
     high = {"member_name": 0.9, "member_dob": 0.95, "dos": 0.9, "page_type": 0.85}
     assert page_level(high, False)[:2] == ("high", round((0.925 + 0.9 + 0.85) / 3, 4))
-    assert page_level({**high, "member_dob": 0.3}, False)[:2] == ("medium", round((0.6 + 0.9 + 0.85) / 3, 4))
-    assert page_level({**high, "provider": 0.3}, False)[:2] == ("medium", round((0.925 + 0.9 + 0.85 + 0.3) / 4, 4))
-    # Member not found reads 0.80: (0.8 + 0.3 + 0.2 + 0.3) / 4 = 0.40, Low.
-    assert page_level({"dos": 0.3, "page_type": 0.2, "provider": 0.3}, False)[:2] == ("low", 0.4)
+    # 2026-12-01 (user): 5 points off for each feature below 75%.
+    assert page_level({**high, "member_dob": 0.3}, False)[:2] == ("medium", round((0.6 + 0.9 + 0.85) / 3 - 0.05, 4))
+    assert page_level({**high, "provider": 0.3}, False)[:2] == ("medium", round((0.925 + 0.9 + 0.85 + 0.3) / 4 - 0.05, 4))
+    # Member not found reads 0.90: (0.9 + 0.3 + 0.2 + 0.3) / 4 = 0.425, less 3 x 5 points = 0.275, Low.
+    assert page_level({"dos": 0.3, "page_type": 0.2, "provider": 0.3}, False)[:2] == ("low", 0.275)
     # Member ID is not a feature.
     assert page_level({**high, "member_id": 0.1}, False)[0] == "high"
     # Blank / junk page: only Blank / Junk and Codability count.
     assert page_level({"dos": 0.1, "blank_junk": 0.995}, True)[:2] == ("high", 0.995)
-    assert page_level({"dos": 0.1, "blank_junk": 0.9, "codability": 0.6}, True)[:2] == ("medium", 0.75)
+    assert page_level({"dos": 0.1, "blank_junk": 0.9, "codability": 0.6}, True)[:2] == ("medium", 0.70)  # 0.75 less 5 points
     assert page_level({}, False) is None
     assert page_level('{"dos": 0.9}', False)[0] == "high"
     assert page_level({"blank_junk": 0.1, "codability": 0.1}, True)[1] == 0.2  # the floor
@@ -65,8 +66,8 @@ def test_orientation_falls_back_to_the_measured_confidence():
     confidences lack it (as the frontend)."""
     from app.services.chart_confidence import page_level
 
-    # DOS 0.9, member not found 0.80, orientation 0.3: the average.
-    assert page_level({"dos": 0.9}, False, {"orientation": 0.3})[:2] == ("medium", round((0.8 + 0.9 + 0.3) / 3, 4))
+    # DOS 0.9, member not found 0.90, orientation 0.3: the average, less 5 points (one under 75%).
+    assert page_level({"dos": 0.9}, False, {"orientation": 0.3})[:2] == ("medium", round((0.9 + 0.9 + 0.3) / 3 - 0.05, 4))
     assert page_level({"dos": 0.9}, False, '{"orientation": 0.95}')[0] == "high"
 
 
@@ -80,9 +81,10 @@ def test_strict_features_and_member_not_found():
     assert [band_for("provider", v) for v in (0.995, 0.98, 0.74)] == ["high", "medium", "low"]
     assert band_for("orientation", 0.96) == "high"
     assert [band_for("dos", v) for v in (0.9, 0.6, 0.4)] == ["high", "medium", "low"]
-    # name 0.96, DOB not found (0.80): member = 0.88, High.
+    # name 0.96, DOB not found (0.90): member = 0.93, High.
     assert page_level({"member_name": 0.96, "dos": 0.9}, False)[0] == "high"
-    assert page_level({"member_name": 0.3, "dos": 0.9}, False)[:2] == ("medium", 0.725)  # member (0.3 + 0.8) / 2 = 0.55
+    # member (0.3 + 0.9) / 2 = 0.60 (under 75%: 5 points off): (0.6 + 0.9) / 2 - 0.05 = 0.70.
+    assert page_level({"member_name": 0.3, "dos": 0.9}, False)[:2] == ("medium", 0.7)
 
 
 def test_dos_is_high_from_75():

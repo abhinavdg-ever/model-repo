@@ -108,7 +108,7 @@ def test_member_name_dob_and_id_each_have_their_own_confidence():
     # A database row (rule_based / extracted_*) reads the same.
     row = {"extracted_name": "Carl Rogers", "detection_source_name": "rule_based", "extracted_dob": None}
     # 2026-11-23 (user): a field not found, nothing measured: 0.80; the page column keeps read fields only.
-    assert member_field_confidences(row, staged) == {"name": 0.744, "dob": 0.8, "member_id": 0.8}
+    assert member_field_confidences(row, staged) == {"name": 0.744, "dob": 0.9, "member_id": 0.9}
     assert _page_confidence(row, staged) == 0.744
     assert _page_confidence(_member_page("not_verified")) is None  # nothing read, nothing decided
 
@@ -154,12 +154,13 @@ def test_final_values_take_the_anchor_pages_confidence_and_carry_it():
     assert final_confidences(2, members={}, replaced=True, **common)["page_type"] == 0.3
     # Rows written before the split: the page's one member confidence for each value it has.
     old = final_confidences(2, members={2: {"confidence": 0.84, "extracted_name": "A B"}}, **common)
-    # 2026-11-23 (user): a member field not found reads 0.80.
-    assert old["member_name"] == 0.84 and old["member_dob"] == 0.8
-    # 2026-11-02 (user): a document encounter type does not apply to is blank, confidence too.
+    # 2026-11-23 (user): a member field not found reads 0.80; 0.90 since 2026-12-01.
+    assert old["member_name"] == 0.84 and old["member_dob"] == 0.9
+    # 2026-11-02 (user): a document encounter type does not apply to is blank; 2026-12-01 (user): its
+    # confidence is the Not Found one, 0.90.
     blank = final_confidences(
-        2, **{**common, "encounters": {1: {"encounter_type": "not_applicable", "confidence": 0.9}}}, members={})
-    assert blank.get("encounter_type") is None
+        2, **{**common, "encounters": {1: {"encounter_type": "not_applicable", "confidence": 0.4}}}, members={})
+    assert blank.get("encounter_type") == 0.9
 
 
 def test_not_found_has_a_confidence():

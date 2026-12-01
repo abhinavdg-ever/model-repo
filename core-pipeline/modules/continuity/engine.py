@@ -296,13 +296,6 @@ def _consent_rules(cfg: dict[str, Any]) -> dict[str, frozenset[str]]:
 
 
 _RULES: CanonFile[Rules] = CanonFile(CANON_DIR / "continuity_canon.json", _build)
-# The Final DOS of a non-visit document: DOS_NON_VISIT_DATE (2222-02-22, 2026-10-27, user),
-# set apart from DOS_DEFAULT_DATE (2222-02-02, a page with no date), which an older
-# dos_canon.json without it still gives.
-_DOS_DEFAULT: CanonFile[Optional[str]] = CanonFile(
-    CANON_DIR / "dos_canon.json",
-    lambda data: str(data.get("DOS_NON_VISIT_DATE") or data.get("DOS_DEFAULT_DATE") or "") or None,
-)
 
 
 def load_rules() -> Rules:
@@ -1426,7 +1419,7 @@ def _finish(
         if carried and carried.get("dos_default") and rows[inside[0]]["evidence"]:
             rows[inside[0]]["evidence"] += (
                 f"; {first.page_subtype or first.page_type} is not a visit: "
-                f"Final DOS is the default {carried['dos_from']}"
+                f"each page keeps its own DOS"
             )
         chain = "strong"
         for k, i in enumerate(inside):
@@ -1442,8 +1435,13 @@ def _finish(
                 row["link_strength"] = chain
             if carried and pages[i].kind == "main":
                 row["final_page_type"] = carried["page_type"]
-                row["final_dos_from"] = carried["dos_from"]
-                row["final_dos_to"] = carried["dos_to"]
+                if carried.get("dos_default"):
+                    # 2026-12-01 (user): a non-visit document -- each page its own date, or none.
+                    row["final_dos_from"] = pages[i].dos_from or None
+                    row["final_dos_to"] = pages[i].dos_to or pages[i].dos_from or None
+                else:
+                    row["final_dos_from"] = carried["dos_from"]
+                    row["final_dos_to"] = carried["dos_to"]
             if long_unpaginated:
                 row["review_required"] = True
 
@@ -1456,8 +1454,9 @@ def document_finals(members: Sequence[dict[str, Any]]) -> dict[str, Any]:
     and ``encounter_type``. Every page takes the first page's page type, category and
     encounter type, and the DOS of the first page that has one (the first page's when it
     is dated; a later page's when the document opens undated). A stand-alone
-    non-visit document — every page a ``default_final_dos`` type — takes DOS_DEFAULT_DATE
-    instead (``dos_default``); such a page inside a visit's document takes the visit's DOS.
+    non-visit document — every page a ``default_final_dos`` type — shares no DOS (``dos_default``:
+    each page keeps its own date or none, 2026-12-01, user; was 2222-02-22); such a page inside a
+    visit's document takes the visit's DOS.
     """
     opener = members[0]
     finals = {
@@ -1466,12 +1465,13 @@ def document_finals(members: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "encounter_type": opener.get("encounter_type") or None,
         "dos_default": False,
     }
-    default_date = _DOS_DEFAULT.get()
-    if default_date and all(
+    # 2026-12-01 (user): no 2222-02-22 any more -- a stand-alone non-visit document shares no DOS;
+    # each of its pages keeps its own Extracted date, or none (imaging_final reads ``dos_default``).
+    if all(
         uses_default_final_dos(*(m.get("names") or (m.get("page_type"), m.get("page_subtype"))))
         for m in members
     ):
-        return {**finals, "dos_from": default_date, "dos_to": default_date, "dos_default": True}
+        return {**finals, "dos_from": None, "dos_to": None, "dos_default": True}
     dated = next((m for m in members if m.get("dos_from")), opener)
     return {
         **finals,

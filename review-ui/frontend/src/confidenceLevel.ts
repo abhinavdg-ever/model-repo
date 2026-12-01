@@ -7,8 +7,8 @@
  * everywhere: High >= 0.80, Medium 0.50-0.80, Low < 0.50. A feature with no confidence
  * (nothing read, a default value) is not counted.
  *
- * Page (2026-11-30, user): the Page Score -- the plain average of the counted fields' confidences --
- * is the page's %, and its level is that score banded (High 80%+, Medium 50-80%, Low under 50%).
+ * Page (2026-11-30, user): the Page Score -- the plain average of the counted fields' confidences,
+ * less 5 points for each field below 75% (2026-12-01, user) -- is the page's %, and its level is that score banded (High 80%+, Medium 50-80%, Low under 50%).
  * (2026-11-22 to 11-29 the level was NPS-like: (High fields - Low fields) / fields; still reported
  * as ``nps``.) A Blank / Junk or duplicate page counts only what matters for it: Blank / Junk and
  * Codability.
@@ -42,8 +42,16 @@ export function capToLevel(level: Level, value: number): number {
   return Math.min(value, LEVEL_CAP[level]);
 }
 
-/** A member Name / DOB / ID with no confidence -- not found on the page (2026-11-23, user). */
-export const MEMBER_NOT_FOUND = 0.8;
+/** A value not found on the page -- DOS, encounter type, member fields (2026-12-01, user): 90%,
+ * whatever an older run stored. Not the duplicate check nor the Provider Signature. */
+export const NOT_FOUND_CONFIDENCE = 0.9;
+/** A member Name / DOB / ID not found on the page (2026-11-23, user: 80%; 90% since 2026-12-01). */
+export const MEMBER_NOT_FOUND = NOT_FOUND_CONFIDENCE;
+
+/** Page confidence penalty (2026-12-01, user): 5 points off the average for each counted field
+ * below 75%. */
+export const PENALTY_BELOW = 0.75;
+export const PENALTY_EACH = 0.05;
 
 /** The features counted, in the accuracy list's order: [key, label]. */
 export const CONFIDENCE_FIELDS: [string, string][] = [
@@ -180,15 +188,32 @@ function fieldValue(page: ImagingPageResult, key: string): number | null {
 export function rawFieldValue(page: ImagingPageResult, key: string): number | null {
   if (key === "member") {
     // 2026-11-23 (user): the average of Member Name and Member DOB (was the lower of the two); a field
-    // with no confidence (not found) reads MEMBER_NOT_FOUND (80%).
+    // with no confidence (not found) reads MEMBER_NOT_FOUND (90% since 2026-12-01).
     // Only on a page the Final stage scored (any Final confidence).
     const scored = Object.values(page.finalConfidences ?? {}).some((v) => typeof v === "number");
-    const parts = [rawValue(page, "member_name"), rawValue(page, "member_dob")];
-    if (!scored && parts.every((v) => v == null)) return null;
+    const raw = [rawValue(page, "member_name"), rawValue(page, "member_dob")];
+    if (!scored && raw.every((v) => v == null)) return null;
+    // 2026-12-01 (user): a field not found reads 90% whatever an older run stored.
+    const parts = [found(page.memberName) ? raw[0] : null, found(page.memberDob) ? raw[1] : null];
     return round4(parts.map((v) => v ?? MEMBER_NOT_FOUND).reduce((sum, v) => sum + v, 0) / parts.length);
+  }
+  if (key === "dos" && Object.keys(page.finalConfidences ?? {}).length && !dated(page)) {
+    // 2026-12-01 (user): no DOS on the page (an older run's 2222 placeholder is none) -> 90%.
+    return NOT_FOUND_CONFIDENCE;
   }
   const value = rawValue(page, key);
   return value == null ? null : round4(value);
+}
+
+function found(value: string | null | undefined): boolean {
+  const text = (value ?? "").trim().toLowerCase();
+  return text !== "" && text !== "not found";
+}
+
+/** The page has a DOS: its Final one (not a 2222 placeholder), else its own. */
+function dated(page: ImagingPageResult): boolean {
+  const real = (v: string | null | undefined) => found(v) && !(v ?? "").trim().startsWith("2222");
+  return real(page.finalDosFrom) || real(page.dosFrom);
 }
 
 function rawValue(page: ImagingPageResult, key: string): number | null {
@@ -244,7 +269,10 @@ export function pageConfidence(page: ImagingPageResult): PageConfidence {
   // 2026-11-30 (user): the level and % are the Page Score's (the average of the fields); the NPS-like
   // count stays as ``nps`` for reference.
   const nps = npsScore(counts)!;
-  const score = round4(Math.max(FLOOR, fields.reduce((sum, f) => sum + f.value, 0) / fields.length));
+  // 2026-12-01 (user): 5 points off for each field below 75%.
+  const low = fields.filter((f) => f.value < PENALTY_BELOW).length;
+  const average = fields.reduce((sum, f) => sum + f.value, 0) / fields.length;
+  const score = round4(Math.max(FLOOR, average - PENALTY_EACH * low));
   return { level: band(score), value: score, nps: nps.nps, score, counts, fields };
 }
 

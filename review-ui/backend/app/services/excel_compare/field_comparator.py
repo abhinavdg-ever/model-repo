@@ -379,15 +379,9 @@ _MANY = re.compile(r"\s*(?:\||\n|;)\s*")
 _LIST_MARK = re.compile(r"\s*\((?:yes|no)\)\s*$", re.IGNORECASE)
 
 
-# A non-visit page's Final DOS, "<date or Not Found> (P: 2222-02-22)": either value matches
-# (2026-12-01, user).
-_PLACEHOLDER = re.compile(r"\s*\(P:\s*([^)]*)\)\s*$")
-
-
 def _parts(value):
     """The values in one cell, marks dropped; the cell itself when it holds one."""
-    text = _PLACEHOLDER.sub(r" | \1", str(value or ""))
-    parts = [_LIST_MARK.sub("", part).strip() for part in _MANY.split(text)]
+    parts = [_LIST_MARK.sub("", part).strip() for part in _MANY.split(str(value or ""))]
     parts = [part for part in parts if part]
     return parts or [str(value or "")]
 
@@ -551,6 +545,10 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
         elif not gt_raw or both_skipped:
             # Not labelled: ground truth says nothing, so it is not an error.
             # ("-" or "N/A" is a label -- "none" -- and is compared.)
+            is_match = True
+        elif field_name in DATE_FIELDS and str(gt_raw).strip().startswith("2222-02-22"):
+            # 2026-12-01 (user): a ground truth of 2222-02-22 (a non-visit page, entered before) matches
+            # whatever the page shows, its own date or none.
             is_match = True
         elif clean_text(gt_raw) == SKIPPED:
             # The reviewer skipped the page as blank / junk: right when the algo did too.

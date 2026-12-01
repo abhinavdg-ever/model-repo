@@ -481,5 +481,5 @@ def test_pipeline_values_read_as_page_details_shows_them():
     junk, visit = csv.DictReader(io.StringIO(system_csv([("100", doc)]).decode()))
     assert (junk["Extracted Name"], junk["DOS From"], junk["Actual Sequence"]) == ("Skipped", "Skipped", "Skipped")
     assert visit["Extracted Name"] == "Not Found"
-    assert visit["DOS From"] == "2024-10-15 (P: 2222-02-22)"
+    assert visit["DOS From"] == "2024-10-15"
     assert visit["Extracted Value: DOS From"] == "2024-10-15"
