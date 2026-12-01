@@ -933,6 +933,15 @@ def decide(inputs: PageInputs) -> Verdict:
         "signature_source": ("kv_extract" if inputs.signature_known else "kv_extract_missing") if pass2 else "not_in_pass_1",
         "hw_area": inputs.hw_area_pct if inputs.hw_area_pct is not None else "none",
     }
+    # 2026-12-01 (user, card near-miss report): every pass-2 page with any card word gets a card profile
+    # -- the groups, gates and numbers the card rule saw (no page text) and whether the rule runs on
+    # this page at all (its page type, not a short page). Measured only: it decides nothing.
+    if pass2:
+        seen = detect_card(text, text_area=inputs.text_area, visual=inputs.document_type == "visual",
+                           name_found=inputs.member_name_found, barcode=inputs.barcode).profile
+        if seen:
+            votes["card_profile"] = {**seen, "document_type": inputs.document_type or "",
+                                     "rule_runs": inputs.document_type in CARD_DOCUMENT_TYPES and not inputs.short_verdict}
     if inputs.document_type == "visual" and not visual:
         votes["visual"] = f"document_type visual, but {words} words >= {visual_max_words()}: not Visual"
     # 2026-11-28 (user): every check in order -- "no", "fired: ..." -- and the page's numbers, for
@@ -1194,15 +1203,16 @@ def decide(inputs: PageInputs) -> Verdict:
                         barcode=inputs.barcode)
             if inputs.document_type in CARD_DOCUMENT_TYPES and not inputs.short_verdict else None)
     found = card if card is not None and card.is_card else None
+    # 2026-12-01 (user): group names and gate codes only -- no page text in staging.
     if card is not None and card.is_card:
-        votes["card"] = {"type": card.card_type, "matched": card.matched}
+        votes["card"] = {"type": card.card_type, "groups": card.profile.get("groups", [])}
     elif card is not None and card.blocked_by:
-        votes["card_near_miss"] = {"type": card.card_type, "blocked_by": card.blocked_by}
+        votes["card_near_miss"] = {"type": card.card_type, "gates": card.profile.get("gates", [])}
 
     def card_junk(kind: str) -> Verdict:
         from modules.blank_junk import evidence
 
-        return ruled(CODE_CARDS, "R3", f"R3 card: {found.card_type} ({'; '.join(found.matched)}) -> Junk / Cards",
+        return ruled(CODE_CARDS, "R3", f"R3 card: {found.card_type} ({', '.join(found.profile.get('groups') or []) or 'card words'}) -> Junk / Cards",
                      0.95, margin=evidence.past_cut(len(found.matched), 1, 4))
 
     # Visual route: a card, else a picture page (Main); the model is not asked.

@@ -295,6 +295,15 @@ número de miembro, miembro, asegurado, beneficiario, efectividad, copago, deduc
 emergencia, laboratorio, radiología, farmacia, médico primario; tarjeta as the word "card"), matched
 without accents or case. Generic words (plan, hospital) never count on their own.
 
+**Card profile** (2026-12-01, card step 1): every pass-2 page with any card word gets
+`card_profile` in `staging/blank_junk.json` (`pass_2.notes`): the groups found, their count, the card
+kind, strong yes / no, the gates that stopped it (`under_2_groups`, `no_card_word`, `no_name`,
+`too_long`, `text_area`, `form_words`, `letter_words`), card word / name / barcode / stamp yes / no, words,
+text-area %, the page type and whether the card rule runs on it at all (`rule_runs`: Printed / Visual /
+Uncertain and not a short page). Names and numbers only, never page text; `votes.card` and the R3 reason
+now name the groups instead of quoting the matched words. Measured only. `utilities/card_report.py`
+counts it against ground truth on the VM.
+
 **Strong evidence** (a licence or state ID, 3+ insurance groups, 3+ card-back lines, a Medicare /
 other ID card, a barcode with card words; 2026-11-21, user) is decided **before the keeps** on any
 page and **waives the text-area guard**: a card scanned into an EHR print has the print's header

@@ -211,6 +211,19 @@ class CardResult:
     # Strong card evidence (a licence, 3+ insurance groups, a card back, a Medicare / other ID, a
     # barcode with card words): method.decide decides such a card before the keeps (2026-11-21).
     strong: bool = False
+    # 2026-12-01 (user, near-miss report): what the rule saw, in names and numbers only -- never
+    # page text. {"groups", "n_groups", "kind", "strong", "gates", "card_word", "name", "barcode",
+    # "stamp", "back_lines", "words", "text_area_pct"}; empty when no card word of any kind is on it.
+    profile: dict = field(default_factory=dict)
+
+
+# Gate / blocker codes of the profile (2026-12-01): the blocked_by entries by their start.
+GATE_CODES = (("form:", "form_words"), ("letter / statement:", "letter_words"), ("too long", "too_long"),
+              ("no word 'card'", "no_card_word"), ("no name", "no_name"), ("text over", "text_area"))
+
+
+def _gate_codes(blocked: list[str]) -> list[str]:
+    return [code for entry in blocked for start, code in GATE_CODES if entry.startswith(start)]
 
 
 def _hits(patterns: list[re.Pattern], text: str) -> list[str]:
@@ -315,8 +328,21 @@ def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] =
     for kind, h in other.items():
         candidates.append((kind, [f"{kind}: {', '.join(h)}"]))
 
+    def profile(kind_: str, strong_: bool, gates: list[str]) -> dict:
+        groups = sorted(ins) + (["stamp"] if stamp else [])
+        any_word = bool(groups or medicare or lic_title or id_title or fields or back or other)
+        if not any_word:
+            return {}
+        return {
+            "groups": groups, "n_groups": len(ins) + (1 if stamp else 0), "kind": kind_, "strong": strong_,
+            "gates": gates, "card_word": card_word(text), "name": bool(NAME_WORD.search(text)) or name_found,
+            "barcode": bool(barcode), "stamp": bool(stamp), "back_lines": len(ins.get("card back", [])),
+            "medicare_lines": len(medicare), "licence_fields": len(fields), "words": words,
+            "text_area_pct": None if text_area is None else round(100 * float(text_area), 1),
+        }
+
     if not candidates:
-        return CardResult(False, words=words)
+        return CardResult(False, words=words, profile=profile("", False, ["under_2_groups"]))
 
     kind, matched = max(candidates, key=lambda c: len(c[1]))
     if stamp:
@@ -336,7 +362,8 @@ def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] =
         hits = {name: h for name, h in hits.items() if name == "form" and len(h) >= STRONG_FORM_HITS}
     blocked = [f"{name}: {', '.join(h)}" for name, h in hits.items()]
     if visual and kind in LICENSE_KINDS:
-        return CardResult(not blocked, kind, matched, blocked, words, strong=True)
+        return CardResult(not blocked, kind, matched, blocked, words, strong=True,
+                          profile=profile(kind, True, _gate_codes(blocked)))
     # 2026-11-21 (user): a page of several cards (two licences and an insurance card's front and
     # back) -- the word limit is per card.
     cards = cards_on_page(text, kind, n_ins, back_lines)
@@ -356,5 +383,6 @@ def detect(text: str, *, max_words: int = MAX_WORDS, headings: tuple[str, ...] =
     if text_area is not None and text_area > MAX_TEXT_AREA and not visual and not strong:
         blocked.append(f"text over {text_area:.0%} of the page (> {MAX_TEXT_AREA:.0%})")
     if blocked:
-        return CardResult(False, kind, matched, blocked, words, strong=strong)
-    return CardResult(True, kind, matched, [], words, strong=strong)
+        return CardResult(False, kind, matched, blocked, words, strong=strong,
+                          profile=profile(kind, strong, _gate_codes(blocked)))
+    return CardResult(True, kind, matched, [], words, strong=strong, profile=profile(kind, strong, []))
