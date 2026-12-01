@@ -2542,8 +2542,8 @@ def _run_pass(
             # 2026-11-29 (user): a page the patient signed is a signed page too.
             names = member_name_words(manifest_rows)
             for pid, page_inputs in inputs.items():
-                if pid in signed_ids:
-                    continue
+                # Also on a page kv_extract found signed: the patient's signature keeps it whatever
+                # the model says (2026-12-01, user).
                 phrase = patient_signed((engine_texts.get(pid) or {}).values(), names)
                 if phrase:
                     signed_ids.add(pid)

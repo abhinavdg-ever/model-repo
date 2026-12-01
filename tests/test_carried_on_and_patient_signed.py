@@ -140,3 +140,11 @@ def test_a_page_starting_mid_sentence_joins_over_the_model():
                  (_page(40, "main", a.text.replace("Diet\n", "Diet: healthy.\n"), "2025-05-28", "Progress Note"), b),
                  (a, _page(41, "main", b.text.replace(foot, "Printed elsewhere"), "", "Forms and Questionnaires"))):
         assert len({r["document_seq"] for r in engine.assign([x, y], rules, model=model)}) == 2
+
+
+def test_a_patient_signature_keeps_whatever_the_model_says():
+    """2026-12-01 (user): a Notice of Privacy Practices page the patient e-signed, junked at
+    p(junk) > 98%, and signed the same way as the consent next to it, stays Main."""
+    assert not method.signature_keeps(True, 0.99)
+    assert not method.signature_keeps(True, 0.10, neighbour_signed=True)
+    assert method.signature_keeps(True, 0.99, neighbour_signed=True, patient_signed="electronically signed")

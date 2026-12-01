@@ -576,12 +576,18 @@ def _junk_code(subtype: str) -> int:
     return SUBTYPE_CODE.get(subtype, CODE_OTHERS)
 
 
-def signature_keeps(signed: bool, p_junk: Optional[float], neighbour_signed: bool = False) -> bool:
+def signature_keeps(signed: bool, p_junk: Optional[float], neighbour_signed: bool = False,
+                    patient_signed: Optional[str] = None) -> bool:
     """THE signature condition, used everywhere a signature saves a page, on every page:
     kv_extract found an Electronic Signature on it, it is not repeated in the same spot on the previous
     / next non-blank page (2026-11-15, user; was "the previous and next pages have none"), AND the
     model's raw p(junk) is below ``distilbert.signature_overruled_above`` (0.95; 2026-11-07).
-    Signature words in the text never count. No model score (None) leaves the signature standing."""
+    Signature words in the text never count. No model score (None) leaves the signature standing.
+    2026-12-01 (user): a page the patient signed (``patient_signed``: a sign-off line naming the
+    member) keeps whatever the model says and even when the next / previous page is signed the same
+    way (each page of a consent packet is signed)."""
+    if patient_signed:
+        return True
     if not signed or neighbour_signed:
         return False
     return p_junk is None or float(p_junk) < _thresholds()["signature_overruled_above"]
@@ -1299,10 +1305,11 @@ def decide(inputs: PageInputs) -> Verdict:
     if inputs.hw_area_pct is not None and inputs.hw_area_pct > hw_limit and inputs.document_type != "visual":
         return ruled(CODE_MAIN, "HW", f"HW: {inputs.hw_area_pct:g}% handwritten > {hw_limit:g}% -> Main", 0.90)
     step("G3")
-    if signature_keeps(inputs.signed, p_junk, inputs.neighbour_signed):
+    if signature_keeps(inputs.signed, p_junk, inputs.neighbour_signed, inputs.patient_signed):
         if inputs.patient_signed:
             votes["patient_signed"] = inputs.patient_signed
-            return ruled(CODE_MAIN, "R4", f"R4 signed by the patient ('{inputs.patient_signed}' with the member's name) -> Main")
+            return ruled(CODE_MAIN, "R4", f"R4 signed by the patient ('{inputs.patient_signed}' with the member's name; "
+                         f"kept whatever the model says) -> Main")
         return ruled(CODE_MAIN, "R4", "R4 signed (Electronic Signature, not repeated nearby) -> Main")
     step("G4")
     lab = lab_result_words(inputs)
@@ -1442,7 +1449,7 @@ def fax_unsigned(inputs: PageInputs) -> Optional[str]:
     """2026-11-02 (user): the fax word the page's header band prints when the page has no
     signature at all (canon ``fax_unsigned``); None otherwise or outside pass 2."""
     cfg = canon().raw.get("fax_unsigned") or {}
-    if inputs.pass_no != 2 or not cfg.get("enabled", True) or signature_keeps(inputs.signed, page_p_junk(inputs), inputs.neighbour_signed):
+    if inputs.pass_no != 2 or not cfg.get("enabled", True) or signature_keeps(inputs.signed, page_p_junk(inputs), inputs.neighbour_signed, inputs.patient_signed):
         return None
     fax = _terms(cfg.get("fax_terms") or [])
     if fax is None:
