@@ -26,3 +26,19 @@ def test_licence_and_insurance_card_page_is_a_card():
 
 def test_registration_form_is_not_a_card():
     assert not detect(REGISTRATION).is_card
+
+
+def test_a_spanish_insurance_card_is_a_card():
+    """2026-12-01 (user): a Spanish Medicare Advantage card (Grupo, BIN/PCN, Especialista $0 ...) with
+    no word "card" slipped; its own labels are three groups, strong evidence."""
+    import card_rules as cards
+
+    text = ("TRIPLE-S ADVANTAGE\nDoe, Jane PCP: JOHN ROE\nID: ZUH1000000001\nGrupo PL. ADVANCE OESTE PCP $0\n"
+            "Plan 80840 Especialista $0\nEfectividad 07/01/2025 Hospital $0\nNúm. Contrato H5774 - 041 Laboratorio $0\n"
+            "Grupo RX TSSD Radiologia $0\nBIN/PCN 610674 / abcd\nMedicareRx MEDICARE ADVANTAGE HMO")
+    found = cards.detect(text, text_area=0.6)
+    assert found.is_card and found.card_type == "insurance" and found.strong
+    # Near miss: a Spanish visit note naming a lab and a copay is no card.
+    note = ("Nota de progreso\nEl paciente refiere dolor abdominal desde hace tres dias.\nPlan: laboratorio y "
+            "seguimiento en dos semanas.\nCopago del laboratorio pendiente.\nFirmado por Dr. Roe")
+    assert not cards.detect(note, text_area=0.6).is_card

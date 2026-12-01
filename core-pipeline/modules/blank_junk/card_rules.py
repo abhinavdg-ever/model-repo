@@ -56,14 +56,20 @@ INSURANCE_GROUPS: dict[str, list[re.Pattern]] = {
         r"\bsubscriber\s*(?:id|#|number|no\b)",
         r"\bid\s*card\s*#",
         r"\bmbr\s*(?:id|#)",
+        # 2026-12-01 (user: a Spanish card slipped): a bare "ID:" label with an ID number, and the
+        # Spanish labels.
+        r"(?m)^\W*id\s*[:#]\s*[a-z]{0,4}\d{6,}",
+        r"\bn[uú]m(?:ero)?\.?\s*de\s*(?:miembro|socio|afiliado)",
     ),
     "group number": _rx(
         r"\bgroup\s*(?:number|no\b|#|num\b|id\b)",
         r"\bgrp\s*(?:#|no\b|number)",
+        r"(?m)^\W*grupo\b",
     ),
     "payer id": _rx(r"\bpayer\s*(?:id|#)", r"\bpayor\s*(?:id|#)"),
     # OCR often cuts the first letter: "ixBIN", "xBIN".
-    "pharmacy codes": _rx(r"[a-z]?x\s?(?:bin|pcn|grp)\b", r"\brx\s*(?:id|group)\b"),
+    "pharmacy codes": _rx(r"[a-z]?x\s?(?:bin|pcn|grp)\b", r"\brx\s*(?:id|group)\b",
+                          r"\bbin\s*/\s*pcn\b", r"\bgrupo\s*rx\b", r"\brx\s*bin\b"),
     "payer name": _rx(
         r"united\s*health\s*care", r"\buhc\b", r"\baetna\b", r"\bcigna\b", r"\bhumana\b",
         r"blue\s*cross", r"blue\s*shield", r"\bbcbs\b", r"\banthem\b", r"\bkaiser\b",
@@ -71,6 +77,7 @@ INSURANCE_GROUPS: dict[str, list[re.Pattern]] = {
         r"\btricare\b", r"\boptum\s*rx\b", r"express\s*scripts", r"\bcaremark\b",
         r"\bpresbyterian\s*health\s*plan", r"\bblue\s*care\b", r"\bcarefirst\b",
         r"\bwellpoint\b", r"\bcarelon\b", r"\bdevoted\s*health", r"\bclover\s*health",
+        r"\btriple\s*-?\s*s\s*(?:advantage|salud|vital)\b", r"\bmmm\s*healthcare\b",
         r"\bscan\s*health", r"\bcaresource\b", r"\bamerigroup\b", r"\bmeridian\b",
     ),
     "plan words": _rx(
@@ -84,6 +91,11 @@ INSURANCE_GROUPS: dict[str, list[re.Pattern]] = {
         r"\bcopay\b",
         r"\beffective\s*date\b",
         r"\bplan\s*(?:code|id)\b",
+        # Spanish cards (2026-12-01): copays, effective date, the plan contract number.
+        r"\b(?:especialista|emergencia|sala\s*de\s*emergencia|laboratorio|radiolog[ií]a)\s*:?\s*\$\s*\d",
+        r"\befectividad\b",
+        r"\bn[uú]m\.?\s*(?:de\s*)?contrato\b",
+        r"\bH\d{4}\s*-\s*\d{3}\b",
     ),
     "card back": _rx(
         r"\bfor\s*members\b",
