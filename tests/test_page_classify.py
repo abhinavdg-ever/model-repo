@@ -286,10 +286,11 @@ class TestAgreedPageType:
 
     def test_the_users_codeability_calls(self):
         """2026-10-26 (user): Operative Note Codable; Consent, Administrative and
-        Demographics Non-Codable; CT Angiography Codable; nothing left for review."""
+        Demographics Non-Codable (Codable since 2026-12-01, user); CT Angiography Codable; nothing left
+        for review."""
         space = taxonomy.label_space()
         for l1, tag in (("Operative Note", "codeable"), ("Consent and Authorization", "non_codeable"),
-                        ("Administrative", "non_codeable"), ("Demographics", "non_codeable")):
+                        ("Administrative", "non_codeable"), ("Demographics", "codeable")):
             assert {taxonomy.codeability_of(l1, l2) for l2 in space["L2"][l1]} == {tag}
         assert taxonomy.codeability_of("Lab Report", "Radiology Report", "CT Angiography Report") == "codeable"
         # 2026-10-27 (user): MR Angiography too.
@@ -335,7 +336,7 @@ class TestAgreedPageType:
         (f"{LAB} (Pathology Report)", "Biopsy Report", "Non-Codable"),  # the L3 decides
         (LAB, "Pathology Report", "Codable"),                          # no L3: the L2's tag
         ("Discharge Summary", "Others", "Discharge"),
-        ("Demographics", "Patient Information", "Non-Codable"),
+        ("Demographics", "Patient Information", "Codable"),  # 2026-12-01 (user)
         ("Administrative", "Others", "Non-Codable"),
     ])
     def test_a_page_alone_reads_its_types_tag(self, page_type, page_subtype, codability):

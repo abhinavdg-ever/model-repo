@@ -20,7 +20,7 @@ L1_CODEABILITY = {
     "Operative Note": "codeable",
     "Consent and Authorization": "non_codeable",
     "Administrative": "non_codeable",
-    "Demographics": "non_codeable",
+    "Demographics": "codeable",  # 2026-12-01 (user): Codable (was Non-Codable)
 }
 
 # codability label -> page_classification.classification_category
