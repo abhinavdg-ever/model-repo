@@ -68,6 +68,8 @@ def staging_pages(chart: str) -> dict[int, dict]:
             "name": name,
             "decision": (page.get("final") or {}).get("decision") or "",
             "profile": (entry.get("notes") or {}).get("card_profile") or {},
+            # card_logic = shadow (2026-12-01): v2's own call; None when v2 saw no card word.
+            "v2": (entry.get("notes") or {}).get("card_v2"),
         }
     return out
 
@@ -90,6 +92,8 @@ def main(argv: list[str]) -> int:
     gates = {True: Counter(), False: Counter()}
     groups = {True: Counter(), False: Counter()}
     missed, false_cards, no_staging = [], [], []
+    differ = []
+    v2_tally = Counter()
     for chart in charts:
         pages = staging_pages(chart)
         if not pages:
@@ -118,6 +122,14 @@ def main(argv: list[str]) -> int:
                     gates[true]["rule_not_run (page type / short page)"] += 1
                 for g in prof.get("groups") or []:
                     groups[true][g] += 1
+            v2_called = bool(page["v2"]["is_card"]) if page["v2"] else called
+            v2_tally[("true" if true else "not") + ("_found" if v2_called else "_missed" if true else "_ok")] += 1
+            if v2_called and not true:
+                v2_tally["false_card"] += 1
+            if v2_called != called:
+                differ.append((chart, number, "v1 card" if called else "v1 no", "v2 card" if v2_called else "v2 no",
+                               "GT card" if true else f"GT {truth['type'] or truth['junk'] or '-'}",
+                               ",".join((page["v2"] or {}).get("groups") or [])))
             if true and not called:
                 missed.append((chart, number, prof.get("document_type", "?"),
                                ",".join(prof.get("gates") or []) or ("no card words" if not prof else "passed"),
@@ -128,6 +140,11 @@ def main(argv: list[str]) -> int:
     for true in (True, False):
         print(f"\nGates on {'TRUE cards' if true else 'non-cards with a card word'}:", dict(gates[true].most_common()))
         print("  groups seen:", dict(groups[true].most_common()))
+    vf, vm = v2_tally["true_found"], v2_tally["true_missed"]
+    print(f"v2 (card_logic shadow): true cards found {vf} / {vf + vm}; false cards {v2_tally['false_card']}")
+    print("\nPages where v1 and v2 differ (chart, page, v1, v2, ground truth, v2 groups):")
+    for row in differ:
+        print("  ", *row)
     print("\nMissed true cards (chart, page, page type, gates, groups):")
     for row in missed:
         print("  ", *row)

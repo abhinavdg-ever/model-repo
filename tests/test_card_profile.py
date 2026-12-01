@@ -19,7 +19,9 @@ REGISTRATION = ("Patient Registration Form\nPlease complete all fields\nPatient 
 
 def _no_text(profile: dict, text: str) -> None:
     """Every string in a profile is a group name, a gate code or a card kind -- never page text."""
-    allowed = set(cards.insurance_groups()) | {"stamp", "under_2_groups"} | {code for _, code in cards.GATE_CODES} | {
+    kinds = set(cards._card_canon()["specific"]) | {"copay table"}
+    allowed = set(cards.insurance_groups()) | kinds | {f"card-specific: {k}" for k in kinds} | {
+        "stamp", "under_2_groups"} | {code for _, code in cards.GATE_CODES} | {
         "", "insurance", "medicare", "drivers_license", "state_id", "drivers_license_or_id", "ssn_card", "passport",
         "green_card", "military_id", "printed", "visual", "uncertain", "handwritten"}
     strings = [v for v in profile.values() if isinstance(v, str)]

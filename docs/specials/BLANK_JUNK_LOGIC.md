@@ -304,6 +304,17 @@ Uncertain and not a short page). Names and numbers only, never page text; `votes
 now name the groups instead of quoting the matched words. Measured only. `utilities/card_report.py`
 counts it against ground truth on the VM.
 
+**Card-specific patterns and `card_logic`** (2026-12-01, card step 2, canon `card_specific`): a copay table
+(3+ service lines with a $ amount, English or Spanish), a Medicare number (MBI format), an RxBIN (6
+digits after BIN), RxPCN / RxGrp with a value, a member ID with a letter prefix and 6+ digits next to an ID
+/ Member label, a plan type (HMO, PPO, EPO, Medicare Advantage, Advantage), a Puerto Rico payer (Triple-S,
+MMM, MCS, First Medical, Menonita). `card_logic` (canon): **v1** decides as before; **shadow** (now) v1
+decides and v2 is stored as `card_v2`; **v2** decides. In v2 each kind found counts as a card group: one that
+belongs to a group (`counts_as`: Rx -> pharmacy codes, member ID format -> member id, plan type -> plan
+words, PR payer -> payer name) fills that group only when it is missing, never a second count; the copay
+table and the Medicare number are groups of their own. Groups with only patterns, no terms: payer id,
+payer name, card back.
+
 **Strong evidence** (a licence or state ID, 3+ insurance groups, 3+ card-back lines, a Medicare /
 other ID card, a barcode with card words; 2026-11-21, user) is decided **before the keeps** on any
 page and **waives the text-area guard**: a card scanned into an EHR print has the print's header
