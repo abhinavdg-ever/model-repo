@@ -231,5 +231,19 @@
       "plan type": "plan words",
       "payer name (puerto rico)": "payer name"
     }
+  },
+  "card_shape": {
+    "note": "2026-12-01 (user, card step 3): card shape, numbers only in card_profile (decides nothing yet). Image: 4-sided region, aspect aspect_min-aspect_max either way, area_min-area_max of the page, standing out (fill differs from the ring round it by min_contrast grey levels, or min_edge_cover of its border is an edge), at most max_inner_lines long straight lines inside (a table has more). OCR: word boxes within block_gap (share of the page) form a block; blocks under block_min_area are ignored; card_like = 1..max_blocks blocks, all card-shaped.",
+    "aspect_min": 1.45,
+    "aspect_max": 1.75,
+    "area_min": 0.05,
+    "area_max": 0.6,
+    "min_contrast": 12,
+    "min_edge_cover": 0.6,
+    "max_inner_lines": 3,
+    "max_side": 1200,
+    "block_gap": 0.02,
+    "block_min_area": 0.01,
+    "max_blocks": 2
   }
 }

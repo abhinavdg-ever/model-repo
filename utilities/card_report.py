@@ -122,6 +122,15 @@ def main(argv: list[str]) -> int:
                     gates[true]["rule_not_run (page type / short page)"] += 1
                 for g in prof.get("groups") or []:
                     groups[true][g] += 1
+                # Card step 3: the shape measures, as clues.
+                shape_img = prof.get("shape_image") or {}
+                shape_txt = prof.get("shape_text") or {}
+                if shape_img.get("shapes"):
+                    groups[true][f"shape: image {min(2, shape_img['shapes'])}"] += 1
+                if shape_txt.get("card_like"):
+                    groups[true]["shape: text blocks"] += 1
+                for code in prof.get("specific") or []:
+                    groups[true][f"specific: {code}"] += 1
             v2_called = bool(page["v2"]["is_card"]) if page["v2"] else called
             v2_tally[("true" if true else "not") + ("_found" if v2_called else "_missed" if true else "_ok")] += 1
             if v2_called and not true:
@@ -139,7 +148,7 @@ def main(argv: list[str]) -> int:
     print(f"True cards found {found} / {found + miss}; false cards {tally['false_card']}")
     for true in (True, False):
         print(f"\nGates on {'TRUE cards' if true else 'non-cards with a card word'}:", dict(gates[true].most_common()))
-        print("  groups seen:", dict(groups[true].most_common()))
+        print("  clues seen (groups, card-specific kinds, shape):", dict(groups[true].most_common()))
     vf, vm = v2_tally["true_found"], v2_tally["true_missed"]
     print(f"v2 (card_logic shadow): true cards found {vf} / {vf + vm}; false cards {v2_tally['false_card']}")
     print("\nPages where v1 and v2 differ (chart, page, v1, v2, ground truth, v2 groups):")

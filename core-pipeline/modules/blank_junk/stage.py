@@ -1691,6 +1691,32 @@ def _ocr_json(raw: Optional[str]) -> Optional[dict[str, Any]]:
     return parsed if isinstance(parsed, dict) else None
 
 
+def _add_card_shape(rows: list[dict[str, Any]], pages_by_id: dict[int, dict[str, Any]],
+                    image_paths: dict[int, Any], final2: dict[int, str], final1: dict[int, str],
+                    chart_name: str) -> None:
+    """card_profile.shape_image (OpenCV: card-shaped regions) and shape_text (OCR word blocks) on
+    every row whose page has a card profile. A failure measures nothing; the page is unchanged."""
+    from modules.blank_junk import card_shape
+    from modules.extraction.ocr_input import page_for_extraction
+
+    for row in rows:
+        profile = (row.get("votes") or {}).get("card_profile")
+        page = pages_by_id.get(row.get("page_id"))
+        if not isinstance(profile, dict) or page is None:
+            continue
+        try:
+            profile["shape_image"] = card_shape.image_shapes(image_paths.get(page["id"]))
+            found = page_for_extraction(
+                _ocr_json(final2.get(page["id"])), _ocr_json(final1.get(page["id"])),
+                page_name=page["page_name"], page_number=page.get("page_number"),
+                image_path=page_image_path(chart_name, page["page_name"]),
+            )
+            profile["shape_text"] = (card_shape.text_blocks(found["words"], found.get("width"), found.get("height"))
+                                     if found else None)
+        except Exception as exc:  # noqa: BLE001 - a measurement must never fail the stage
+            logger.warning("card shape not measured for %s/%s: %s", chart_name, page["page_name"], type(exc).__name__)
+
+
 def _page_lines(
     final2: Optional[str], final1: Optional[str], *, page: dict[str, Any], chart_name: str
 ) -> tuple[Optional[list["method.Line"]], Optional[float]]:
@@ -2538,6 +2564,9 @@ def _run_pass(
         )
         pages_by_id = {page["id"]: page for page in ctx.pages}
         classified.extend(undo_row(pages_by_id[pid], hit) for pid, hit in undone.items())
+        if pass_no == 2:
+            # 2026-12-01 (user, card step 3): card shape on the pages with a card word -- numbers only.
+            _add_card_shape(classified, pages_by_id, image_paths, final2, final1, ctx.chart_name)
 
         with connect() as conn:
             for row in classified:

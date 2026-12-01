@@ -84,7 +84,8 @@ def _build_card_words(raw: dict) -> dict:
     return {"groups": groups, "card_word": [_term_rx(t) for t in card_terms],
             "logic": str(raw.get("card_logic") or "v1").strip().lower(),
             "copay_rx": copay_rx, "copay_min": int(copay.get("min_lines", 3)), "specific": specific,
-            "counts_as": {k: v for k, v in (spec.get("counts_as") or {}).items() if k != "note"}}
+            "counts_as": {k: v for k, v in (spec.get("counts_as") or {}).items() if k != "note"},
+            "shape": {k: v for k, v in (raw.get("card_shape") or {}).items() if k != "note"}}
 
 
 def _card_canon():

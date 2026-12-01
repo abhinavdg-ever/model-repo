@@ -315,6 +315,12 @@ words, PR payer -> payer name) fills that group only when it is missing, never a
 table and the Medicare number are groups of their own. Groups with only patterns, no terms: payer id,
 payer name, card back.
 
+**Card shape** (2026-12-01, card step 3, `card_shape.py`, canon `card_shape`): on every pass-2 page with a
+card profile, numbers only, deciding nothing yet. `shape_image` (OpenCV): 4-sided regions, aspect 1.45-1.75
+either way, 5-60% of the page, standing out (fill against the ring round them, or most of the border an
+edge), at most 3 long straight lines inside (a table has more); front + back = 2. `shape_text`: the OCR word
+boxes grouped into blocks; `card_like` = 1-2 blocks, all card-shaped.
+
 **Strong evidence** (a licence or state ID, 3+ insurance groups, 3+ card-back lines, a Medicare /
 other ID card, a barcode with card words; 2026-11-21, user) is decided **before the keeps** on any
 page and **waives the text-area guard**: a card scanned into an EHR print has the print's header
