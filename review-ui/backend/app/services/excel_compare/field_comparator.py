@@ -362,6 +362,11 @@ def _page_type_canon(gt_raw, system_row):
     return max(found, key=order.get)
 
 
+# 2026-12-01 (user): a Page Type partial match counts as a full match for now (frontend
+# groundTruth.ts PAGE_TYPE_PARTIAL_IS_MATCH too).
+PAGE_TYPE_PARTIAL_IS_MATCH = True
+
+
 def _alternate(row, field_name):
     """The algo row's second value for a field ("" when none)."""
 
@@ -572,10 +577,11 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
             and not second_is_ground
             and (canon := _page_type_canon(gt_raw, system_row)) is not None
         ):
-            # The client label scored as on the Accuracy View (2026-11-16, user). Partial is
-            # not a match here (Manual Review is match / no match) but is marked "!".
-            is_match = canon == "match"
-            partial = canon == "partial"
+            # The client label scored as on the Accuracy View (2026-11-16, user). A Partial is a
+            # full match for now (2026-12-01, user; PAGE_TYPE_PARTIAL_IS_MATCH); with it off it is
+            # no match, marked "!".
+            is_match = canon == "match" or (canon == "partial" and PAGE_TYPE_PARTIAL_IS_MATCH)
+            partial = canon == "partial" and not PAGE_TYPE_PARTIAL_IS_MATCH
         else:
             is_match = _values_match(field_name, gt_raw, system_raw, gt_normalized, system_normalized)
             if is_match and field_name == "Member ID" and len(_parts(system_raw)) > 1:

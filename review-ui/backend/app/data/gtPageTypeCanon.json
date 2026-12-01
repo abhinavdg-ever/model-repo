@@ -4795,6 +4795,45 @@
         "Patient Communication"
       ],
       "note": "2026-11-29 (user). 2026-11-29 (user): HIPAA Notice & Consent and Notice are a full match for each other."
+    },
+    "billing": {
+      "label": "Billing",
+      "standard": "Billing / Invoice",
+      "status": "mapped",
+      "full": [
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
+      ],
+      "partial": [
+        "Administrative"
+      ],
+      "note": "2026-12-01 (user): Billing Page on the ground truth and Superbill on the algo are a full match."
+    },
+    "billingsheet": {
+      "label": "Billing Sheet",
+      "standard": "Billing / Invoice",
+      "status": "mapped",
+      "full": [
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
+      ],
+      "partial": [
+        "Administrative"
+      ],
+      "note": "2026-12-01 (user): Billing Page on the ground truth and Superbill on the algo are a full match."
+    },
+    "billingstatement": {
+      "label": "Billing Statement",
+      "standard": "Billing / Invoice",
+      "status": "mapped",
+      "full": [
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
+      ],
+      "partial": [
+        "Administrative"
+      ],
+      "note": "2026-12-01 (user): Billing Page on the ground truth and Superbill on the algo are a full match."
     }
   }
 }

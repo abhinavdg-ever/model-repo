@@ -48,7 +48,8 @@ def test_compare_fields_page_type_full_partial_and_text_fallback():
     assert full["match"] is True and "partial" not in full
 
     part = page_type("Holter Report", {"Page Type": "Lab Report", "Page Subtype": "Diagnostic Study"})
-    assert part["match"] is False and part["partial"] is True
+    # 2026-12-01 (user): a Partial is a full match for now.
+    assert part["match"] is True and "partial" not in part
 
     # The Extracted value matching is enough, as on the Accuracy View.
     extracted = page_type("Holter Report", {

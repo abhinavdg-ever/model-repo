@@ -423,6 +423,11 @@ function startsWith(path: string[], target: string): boolean {
   return levels.length <= path.length && levels.every((level, index) => level === path[index]);
 }
 
+/** 2026-12-01 (user): a Page Type partial match counts as a full match for now. Set false to
+ * bring the Partial (0.5, amber "!") back. */
+export const PAGE_TYPE_PARTIAL_IS_MATCH = true;
+const PAGE_TYPE_PARTIAL: MatchMark = PAGE_TYPE_PARTIAL_IS_MATCH ? "match" : "partial";
+
 /** One GT label against our path with the canon: full when a full target is a prefix of
  * our path; partial when a partial target is, or our L1 is a full target's L1 (we stop
  * above the GT level, a sibling L3, another L2); else a miss. null: not scored. */
@@ -431,7 +436,7 @@ function canonMark(entry: GtCanonEntry, path: string[]): MatchMark | null {
   if (path.length === 0) return "unknown";
   if (entry.full.some((target) => startsWith(path, target))) return "match";
   const sameL1 = entry.full.some((target) => acceptKey(target.split(">")[0]) === path[0]);
-  if (sameL1 || entry.partial.some((target) => startsWith(path, target))) return "partial";
+  if (sameL1 || entry.partial.some((target) => startsWith(path, target))) return PAGE_TYPE_PARTIAL;
   return "mismatch";
 }
 
@@ -512,7 +517,7 @@ function pageTypeMark(
     ]);
     return agrees(other) || names.some((name) => labels.has(acceptKey(name)));
   });
-  if (listed(BROADER) || actuals.some(agrees) || close) return bit(shown, "partial");
+  if (listed(BROADER) || actuals.some(agrees) || close) return bit(shown, PAGE_TYPE_PARTIAL);
   if (semantic != null && semantic > PAGE_TYPE_SEMANTIC_MIN) return bit(shown, "match");
   return bit(shown, "mismatch");
 }
