@@ -983,14 +983,15 @@ function pageScores(
 }
 
 /** A page's overall match over the seven streams: ``matches`` = how many match (0..7).
- * A Page Type Partial is not a match; a stream with no ground truth is not a miss.
+ * A Page Type Partial counts as a match here (2026-12-03, user: the Page Type metric scores it
+ * 0.5, the complete Match / No Match takes it as full); a stream with no ground truth is not a miss.
  * All seven = Match, none = No Match, anything between = Partial. */
 function overallVerdict(
   scores: Record<MetricId, Verdict | null>,
   applicable: typeof METRICS = OVERALL_METRICS,
 ): { verdict: Verdict; matches: number } | null {
   if (!applicable.some((metric) => scores[metric.id] != null)) return null;
-  const misses = applicable.filter((metric) => scores[metric.id] === "no" || scores[metric.id] === "maybe").length;
+  const misses = applicable.filter((metric) => scores[metric.id] === "no").length;
   const matches = applicable.length - misses;
   const verdict: Verdict = misses === 0 ? "yes" : matches === 0 ? "no" : "maybe";
   return { verdict, matches };
