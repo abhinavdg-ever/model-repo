@@ -207,7 +207,14 @@ export function notScoredForPeople(page: ImagingPageResult): boolean {
   const gt = page.groundTruth;
   const pipelineBlankJunk = page.isDuplicate !== true && (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
   const gtBlankJunk = gt ? (blankJunkTruth(gt) ?? "").toLowerCase().startsWith("yes") : false;
-  return pipelineBlankJunk && gtBlankJunk;
+  // 2026-12-02 (user): an Invoice page (either side) is scored as any other page.
+  return pipelineBlankJunk && gtBlankJunk && !isInvoicePage(page);
+}
+
+/** 2026-12-02 (user): an Invoice page -- the ground truth's or the pipeline's -- is treated as any
+ * other page: every metric scored, never left out as Blank / Junk. */
+export function isInvoicePage(page: ImagingPageResult): boolean {
+  return gtInvoice(page) || algoInvoice(page);
 }
 
 /** Page Type (2026-11-16, user): a page Blank / Junk = Yes or Duplicate = Yes (not Partial) on
@@ -219,7 +226,8 @@ export function pageTypeOut(page: ImagingPageResult): { gt: boolean; pipeline: b
   const gt = page.groundTruth;
   const gtBlankJunk = gt ? (blankJunkTruth(gt) ?? "").toLowerCase().startsWith("yes") : false;
   const pipelineBlankJunk = (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
-  const both = (gtBlankJunk || gtDuplicate(gt?.isDuplicate) === "yes") && (pipelineBlankJunk || page.isDuplicate === true);
+  const both = (gtBlankJunk || gtDuplicate(gt?.isDuplicate) === "yes") && (pipelineBlankJunk || page.isDuplicate === true)
+    && !isInvoicePage(page);
   return { gt: both, pipeline: both };
 }
 

@@ -99,7 +99,10 @@ def _final_date(final: str, own: str) -> str:
 
 
 def _is_skipped(page: ImagingPageResult) -> bool:
-    """A blank / junk page, not a duplicate (a duplicate shows its original's values)."""
+    """A blank / junk page, not a duplicate (a duplicate shows its original's values), nor an
+    Invoice page (2026-12-02, user: read as any other page)."""
+    if _text(page.finalPageType or page.pageType).lower().startswith("invoice"):
+        return False
     return page.isDuplicate is not True and _text(page.blankOrJunk).lower().startswith("y")
 
 

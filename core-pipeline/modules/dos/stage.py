@@ -190,9 +190,15 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
             bj = get_blank_junk_flags(conn, chart_id, final_only=True)
+            # 2026-12-02 (user): a Junk / Invoice page is read as any other page (its DOS too).
+            from common.db import get_blank_junk_final
+
+            invoices = {pid for pid, row in get_blank_junk_final(conn, chart_id).items()
+                        if row.get("blank_junk_flag") == "junk" and str(row.get("junk_subtype") or "") == "Invoice"
+                        } if "junk" in bj.values() else set()
             drop = [
                 pid for pid in ctx.todo
-                if bj.get(pid, "not_blank_junk") in BJ_EXCLUDE
+                if bj.get(pid, "not_blank_junk") in BJ_EXCLUDE and pid not in invoices
             ]
             mark_skipped(conn, ctx, drop, "blank_junk")
             eligible = set(ctx.todo)

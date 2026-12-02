@@ -200,6 +200,9 @@ def for_charts_postgres(database_url: str, db_schema: str, names: list[str]) -> 
         cur.execute(_PAGES_SQL, (names,))
         for chart, confidences, flag, measured, page_type, review in cur.fetchall():
             bj = str(flag or "").strip().lower() in _BLANK_JUNK_FLAGS
+            # 2026-12-02 (user): a Junk / Invoice page counts every feature, as any other page.
+            if bj and str(flag or "").strip().lower() == "junk" and str(page_type or "").strip().lower().startswith("invoice"):
+                bj = False
             pages.setdefault(str(chart), []).append(
                 page_level(confidences, bj, measured, page_type, calibration, review))
     return {name: chart_level(found) for name, found in pages.items()}
@@ -224,7 +227,8 @@ def for_charts_cosmos(names: list[str]) -> dict[str, dict[str, Any]]:
         document = summaries.document(summary)
         out[name] = chart_level(
             page_level(page.finalConfidences or {},
-                       page.isDuplicate is True or str(page.blankOrJunk or "").strip().lower().startswith("yes"),
+                       page.isDuplicate is True or (str(page.blankOrJunk or "").strip().lower().startswith("yes")
+                                                    and not str(page.finalPageType or page.pageType or "").strip().lower().startswith("invoice")),
                        page.measuredConfidences or {}, page.finalPageType, calibration, page.reviewFields)
             for page in document.pages
         )

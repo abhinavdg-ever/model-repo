@@ -338,6 +338,13 @@ def says_duplicate(row):
     return normalize_labelled_yes_no(_raw_value(row, "Duplicate")) == "yes"
 
 
+def says_invoice(row):
+    """2026-12-02 (user): the row calls the page an Invoice (its Page Type, or its Blank / Junk
+    note); such a page is compared as any other page, never left out as blank / junk."""
+    return (clean_text(_raw_value(row, "Page Type")).startswith("invoice")
+            or "invoice" in clean_text(_raw_value(row, BLANK_OR_JUNK_FIELD)))
+
+
 def page_type_out(row):
     """The row gives the page no type of its own (2026-11-16, user, as accuracy.ts
     pageTypeOut): it calls the page blank / junk, or a duplicate (Yes, not Partial)."""
@@ -484,9 +491,10 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
     # duplicate (Yes) on both sides matches whatever its type. 2026-12-02 (user): on one side
     # only, the types are compared as on any page (the algo's blank / junk page and duplicate
     # carry their own type).
-    both_out = page_type_out(gt_row) and page_type_out(system_row)
+    invoice = says_invoice(gt_row) or says_invoice(system_row)
+    both_out = page_type_out(gt_row) and page_type_out(system_row) and not invoice
     # Both sides blank / junk: the page agrees, every field with it (2026-10-29, user).
-    both_skipped = system_skipped and says_blank_or_junk(gt_row)
+    both_skipped = system_skipped and says_blank_or_junk(gt_row) and not invoice
 
     for field_name in fields_to_compare:
 

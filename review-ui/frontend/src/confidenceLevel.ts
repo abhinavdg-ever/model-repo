@@ -259,6 +259,8 @@ export function rawFeatureConfidences(page: ImagingPageResult): Record<string, n
 }
 
 export function isBlankJunkOrDuplicate(page: ImagingPageResult): boolean {
+  // 2026-12-02 (user): a Junk / Invoice page counts every feature, as any other page.
+  if (/^\s*invoice\b/i.test(page.finalPageType || page.pageType || "")) return page.isDuplicate === true;
   return page.isDuplicate === true || (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
 }
 

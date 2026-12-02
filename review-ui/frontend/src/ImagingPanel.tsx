@@ -20,7 +20,7 @@ import {
   type StagedEncounter,
   savePageSequences,
 } from "./api";
-import { asManifestMember, credentialsVerdict, memberNameConflict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
+import { asManifestMember, credentialsVerdict, isInvoicePage, memberNameConflict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
 import { MEMBER_NOT_FOUND, NOT_FOUND_CONFIDENCE, levelLabel, pageConfidence } from "./confidenceLevel";
 import {
   duplicateDisplayConfidence,
@@ -234,6 +234,8 @@ function notFoundValue(value: string): boolean {
  * not: it shows its original's values (withDuplicateValues, 2026-10-26, user). */
 function isBlankJunkPage(page: ImagingPageResult): boolean {
   if (page.isDuplicate === true) return false;
+  // 2026-12-02 (user): a Junk / Invoice page is read as any other page (member, DOS ...).
+  if (/^\s*invoice\b/i.test(page.finalPageType || page.pageType || "")) return false;
   const bj = (page.blankOrJunk || "").trim().toLowerCase();
   if (bj.startsWith("yes")) return true;
   const pt = (page.pageType || "").trim().toLowerCase();
@@ -2464,6 +2466,7 @@ function PageDetails({
   // compared: no tick or cross on any row but Is Blank or Junk and Codability.
   const bothBlankJunk =
     page.isDuplicate !== true &&
+    !isInvoicePage(page) && // 2026-12-02 (user): an Invoice page is compared as any other page.
     (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes") &&
     (page.groundTruth ? (blankJunkTruth(page.groundTruth) ?? "").toLowerCase().startsWith("yes") : false);
   const sectionProps = {
