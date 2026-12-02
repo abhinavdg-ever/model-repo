@@ -393,6 +393,22 @@ def _selected(staged_page: Optional[staging.StagedPage], field_id: str) -> list[
     return staged_page.selected(field_id)
 
 
+def _text_bounds(staged_page: staging.StagedPage) -> Optional[tuple[float, float]]:
+    """The page's text extent (top, bottom) from every staged row's box, any field: where the
+    page's text starts and ends (2026-12-02, signature position). None without boxes."""
+    tops, bottoms = [], []
+    for rows in (staged_page.fields or {}).values():
+        for row in rows or []:
+            box = row.get("box") if isinstance(row, dict) else None
+            if isinstance(box, (list, tuple)) and len(box) >= 4:
+                try:
+                    tops.append(float(box[1]))
+                    bottoms.append(float(box[3]))
+                except (TypeError, ValueError):
+                    continue
+    return (min(tops), max(bottoms)) if tops else None
+
+
 def page_signature(staged_page: Optional[staging.StagedPage]) -> dict[str, Any]:
     """The page's provider signature row (results.signature_fields): its accepted
     electronic signatures; with a single one, its accepted provider_name and
@@ -405,6 +421,7 @@ def page_signature(staged_page: Optional[staging.StagedPage]) -> dict[str, Any]:
         staged_page.rows("provider_name"),
         staged_page.rows("provider_credentials"),
         page_height=staged_page.height,
+        text_bounds=_text_bounds(staged_page),
     )
     if fields.get("confidence") is None:
         # No signature and no provider: how sure the page has none (2026-10-25, user).

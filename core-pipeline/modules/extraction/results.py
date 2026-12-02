@@ -276,6 +276,32 @@ def _ignored_credential(value: Optional[str]) -> bool:
 CREDENTIAL_SIGNATURE_ABOVE = 0.8
 CREDENTIAL_BOTTOM_FROM = 2 / 3
 CREDENTIAL_ELSEWHERE_CONFIDENCE = 0.80
+# 2026-12-02 (user): a signature towards the middle of the page's text -- its centre between
+# SIGNATURE_MID_FROM and SIGNATURE_MID_UNTIL of the text's extent (the page's extracted rows, top to
+# bottom; the page height when there are none) -- reads at most 95%.
+SIGNATURE_MID_FROM = 0.25
+SIGNATURE_MID_UNTIL = 0.75
+SIGNATURE_MID_CONFIDENCE = 0.95
+
+
+def signature_in_place(row: Optional[dict[str, Any]], page_height: Any,
+                       text_bounds: Optional[tuple[float, float]] = None) -> Optional[bool]:
+    """2026-12-02 (user): False when the signature sits towards the middle of the page's text, True
+    when it is at its top or towards its end; None when it cannot be told (no box, no extent)."""
+    box = (row or {}).get("box")
+    if not isinstance(box, (list, tuple)) or len(box) < 4:
+        return None
+    centre = (float(box[1]) + float(box[3])) / 2
+    top, bottom = text_bounds if text_bounds is not None else (0.0, 0.0)
+    if not bottom > top:
+        try:
+            top, bottom = 0.0, float(page_height or 0)
+        except (TypeError, ValueError):
+            return None
+        if bottom <= 0:
+            return None
+    frac = (centre - top) / (bottom - top)
+    return not (SIGNATURE_MID_FROM < frac < SIGNATURE_MID_UNTIL)
 
 
 def credential_signature(credential_hits: Any, page_height: Any) -> Optional[dict[str, Any]]:
@@ -313,6 +339,7 @@ def signature_fields(
     provider_hits: Optional[list[dict[str, Any]]] = None,
     credential_hits: Optional[list[dict[str, Any]]] = None,
     page_height: Any = None,
+    text_bounds: Optional[tuple[float, float]] = None,
 ) -> dict[str, Any]:
     """The page's provider signature.
 
@@ -446,6 +473,11 @@ def signature_fields(
     if not signers:
         # A signature with no name and no credentials anywhere is not a provider signature.
         return {**empty, "signature_present": False}
+    if signature_in_place(primary, page_height, text_bounds) is False:
+        # 2026-12-02 (user): towards the middle of the page's text: at most 95%.
+        for signer in signers:
+            if signer["confidence"] is not None:
+                signer["confidence"] = min(float(signer["confidence"]), SIGNATURE_MID_CONFIDENCE)
     lead = signers[0]
     # One signer: its confidence. Several: the mean of the listed signers (2026-11-19, user;
     # was the lowest).
