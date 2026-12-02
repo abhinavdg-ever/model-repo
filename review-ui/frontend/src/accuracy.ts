@@ -379,7 +379,8 @@ function pageValues(
   manifest?: ImagingManifestDetails | null,
 ): Record<string, string> {
   const gt = raw.groundTruth;
-  const nameIsMember = !manifest?.member || nameMatchesManifest(raw.memberName, manifest.member);
+  const nameIsMember = (!manifest?.member || nameMatchesManifest(raw.memberName, manifest.member))
+    && !memberNameConflict(raw, manifest);
   const dobIsMember = !manifest?.dob || dobMatchesManifest(raw.memberDob, manifest.dob);
   const gtMember = (value: string | null | undefined) => {
     const side = memberTruth(value);
@@ -578,7 +579,8 @@ function memberCall(
   manifest?: ImagingManifestDetails | null,
 ): MemberCall {
   const gt = page.groundTruth;
-  const nameIsMember = !manifest?.member || nameMatchesManifest(page.memberName, manifest.member);
+  const nameIsMember = (!manifest?.member || nameMatchesManifest(page.memberName, manifest.member))
+    && !memberNameConflict(page, manifest);
   const dobIsMember = !manifest?.dob || dobMatchesManifest(page.memberDob, manifest.dob);
   // 2026-11-14 (user): a blank (or Skipped) member label is Not Found, and Not Found =
   // Not Found is a match that counts. A page with no ground truth row is not scored.
@@ -1073,11 +1075,22 @@ function yesNo(value: string | null | undefined): "yes" | "no" | null {
 /** Member accuracy counts a name or DOB as found only when it is the manifest member's
  * (2026-10-27, user): ground truth Yes against the member found is a match, No / Not Found
  * against none (or someone else) too. Without a manifest the values count as read. */
+/** 2026-12-02 (user): the page's name is the manifest member's (found by the manifest search) but
+ * the model chose another person, kept beside it (memberOtherNames; a member page lists no other
+ * names otherwise): both are shown, the member (Yes) and that name (No), and the name is scored
+ * as No. The other name, else null. */
+export function memberNameConflict(page: ImagingPageResult, manifest: ImagingManifestDetails | null | undefined): string | null {
+  const other = (page.memberOtherNames ?? []).map((n) => n.trim()).find(Boolean);
+  if (!other || !manifest?.member || !nameMatchesManifest(page.memberName, manifest.member)) return null;
+  return other;
+}
+
 export function asManifestMember(page: ImagingPageResult, manifest: ImagingManifestDetails | null | undefined): ImagingPageResult {
   if (!manifest?.member && !manifest?.dob) return page;
   return {
     ...page,
-    memberName: manifest.member && !nameMatchesManifest(page.memberName, manifest.member) ? null : page.memberName,
+    memberName: manifest.member && (!nameMatchesManifest(page.memberName, manifest.member) || memberNameConflict(page, manifest))
+      ? null : page.memberName,
     memberDob: manifest.dob && !dobMatchesManifest(page.memberDob, manifest.dob) ? null : page.memberDob,
   };
 }

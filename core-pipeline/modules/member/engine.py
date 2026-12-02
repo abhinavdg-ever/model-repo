@@ -367,6 +367,30 @@ def trim_extracted_name(extracted: str, expected: dict[str, str]) -> str:
     return " ".join(tokens[start : end + 1])
 
 
+def _same_word(a: str, b: str) -> bool:
+    """One name word against another: equal, an initial of it, or an OCR slip (ratio >= 0.85)."""
+    from difflib import SequenceMatcher
+
+    if a == b:
+        return True
+    if len(a) == 1 or len(b) == 1:
+        return a[0] == b[0]
+    return min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b).ratio() >= 0.85
+
+
+def names_conflict(model: str, member: str) -> bool:
+    """2026-12-02 (user): the model's name and the member's name are two people -- not a close
+    match and neither contained in the other. Every word of the shorter name found in the longer
+    (an initial or an OCR slip counts) is one person: "Jerry Williams" / "Jerry W". "William
+    Jerry" / "Jerry Eduara": two."""
+    a = [w.casefold() for w in tokenize(model) if w]
+    b = [w.casefold() for w in tokenize(member) if w]
+    if not a or not b:
+        return False
+    short, long_ = (a, b) if len(a) <= len(b) else (b, a)
+    return not all(any(_same_word(w, other) for other in long_) for w in short)
+
+
 def overlay_staged_fields(
     fields: dict[str, str],
     people: Optional[list[tuple[float, str, str]]],
@@ -490,6 +514,17 @@ def overlay_staged_fields(
             fields["Detected_Full_Name"] = pick["value"].strip()
             fields["Detection_Source_Name"] = source(pick)
             fields["ner_key_source_Name"] = pick.get("key") or ""
+
+    # 2026-12-02 (user): KV Extract's own pick (accepted and selected, a person): kept beside the
+    # member's name when they are two people (verify_record, names_conflict).
+    from .name_filter import looks_like_person as _person
+
+    model_row = next((row for row in name_rows
+                      if row.get("accepted") and row.get("selected")
+                      and str(row.get("value") or "").strip()
+                      and not is_age_name(str(row.get("value") or ""))
+                      and _person(str(row.get("value") or ""))), None)
+    fields["Model_Name"] = " ".join(str(model_row.get("value") or "").split()) if model_row is not None else ""
 
     # DOB and member ID: the manifest's value in the sentences of their own field first
     # (2026-11-01, user: each field searches its own rows only).
@@ -638,6 +673,18 @@ def verify_record(
             fields["Detected_Full_Name"], expected.get("DummyFirstName", ""), expected.get("DummyLastName", ""),
             expected.get("DummyMiddleName", ""), name_mode,
         )
+        model_name = fields.get("Model_Name") or ""
+        if (member_on_page and model_name
+                and not name_matches(model_name, expected.get("DummyFirstName", ""), expected.get("DummyLastName", ""),
+                                     expected.get("DummyMiddleName", ""), name_mode)
+                and names_conflict(model_name, fields["Detected_Full_Name"])
+                and names_conflict(model_name, " ".join(filter(None, (expected.get("DummyFirstName", ""),
+                                                                      expected.get("DummyMiddleName", ""),
+                                                                      expected.get("DummyLastName", "")))))):
+            # 2026-12-02 (user): the member was found by the manifest search, but the model chose
+            # another person: both are shown -- the member (Yes) and this name (No) -- and the page's
+            # name is scored as No; its confidence is the average of the two.
+            others.append(model_name)
         for name in [] if member_on_page else ner_names:
             cleaned = " ".join(name.split())
             if not cleaned or is_age_name(cleaned) or cleaned.casefold() in {o.casefold() for o in others}:

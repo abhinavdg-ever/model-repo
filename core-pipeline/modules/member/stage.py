@@ -256,7 +256,41 @@ def member_field_raw(page: Any, staged_page: Any = None) -> dict[str, tuple[Opti
         if isinstance(value, date):
             value = value.isoformat()
         out[field_id] = _field_raw(field_id, value, get(page, source), get(page, key_source), staged_page)
+    model = model_name_conflict(page, staged_page)
+    name_conf, name_source = out.get("name") or (None, "not_found")
+    if model is not None and name_conf is not None:
+        # 2026-12-02 (user): the member's name and the model's other person are both shown; the
+        # name's confidence is the average of the two rows'.
+        from modules.extraction.results import row_confidence
+
+        other = row_confidence(model)
+        if other is not None:
+            out["name"] = (round((float(name_conf) + float(other)) / 2, 4), name_source)
     return out
+
+
+def model_name_conflict(page: Any, staged_page: Any = None) -> Optional[dict[str, Any]]:
+    """2026-12-02 (user; engine.verify_record): the page's member name came from the manifest
+    search but KV Extract chose another person, kept in other_names. That row (accepted and
+    selected, its value the page's other name, the page's own name not among them), else None."""
+    if staged_page is None:
+        return None
+    others = page.get("other_names") if isinstance(page, dict) else getattr(page, "other_names", None)
+    name = page.get("extracted_name") if isinstance(page, dict) else getattr(page, "detected_name", None)
+    if isinstance(others, str):
+        import json
+
+        try:
+            others = json.loads(others)
+        except ValueError:
+            others = []
+    others = [" ".join(str(o).split()) for o in others or [] if str(o).strip()]
+    name = " ".join(str(name or "").split())
+    if not others or not name or name.casefold() in {o.casefold() for o in others}:
+        return None
+    return next((row for row in staged_page.rows("name")
+                 if isinstance(row, dict) and _chosen(row)
+                 and " ".join(str(row.get("value") or "").split()).casefold() == others[0].casefold()), None)
 
 
 def member_field_confidences(page: Any, staged_page: Any = None) -> dict[str, Optional[float]]:

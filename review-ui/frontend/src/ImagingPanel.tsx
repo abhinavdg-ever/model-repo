@@ -20,7 +20,7 @@ import {
   type StagedEncounter,
   savePageSequences,
 } from "./api";
-import { asManifestMember, credentialsVerdict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
+import { asManifestMember, credentialsVerdict, memberNameConflict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
 import { MEMBER_NOT_FOUND, NOT_FOUND_CONFIDENCE, levelLabel, pageConfidence } from "./confidenceLevel";
 import {
   duplicateDisplayConfidence,
@@ -2229,6 +2229,8 @@ function PageDetails({
   // Scored against the manifest: a name or DOB that is not the member's counts as none
   // (2026-10-27, user). The values shown stay as read.
   const scoredPage = asManifestMember(page, manifest);
+  // 2026-12-02 (user): the member and the model's other person, both shown; scored as No.
+  const nameConflict = memberShownSkip ? null : memberNameConflict(page, manifest);
   const bits = pageBits(scoredPage, sections);
   // A value read is followed by whether it is the manifest member's: "Carl Rogers (Yes)",
   // "Trelegy Ellipta (No)" (2026-10-27, user). Nothing is added to Not Found / Skipped.
@@ -2544,7 +2546,9 @@ function PageDetails({
         title="Member Extraction"
         toolbar={saveBar}
         rows={[
-          sameValue(withMemberMatch(fmt(page.memberName && memberDisplayName(page.memberName), sections.member, memberShownSkip), page.memberName, scoredPage.memberName), memberConfOf("member_name"), {
+          sameValue(nameConflict
+            ? `${memberDisplayName(page.memberName ?? "")} (Yes)\n${memberDisplayName(nameConflict)} (No)`
+            : withMemberMatch(fmt(page.memberName && memberDisplayName(page.memberName), sections.member, memberShownSkip), page.memberName, scoredPage.memberName), memberConfOf("member_name"), {
             id: "name",
             label: "Member Name",
             truth: bits.memberName,
