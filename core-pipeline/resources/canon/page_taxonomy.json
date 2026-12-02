@@ -333,7 +333,7 @@
     "Lab Report > Diagnostic Study > Cystoscopy Report": "non_codeable",
     "Lab Report > Diagnostic Study > Doppler Duplex Report": "non_codeable",
     "Lab Report > Diagnostic Study > Echocardiogram Report": "non_codeable",
-    "Lab Report > Diagnostic Study > Electrocardiogram (EKG/ECG) Report": "non_codeable",
+    "Lab Report > Diagnostic Study > Electrocardiogram (EKG/ECG) Report": "codeable",
     "Lab Report > Diagnostic Study > Electroencephalogram Report": "non_codeable",
     "Lab Report > Diagnostic Study > Electromyography and Nerve Conduction": "non_codeable",
     "Lab Report > Diagnostic Study > Endoscopy Report": "non_codeable",
