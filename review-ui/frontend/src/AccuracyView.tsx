@@ -44,7 +44,7 @@ import {
 } from "./columnFilter";
 import { formatRunAfter as fmtRunAfter, ranAfter, RunAfterForm } from "./runAfter";
 import { readGroundTruthSource } from "./groundTruthSource";
-import { SCORING_MODES, isClientCopy, isScoringAdmin, scoringMode, setScoringModeChoice } from "./clientView";
+import { isScoringAdmin, scoringMode } from "./clientView";
 import {
   LIVE_METRICS,
   METRICS,
@@ -88,8 +88,6 @@ type Props = {
   onOpenChart: (folderId: string) => void;
   /** The chart's URL, so it can open in a new tab. */
   chartHref: (folderId: string) => string;
-  /** 2026-11-30 (user): the E | F | B choice changed -- everything is scored again. */
-  onScoringChange?: () => void;
 };
 
 function percentLabel(tally: Tally): string {
@@ -2038,7 +2036,7 @@ function PageAccuracyDownloadDialog({
   );
 }
 
-export default function AccuracyView({ onBack, onOpenChart, chartHref, onScoringChange }: Props) {
+export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) {
   const cached = lastRows?.source === scoringKey() ? lastRows.rows : null;
   const [allRows, setRows] = useState<ChartAccuracy[]>(cached ?? []);
   // Nothing to show yet: the full Calculating panel. Cached rows on screen: a small note.
@@ -2447,29 +2445,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref, onScoring
           <div className="workspace-title">
             <h1>Accuracy View</h1>
           </div>
-          {/* 2026-11-30 (user): what accuracy scores on, on top -- Only E | Only F | Both (also in
-              the profile menu; the client's copy is always Only F). */}
-          {isScoringAdmin() && !isClientCopy() ? (
-            <span className="include-extracted accuracy-scoring-mode" role="group" aria-label="Score accuracy on"
-              title="Only E: the Extracted values. Only F: the Final values. Both: the better of Final and Extracted.">
-              {SCORING_MODES.map(({ mode, short, label }) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className={`include-extracted-option${scoringMode() === mode ? " is-active" : ""}`}
-                  aria-pressed={scoringMode() === mode}
-                  title={`Score on ${label}`}
-                  onClick={() => {
-                    if (scoringMode() === mode) return;
-                    setScoringModeChoice(mode);
-                    onScoringChange?.();
-                  }}
-                >
-                  {short}
-                </button>
-              ))}
-            </span>
-          ) : null}
+          {/* 2026-12-02 (user): the Score switch is only in the profile menu (was also here). */}
         </div>
         {!loading ? (
           <div className="accuracy-refresh">

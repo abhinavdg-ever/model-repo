@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import LandingPage, { clearLandingFilters, savedHistoryListParams } from "./LandingPage";
 import { nextChart, type ChartSource } from "./chartSequence";
 import FolderViewer from "./FolderViewer";
-import AccuracyView, { calibrationStatus, isCalibrated, runCalibration } from "./AccuracyView";
+import AccuracyView from "./AccuracyView";
 import ManualReviewView from "./ManualReviewView";
 import PlaygroundView from "./PlaygroundView";
 import UsersView from "./UsersView";
@@ -235,11 +235,6 @@ export default function App() {
                   }
                 : undefined
             }
-            calibration={
-              isAdmin && route.view === "accuracy"
-                ? { status: calibrationStatus(), on: isCalibrated(), calibrate: () => runCalibration(false), reset: () => runCalibration(true) }
-                : undefined
-            }
             dbStore={dbStore}
             dbStores={isAdmin ? dbInfo?.available ?? [] : []}
             onChangeDbStore={
@@ -291,7 +286,6 @@ export default function App() {
             onOpenChart={(folderId) =>
               navigate({ view: "folder", folderId, mode: "imaging", from: "accuracy" })
             }
-            onScoringChange={() => setScoring((n) => n + 1)}
             chartHref={(folderId) =>
               pathFor({ view: "folder", folderId, mode: "imaging", from: "accuracy" })
             }
