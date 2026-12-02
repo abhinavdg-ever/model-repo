@@ -84,6 +84,10 @@ class DosProfile:
     old_before_year: int = 0
     old_strong_at: float = 0.5
     neighbours: dict[str, float] = field(default_factory=dict)
+    # 2026-12-02 (user): a weak date under the floor still counts when the rules accepted it at
+    # this score or more and it sits in one of these bands (a footer 'Date: 2-14-25').
+    weak_edge_rule_score: float = 0.0
+    weak_edge_regions: frozenset[str] = frozenset()
 
 
 def _letters(text: str) -> str:
@@ -131,6 +135,8 @@ def _build_profile(data: dict[str, Any]) -> DosProfile:
         old_before_year=int((data.get("old_dates") or {}).get("before_year", 0) or 0),
         old_strong_at=float((data.get("old_dates") or {}).get("strong_at", 0.5)),
         neighbours={k: float(v) for k, v in (data.get("neighbours") or {}).items()},
+        weak_edge_rule_score=float((data.get("weak_edge") or {}).get("min_rule_score", 0.0) or 0.0),
+        weak_edge_regions=frozenset(str(r).casefold() for r in (data.get("weak_edge") or {}).get("regions") or []),
     )
 
 
@@ -532,7 +538,7 @@ def kv_page_date(
     dated = [
         it for it in kv_dated(candidates, printed)
         if _group(it, prof, rank) in rank
-        and (relaxed or it.get("tier") != "weak" or score(it) > prof.weak_min_score)
+        and (relaxed or it.get("tier") != "weak" or score(it) > prof.weak_min_score or weak_edge(it, prof))
     ]
     if not dated:
         return None
@@ -551,6 +557,18 @@ def kv_page_date(
                    and str(it.get("iso_to") or "") == iso_to), item)
     return PageDate(iso, iso_to if is_pair else iso, kv_confidence(item, prof, conflict=bool(rivals)),
                     str(item.get("keyword") or ""), "kv", is_pair=is_pair, reported=kv_reported(source, dated))
+
+
+def weak_edge(item: dict[str, Any], prof: Optional[DosProfile] = None) -> bool:
+    """2026-12-02 (user): a weak key's date the model scored under ``weak_min_score`` still
+    counts when the rules accepted it at ``weak_edge.min_rule_score`` or more and it sits in
+    the header / footer band (``weak_edge.regions``). Its confidence stays the model's (low)."""
+    prof = prof or profile()
+    if not prof.weak_edge_regions or not item.get("rule_accepted"):
+        return False
+    rule = item.get("rule_score")
+    return (rule is not None and float(rule) >= prof.weak_edge_rule_score
+            and str(item.get("region") or "").casefold() in prof.weak_edge_regions)
 
 
 def kv_reported(item: dict[str, Any], dated: Optional[list[dict[str, Any]]] = None) -> float:

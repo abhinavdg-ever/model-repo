@@ -176,6 +176,9 @@ def _kv_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "confidence": row.get("model_score") if row.get("model_score") is not None else row.get("score"),
                 "model_scored": row.get("model_score") is not None,
                 "rule_score": row.get("score"),
+                # 2026-12-02 (user): the weak header / footer date the rules accepted (weak_edge).
+                "rule_accepted": bool(row.get("rule_accepted", row.get("accepted"))),
+                "region": row.get("region") or "",
                 # The row's own confidence (2026-11-14: model_score, flipped when model and
                 # rules disagree, backup with rules only): what a chosen KV date stores.
                 "kv_confidence": row_confidence(row),
