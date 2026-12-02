@@ -42,3 +42,29 @@ def test_model_name_conflict_row_and_average(monkeypatch):
 
     other = row_confidence(rows[0])
     assert stage.member_field_raw(page, _Staged(rows))["name"] == (round((0.9 + other) / 2, 4), "kv_row")
+
+
+def _record(model_score):
+    from modules.extraction.staging import StagedPage
+    from modules.member.engine import verify_record
+
+    expected = {"DummyFirstName": "Jane", "DummyMiddleName": "", "DummyLastName": "Public",
+                "DummyDOB": "03/15/1980", "MemberID": ""}
+    staged = StagedPage("1.png", {"fields": {"name": [
+        {"key": "Patient", "sentence": "Patient: Mary Major", "value": "Mary Major", "accepted": True,
+         "selected": True, "model_score": model_score},
+        {"key": "Patient", "sentence": "Patient: Public, Jane", "value": "Public, Jane", "accepted": True, "selected": False},
+    ]}})
+    return verify_record("c", [{"page_no": 1, "page_name": "1.png", "text": "DOB 03/15/1980", "staged": staged}],
+                         expected, "2").pages[0]
+
+
+def test_sure_model_pick_makes_a_wrong_member_page():
+    page = _record(0.95)
+    assert page.other_names == ["Mary Major"] and not page.page_verified
+    assert page.db_page_status == "wrong_member"
+
+
+def test_unsure_model_pick_is_ignored():
+    page = _record(0.9)
+    assert page.other_names == [] and page.page_verified

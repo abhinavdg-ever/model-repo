@@ -3206,7 +3206,10 @@ function MemberVerificationTable({
   const dobMatch = (p: ImagingPageResult) => dobMatchesManifest(p.memberDob, manifest?.dob);
   const idMatch = (p: ImagingPageResult) =>
     Boolean(read(p.memberId)) && Boolean(manifest?.memberId) && folded(read(p.memberId)) === folded(manifest?.memberId ?? "");
-  const nameMatch = (p: ImagingPageResult) => isMember(read(p.memberName));
+  // 2026-12-02 (user): a page whose model picked another person (accepted, selected, model_score
+  // > 0.9) is that person's: a wrong-member page, a candidate for rejection.
+  const conflictOf = (p: ImagingPageResult) => memberNameConflict(p, manifest);
+  const nameMatch = (p: ImagingPageResult) => isMember(read(p.memberName)) && !conflictOf(p);
   const overall = (p: ImagingPageResult) => nameMatch(p) && (dobMatch(p) || idMatch(p));
 
   type NameRow = { name: string; member: boolean; pages: ImagingPageResult[] };
@@ -3216,7 +3219,7 @@ function MemberVerificationTable({
   // page.
   const others = new Map<string, NameRow>();
   for (const page of checked) {
-    const shown = read(page.memberName);
+    const shown = conflictOf(page) ?? read(page.memberName);
     const key = folded(shown);
     if (!key || nameMatch(page)) continue;
     const row = others.get(key) ?? { name: memberDisplayName(shown) || shown, member: false, pages: [] };

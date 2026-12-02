@@ -367,6 +367,10 @@ def trim_extracted_name(extracted: str, expected: dict[str, str]) -> str:
     return " ".join(tokens[start : end + 1])
 
 
+# 2026-12-02 (user): KV Extract's other person counts only when its model_score is above this.
+MODEL_CONFLICT_MIN_SCORE = 0.9
+
+
 def _same_word(a: str, b: str) -> bool:
     """One name word against another: equal, an initial of it, or an OCR slip (ratio >= 0.85)."""
     from difflib import SequenceMatcher
@@ -519,8 +523,14 @@ def overlay_staged_fields(
     # member's name when they are two people (verify_record, names_conflict).
     from .name_filter import looks_like_person as _person
 
+    def _model_sure(row: dict[str, Any]) -> bool:
+        try:
+            return float(row.get("model_score")) > MODEL_CONFLICT_MIN_SCORE
+        except (TypeError, ValueError):
+            return False
+
     model_row = next((row for row in name_rows
-                      if row.get("accepted") and row.get("selected")
+                      if row.get("accepted") and row.get("selected") and _model_sure(row)
                       and str(row.get("value") or "").strip()
                       and not is_age_name(str(row.get("value") or ""))
                       and _person(str(row.get("value") or ""))), None)
@@ -682,9 +692,12 @@ def verify_record(
                                                                       expected.get("DummyMiddleName", ""),
                                                                       expected.get("DummyLastName", "")))))):
             # 2026-12-02 (user): the member was found by the manifest search, but the model chose
-            # another person: both are shown -- the member (Yes) and this name (No) -- and the page's
-            # name is scored as No; its confidence is the average of the two.
+            # another person (accepted, selected, model_score > 0.9): both are shown -- the member
+            # (Yes) and this name (No) -- the page is a wrong-member page (a candidate for
+            # rejection), and the name's confidence is the average of the two.
             others.append(model_name)
+            page_ok = False
+            status = PAGE_WRONG_MEMBER
         for name in [] if member_on_page else ner_names:
             cleaned = " ".join(name.split())
             if not cleaned or is_age_name(cleaned) or cleaned.casefold() in {o.casefold() for o in others}:
