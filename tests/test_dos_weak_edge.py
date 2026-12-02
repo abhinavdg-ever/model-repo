@@ -17,7 +17,7 @@ def _row(region="footer", rule=0.8, model=0.0409, selected=True):
 def test_footer_date_rules_accepted_counts_with_low_confidence():
     found = kv_page_date([_row()], "other")
     assert found is not None and found.dos_from == "2025-02-14"
-    assert found.confidence < 0.5
+    assert found.confidence <= 0.3 and found.reported <= 0.3
 
 
 def test_any_region_counts():

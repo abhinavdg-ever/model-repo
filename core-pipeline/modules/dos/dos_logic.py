@@ -87,6 +87,7 @@ class DosProfile:
     # 2026-12-02 (user): a weak date under the floor still counts when KV Extract accepted and
     # selected it and the rules scored it at this or more (a footer 'Date: 2-14-25').
     weak_edge_rule_score: float = 0.0
+    weak_edge_max_confidence: float = 0.0
 
 
 def _letters(text: str) -> str:
@@ -135,6 +136,7 @@ def _build_profile(data: dict[str, Any]) -> DosProfile:
         old_strong_at=float((data.get("old_dates") or {}).get("strong_at", 0.5)),
         neighbours={k: float(v) for k, v in (data.get("neighbours") or {}).items()},
         weak_edge_rule_score=float((data.get("weak_edge") or {}).get("min_rule_score", 0.0) or 0.0),
+        weak_edge_max_confidence=float((data.get("weak_edge") or {}).get("max_confidence", 0.0) or 0.0),
     )
 
 
@@ -553,15 +555,22 @@ def kv_page_date(
     # hold that same date, KV Extract's selected (accepted) one.
     source = next((it for it in dated if it.get("selected") and str(it["iso"]) == iso
                    and str(it.get("iso_to") or "") == iso_to), item)
-    return PageDate(iso, iso_to if is_pair else iso, kv_confidence(item, prof, conflict=bool(rivals)),
-                    str(item.get("keyword") or ""), "kv", is_pair=is_pair, reported=kv_reported(source, dated))
+    found = PageDate(iso, iso_to if is_pair else iso, kv_confidence(item, prof, conflict=bool(rivals)),
+                     str(item.get("keyword") or ""), "kv", is_pair=is_pair, reported=kv_reported(source, dated))
+    if (not relaxed and item.get("tier") == "weak" and score(item) <= prof.weak_min_score
+            and prof.weak_edge_max_confidence > 0):
+        # 2026-12-02 (user): a weak date kept by weak_edge: rule score x model score, capped.
+        cap = prof.weak_edge_max_confidence
+        found.confidence = min(found.confidence, cap)
+        found.reported = min(found.reported, cap) if found.reported is not None else cap
+    return found
 
 
 def weak_edge(item: dict[str, Any], prof: Optional[DosProfile] = None) -> bool:
     """2026-12-02 (user): a weak key's date the model scored under ``weak_min_score`` still
     counts when KV Extract accepted and selected it and the rules scored it at
     ``weak_edge.min_rule_score`` or more, at any model score and anywhere on the page. Its
-    confidence stays the model's (low)."""
+    confidence: rule score x model score, capped at ``weak_edge.max_confidence`` (0.30)."""
     prof = prof or profile()
     if prof.weak_edge_rule_score <= 0 or not item.get("selected"):
         return False
