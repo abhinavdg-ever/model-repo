@@ -94,3 +94,15 @@ def test_pass1_guard_sign_off_word_stops_blank_rules():
     assert _pass1("End of Report\nElectronically signed").code == method.CODE_MAIN
     assert _pass1("End of Report").code != method.CODE_MAIN
     assert _pass1("blank page\nsignature").code == method.CODE_MAIN
+
+
+def test_kv_signed_blank_page_is_undone():
+    # 2026-12-02 (user): Tesseract read nothing and no OCR read the sign-off word, but Key/Value
+    # Extract found the signature: (c) undoes pass 1's Blank.
+    texts = _texts(f"{HEADER.format(n=4)}\nJohn Roe on 5/29/2026 at 10:16 AM")
+    args = dict(engine_texts=texts, neighbours=stage.text_neighbours([3, 4, 5], 4, texts), hw_area_pct=None)
+    assert stage.signed_undo(4, **args) is None
+    hit = stage.signed_undo(4, **args, kv_signed_blank=True)
+    assert hit == {"condition": "c", "engine": "kv_extract", "phrase": "signature present"}
+    row = stage.undo_row({"id": 4, "page_name": "4.png", "page_number": 4}, {**hit, "undid": "R1"})
+    assert row["code"] == method.CODE_MAIN and "Key/Value Extract found signed" in row["reason"]

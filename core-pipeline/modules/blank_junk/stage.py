@@ -1505,6 +1505,7 @@ def signed_undo(
     engine_texts: dict[int, dict[str, str]],
     neighbours: list[int],
     hw_area_pct: Optional[float],
+    kv_signed_blank: bool = False,
 ) -> Optional[dict[str, Any]]:
     """U1 (2026-11-29, user): should pass 2 undo pass 1's Blank / Junk on this page? Fires when
     (a) a sign-off phrase (canon signed_undo.phrases) is on a line of the page's own in Final OCR 1
@@ -1512,7 +1513,10 @@ def signed_undo(
         so a running "Electronically signed by ..." footer does not count; or
     (b) stage 1 found handwriting on the page and a sign-off phrase is anywhere on it, in any
         engine's text (Tesseract too).
-    Returns {"condition": "a" | "b", "engine", "phrase"[, "handwritten_area_pct"]}, else None.
+    (c) (2026-12-02, user) pass 1 made the page Blank and Key/Value Extract found a signature on it
+        (``kv_signed_blank``): Tesseract read nothing, but the page carries a signature stamp
+        ("<signature> <name> on <date> at <time>") whose sign-off word Final OCR may not read.
+    Returns {"condition": "a" | "b" | "c", "engine", "phrase"[, "handwritten_area_pct"]}, else None.
     No page text is returned: the phrase is one of the canon's."""
     mine = engine_texts.get(pid) or {}
     pattern = method.sign_off_pattern()
@@ -1533,6 +1537,8 @@ def signed_undo(
             if phrase:
                 return {"condition": "b", "engine": engine, "phrase": phrase.lower(),
                         "handwritten_area_pct": float(hw_area_pct or 0.0)}
+    if kv_signed_blank:
+        return {"condition": "c", "engine": "kv_extract", "phrase": "signature present"}
     return None
 
 
@@ -1540,6 +1546,7 @@ def undo_row(page: dict[str, Any], hit: dict[str, Any]) -> dict[str, Any]:
     """The pass-2 row of a page U1 undid: Main, review, canon confidence (0.80)."""
     confidence = float(method.signed_undo_canon().get("confidence", 0.80))
     why = (f"'{hit['phrase']}' on a line of its own ({hit['engine']})" if hit["condition"] == "a"
+           else "a blank page Key/Value Extract found signed" if hit["condition"] == "c"
            else f"handwriting ({hit['handwritten_area_pct']:g}%) and '{hit['phrase']}' ({hit['engine']})")
     undid = hit.get("undid") or "pass 1"
     votes = {"rule": "U1", "route": "pass-1 undo", "review_required": True, "signed_undo": hit,
@@ -2479,12 +2486,16 @@ def _run_pass(
                 # Blank / Junk (never Duplicate) that is signed is undone: Main, review.
                 order = [page["id"] for page in ctx.pages]
                 rules_p1 = _pass1_rules(ctx.chart_name, reasons, {pid: names_by_id[pid] for pid in not_eligible})
+                from modules.continuity.signature import signed_page_names as _signed_names
+
+                kv_signed = _signed_names(ctx.chart_name)
                 for pid in not_eligible:
                     if pass1.get(pid) == "duplicate":
                         continue
                     area = (quality.get(pid) or {}).get("handwritten_area_pct")
                     hit = signed_undo(pid, engine_texts=engine_texts, neighbours=text_neighbours(order, pid, engine_texts),
-                                      hw_area_pct=float(area) if area is not None else None)
+                                      hw_area_pct=float(area) if area is not None else None,
+                                      kv_signed_blank=pass1.get(pid) == "blank" and names_by_id.get(pid) in kv_signed)
                     if hit:
                         undone[pid] = {**hit, "undid": rules_p1.get(pid) or "pass 1"}
                 not_eligible = [pid for pid in not_eligible if pid not in undone]

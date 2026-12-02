@@ -861,7 +861,7 @@
     "model_blank_note": "2026-11-23 (user): DistilBERT p(blank) above this (98% since 2026-11-24, user; was 95%) -> Junk / Others (RB), before every keep and short-page rule."
   },
   "signed_undo": {
-    "note": "2026-11-29 (user): U1, the one exception to the pass-1 lock. In pass 2, a page pass 1 locked as Blank or Junk (never Duplicate) is undone -> Main, review, confidence below, when (a) a sign-off phrase is on a line of its own in Final OCR 1 / Final OCR 2 (not a line of the previous / next page), or (b) stage 1 found handwriting (handwritten_area_pct above min_hw_area_pct) and a sign-off phrase is anywhere on the page in any engine's text (Tesseract too). The same phrases guard pass 1 (sign_off_guard).",
+    "note": "2026-11-29 (user): U1, the one exception to the pass-1 lock. In pass 2, a page pass 1 locked as Blank or Junk (never Duplicate) is undone -> Main, review, confidence below, when (a) a sign-off phrase is on a line of its own in Final OCR 1 / Final OCR 2 (not a line of the previous / next page), or (b) stage 1 found handwriting (handwritten_area_pct above min_hw_area_pct) and a sign-off phrase is anywhere on the page in any engine's text (Tesseract too). Or (c) (2026-12-02, user) pass 1 made it Blank and Key/Value Extract found a signature on it. The same phrases guard pass 1 (sign_off_guard).",
     "phrases": [
       "signed",
       "electronically signed",
