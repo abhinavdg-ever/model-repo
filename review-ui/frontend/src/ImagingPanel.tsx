@@ -2674,7 +2674,7 @@ function PageDetails({
             }),
             processed: pipelineDup ? NOT_FOUND : fmtPageType(finalParts.family, pageTypeKnown),
             // A page Blank / Junk or Duplicate (Yes) on both sides is a Match whatever its type;
-            // on one side only, a No Match (pageTypeOut).
+            // on one side only, the types are compared (2026-12-02, user; pageTypeOut).
             // Not Found only while empty: the reviewer can still type a type over it.
             // Page Type / Subtype offer the Final value like every other row (2026-11-16, user);
             // a duplicate (Yes) reads Not Found while empty.
@@ -2685,9 +2685,9 @@ function PageDetails({
             // Subtype lists the L2s of the L1 picked, not saved yet; Specialty has no
             // entry yet (2026-10-26, user).
             compare: (truth: string) => {
-              if (typeOut.gt && pageTypeKnown) return typeOut.pipeline ? "match" : "mismatch";
+              // 2026-12-02 (user): both sides out = Match; one side only: compared as any page.
+              if (typeOut.gt && typeOut.pipeline && pageTypeKnown) return "match";
               if (!truth.trim() || !pageTypeKnown) return null;
-              if (typeOut.pipeline) return "mismatch";
               const final = pageTypeVerdict(truth, finalParts.family, finalParts.subtype, page.pageTypeSemantic);
               if (scoreFinalOnly()) return final === "match" || final === "partial" || final === "mismatch" ? final : null;
               const own = pageTypeVerdict(truth, pageParts.family, pageParts.subtype, page.pageTypeSemantic);

@@ -481,14 +481,10 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
     field_results = {}
     system_skipped = says_blank_or_junk(system_row)
     # Page Type / Subtype (2026-11-16, user, as the Accuracy View): a page blank / junk or a
-    # duplicate (Yes) on both sides matches whatever its type; on one side only, it does not.
-    gt_out = page_type_out(gt_row)
-    # 2026-11-29 (user): the algo's duplicate carries its original's type and is scored on it
-    # against a typed ground-truth page; it is out only where the ground truth leaves the page
-    # out too (blank / junk or a duplicate).
-    # A Junk / Invoice page likewise: its Page Type reads Invoice (Billing & Invoices) and is scored.
-    invoice_junk = says_blank_or_junk(system_row) and clean_text(_raw_value(system_row, "Page Type")).startswith("invoice")
-    system_out = (says_blank_or_junk(system_row) and (not invoice_junk or gt_out)) or (says_duplicate(system_row) and gt_out)
+    # duplicate (Yes) on both sides matches whatever its type. 2026-12-02 (user): on one side
+    # only, the types are compared as on any page (the algo's blank / junk page and duplicate
+    # carry their own type).
+    both_out = page_type_out(gt_row) and page_type_out(system_row)
     # Both sides blank / junk: the page agrees, every field with it (2026-10-29, user).
     both_skipped = system_skipped and says_blank_or_junk(gt_row)
 
@@ -512,17 +508,8 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
         if second_is_ground and (not gt_raw or not system_raw or both_skipped):
             # Either sheet left the field unlabelled: nothing to score.
             is_match = True
-        elif field_name in TEXT_CLASSIFICATION_FIELDS and gt_out:
-            is_match = system_out
-        elif (
-            field_name in TEXT_CLASSIFICATION_FIELDS
-            and system_out
-            and gt_raw
-            and clean_text(gt_raw) not in _UNSCORED_TYPE_LABELS
-            and clean_text(gt_raw) != SKIPPED
-        ):
-            # The ground truth gives a type; the algo calls the page blank / junk / duplicate.
-            is_match = False
+        elif field_name in TEXT_CLASSIFICATION_FIELDS and both_out:
+            is_match = True
         elif second_is_ground and clean_text(system_raw) == SKIPPED:
             # The second reviewer skipped the page as blank / junk: right when the first did too.
             is_match = clean_text(gt_raw) == SKIPPED or says_blank_or_junk(gt_row)
