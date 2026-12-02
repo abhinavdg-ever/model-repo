@@ -24,6 +24,7 @@ _SUB_TOKEN = re.compile(r"\(?[^\s,:(]+,*|:+|,+|\(")
 # three letters or more: 'McDonald', 'DeAngelo', 'LeBlanc' have a shorter left side, and
 # 'MacArthur', 'VanDyke', 'FitzGerald' start with a surname prefix, so they stay whole.
 _GLUED = re.compile(r"(?<=[a-z])(?=[A-Z][a-z]{2})")
+_GLUED_DOB = re.compile(r"(?i)(?<=[a-z]{3})dob(?=\W*$)")
 _SURNAME_PREFIXES = frozenset({"mac", "fitz", "van", "von", "del", "della", "dela", "des", "dos", "das", "san", "ten", "ter"})
 
 
@@ -33,6 +34,10 @@ def glued_breaks(text: str) -> list[int]:
     if is_not_name(text):
         return []
     breaks: list[int] = []
+    # A DOB label glued to the word before it ('OZIOMEK, JAMESDOB: 02/17/1941', 'Jamesdob').
+    dob = _GLUED_DOB.search(text)
+    if dob:
+        return [dob.start()]
     start = 0
     for match in _GLUED.finditer(text):
         left = re.search(r"[A-Za-z]+$", text[start : match.start()])

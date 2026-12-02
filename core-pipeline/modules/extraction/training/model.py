@@ -68,8 +68,26 @@ _DETAIL_CATEGORY = frozenset({"dos", "provider_name", *DETECTORS})
 LEVEL_POSITIVE = "Heading"
 
 
-def version_dir(version: str) -> Path:
-    return config.trained_folder(version)
+KINDS = ("kv", "heading")
+# Folder name of a split-layout model: KV_v003 / Heading_v003, under config.Model_Registry.
+FOLDER_PREFIX = {"kv": "KV", "heading": "Heading"}
+
+
+def registry_root() -> Path:
+    return Path(config.Model_Registry)
+
+
+def kind_of(field: str) -> str:
+    """Which of the two models a field belongs to."""
+    return "heading" if field in DETECTORS else "kv"
+
+
+def version_dir(version: str, kind: str | None = None) -> Path:
+    """The folder of one model of a version (KV_vNNN / Heading_vNNN) when ``kind`` is given,
+    else the single-folder layout config.trained_folder names."""
+    if kind is None:
+        return config.trained_folder(version)
+    return registry_root() / f"{FOLDER_PREFIX[kind]}_{version}"
 
 
 def _truthy(series: pd.Series) -> pd.Series:
@@ -201,13 +219,20 @@ class FieldModel:
 class Version:
     """A trained version loaded from the registry: the fields of every folder it has."""
 
-    def __init__(self, name: str):
+    def __init__(self, name: str, kind: str | None = None):
         import lightgbm as lgb
 
         self.name = name
+        self.kind = kind
+        self.numeric: list[str] = NUMERIC
+        self.categorical: list[str] = CATEGORICAL
         self.fields: dict[str, FieldModel] = {}
         self.folders: list[Path] = []
-        for folder in config.trained_folders(name):
+        folders = config.trained_folders(name)
+        if kind is not None:
+            # One model of the version only (the split layout's KV_vNNN or Heading_vNNN).
+            folders = [folder for folder in folders if folder.name == f"{FOLDER_PREFIX[kind]}_{name}"] or folders
+        for folder in folders:
             if not (folder / "thresholds.json").is_file():
                 continue
             self.folders.append(folder)
@@ -240,7 +265,7 @@ class Version:
         model = self.fields[field]
         if model.vocab is not None:
             frame = add_vocab(frame, model.vocab)
-        x = matrix(frame, model.categories, model.numeric, model.categorical)
+        x = matrix(frame, model.categories, model.numeric or self.numeric, model.categorical or self.categorical)
         probs = model.booster.predict(x)
         chosen = select(frame["group_id"], probs, field in MULTI_VALUE, model.threshold)
         levels = [""] * len(frame)
@@ -253,7 +278,8 @@ class Version:
         filled for modelled fields."""
         log = log.copy()
         for column in ("model_score", "model_accepted", "model_selected", "model_level"):
-            log[column] = ""
+            if column not in log.columns:
+                log[column] = ""
         for field, model in self.fields.items():
             rows = prepare(log[log["field"] == field])
             if rows.empty:
@@ -266,6 +292,37 @@ class Version:
         return log
 
 
-@lru_cache(maxsize=4)
-def load_version(name: str) -> Version:
-    return Version(name)
+@lru_cache(maxsize=8)
+def load_version(name: str, kind: str | None = None) -> Version:
+    """A trained version: every folder it has, or only one model's (``kind``)."""
+    return Version(name, kind)
+
+
+def has_version(name: str, kind: str) -> bool:
+    """Whether this model has a trained version of that name."""
+    return (version_dir(name, kind) / "manifest.json").is_file()
+
+
+def apply_models(log: pd.DataFrame, version: str, heading_version: str | None = None) -> pd.DataFrame:
+    """The candidate log with model_score / model_accepted / model_selected / model_level filled
+    by the trained version's models (v0, or a model the version lacks, leaves the rules' choice).
+
+    heading_version, when set, ranks headings from that version while `version` still ranks the
+    key-value fields. The two are usually the same number. (The pipeline itself runs
+    engine.py, which loads every folder of its pinned version at once.)"""
+    log = log.copy()
+    for column in ("model_score", "model_accepted", "model_selected", "model_level"):
+        if column not in log.columns:
+            log[column] = ""
+    pairs = (("kv", version), ("heading", heading_version or version))
+    seen: set[tuple[str, str]] = set()
+    for kind, name in pairs:
+        if not name or name == "v0" or (kind, name) in seen:
+            continue
+        seen.add((kind, name))
+        if has_version(name, kind):
+            log = load_version(name, kind).apply(log)
+    # The model takes one DOS per page; an admit + discharge pair on the page is the DOS (a range).
+    from ..dos.extract import pair_admit_discharge
+
+    return pair_admit_discharge(log)

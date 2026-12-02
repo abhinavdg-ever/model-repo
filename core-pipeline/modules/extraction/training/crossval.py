@@ -14,26 +14,33 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections import Counter
+from pathlib import Path
 from typing import Any
+
 
 from .dataset import load
 from .evaluate import evaluate_frame
 from .labels import FIELDS, pair_accuracy
-from .model import CATEGORICAL, NUMERIC, FieldModel, Version
+from .model import CATEGORICAL, KINDS, NUMERIC, FieldModel, Version, kind_of
 from .train import train_field
 
 KEYS = ("right", "wrong", "missed", "pages")
 
 
-def _version(models: dict[str, FieldModel]) -> Version:
-    """An in-memory version (no registry folder) holding the fold's models."""
-    version = object.__new__(Version)
-    version.name = "crossval"
-    version.numeric = NUMERIC
-    version.categorical = CATEGORICAL
-    version.fields = models
-    return version
+def _versions(models: dict[str, FieldModel]) -> dict[str, Version]:
+    """In-memory versions (no registry folder), one per model, holding the fold's models."""
+    out: dict[str, Version] = {}
+    for kind in KINDS:
+        version = object.__new__(Version)
+        version.name = "crossval"
+        version.kind = kind
+        version.numeric = NUMERIC
+        version.categorical = CATEGORICAL
+        version.fields = {field: model for field, model in models.items() if kind_of(field) == kind}
+        out[kind] = version
+    return out
 
 
 def crossval(dataset: str | None, min_groups: int) -> dict[str, Any]:
@@ -54,7 +61,7 @@ def crossval(dataset: str | None, min_groups: int) -> dict[str, Any]:
             _, model = train_field(rows, field, min_groups)
             if model is not None:
                 models[field] = model
-        result = evaluate_frame(test_rows, _version(models))
+        result = evaluate_frame(test_rows, _versions(models))
         fold = {"record": record, "trained": sorted(models)}
         for field, entry in result["fields"].items():
             slot = fields.setdefault(field, {"v0": Counter(), "model": Counter()})

@@ -1,6 +1,6 @@
 """Rules (v0) against a trained version on the same reviewed pages, from a dataset snapshot.
 
-    python -m modules.extraction.training.evaluate [--version v001] [--dataset ds_x] [--split test|train|all]
+    python -m modules.extraction.training.evaluate [--version v003] [--dataset ds_x] [--split test|train|all]
 
 Both are scored on the same candidates, so the difference is only in the choosing. Per KV
 field, over the key-value pairs each extracts (labels.score_pairs): accuracy = right / (right
@@ -8,21 +8,26 @@ field, over the key-value pairs each extracts (labels.score_pairs): accuracy = r
 false positives on pages without the field, and candidate recall (share of true pairs that
 are among the candidates: the ceiling any ranker can reach). Headings: line-level
 precision / recall, level accuracy, pages exact.
-With --version the result is also written to the version folder as metrics_{split}.json.
+With --version the version's KV_Extraction model scores the key-value fields and its Heading_Detector
+model the headings (a model the version lacks keeps the rules); the result is also written to each
+model's version folder as metrics_{split}.json.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections import Counter
+from pathlib import Path
 from typing import Any
+
 
 import pandas as pd
 
 from .dataset import load, split
 from .labels import FIELDS, HEADING_FIELDS, heading_pairs, pair_accuracy, same_pair, score_pairs
-from .model import Version, load_version, prepare, version_dir
+from .model import KINDS, Version, has_version, kind_of, load_version, prepare, version_dir
 
 
 def _pct(part: int, whole: int) -> float | None:
@@ -131,7 +136,15 @@ def choices(rows: pd.DataFrame, field: str, version: Version | None) -> tuple[pd
     return chosen, levels
 
 
-def evaluate_frame(frame: pd.DataFrame, version: Version | None = None) -> dict[str, Any]:
+def versions_of(name: str | None) -> dict[str, Version]:
+    """kind -> the trained model of that name, for each of the two models that has it."""
+    return {kind: load_version(name, kind) for kind in KINDS if name and has_version(name, kind)}
+
+
+def evaluate_frame(frame: pd.DataFrame, versions: dict[str, Version] | Version | None = None) -> dict[str, Any]:
+    if isinstance(versions, Version):
+        versions = {versions.kind: versions}
+    versions = versions or {}
     fields: dict[str, Any] = {}
     totals = {"v0": Counter(), "model": Counter()}
     kv_totals = {"v0": Counter(), "model": Counter()}
@@ -140,6 +153,7 @@ def evaluate_frame(frame: pd.DataFrame, version: Version | None = None) -> dict[
         if rows.empty:
             continue
         heading = field in HEADING_FIELDS
+        version = versions.get(kind_of(field))
         entry: dict[str, Any] = {"trained": bool(version and field in version.fields)}
         for name, model in (("v0", None), ("model", version)):
             if name == "model" and version is None:
@@ -191,7 +205,7 @@ def report(result: dict[str, Any]) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--version", help="trained version to compare with v0 (e.g. v001)")
+    parser.add_argument("--version", help="trained version to compare with v0 (e.g. v003)")
     parser.add_argument("--dataset", help="dataset folder (default: the latest ds_*)")
     parser.add_argument("--split", default="test", choices=["test", "train", "all"])
     args = parser.parse_args()
@@ -199,11 +213,13 @@ def main() -> int:
     rows = split(frame, args.split)
     if rows.empty:
         raise SystemExit(f"No reviewed pages in the {args.split} split of {folder.name}.")
-    version = load_version(args.version) if args.version else None
-    result = {"dataset": folder.name, "split": args.split, "version": args.version, **evaluate_frame(rows, version)}
+    versions = versions_of(args.version)
+    if args.version and not versions:
+        raise SystemExit(f"No trained version {args.version} in either model registry.")
+    result = {"dataset": folder.name, "split": args.split, "version": args.version, **evaluate_frame(rows, versions)}
     print(report(result))
-    if args.version:
-        path = version_dir(args.version) / f"metrics_{args.split}.json"
+    for kind in versions:
+        path = version_dir(args.version, kind) / f"metrics_{args.split}.json"
         path.write_text(json.dumps(result, indent=2), encoding="utf-8")
         print(path)
     return 0

@@ -45,7 +45,7 @@ from .provider_credentials.extract import extract_page as credential_page
 from .provider_name import output as provider_output
 from .provider_name.extract import extract_provider_hits, role_member_hints
 from .training.features import COLUMNS as CANDIDATE_COLUMNS
-from .training.features import document_rows
+from .training.features import document_rows, field_value, kv_value_words
 from .training.normalize import norm_heading
 from .util.geometry import Word, page_size, words_from_page
 from .util.keys import KeyHit, find_key_hits
@@ -160,15 +160,50 @@ def _mark_running_headers(pages: list[PageResult]) -> None:
                     row.accepted, row.note = False, "running header"
 
 
+# A heading made mostly of words the key-value extractors read (the patient name in the page
+# header, "DOB 12/17/1965", "Page 3 of 5") is the page's data, not a section heading.
+KV_WORDS_SHARE = 0.6
+
+
+def _kv_words(result: PageResult) -> set[int]:
+    """Every word of every trusted key and accepted value the key-value extractors found on the page."""
+    taken: set[int] = set()
+    for hit in result.hits:
+        if hit.trusted:
+            taken.update(hit.word_indexes)
+    for name, rows in result.rows.items():
+        for row in rows:
+            if not getattr(row, "accepted", False):
+                continue
+            value = field_value(name, row)[0]
+            taken.update(word.index for word in kv_value_words(name, row, value, result.words))
+            key_hit = getattr(row, "key_hit", None)
+            if key_hit is not None:
+                taken.update(key_hit.word_indexes)
+    return taken
+
+
+def extract_page_headings(record_id: str, result: PageResult) -> None:
+    """Heading candidates of every configured detector, added to the page's rows (needs the page image)."""
+    kv_words = _kv_words(result)
+    found = heading_page(record_id, result.page, result.words, result.hits, result.page_w, result.page_h)
+    for rows in found.values():
+        for row in rows:
+            indexes = {word.index for word in row.words}
+            share = len(indexes & kv_words) / len(indexes) if indexes else 0.0
+            row.value_overlap = max(row.value_overlap, round(share, 3))
+            if row.accepted and share >= KV_WORDS_SHARE:
+                row.accepted, row.note = False, "KV key / value"
+    result.rows.update(found)
+
+
 def extract_document(document, *, headings: bool = True) -> DocumentResult:
     started = time.perf_counter()
     pages = [extract_page_all(page) for page in document.pages]
     propagate_names(pages)
     if headings:
         for result in pages:
-            result.rows.update(
-                heading_page(document.record_id, result.page, result.words, result.hits, result.page_w, result.page_h)
-            )
+            extract_page_headings(document.record_id, result)
         _mark_running_headers(pages)
     return DocumentResult(
         record_id=document.record_id,
@@ -204,11 +239,12 @@ def apply_model_selection(result: DocumentResult, log: pd.DataFrame) -> None:
                 if field_id in headings:
                     # Two of the three is enough: Heron, the common-heading list, the ranker.
                     # A strong Heron box that reads like a heading is enough alone. A running
-                    # header (_mark_running_headers) stays rejected.
+                    # header (_mark_running_headers) and a box made of KV words
+                    # (extract_page_headings) stay rejected.
                     heron_ok = float(getattr(hit, "score", 0) or 0) >= ACCEPT_SCORE
                     on_list = common_heading(str(getattr(hit, "text", "") or "")) > 0
                     ranker_ok = chosen == "1"
-                    hit.accepted = hit.note != "running header" and (
+                    hit.accepted = hit.note not in {"running header", "KV key / value"} and (
                         sum((heron_ok, on_list, ranker_ok)) >= 2 or strong_heading(hit)
                     )
                     if level:

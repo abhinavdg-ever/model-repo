@@ -1,18 +1,21 @@
-"""Selected value per page and field in two runs, side by side (from their candidate logs).
+"""Selected value per page and field in two runs, side by side (from their tables).
 
 Usage:
-  python -m modules.extraction.training.diff_runs KV_Run_A KV_Run_B
+  .\\.venv\\Scripts\\python.exe Extraction\\Training\\diff_runs.py KV_Run_A KV_Run_B
 Run names are folders under config.Run_Output (or full paths).
 """
 
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
+
 
 import pandas as pd
 
 from .features import run_selected
+from .labels import run_log
 from ..util import config
 
 PAGE = ["record_id", "page_number", "field"]
@@ -25,10 +28,9 @@ def _run_dir(name: str) -> Path:
 
 def selected(run: Path) -> pd.DataFrame:
     """One row per (page, field): the selected value(s), '' when nothing was selected."""
-    frames = [pd.read_csv(path, dtype=str, keep_default_na=False) for path in (run / "candidates").glob("*.csv")]
-    if not frames:
-        raise SystemExit(f"no candidate log under {run}")
-    log = pd.concat(frames, ignore_index=True)
+    log = run_log(run)
+    if log.empty:
+        raise SystemExit(f"no tables with candidates under {run}")
     picked = log[log.apply(run_selected, axis=1)] if len(log) else log
     values = (
         picked.groupby(PAGE)

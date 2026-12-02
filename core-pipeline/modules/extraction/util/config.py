@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # REPO_ROOT (the code checkout) is re-exported: training/train.py records its git commit with each version.
-from common.config import EXTRACTION_DATA_ROOT, EXTRACTION_MODELS_ROOT, REPO_ROOT  # noqa: F401
+from common.config import EXTRACTION_DATA_ROOT, EXTRACTION_MODEL_VERSION, EXTRACTION_MODELS_ROOT, REPO_ROOT  # noqa: F401
 
 # The training tools read reviewed runs, their OCR and their page images from here and write
 # datasets back. The pipeline never writes to any of it: training data is not collected
@@ -45,6 +45,12 @@ Model_Registry = Models_Root / "kv-extraction"
 SELECT_THRESHOLDS = {"dos": 0.0}
 # Folder prefixes of the split layout: the key-value model and the heading model.
 SPLIT_PREFIXES = ("KV", "Heading")
+# The training tools' names for the same places (the standalone tool's config): where a newly
+# trained version is written (as KV_vNNN / Heading_vNNN), the version a run uses by default, and
+# the folder of CSV tables inside a reviewed run ({Run_Output}/KV_Run_{run_id}/KV_Extraction/{Sheet}.csv).
+Extraction_Models = Model_Registry
+Default_Model_Version = EXTRACTION_MODEL_VERSION
+Tables_Folder = "KV_Extraction"
 
 def ner_model_path() -> Path:
     """The GLiNER checkpoint member verification already uses.

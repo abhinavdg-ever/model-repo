@@ -11,13 +11,16 @@ changes before a real rerun.
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
+
 
 import pandas as pd
 
 from .. import pipeline
 from .labels import (
     KV_FIELDS,
+    has_tables,
     extracted_pairs,
     evaluate_log,
     pooled_labels,
@@ -51,7 +54,7 @@ def main() -> int:
     parser.add_argument("--run", help="reviewed run (default: the newest KV_Run_*)")
     parser.add_argument("--show", nargs="*", default=[], help="fields whose wrong / missed pairs to list")
     args = parser.parse_args()
-    runs = run_dirs(None)
+    runs = [path for path in run_dirs(None) if has_tables(path)]
     run_dir = next(path for path in runs if path.name == args.run) if args.run else runs[-1]
     pooled = pooled_labels(runs)
     log = current_log(run_dir)

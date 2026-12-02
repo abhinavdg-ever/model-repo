@@ -23,27 +23,28 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+
 from ..member_id.id_types import NER_ID_LABELS, guess_id_type
 from .features import ocr_sha1
 from .labels import pooled_labels
 from .ocr import page_words
 from ..util import config
+from ..util.dates import find_dates
 from ..util.geometry import Word, group_lines
-from ..util.mentions import find_run, mention_runs, value_parts
+from ..util.mentions import PERSON_FIELDS, find_run, mention_runs, value_parts
 
 # member_id is split by ID type (NER_ID_LABELS); "member id" is only its fallback label.
 NER_LABELS: dict[str, str] = {
     "dob": "date of birth",
     "member_id": "member id",
     "name": "patient name",
-    "provider_name": "provider name",
     "electronic_signature": "signing provider",
     "dos": "date of service",
 }
 WINDOW_TOKENS = 256
 # A DOS or a signer is only one by its key (a print date, a provider named in the header), so
 # only the reviewed occurrence is labelled for those.
-EVERY_MENTION = {"dob", "member_id", "name", "provider_name"}
+EVERY_MENTION = {"dob", "member_id", "name"}
 
 
 def span_label(field: str, item: dict[str, Any]) -> str:
@@ -98,8 +99,25 @@ def run_dirs(names: list[str] | None = None) -> list[Path]:
     return sorted((path for path in root.glob("KV_Run_*") if path.is_dir()), key=run_started)
 
 
-def _span(item: dict[str, Any], position: dict[int, int], words: list[Word]) -> tuple[int, int] | None:
-    indexes = [position[i] for i in item.get("value_words") or [] if i in position]
+_SIGNATURE_TAIL = {"on", "at", "am", "pm", "date", "dated"}
+
+
+def _signer(item: dict[str, Any], words: list[Word]) -> list[int]:
+    """The words of a signature value up to its date: the reviewer selects the whole value (the
+    signer, then 'on 01/19/2024 at 11:26 am'), but only the signer is the NER span."""
+    by_index = {word.index: word for word in words}
+    picked = [by_index[i] for i in sorted(item.get("value_words") or []) if i in by_index]
+    for n, word in enumerate(picked):
+        if find_dates(word.content) or word.content.casefold().strip(":") in _SIGNATURE_TAIL:
+            return [w.index for w in picked[:n]]
+    return [w.index for w in picked]
+
+
+def _span(
+    item: dict[str, Any], position: dict[int, int], words: list[Word], field: str = ""
+) -> tuple[int, int] | None:
+    given = _signer(item, words) if field == "electronic_signature" else item.get("value_words") or []
+    indexes = [position[i] for i in given if i in position]
     if not indexes:
         run = find_run(words, value_parts(item.get("value", "")), None)
         indexes = [position[word.index] for word in run if word.index in position]
@@ -148,7 +166,7 @@ def page_examples(record_id: str, file_name: str, ocr_hash: str, fields: dict[st
     spans: list[tuple[int, int, str]] = []
     for field in NER_LABELS:
         for item in fields[field].get("truth") or []:
-            span = _span(item, position, ordered)
+            span = _span(item, position, ordered, field)
             if span is None:
                 stats["unlocated"] += 1
                 continue

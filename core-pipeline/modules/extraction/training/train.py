@@ -1,6 +1,12 @@
-"""Train a new version: one LightGBM model per field (plus a heading level model) from a dataset.
+"""Train a new version of the two extraction models from a dataset (one LightGBM model per field,
+plus a heading level model).
 
-    python -m modules.extraction.training.train [--dataset ds_x] [--min-groups 30] [--description "..."] [--split train|all]
+    python -m modules.extraction.training.train [--model kv|heading|both] [--dataset ds_x] [--min-groups 30] [--description "..."] [--split train|all]
+
+KV_Extraction (the seven key-value fields; its inputs are the OCR JSON features only) and
+Heading_Detector (the heading candidates, which are found on the page image) are trained separately,
+each into its own registry. Each model takes the next number in its own sequence
+(training/registry.next_version): the next heading model after Heading_v003 is Heading_v004.
 
 Trains on the train split only (dataset.split: about 1 record in 5 is held out for testing,
 by record), or with --split all on every record when the test set is a separate batch.
@@ -11,27 +17,32 @@ then scores v0 and the new version on the test split (and on the train split, ma
 optimistic). A field with fewer than --min-groups reviewed page-fields, or without both true
 and false candidates, gets no model and keeps the rules in this version.
 
-Output: {config.Model_Registry}/vNNN/ (next free number), see training/model.py. Everything
-runs on CPU in seconds to minutes.
+Output: {config.Extraction_Models}/KV_vNNN/ and Heading_vNNN/ (the next number for that model),
+see training/model.py. Everything runs on CPU in seconds to minutes.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+
 import numpy as np
 import pandas as pd
 
-from .dataset import load, split
+from . import registry
+from .dataset import held_out_records, load, split
 from .evaluate import _metrics, evaluate_frame, report
 from .labels import FIELDS, HEADING_FIELDS
 from .model import (
     CATEGORICAL,
+    KINDS,
     LEVEL_POSITIVE,
     NUMERIC,
     FieldModel,
@@ -39,9 +50,11 @@ from .model import (
     add_vocab,
     categories_of,
     heading_vocab,
+    kind_of,
     matrix,
     prepare,
     select,
+    version_dir,
     vocab_counts,
 )
 from ..util import config
@@ -162,20 +175,6 @@ def train_field(rows: pd.DataFrame, field: str, min_groups: int) -> tuple[dict[s
     return info, FieldModel(ranker, float(threshold), categories, level, vocab)
 
 
-def _next_version() -> str:
-    root = Path(config.Model_Registry)
-    numbers = [int(path.name[1:]) for path in root.glob("v[0-9][0-9][0-9]") if path.is_dir()] if root.is_dir() else []
-    direct = root / "manifest.json"
-    if direct.is_file():
-        try:
-            found = str(json.loads(direct.read_text(encoding="utf-8")).get("version") or "")
-        except (OSError, json.JSONDecodeError):
-            found = ""
-        if len(found) == 4 and found.startswith("v") and found[1:].isdigit():
-            numbers.append(int(found[1:]))
-    return f"v{max(numbers, default=0) + 1:03d}"
-
-
 def _git_commit() -> str:
     try:
         return subprocess.run(
@@ -185,93 +184,135 @@ def _git_commit() -> str:
         return ""
 
 
-def train(dataset: str | None, min_groups: int, description: str, split_name: str = "train") -> Path:
+def train(
+    dataset: str | None,
+    min_groups: int,
+    description: str,
+    split_name: str = "train",
+    models: tuple[str, ...] = KINDS,
+    test_count: int | None = None,
+    version: str | None = None,
+) -> list[Path]:
     frame, ds_manifest, ds_folder = load(dataset)
-    train_rows = split(frame, split_name)
-    test_rows = split(frame, "test") if split_name == "train" else frame.iloc[0:0]
+    held = None
+    if test_count and split_name == "train":
+        held = held_out_records(frame["record_id"].astype(str).unique().tolist(), test_count)
+        print(f"hold-out: {len(held)} records for test, {frame['record_id'].nunique() - len(held)} for training")
+    train_rows = split(frame, split_name, held)
+    test_rows = split(frame, "test", held) if split_name == "train" else frame.iloc[0:0]
     if train_rows.empty:
         raise SystemExit(f"No reviewed pages in the {split_name} split of {ds_folder.name}.")
 
-    version = _next_version()
-    folder = Path(config.Model_Registry) / version
-    fields: dict[str, Any] = {}
-    thresholds: dict[str, float] = {}
-    categories: dict[str, Any] = {}
-    models: dict[str, FieldModel] = {}
-    for field in FIELDS:
-        rows = train_rows[train_rows["field"] == field]
-        if rows.empty:
-            fields[field] = {"groups": 0, "trained": False, "reason": "no reviewed pages"}
-            continue
-        info, model = train_field(rows, field, min_groups)
-        fields[field] = info
-        if model is not None:
-            thresholds[field] = model.threshold
-            categories[field] = model.categories
-            models[field] = model
-
-    if not models:
-        print(json.dumps(fields, indent=2))
-        raise SystemExit(f"No field has enough reviewed pages to train (--min-groups {min_groups}); nothing saved.")
-
-    folder.mkdir(parents=True, exist_ok=True)
-    for field, model in models.items():
-        model.booster.save_model(str(folder / f"ranker_{field}.txt"))
-        if model.level is not None:
-            model.level.save_model(str(folder / f"level_{field}.txt"))
-        if model.vocab is not None:
-            (folder / f"vocab_{field}.json").write_text(
-                json.dumps(vocab_counts(model.vocab), indent=1, sort_keys=True, ensure_ascii=False), encoding="utf-8"
+    if version and not re.fullmatch(r"v\d{3}", version):
+        raise SystemExit(f"version must look like v004, got {version!r}")
+    chosen = {kind: version or registry.next_version(kind) for kind in models}
+    for kind, number in chosen.items():
+        folder = version_dir(number, kind)
+        if folder.exists():
+            raise SystemExit(
+                f"{folder.name} already exists. Leave --version off to take the next number for that model, "
+                "or pass a number whose folder for this model is still empty."
             )
-    (folder / "features.json").write_text(
-        json.dumps({"numeric": NUMERIC, "categorical": CATEGORICAL, "categories": categories}, indent=2), encoding="utf-8"
-    )
-    (folder / "thresholds.json").write_text(json.dumps(thresholds, indent=2), encoding="utf-8")
+    folders: list[Path] = []
+    for kind in models:
+        version = chosen[kind]
+        kind_fields = [name for name in FIELDS if kind_of(name) == kind]
+        fields: dict[str, Any] = {}
+        thresholds: dict[str, float] = {}
+        categories: dict[str, Any] = {}
+        trained_models: dict[str, FieldModel] = {}
+        for field in kind_fields:
+            rows = train_rows[train_rows["field"] == field]
+            if rows.empty:
+                fields[field] = {"groups": 0, "trained": False, "reason": "no reviewed pages"}
+                continue
+            info, model = train_field(rows, field, min_groups)
+            fields[field] = info
+            if model is not None:
+                thresholds[field] = model.threshold
+                categories[field] = model.categories
+                trained_models[field] = model
 
-    trained = Version(version)
-    metrics = {
-        "test": evaluate_frame(test_rows, trained) if not test_rows.empty else None,
-        "train_optimistic": evaluate_frame(train_rows, trained),
-    }
-    (folder / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
-    manifest = {
-        "version": version,
-        "description": description or f"LightGBM ranker for {', '.join(models)}; other fields use the rules.",
-        "trained_at": datetime.now().isoformat(timespec="seconds"),
-        "dataset": ds_folder.name,
-        "dataset_pages": ds_manifest.get("pages"),
-        "split": split_name,
-        "train_records": sorted(set(train_rows["record_id"])),
-        "test_records": sorted(set(test_rows["record_id"])),
-        "min_groups": min_groups,
-        "params": {**PARAMS, "rounds": ROUNDS},
-        "fields_trained": sorted(models),
-        "fields": fields,
-        "git_commit": _git_commit(),
-    }
-    (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        title = "KV_Extraction" if kind == "kv" else "Heading_Detector"
+        if not trained_models:
+            print(f"{title}: no field has enough reviewed pages to train (--min-groups {min_groups}); nothing saved.")
+            for field, info in fields.items():
+                print(f"  {field:22s} rules kept: {info.get('reason')}")
+            continue
 
-    print(f"{version}: trained {', '.join(sorted(models))}")
-    for field, info in fields.items():
-        if not info.get("trained"):
-            print(f"  {field:22s} rules kept: {info.get('reason')}")
-    if metrics["test"]:
-        print("test split:")
-        print(report(metrics["test"]))
-    elif split_name == "all":
-        print("trained on every reviewed record; test it on another batch's dataset:")
-        print(f"  Training\\evaluate.py --dataset <ds of the test batch> --split all --version {version}")
-    else:
-        print("test split: no reviewed test records yet (metrics.json has train-split numbers only, optimistic)")
-    print(folder)
-    return folder
+        folder = version_dir(version, kind)
+        folder.mkdir(parents=True, exist_ok=True)
+        for field, model in trained_models.items():
+            model.booster.save_model(str(folder / f"ranker_{field}.txt"))
+            if model.level is not None:
+                model.level.save_model(str(folder / f"level_{field}.txt"))
+            if model.vocab is not None:
+                (folder / f"vocab_{field}.json").write_text(
+                    json.dumps(vocab_counts(model.vocab), indent=1, sort_keys=True, ensure_ascii=False), encoding="utf-8"
+                )
+        (folder / "features.json").write_text(
+            json.dumps({"numeric": NUMERIC, "categorical": CATEGORICAL, "categories": categories}, indent=2),
+            encoding="utf-8",
+        )
+        (folder / "thresholds.json").write_text(json.dumps(thresholds, indent=2), encoding="utf-8")
+
+        trained = Version(version, kind)
+        train_kind = train_rows[train_rows["field"].isin(kind_fields)]
+        test_kind = test_rows[test_rows["field"].isin(kind_fields)]
+        metrics = {
+            "test": evaluate_frame(test_kind, trained) if not test_kind.empty else None,
+            "train_optimistic": evaluate_frame(train_kind, trained),
+        }
+        (folder / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+        manifest = {
+            "version": version,
+            "model": title,
+            "description": description or f"LightGBM ranker for {', '.join(trained_models)}; other fields use the rules.",
+            "trained_at": datetime.now().isoformat(timespec="seconds"),
+            "dataset": ds_folder.name,
+            "dataset_pages": ds_manifest.get("pages"),
+            "split": split_name,
+            "train_records": sorted(set(train_rows["record_id"])),
+            "test_records": sorted(set(test_rows["record_id"])),
+            "min_groups": min_groups,
+            "params": {**PARAMS, "rounds": ROUNDS},
+            "fields_trained": sorted(trained_models),
+            "fields": fields,
+            "git_commit": _git_commit(),
+        }
+        (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+        print(f"{title} {version}: trained {', '.join(sorted(trained_models))}")
+        for field, info in fields.items():
+            if not info.get("trained"):
+                print(f"  {field:22s} rules kept: {info.get('reason')}")
+        if metrics["test"]:
+            print("test split:")
+            print(report(metrics["test"]))
+        elif split_name == "all":
+            print("trained on every reviewed record; test it on another batch's dataset:")
+            print(f"  Training\\evaluate.py --dataset <ds of the test batch> --split all --version {version}")
+        else:
+            print("test split: no reviewed test records yet (metrics.json has train-split numbers only, optimistic)")
+        print(folder)
+        folders.append(folder)
+
+    if not folders:
+        raise SystemExit("Nothing trained.")
+    return folders
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dataset", help="dataset folder (default: the latest ds_*)")
     parser.add_argument("--min-groups", type=int, default=30, help="reviewed page-fields a field needs for a model")
+    parser.add_argument("--test-count", type=int, default=0, help="hold out this many records as the test split (0 = about 1 in 5)")
     parser.add_argument("--description", default="")
+    parser.add_argument(
+        "--version",
+        default="",
+        help="write this version (vNNN) instead of the next number for that model. Refuses when that model's folder already exists.",
+    )
     parser.add_argument(
         "--split",
         default="train",
@@ -279,8 +320,22 @@ def main() -> int:
         help="train: hold out about 1 record in 5 as the test split; all: train on every record "
         "(when the test set is a separate batch, scored with evaluate.py --dataset ... --split all)",
     )
+    parser.add_argument(
+        "--model",
+        default="both",
+        choices=["kv", "heading", "both"],
+        help="which model to train: KV_Extraction (kv), Heading_Detector (heading) or both",
+    )
     args = parser.parse_args()
-    train(args.dataset, args.min_groups, args.description, args.split)
+    train(
+        args.dataset,
+        args.min_groups,
+        args.description,
+        args.split,
+        KINDS if args.model == "both" else (args.model,),
+        args.test_count or None,
+        args.version or None,
+    )
     return 0
 
 

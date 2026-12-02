@@ -24,6 +24,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from ..util.dates import find_dates
 from ..util.keys import KeyHit, extract_field_keys, linked
 from ..util.geometry import Word, is_edge_region, region_priority
 from ..util.model import predict
@@ -481,6 +482,43 @@ def confirmed_repeats(hits: list[KeyHit], rows: list[IdHit], words: list[Word] |
     return repeats
 
 
+_SSN_KEYS = frozenset({"ssn", "ss", "ssno", "socialsecurity"})
+# A provider's NPI read where a member ID was expected ('NPI:1265533814', OCR 'NPL:' / 'NPP551814').
+_NPI = re.compile(r"(?i)^NP[ILP1|]\W*\d")
+
+
+def _key_letters(key: str) -> str:
+    return re.sub(r"[^a-z]", "", key.casefold())
+
+
+def _not_a_member_id(row: IdHit) -> bool:
+    """A value that is no member's ID: a date, or a piece of one ('Prescribed on 23 Dec 2025' ->
+    '2025', 'Start/End Date 26-Mar-2026-26-Mar-2026'), or a provider's NPI."""
+    value = row.value
+    if find_dates(value) or _NPI.match(value):
+        return True
+    if re.search(rf"(?i)\bNP[ILP1|]\W*{re.escape(value)}", row.sentence or ""):
+        return True
+    for match in find_dates(row.sentence or ""):
+        if value in match.group(0):
+            return True
+    return False
+
+
+def drop_non_member_ids(rows: list[IdHit]) -> list[IdHit]:
+    """Clear values that are not a member's ID (_not_a_member_id), and an SSN when the page also
+    has a patient ID, MRN or chart number: the SSN is then not the record's member ID."""
+    for row in rows:
+        if row.accepted and row.value and _not_a_member_id(row):
+            row.accepted, row.value = False, ""
+    others = [row for row in rows if row.accepted and row.value and _key_letters(row.key) not in _SSN_KEYS]
+    if others:
+        for row in rows:
+            if row.accepted and _key_letters(row.key) in _SSN_KEYS:
+                row.accepted, row.value = False, ""
+    return rows
+
+
 def extract_page(hits: list[KeyHit], words: list[Word] | None = None) -> list[IdHit]:
     rows = extract_field_keys(hits, "member_id", lambda hit: extract_box(hit, hits, words))
-    return one_per_value(select_per_key(rows + confirmed_repeats(hits, rows, words)))
+    return one_per_value(select_per_key(drop_non_member_ids(rows + confirmed_repeats(hits, rows, words))))

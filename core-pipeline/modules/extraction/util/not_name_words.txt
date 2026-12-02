@@ -181,3 +181,36 @@ meditech
 # form words that follow a name field ('Name: Diana. Marital Status: Married') and clinical abbreviations
 marital
 bilat
+
+# business identifiers printed in footers (Federal Tax ID)
+federal
+tax
+
+# transcription services named where a signer would be
+transcription
+transcriptionist
+
+# section headings and table headers read as names ('Patient Active Problem List', 'Comorbid Diseases',
+# 'Blood Pressure', 'Interpretation Description', 'Complete')
+active
+problem
+problems
+comorbid
+comorbidity
+comorbidities
+disease
+diseases
+blood
+pressure
+interpretation
+description
+complete
+completed
+discussed
+poa
+auth
+auths
+authorization
+authorizations
+referral
+referrals

@@ -1,4 +1,5 @@
-"""Training data for the ranker and the heading classifier: candidate logs joined with reviews.
+"""Training data for the two ranking models (KV_Extraction and Heading_Detector): every run's
+candidates joined with its reviews, both read from the run's tables (KV_Extraction/*.csv).
 
     python -m modules.extraction.training.dataset [RUN ...]      (default: every KV_Run_* under config.Run_Output)
 
@@ -6,7 +7,7 @@ Every reviewed page-field becomes one group of candidates. A candidate's label i
 reviewer's verdict when it has one, else whether it is one of the true key-value pairs
 (labels.same_pair: same value at the same words, under the same key words); so "Wrong key &
 value" on a right date stays a negative, and so does the right date read at another key.
-The newest run with a candidate log for the same OCR text (ocr_sha1) supplies the candidates,
+The newest run with candidates for the same OCR text (ocr_sha1) supplies the candidates,
 so a page reviewed once and rerun five times is used once. True pairs no candidate matches
 are generator misses (misses.csv): a rules / catalog job, since a ranker only chooses among
 candidates.
@@ -24,10 +25,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+
 import pandas as pd
 
 from ..member_id.id_types import guess_id_type
-from .labels import HEADING_FIELDS, KV_FIELDS, page_key, pooled_labels, same_pair
+from .labels import HEADING_FIELDS, KV_FIELDS, page_key, pooled_labels, run_log, same_pair
 from .ner_export import run_dirs, run_started
 from ..util import config
 
@@ -45,22 +47,30 @@ def is_test_record(record_id: str) -> bool:
     return int(hashlib.sha1(record_id.encode("utf-8")).hexdigest()[:8], 16) % 5 == 0
 
 
-def split(frame: pd.DataFrame, name: str) -> pd.DataFrame:
-    """Rows of the 'train', 'test' or 'all' split; records the test split to SPLIT_FILE."""
+def held_out_records(record_ids: list[str], count: int) -> set[str]:
+    """A stable set of `count` record ids to hold out, the same ids every time for this list."""
+    ranked = sorted(set(record_ids), key=lambda record: hashlib.sha1(record.encode("utf-8")).hexdigest())
+    return set(ranked[:count])
+
+
+def split(frame: pd.DataFrame, name: str, test_records: set[str] | None = None) -> pd.DataFrame:
+    """Rows of the 'train', 'test' or 'all' split; records the test split to SPLIT_FILE.
+
+    test_records, when given, is the hold-out. Otherwise about 1 record
+    in 5 is held out by id.
+    """
     if name == "all" or frame.empty:
         return frame
-    test = frame["record_id"].map(is_test_record)
+    if test_records is not None:
+        test = frame["record_id"].isin(test_records)
+    else:
+        test = frame["record_id"].map(is_test_record)
     records = sorted(set(frame.loc[test, "record_id"]))
     known = set(SPLIT_FILE.read_text(encoding="utf-8").split()) if SPLIT_FILE.is_file() else set()
     if set(records) - known:
         SPLIT_FILE.parent.mkdir(parents=True, exist_ok=True)
         SPLIT_FILE.write_text("\n".join(sorted(known | set(records))) + "\n", encoding="utf-8")
     return frame[test] if name == "test" else frame[~test]
-
-
-def _read_log(run_dir: Path) -> pd.DataFrame:
-    frames = [pd.read_csv(path, dtype=str, keep_default_na=False) for path in sorted((run_dir / "candidates").glob("*.csv"))]
-    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
 def _true_level(cid: str, norm: str, label: dict[str, Any]) -> str:
@@ -98,7 +108,7 @@ def build(names: list[str] | None = None) -> tuple[pd.DataFrame, pd.DataFrame, d
 
     # Newest run first: its candidates reflect the current rules.
     for run_dir in sorted(runs, key=run_started, reverse=True):
-        log = _read_log(run_dir)
+        log = run_log(run_dir)
         if log.empty:
             continue
         log = log[log["field"].isin(fields)]

@@ -1,65 +1,87 @@
 """Manual review labels: what reviewers say is on each page, per field.
 
-Stored per run in {run}/review/labels.json. One entry per page and field:
+Everything lives in the run's tables ({run}/KV_Extraction/{Sheet}.csv, see Training/features.py):
+a review is written onto the field sheet's own rows, so extraction and review travel together.
 
-    candidates  verdict (correct / incorrect + reason) on each candidate the rules produced;
-                "not_a_key" may name the neighbour word that makes the key prose, which is
-                added to that field's key_blocklist.json; "wrong_field" names the field the
-                value belongs to (belongs_to); "other_selected" (a selected candidate whose
-                key lost to another key of the field on the page) names that other key's
-                candidate (prefer_candidate, with its key and key words)
-    added       values the rules missed, with the OCR words the reviewer picked; a correction
-                typed under a "wrong_value" candidate carries its for_candidate and that
-                candidate's key
+    candidate rows   the reviewer's verdict on each key-value pair the run extracted:
+                     accuracy right / wrong, review_reason (why it is wrong), belongs_to (the
+                     group a key belongs to instead), review_level (a heading's level)
+    review rows      source "review": a true value the run did not extract (accuracy "missed"), or
+                     the value picked for a wrong candidate (accuracy "fixed", for_candidate). The
+                     reviewer selects the key and value words on the OCR; nothing is typed, and the
+                     row keeps the sentence around them, built like a candidate's
+    reviewed_at      stamped on every row of a reviewed page-field. A page-field with nothing right
+                     and nothing picked is "not on the page"
+
+load_labels rebuilds one entry per page and field from those rows:
+
+    candidates  verdict (correct / incorrect + reason) on each extracted candidate
+    added       values the rules missed or got wrong, with the OCR words the reviewer picked
     not_present the field is not on the page
-    truth       every true value (correct candidates + added), which is what accuracy,
-                ranker training and NER training read; a Member ID truth carries its
-                id_type (member_id / mrn / ssn / encounter / other, see Member_ID/id_types.py)
+    truth       every true value (correct candidates + added), which is what accuracy, ranker
+                training and NER training read
 
 Accuracy counts key-value pairs (score_pairs). A pair the run extracted is right when a true
-pair has the same key and value (same candidate, or same normalized value at the same words
-with the same key words); an extracted pair with a wrong key or value is wrong; a true pair
-the run did not extract is missed. Accuracy = right / (right + wrong + missed). A field not
-on the page with nothing extracted is one right; a correction typed under a wrong candidate
-is the same error as that candidate, not a second miss. Labels are tied to the OCR text by
-ocr_sha1, so a rerun over the same pages is scored with the same labels.
+pair has the same key and value (same candidate, or the same value words under the same key
+words); an extracted pair with a wrong key or value is wrong; a true pair the run did not
+extract is missed. Accuracy = right / (right + wrong + missed). A field not on the page with
+nothing extracted is one right; the value picked for a wrong candidate is the same error as that
+candidate, not a second miss. Labels are tied to the OCR text by ocr_sha1, so a rerun over the
+same pages is scored with the same labels.
 
-Heading fields (one per layout detector, see Heading/extract.py) are reviewed the same way
-with their own reasons: a correct heading and an added one carry a level (Heading /
-Subheading), and "wrong_span" opens a correction like "wrong_value". Headings are scored
-separately (evaluate_headings: line-level precision / recall, level accuracy and pages
-exactly right) and are not part of the KV accuracy.
+Heading fields (one per layout detector, see Heading/extract.py) are reviewed the same way with
+their own reasons (noise / not a heading); a correct heading and an added one carry a level
+(Heading / Subheading). Headings are scored separately (evaluate_headings: line-level precision /
+recall, level accuracy and pages exactly right) and are not part of the KV accuracy.
+
+The tables are held in memory per run (RunStore). A save rewrites only the CSV of the sheet it changed,
+a fraction of a second later, atomically, from a single writer thread. If another program has that file
+open the write waits and retries (RunStore.error says so), and nothing is lost while the backend runs.
 """
 
 from __future__ import annotations
 
+import atexit
+import hashlib
+import itertools
 import json
-import os
-import tempfile
+import threading
+import time
+from collections import Counter
 from datetime import datetime, timezone
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from collections import Counter
-
+import numpy as np
 import pandas as pd
 
 from ..heading.extract import DETECTORS, LEVELS
-from ..member_id.id_types import ID_TYPES, guess_id_type
-from ..util.keys import add_key_blocks
+from ..util import config
+from ..util.geometry import Box, Word, union_boxes
+from ..util.tables import read_tables, table_path, tables_signature, write_table
 
-from .features import run_accepted as _run_accepted
-from .features import run_level, run_selected as _run_selected
-from .normalize import normalize_typed
-
-SCHEMA_VERSION = 2
+from .features import (
+    COLUMNS,
+    HEADING_SHEET,
+    OVERALL_COLUMNS,
+    OVERALL_SHEET,
+    REVIEW_COLUMNS,
+    REVIEW_SOURCE,
+    SHEETS,
+    run_accepted as _run_accepted,
+    run_level,
+    run_selected as _run_selected,
+    sentence_json,
+    sheet_columns,
+    sheet_to_log,
+)
+from .normalize import normalize_selected
+from .ocr import page_words
 
 KV_FIELDS: dict[str, str] = {
     "dob": "Member DOB",
     "member_id": "Member ID",
     "name": "Member Name",
-    "provider_name": "Provider Name",
     "electronic_signature": "E-Signature",
     "dos": "Date of Service",
     "page_no": "Page No",
@@ -68,126 +90,415 @@ HEADING_FIELDS: dict[str, str] = {name: detector.label for name, detector in DET
 FIELDS: dict[str, str] = {**KV_FIELDS, **HEADING_FIELDS}
 
 REASONS: dict[str, str] = {
-    "wrong_value": "Wrong value",
-    "wrong_field": "Belongs to another field",
-    "other_selected": "Should not be selected (another key was right)",
-    "not_a_value": "Not a value (label / noise)",
-    "not_a_key": "Not a real key here (prose / heading)",
-    "wrong_key_value": "Wrong key & value",
+    "wrong_value": "Wrong Value",
+    "wrong_key_value": "Wrong Key & Value",
+    "wrong_group": "Key Belongs to Another Group",
+    "wrong_position": "Wrong Position",
 }
 
 HEADING_REASONS: dict[str, str] = {
-    "not_heading": "Not a heading (body text)",
-    "is_key": "It's a KV key / field label",
-    "wrong_span": "Wrong text (cut off / too much)",
-    "noise": "Noise (logo, clock, page number)",
+    "noise": "Noise",
+    "not_heading": "Not a Heading/Sub Heading",
 }
 
-# Reasons whose candidate gets a correction box (the right value / heading text).
-CORRECTION_REASONS = frozenset({"wrong_value", "wrong_span"})
-
-_CANDIDATE_COLUMNS = [
-    "record_id", "file_name", "page_number", "ocr_sha1", "field", "candidate_id", "is_placeholder",
-    "key", "key_text", "region", "rule_source", "rule_score", "rule_accepted", "rule_selected", "rule_note",
-    "model_accepted", "model_selected", "model_level",
-    "value", "value_norm", "detail", "key_words", "value_words",
-    "key_x0", "key_y0", "key_x1", "key_y1", "value_x0", "value_y0", "value_x1", "value_y1",
-]
+# Reasons whose candidate can get the right words selected on the OCR: the value (Wrong Value, the
+# key is kept), or the key and the value (Wrong Key & Value, Wrong Position). Selecting is optional:
+# a wrong candidate may have no right counterpart (a stray number taken as a page number), or the
+# right value may already be another candidate on the page.
+CORRECTION_REASONS = frozenset({"wrong_value", "wrong_key_value", "wrong_position"})
+# Of those, the ones that also offer the key to select.
+KEY_REQUIRED_REASONS = frozenset({"wrong_key_value", "wrong_position"})
 
 
 def page_key(record_id: str, page_number: str | int, file_name: str) -> str:
     return f"{record_id}|{page_number}|{file_name}"
 
 
-def labels_path(run_dir: Path) -> Path:
-    return run_dir / "review" / "labels.json"
-
-
-def workbook_path(run_dir: Path) -> Path:
-    return run_dir / "review" / "manual_review.xlsx"
-
-
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, temp = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
-    with os.fdopen(handle, "w", encoding="utf-8") as out:
-        out.write(text)
-    os.replace(temp, path)
+def _ints(text: Any) -> list[int]:
+    return [int(part) for part in str(text or "").split() if part.lstrip("-").isdigit()]
 
 
-def _mtime(path: Path) -> float:
-    try:
-        return path.stat().st_mtime
-    except OSError:
-        return 0.0
+def _joined(indexes: list[int]) -> str:
+    return " ".join(map(str, indexes))
 
 
-@lru_cache(maxsize=64)
-def _read_labels(path: str, mtime: float) -> dict[str, Any]:
-    del mtime
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        data = {}
-    if not isinstance(data, dict) or data.get("schema_version") != SCHEMA_VERSION:
-        data = {}
-    data.setdefault("schema_version", SCHEMA_VERSION)
-    data.setdefault("pages", {})
-    return data
+def _truthy(value: Any) -> bool:
+    return str(value) in {"1", "True", "true"}
 
 
-def load_labels(run_dir: Path) -> dict[str, Any]:
-    path = labels_path(run_dir)
-    # Callers mutate the result; never hand out the cached object.
-    return json.loads(json.dumps(_read_labels(str(path), _mtime(path))))
+# ---------------------------------------------------------------- the run's tables, in memory
 
 
-def save_labels(run_dir: Path, data: dict[str, Any]) -> None:
-    data["schema_version"] = SCHEMA_VERSION
-    data["updated_at"] = _now()
-    _atomic_write(labels_path(run_dir), json.dumps(data, indent=2, ensure_ascii=False))
+def tables_dir(run_dir: Path) -> Path:
+    return Path(run_dir) / config.Tables_Folder
+
+
+def has_tables(run_dir: Path) -> bool:
+    return table_path(tables_dir(run_dir), OVERALL_SHEET).is_file()
+
+
+def sheet_name(field: str) -> str:
+    return HEADING_SHEET if field in HEADING_FIELDS else SHEETS[field]
+
+
+_SHEET_COLUMNS = {**{name: sheet_columns(False) for name in SHEETS.values()}, HEADING_SHEET: sheet_columns(True), OVERALL_SHEET: OVERALL_COLUMNS}
+_TABLE_NAMES = list(_SHEET_COLUMNS)
+
+
+def _split_key(pkey: str) -> tuple[str, str, str]:
+    """page_key() back into (record_id, page_number, file_name)."""
+    record_id, page_number, file_name = pkey.split("|", 2)
+    return record_id, page_number, file_name
+
+
+class RunStore:
+    """One run's tables held in memory, built to answer a review click in milliseconds.
+
+    What a run extracted never changes when it is reviewed, so it is read and indexed once when the run
+    is loaded: `base` (a frame of strings per sheet, one row per candidate, with the reviewer's columns),
+    an index of each page's rows, and, lazily, what the run extracted per page-field. A review only edits
+    the review columns of its own rows (in place), adds or removes its own rows in `added` (the
+    reviewer's selected words, kept apart so `base` never changes shape), and recomputes the one label
+    and the one score contribution it touches. Nothing else is rebuilt.
+
+    A change marks the sheet it touched, and ONE background writer thread rewrites just that sheet's
+    CSV a fraction of a second later (atomically). One writer means two writes can never collide on a
+    file, and rewriting one sheet keeps the write small however big the run is.
+    """
+
+    COALESCE = 0.2  # seconds a burst of changes gets to finish before the writer starts
+    RETRY_DELAY = 3.0
+    _stores: dict[str, "RunStore"] = {}
+    _guard = threading.Lock()
+
+    def __init__(self, run_dir: Path):
+        self.run_dir = Path(run_dir)
+        self.dir = tables_dir(run_dir)
+        self.lock = threading.RLock()
+        self.loaded = False
+        self.loaded_sig: tuple | None = None
+        self.version = 0  # bumps on every change and every (re)load
+        self.error = ""
+        self.overall = pd.DataFrame(columns=OVERALL_COLUMNS)
+        self.base: dict[str, pd.DataFrame] = {}
+        self.added: dict[str, pd.DataFrame] = {}
+        self._pos: dict[str, dict] = {}
+        self._labels_pages: dict[str, dict[str, Any]] = {}
+        self._found: dict[tuple, dict[str, Any] | None] = {}
+        self._score_cache: dict[tuple, tuple] = {}
+        self._log: pd.DataFrame | None = None
+        self._rev = itertools.count(1)
+        self._sheet_version = dict.fromkeys(_TABLE_NAMES, 0)
+        self._dirty: set[str] = set()
+        self._wake = threading.Event()
+        self._writer: threading.Thread | None = None
+
+    @property
+    def dirty(self) -> bool:
+        """Changes not yet in the files (being written counts as not yet)."""
+        return bool(self._dirty)
+
+    @classmethod
+    def get(cls, run_dir: Path) -> "RunStore | None":
+        """The run's store, or None when the run has no tables (a run from an older layout)."""
+        key = str(Path(run_dir).resolve())
+        with cls._guard:
+            store = cls._stores.get(key)
+            if store is None:
+                store = cls._stores[key] = RunStore(run_dir)
+        store._refresh()
+        return store if store.loaded else None
+
+    @classmethod
+    def flush_all(cls, timeout: float = 30.0) -> None:
+        deadline = time.monotonic() + timeout
+        for store in list(cls._stores.values()):
+            store.flush(max(0.0, deadline - time.monotonic()))
+
+    # ---- loading
+
+    def _refresh(self) -> None:
+        with self.lock:
+            if self._dirty:
+                return
+            sig = tables_signature(self.dir, _TABLE_NAMES)
+            if all(item is None for item in sig):
+                self.loaded = False
+                return
+            if self.loaded and sig == self.loaded_sig:
+                return
+            sheets = read_tables(self.dir, _TABLE_NAMES)
+            for name, columns in _SHEET_COLUMNS.items():
+                frame = sheets.get(name)
+                if frame is None:
+                    frame = pd.DataFrame(columns=columns)
+                for column in columns:
+                    if column not in frame.columns:
+                        frame[column] = ""
+                sheets[name] = frame
+            self._load(sheets)
+            self.loaded_sig = sig
+            self.loaded = True
+            self.version += 1
+
+    def _load(self, sheets: dict[str, pd.DataFrame]) -> None:
+        self.overall = sheets[OVERALL_SHEET]
+        self.base, self.added, self._pos = {}, {}, {}
+        for name in _TABLE_NAMES:
+            if name == OVERALL_SHEET:
+                continue
+            frame = sheets[name]
+            is_review = (frame["source"] == REVIEW_SOURCE).to_numpy()
+            base = frame[~is_review].reset_index(drop=True)
+            self.base[name] = base
+            self.added[name] = frame[is_review].reset_index(drop=True)
+            self._pos[name] = base.groupby(["record_id", "page_number", "file_name"], sort=False).indices
+        self._found, self._score_cache, self._log = {}, {}, None
+        self._labels_pages = {}
+        for field in FIELDS:
+            name, base = sheet_name(field), None
+            base = self.base[name]
+            stamped = np.flatnonzero((base["reviewed_at"] != "").to_numpy())
+            if not len(stamped):
+                continue
+            columns = ["record_id", "page_number", "file_name"] + (["field"] if field in HEADING_FIELDS else [])
+            keys = base.iloc[stamped][columns].drop_duplicates()
+            for values in keys.itertuples(index=False, name=None):
+                if field in HEADING_FIELDS and values[3] != field:
+                    continue
+                self._set_label(name, field, tuple(values[:3]))
+
+    # ---- what the rest of the code reads (callers hold no lock; each method takes it)
+
+    def log(self) -> pd.DataFrame:
+        """Every candidate of the run in the candidate-log columns (the reviewer's own rows left out)."""
+        with self.lock:
+            if self._log is None:
+                frames = [sheet_to_log(self.base[SHEETS[field]], field) for field in KV_FIELDS]
+                heading = self.base[HEADING_SHEET]
+                for field in HEADING_FIELDS:
+                    frames.append(sheet_to_log(heading[heading["field"] == field], field))
+                frames = [frame for frame in frames if not frame.empty]
+                self._log = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=COLUMNS)
+            return self._log
+
+    def records(self) -> list[str]:
+        """Record ids in the run, in file order."""
+        with self.lock:
+            return list(dict.fromkeys(self.overall["RecordId"]))
+
+    def pages(self) -> list[dict[str, str]]:
+        """Every page of the run, in file order."""
+        with self.lock:
+            return [
+                {"record_id": r, "page_number": n, "file_name": f}
+                for r, n, f in zip(self.overall["RecordId"], self.overall["PageNumber"], self.overall["FileName"])
+            ]
+
+    def labels(self) -> dict[str, Any]:
+        """{"pages": {page key: {record_id, page_number, file_name, ocr_sha1, fields: {field: label}}}}.
+        Read-only for callers: it is the store's own structure."""
+        return {"pages": self._labels_pages}
+
+    @property
+    def sheets(self) -> dict[str, pd.DataFrame]:
+        """Every sheet as written to disk (the reviewer's rows after the candidates)."""
+        with self.lock:
+            return {OVERALL_SHEET: self.overall, **{name: self._snapshot(name) for name in self.base}}
+
+    def _snapshot(self, name: str) -> pd.DataFrame:
+        with self.lock:
+            add = self.added[name]
+            return pd.concat([self.base[name], add], ignore_index=True) if len(add) else self.base[name].copy()
+
+    def page_field_rows(self, name: str, field: str, key: tuple) -> pd.DataFrame:
+        """The candidate rows of one page-field (extraction rows only)."""
+        base = self.base[name]
+        pos = self._pos[name].get(key)
+        if pos is None:
+            return base.iloc[0:0]
+        rows = base.iloc[pos]
+        return rows[rows["field"] == field] if field in HEADING_FIELDS else rows
+
+    def _rows_for(self, name: str, field: str, key: tuple) -> pd.DataFrame:
+        """A page-field's rows with the reviewer's own rows after them (what a label is built from)."""
+        rows = self.page_field_rows(name, field, key)
+        add = self.added[name]
+        if len(add):
+            mask = (add["record_id"] == key[0]) & (add["page_number"] == key[1]) & (add["file_name"] == key[2])
+            if field in HEADING_FIELDS:
+                mask &= add["field"] == field
+            extra = add[mask]
+            if len(extra):
+                rows = pd.concat([rows, extra])
+        return rows
+
+    def _set_label(self, name: str, field: str, key: tuple) -> None:
+        """Recompute one page-field's label from its rows (or drop it when it is not reviewed)."""
+        rows = self._rows_for(name, field, key)
+        label = _label_from_rows(rows, field in HEADING_FIELDS) if len(rows) else None
+        pkey = page_key(*key)
+        entry = self._labels_pages.get(pkey)
+        if label is None:
+            if entry is not None:
+                entry["fields"].pop(field, None)
+                if not entry["fields"]:
+                    del self._labels_pages[pkey]
+            return
+        label["rev"] = next(self._rev)
+        if entry is None:
+            entry = self._labels_pages[pkey] = {
+                "record_id": key[0], "page_number": key[1], "file_name": key[2], "fields": {}, "ocr_sha1": "",
+            }
+        entry["ocr_sha1"] = entry["ocr_sha1"] or next((value for value in rows["ocr_sha1"] if value), "")
+        entry["fields"][field] = label
+
+    def found(self, field: str, key: tuple) -> dict[str, Any] | None:
+        """What the run extracted for one page-field, or None if the run has no rows for it: the pairs a
+        key-value review judges, or the selected headings with their levels. Reviews do not change it."""
+        with self.lock:
+            cache_key = (field, key)
+            if cache_key in self._found:
+                return self._found[cache_key]
+            rows = self.page_field_rows(sheet_name(field), field, key)
+            info = None
+            if len(rows):
+                log = sheet_to_log(rows, field)
+                info = {"ocr_sha1": log["ocr_sha1"].iloc[0], "found": [], "norms": Counter(), "levels": {}}
+                for row in log.to_dict("records"):
+                    if field in HEADING_FIELDS:
+                        if _run_selected(row) and row["value_norm"]:
+                            info["norms"][row["value_norm"]] += 1
+                            info["levels"].setdefault(row["value_norm"], run_level(row))
+                    elif str(row["is_placeholder"]) != "1" and row["value_norm"] and (_run_accepted(row) or _run_selected(row)):
+                        info["found"].append(
+                            {
+                                "candidate_id": row["candidate_id"],
+                                "value": row["value"],
+                                "value_norm": row["value_norm"],
+                                "key_text": row["key_text"],
+                                "region": row["region"],
+                                "key_words": _ints(row["key_words"]),
+                                "value_words": _ints(row["value_words"]),
+                            }
+                        )
+            self._found[cache_key] = info
+            return info
+
+    def score_of(self, kind: str, pkey: str, field: str, label: dict[str, Any]):
+        """One reviewed page-field's contribution to this run's score (cached until its label changes).
+        kind "kv": a Counter of right / wrong / missed / page_fields; "heading": tp / fp / fn / ... counts."""
+        with self.lock:
+            token = (label.get("run"), label.get("rev"))
+            cached = self._score_cache.get((kind, pkey, field))
+            if cached is not None and cached[0] == token:
+                return cached[1]
+            info = self.found(field, _split_key(pkey))
+            out = None
+            if info is not None and _same_ocr(label, info["ocr_sha1"]):
+                if kind == "kv":
+                    out = score_pairs(info["found"], label)
+                    out["page_fields"] += 1
+                else:
+                    truth = Counter(item["value_norm"] for item in label.get("truth") or [] if item.get("value_norm"))
+                    levels: dict[str, str] = {}
+                    for item in label.get("truth") or []:
+                        levels.setdefault(item.get("value_norm", ""), item.get("level", ""))
+                    matched = info["norms"] & truth
+                    tp = sum(matched.values())
+                    out = {
+                        "tp": tp,
+                        "fp": sum(info["norms"].values()) - tp,
+                        "fn": sum(truth.values()) - tp,
+                        "level_ok": sum(n for norm, n in matched.items() if info["levels"].get(norm) == levels.get(norm)),
+                        "pages": 1,
+                        "pages_exact": int(info["norms"] == truth),
+                    }
+            self._score_cache[(kind, pkey, field)] = (token, out)
+            return out
+
+    # ---- changes
+
+    def changed(self, *names: str) -> None:
+        """The named sheets changed: the writer saves them shortly."""
+        with self.lock:
+            self.version += 1
+            for name in names:
+                self._sheet_version[name] += 1
+                self._dirty.add(name)
+            if self._writer is None or not self._writer.is_alive():
+                self._writer = threading.Thread(target=self._write_loop, name=f"tables-{self.run_dir.name}", daemon=True)
+                self._writer.start()
+            self._wake.set()
+
+    def _write_loop(self) -> None:
+        while True:
+            self._wake.wait()
+            time.sleep(self.COALESCE)
+            self._wake.clear()
+            with self.lock:
+                batch = {name: (self._sheet_version[name], self._snapshot(name)) for name in sorted(self._dirty)}
+            failed = False
+            for name, (version, frame) in batch.items():
+                try:
+                    write_table(self.dir, name, frame)
+                except OSError as exc:
+                    with self.lock:
+                        self.error = (
+                            f"{name}.csv could not be saved ({exc}). Close it if another program has it "
+                            "open; the reviews are kept in memory and saved as soon as it is free."
+                        )
+                    failed = True
+                    break
+                with self.lock:
+                    if self._sheet_version[name] == version:
+                        self._dirty.discard(name)
+                    self.loaded_sig = tables_signature(self.dir, _TABLE_NAMES)
+            if failed:
+                time.sleep(self.RETRY_DELAY)
+                self._wake.set()
+                continue
+            with self.lock:
+                self.error = ""
+                if self._dirty:
+                    self._wake.set()
+
+    def flush(self, timeout: float = 60.0) -> bool:
+        """Wait until every change is in the files; False if that did not happen within the timeout."""
+        deadline = time.monotonic() + timeout
+        while self._dirty and time.monotonic() < deadline:
+            time.sleep(0.05)
+        return not self._dirty
+
+
+atexit.register(RunStore.flush_all)
+
+
+def store_status(run_dir: Path) -> dict[str, Any]:
+    store = RunStore.get(run_dir)
+    return {"saving": bool(store and store.dirty), "save_error": store.error if store else ""}
 
 
 # ---------------------------------------------------------------- candidate logs
 
 
-def _read_log(path: Path) -> pd.DataFrame:
-    frame = pd.read_csv(path, dtype=str, keep_default_na=False)
-    for column in _CANDIDATE_COLUMNS:
-        if column not in frame.columns:
-            frame[column] = ""
-    return frame[_CANDIDATE_COLUMNS]
-
-
-@lru_cache(maxsize=256)
-def _log(path: str, mtime: float) -> pd.DataFrame:
-    del mtime
-    return _read_log(Path(path))
-
-
 def candidate_logs(run_dir: Path) -> list[Path]:
-    folder = run_dir / "candidates"
-    return sorted(folder.glob("*.csv")) if folder.is_dir() else []
-
-
-def record_log(run_dir: Path, record_id: str) -> pd.DataFrame:
-    path = run_dir / "candidates" / f"{record_id}.csv"
-    if not path.is_file():
-        return pd.DataFrame(columns=_CANDIDATE_COLUMNS)
-    return _log(str(path), _mtime(path))
+    """The folder holding the run's candidates (a run from an older layout has none)."""
+    return [tables_dir(run_dir)] if has_tables(run_dir) else []
 
 
 def run_log(run_dir: Path) -> pd.DataFrame:
-    frames = [_log(str(path), _mtime(path)) for path in candidate_logs(run_dir)]
-    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=_CANDIDATE_COLUMNS)
+    store = RunStore.get(run_dir)
+    return store.log() if store else pd.DataFrame(columns=COLUMNS)
 
 
-def _ints(text: Any) -> list[int]:
-    return [int(part) for part in str(text or "").split() if part.lstrip("-").isdigit()]
+def run_pages(run_dir: Path) -> list[dict[str, str]]:
+    store = RunStore.get(run_dir)
+    return store.pages() if store else []
 
 
 def _box(row: dict[str, Any], prefix: str) -> list[float] | None:
@@ -198,47 +509,49 @@ def _box(row: dict[str, Any], prefix: str) -> list[float] | None:
 
 
 def page_candidates(run_dir: Path, record_id: str, page_number: str, file_name: str) -> dict[str, dict[str, Any]]:
-    """field -> {ocr_sha1, candidates: [...]} for one page, from the run's candidate log."""
-    frame = record_log(run_dir, record_id)
-    page = frame[(frame["page_number"] == str(page_number)) & (frame["file_name"] == file_name)]
+    """field -> {ocr_sha1, candidates: [...]} for one page, from the run's tables."""
     out: dict[str, dict[str, Any]] = {field: {"ocr_sha1": "", "candidates": []} for field in FIELDS}
-    for row in page.to_dict("records"):
-        field = row["field"]
-        if field not in out:
-            continue
-        out[field]["ocr_sha1"] = row["ocr_sha1"]
-        if row["is_placeholder"] == "1":
-            continue
-        out[field]["candidates"].append(
-            {
-                "candidate_id": row["candidate_id"],
-                "key": row["key"],
-                "key_text": row["key_text"],
-                "region": row["region"],
-                "source": row["rule_source"],
-                "score": row["rule_score"],
-                "accepted": _run_accepted(row),
-                "selected": _run_selected(row),
-                "note": row["rule_note"],
-                "value": row["value"],
-                "value_norm": row["value_norm"],
-                "detail": run_level(row),
-                "key_words": _ints(row["key_words"]),
-                "value_words": _ints(row["value_words"]),
-                "key_box": _box(row, "key"),
-                "value_box": _box(row, "value"),
-                # The catalog key, not the OCR text: '55N' was matched as 'SSN'.
-                "id_type": guess_id_type(row["key"] or row["key_text"]) if field == "member_id" else "",
-            }
-        )
-    # A field the run did not log (headings in a run made before them) still belongs to this OCR.
+    store = RunStore.get(run_dir)
+    if store is None:
+        return out
+    key = (record_id, str(page_number), file_name)
+    with store.lock:
+        for field in FIELDS:
+            rows = store.page_field_rows(sheet_name(field), field, key)
+            if not len(rows):
+                continue
+            for row in sheet_to_log(rows, field).to_dict("records"):
+                out[field]["ocr_sha1"] = row["ocr_sha1"]
+                if str(row["is_placeholder"]) == "1":
+                    continue
+                out[field]["candidates"].append(
+                    {
+                        "candidate_id": row["candidate_id"],
+                        "key": row["key"],
+                        "key_text": row["key_text"],
+                        "region": row["region"],
+                        "source": row["rule_source"],
+                        "score": row["rule_score"],
+                        "accepted": _run_accepted(row),
+                        "selected": _run_selected(row),
+                        "note": row["rule_note"],
+                        "value": row["value"],
+                        "value_norm": row["value_norm"],
+                        "detail": run_level(row),
+                        "key_words": _ints(row["key_words"]),
+                        "value_words": _ints(row["value_words"]),
+                        "key_box": _box(row, "key"),
+                        "value_box": _box(row, "value"),
+                    }
+                )
+    # A field the run did not log (headings in a run made without them) still belongs to this OCR.
     page_hash = next((slot["ocr_sha1"] for slot in out.values() if slot["ocr_sha1"]), "")
     for slot in out.values():
         slot["ocr_sha1"] = slot["ocr_sha1"] or page_hash
     return out
 
 
-# ---------------------------------------------------------------- saving a review
+# ---------------------------------------------------------------- scoring
 
 
 def is_extracted(c: dict[str, Any], heading: bool = False) -> bool:
@@ -263,13 +576,19 @@ def _norms(items: list[dict[str, Any]]) -> set[str]:
 
 
 def same_pair(true: dict[str, Any], found: dict[str, Any]) -> bool:
-    """Whether an extracted candidate is this true key-value pair."""
+    """Whether an extracted candidate is this true key-value pair: the same candidate, or the
+    same words under the same key words. Words are compared by what the reviewer selected on the
+    OCR, so each side must cover at least half of the other (a signature picked with its "on" /
+    "at" still matches the candidate that read the name and the date); without words on either
+    side the normalized values are compared."""
     if true.get("candidate_id") and true["candidate_id"] == found.get("candidate_id"):
         return True
-    if not true.get("value_norm") or true["value_norm"] != found.get("value_norm"):
-        return False
     true_words, found_words = set(true.get("value_words") or []), set(found.get("value_words") or [])
-    if true_words and found_words and not true_words & found_words:
+    if true_words and found_words:
+        shared = len(true_words & found_words)
+        if not shared or shared < 0.5 * len(true_words) or shared < 0.5 * len(found_words):
+            return False
+    elif not true.get("value_norm") or true["value_norm"] != found.get("value_norm"):
         return False
     true_key = set(true.get("key_words") or [])
     return not true_key or bool(true_key & set(found.get("key_words") or []))
@@ -333,7 +652,7 @@ def auto_review(candidates: list[dict[str, Any]], label: dict[str, Any], heading
             added.append({**pair, "for_candidate": ""})
     corrected = {cid for cid, verdict in verdicts.items() if verdict.get("reason") in CORRECTION_REASONS}
     added += [item for item in label.get("truth") or [] if item.get("for_candidate") in corrected]
-    keep = ("value", "value2", "key", "for_candidate", "level", "id_type", "value_words", "key_words")
+    keep = ("value", "key", "for_candidate", "level", "value_words", "key_words")
     return {
         **label,
         "candidates": verdicts,
@@ -347,8 +666,108 @@ def pair_accuracy(score: Counter) -> float | None:
     return round(100 * score["right"] / total, 1) if total else None
 
 
-def build_label(field: str, found: dict[str, Any], submission: dict[str, Any], reviewer: str) -> dict[str, Any]:
-    """Validate one page-field review against the run's candidates and derive the truth."""
+# ---------------------------------------------------------------- the label of a page-field, from its rows
+
+
+def _label_from_rows(rows: pd.DataFrame, heading: bool) -> dict[str, Any] | None:
+    """One page-field's label rebuilt from its table rows, or None when it was never reviewed."""
+    stamped = rows[rows["reviewed_at"] != ""]
+    if stamped.empty:
+        return None
+    is_review = rows["source"] == REVIEW_SOURCE
+    verdicts: dict[str, dict[str, Any]] = {}
+    truth: list[dict[str, Any]] = []
+    added: list[dict[str, Any]] = []
+    extracted: list[dict[str, Any]] = []
+    for row in rows[~is_review].to_dict("records"):
+        if str(row["is_placeholder"]) == "1":
+            continue
+        key = "" if row["key"] == "keyless" else row["key"]
+        candidate = {
+            "candidate_id": row["candidate_id"], "value": row["value"], "value_norm": row["value_norm"],
+            "key_words": _ints(row["key_words"]), "value_words": _ints(row["value_words"]),
+            "selected": _truthy(row["selected"]), "accepted": _truthy(row["accepted"]),
+        }
+        if is_extracted(candidate, heading):
+            extracted.append({name: candidate[name] for name in ("candidate_id", "value", "value_norm", "key_words", "value_words")})
+        if row["accuracy"] not in {"right", "wrong"}:
+            continue
+        verdicts[row["candidate_id"]] = {
+            "verdict": "correct" if row["accuracy"] == "right" else "incorrect",
+            "reason": row["review_reason"],
+            "belongs_to": row["belongs_to"],
+            "level": row["review_level"],
+            "key": key,
+            "key_text": row["key_text"],
+            "region": row["region"],
+            "value": row["value"],
+            "value_norm": row["value_norm"],
+            "detail": row["detail"],
+            "selected": candidate["selected"],
+        }
+        if row["accuracy"] == "right":
+            truth.append(
+                {
+                    "source": "candidate", "candidate_id": row["candidate_id"], "value": row["value"],
+                    "value_norm": row["value_norm"], "level": row["review_level"], "key": key,
+                    "value_words": candidate["value_words"], "key_words": candidate["key_words"],
+                }
+            )
+    for row in rows[is_review].to_dict("records"):
+        item = {
+            "candidate_id": row["candidate_id"],
+            "value": row["value"],
+            "value_norm": row["value_norm"],
+            "for_candidate": row["for_candidate"],
+            "level": row["review_level"],
+            "key": "" if row["key"] == "keyless" else row["key"],
+            "value_words": _ints(row["value_words"]),
+            "key_words": _ints(row["key_words"]),
+        }
+        added.append(item)
+        truth.append({"source": "added", **item})
+    label = {"not_present": not truth, "candidates": verdicts, "truth": truth}
+    pairs = score_pairs(extracted, label)
+    return {
+        **label,
+        "added": added,
+        "extracted": extracted,
+        "pairs": {name: pairs[name] for name in ("right", "wrong", "missed")},
+        "correct": _norms(extracted) == _norms(truth) if heading else not (pairs["wrong"] or pairs["missed"]),
+        "reviewer": "",
+        "reviewed_at": max(stamped["reviewed_at"]),
+    }
+
+
+def load_labels(run_dir: Path) -> dict[str, Any]:
+    store = RunStore.get(run_dir)
+    return store.labels() if store else {"pages": {}}
+
+
+# ---------------------------------------------------------------- saving a review
+
+
+def _text_of(indexes: list[int], by_index: dict[int, Word]) -> str:
+    return " ".join(by_index[i].content for i in sorted(indexes) if i in by_index)
+
+
+def _picked(raw: Any, by_index: dict[int, Word], what: str) -> list[int]:
+    indexes = sorted({int(i) for i in raw or []})
+    unknown = [i for i in indexes if i not in by_index]
+    if unknown:
+        raise ValueError(f"The {what} words {unknown} are not on this page's OCR.")
+    return indexes
+
+
+def build_label(
+    field: str, found: dict[str, Any], submission: dict[str, Any], reviewer: str, by_index: dict[int, Word]
+) -> dict[str, Any]:
+    """Validate one page-field review against the run's candidates and derive the truth.
+
+    submission: {not_present, candidates: {candidate_id: {verdict, reason, belongs_to, level}},
+    added: [{key_words, value_words, for_candidate, level}]}. The reviewer selects words on the OCR,
+    so value and key text come from by_index (OCR word index -> word), never from typed text.
+    """
     if field not in FIELDS:
         raise ValueError(f"Unknown field: {field}")
     heading = field in HEADING_FIELDS
@@ -366,39 +785,19 @@ def build_label(field: str, found: dict[str, Any], submission: dict[str, Any], r
         if verdict == "incorrect" and reason and reason not in reasons:
             raise ValueError(f"Unknown reason: {reason}")
         c = candidates[cid]
-        blocks = verdict == "incorrect" and reason == "not_a_key" and bool(c["key_words"])
-        belongs_to = str(raw.get("belongs_to") or "") if verdict == "incorrect" and reason == "wrong_field" else ""
-        if reason == "wrong_field" and verdict == "incorrect" and (belongs_to not in KV_FIELDS or belongs_to == field):
-            raise ValueError(f"Pick the field '{c['value']}' belongs to.")
-        prefer = str(raw.get("prefer_candidate") or "") if verdict == "incorrect" and reason == "other_selected" else ""
-        if verdict == "incorrect" and reason == "other_selected":
-            if not c["selected"]:
-                raise ValueError(f"'{c['value']}' was not selected, so it can't be 'Should not be selected'.")
-            other = candidates.get(prefer)
-            if other is None or not other["key_words"] or other["key_words"] == c["key_words"]:
-                raise ValueError(f"Pick the key that should have been used instead of '{c['key_text'] or c['key']}'.")
+        belongs_to = str(raw.get("belongs_to") or "") if verdict == "incorrect" and reason == "wrong_group" else ""
+        if reason == "wrong_group" and verdict == "incorrect" and (belongs_to not in KV_FIELDS or belongs_to == field):
+            raise ValueError(f"Pick the group the key of '{c['value']}' belongs to.")
         level = ""
         if heading and verdict == "correct":
             level = str(raw.get("level") or c["detail"])
             if level not in LEVELS:
                 raise ValueError(f"Pick the level of the heading '{c['value']}'.")
-        id_type = ""
-        if field == "member_id" and verdict == "correct":
-            id_type = str(raw.get("id_type") or c.get("id_type") or guess_id_type(c["key"] or c["key_text"]))
-            if id_type not in ID_TYPES:
-                raise ValueError(f"Pick the ID type of '{c['value']}'.")
         verdicts[cid] = {
             "verdict": verdict,
             "reason": reason if verdict == "incorrect" else "",
             "belongs_to": belongs_to,
-            "prefer_candidate": prefer,
-            "prefer_key": candidates[prefer]["key"] if prefer else "",
-            "prefer_key_text": candidates[prefer]["key_text"] if prefer else "",
-            "prefer_key_words": candidates[prefer]["key_words"] if prefer else [],
             "level": level,
-            "id_type": id_type,
-            "block_before": str(raw.get("block_before") or "").strip() if blocks else "",
-            "block_after": str(raw.get("block_after") or "").strip() if blocks else "",
             "key": c["key"],
             "key_text": c["key_text"],
             "region": c["region"],
@@ -419,37 +818,31 @@ def build_label(field: str, found: dict[str, Any], submission: dict[str, Any], r
 
     added: list[dict[str, Any]] = []
     for raw in submission.get("added") or []:
-        value = str((raw or {}).get("value") or "").strip()
-        if not value:
+        value_words = _picked((raw or {}).get("value_words"), by_index, "value")
+        key_words = [] if heading else _picked((raw or {}).get("key_words"), by_index, "key")
+        if not value_words:
             continue
-        norm = normalize_typed(field, value)
-        if not norm:
-            raise ValueError(f"'{value}' is not a valid {FIELDS[field]}.")
         for_candidate = str(raw.get("for_candidate") or "")
-        key = "" if heading else str(raw.get("key") or "").strip()
-        key_words = [] if heading else sorted({int(i) for i in raw.get("key_words") or []})
         if for_candidate:
-            if verdicts.get(for_candidate, {}).get("reason") not in CORRECTION_REASONS:
-                raise ValueError(f"The correction '{value}' belongs to a candidate that is not marked for correction.")
-            # The key was right, only the value was wrong: the correction keeps that key.
-            key = key or candidates[for_candidate]["key"]
-            key_words = key_words or candidates[for_candidate]["key_words"]
+            reason = verdicts.get(for_candidate, {}).get("reason")
+            if reason not in CORRECTION_REASONS:
+                raise ValueError("A correction belongs to a candidate marked Wrong Value, Wrong Key & Value or Wrong Position.")
+            if not key_words and reason not in KEY_REQUIRED_REASONS:
+                # Wrong Value: the key was right, only the value was wrong, so the correction keeps that key.
+                key_words = list(candidates[for_candidate]["key_words"])
         level = str(raw.get("level") or "") if heading else ""
         if heading and level not in LEVELS:
-            raise ValueError(f"Pick the level of the heading '{value}'.")
-        id_type = str(raw.get("id_type") or guess_id_type(key)) if field == "member_id" else ""
-        if field == "member_id" and id_type not in ID_TYPES:
-            raise ValueError(f"Pick the ID type of '{value}' (or enter its key).")
+            raise ValueError(f"Pick the level of the heading '{_text_of(value_words, by_index)}'.")
+        value = _text_of(value_words, by_index)
         added.append(
             {
+                "candidate_id": "rev-" + hashlib.sha1(f"{for_candidate}|{key_words}|{value_words}".encode()).hexdigest()[:12],
                 "value": value,
-                "value_norm": norm,
+                "value_norm": normalize_selected(field, value),
                 "for_candidate": for_candidate,
                 "level": level,
-                "id_type": id_type,
-                "value2": str(raw.get("value2") or "").strip(),
-                "key": key,
-                "value_words": sorted({int(i) for i in raw.get("value_words") or []}),
+                "key": _text_of(key_words, by_index),
+                "value_words": value_words,
                 "key_words": key_words,
             }
         )
@@ -461,16 +854,8 @@ def build_label(field: str, found: dict[str, Any], submission: dict[str, Any], r
             c = candidates[cid]
             truth.append(
                 {
-                    "source": "candidate",
-                    "candidate_id": cid,
-                    "value": c["value"],
-                    "value_norm": c["value_norm"],
-                    "value2": c["detail"] if field == "electronic_signature" else "",
-                    "level": v["level"],
-                    "id_type": v["id_type"],
-                    "key": c["key"],
-                    "value_words": c["value_words"],
-                    "key_words": c["key_words"],
+                    "source": "candidate", "candidate_id": cid, "value": c["value"], "value_norm": c["value_norm"],
+                    "level": v["level"], "key": c["key"], "value_words": c["value_words"], "key_words": c["key_words"],
                 }
             )
     truth.extend({"source": "added", **item} for item in added)
@@ -493,10 +878,85 @@ def build_label(field: str, found: dict[str, Any], submission: dict[str, Any], r
         "extracted": extracted,
         "pairs": {name: pairs[name] for name in ("right", "wrong", "missed")},
         "correct": _norms(extracted) == _norms(truth) if heading else not (pairs["wrong"] or pairs["missed"]),
-        "notes": str(submission.get("notes") or "").strip(),
-        "reviewer": reviewer.strip(),
+        "reviewer": "",
         "reviewed_at": _now(),
     }
+
+
+def _review_rows(
+    field: str,
+    label: dict[str, Any],
+    sheet: pd.DataFrame,
+    page_rows: pd.DataFrame,
+    by_index: dict[int, Word],
+    page_w: float,
+    page_h: float,
+) -> pd.DataFrame:
+    """The reviewer's own rows (source "review") for a page-field: each true value the run did not
+    extract, with the sentence around the words the reviewer selected."""
+    if not label["added"]:
+        return pd.DataFrame(columns=sheet.columns)
+    words = [by_index[i] for i in sorted(by_index)]
+    positions = {word.index: position for position, word in enumerate(words)}
+    base = page_rows.iloc[0] if len(page_rows) else None
+    rows: list[dict[str, Any]] = []
+    for item in label["added"]:
+        key_box: Box | None = union_boxes([by_index[i].box for i in item["key_words"]])
+        value_box: Box | None = union_boxes([by_index[i].box for i in item["value_words"]])
+        row = {column: "" for column in sheet.columns}
+        if base is not None:
+            for column in ("run_id", "model_version", "record_id", "file_name", "page_number", "page_count", "ocr_sha1", "catalog_hash", "ner_model"):
+                row[column] = base[column]
+        row.update(
+            {
+                "candidate_id": item["candidate_id"],
+                "is_placeholder": 0,
+                "key": item["key"] or "keyless",
+                "key_text": item["key"],
+                "value": item["value"],
+                "value_norm": item["value_norm"],
+                "source": REVIEW_SOURCE,
+                "sentence": sentence_json(words, positions, item["key_words"], item["value_words"], page_w, page_h),
+                "accuracy": "fixed" if item["for_candidate"] else "missed",
+                "review_reason": label["candidates"].get(item["for_candidate"], {}).get("reason", ""),
+                "review_level": item["level"],
+                "for_candidate": item["for_candidate"],
+                "key_words": _joined(item["key_words"]),
+                "value_words": _joined(item["value_words"]),
+                "value_found": 1,
+                "page_w": page_w,
+                "page_h": page_h,
+            }
+        )
+        if "field" in row:
+            row["field"] = field
+        for prefix, box in (("key", key_box), ("value", value_box)):
+            if box is not None:
+                for name, value in zip(("x0", "y0", "x1", "y1"), (box.left / page_w, box.top / page_h, box.right / page_w, box.bottom / page_h)):
+                    row[f"{prefix}_{name}"] = round(value, 4)
+        rows.append(row)
+    return pd.DataFrame(rows, columns=sheet.columns)
+
+
+def _page_field_positions(store: RunStore, name: str, field: str, key: tuple) -> np.ndarray:
+    base = store.base[name]
+    pos = store._pos[name].get(key)
+    if pos is None:
+        return np.array([], dtype=int)
+    if field in HEADING_FIELDS:
+        pos = pos[base["field"].to_numpy()[pos] == field]
+    return pos
+
+
+def _drop_review_rows(store: RunStore, name: str, field: str, key: tuple) -> None:
+    add = store.added[name]
+    if not len(add):
+        return
+    mask = (add["record_id"] == key[0]) & (add["page_number"] == key[1]) & (add["file_name"] == key[2])
+    if field in HEADING_FIELDS:
+        mask &= add["field"] == field
+    if mask.any():
+        store.added[name] = add[~mask].reset_index(drop=True)
 
 
 def save_field_review(
@@ -508,109 +968,95 @@ def save_field_review(
     submission: dict[str, Any],
     reviewer: str,
 ) -> dict[str, Any]:
+    store = RunStore.get(run_dir)
+    if store is None:
+        raise ValueError(f"{Path(run_dir).name} has no {config.Tables_Folder} tables; rerun it to review.")
     found = page_candidates(run_dir, record_id, page_number, file_name)
     if field not in found:
         raise ValueError(f"Unknown field: {field}")
-    label = build_label(field, found[field], submission, reviewer)
-    data = load_labels(run_dir)
-    key = page_key(record_id, page_number, file_name)
-    entry = data["pages"].setdefault(
-        key,
-        {"record_id": record_id, "page_number": str(page_number), "file_name": file_name, "fields": {}},
-    )
-    entry["ocr_sha1"] = found[field]["ocr_sha1"]
-    entry["fields"][field] = label
-    save_labels(run_dir, data)
-    _refresh_workbook(run_dir, data)
-    for verdict in label["candidates"].values():
-        if verdict["block_before"] or verdict["block_after"]:
-            add_key_blocks(field, verdict["key"], verdict["block_before"], verdict["block_after"])
+    words, page_w, page_h = page_words(record_id, file_name)
+    if not words:
+        raise ValueError(f"No OCR for {record_id}/{file_name}: the words to select come from it.")
+    by_index = {word.index: word for word in words}
+    label = build_label(field, found[field], submission, reviewer, by_index)
+
+    with store.lock:
+        name = sheet_name(field)
+        key = (record_id, str(page_number), file_name)
+        pos = _page_field_positions(store, name, field, key)
+        if not len(pos):
+            raise ValueError(f"The run logged no {FIELDS[field]} rows for {record_id} page {page_number}.")
+        base = store.base[name]
+        # A review replaces the page-field's earlier one: drop its review rows, reset its verdicts.
+        _drop_review_rows(store, name, field, key)
+        column = {c: base.columns.get_loc(c) for c in REVIEW_COLUMNS}
+        for c in REVIEW_COLUMNS:
+            base.iloc[pos, column[c]] = ""
+        candidate_ids = base["candidate_id"].to_numpy()[pos]
+        for cid, verdict in label["candidates"].items():
+            rows = pos[candidate_ids == cid]
+            if len(rows):
+                base.iloc[rows, column["accuracy"]] = "right" if verdict["verdict"] == "correct" else "wrong"
+                base.iloc[rows, column["review_reason"]] = verdict["reason"]
+                base.iloc[rows, column["belongs_to"]] = verdict["belongs_to"]
+                base.iloc[rows, column["review_level"]] = verdict["level"]
+        base.iloc[pos, column["reviewed_at"]] = label["reviewed_at"]
+        added = _review_rows(field, label, base, base.iloc[pos], by_index, page_w, page_h)
+        if not added.empty:
+            added["reviewer"] = ""
+            added["reviewed_at"] = label["reviewed_at"]
+            store.added[name] = pd.concat([store.added[name], added], ignore_index=True)
+        store._set_label(name, field, key)
+        store.changed(name)
     return label
 
 
-def _refresh_workbook(run_dir: Path, data: dict[str, Any]) -> None:
-    # labels.json is the record; the workbook is a copy that may be open (locked) in Excel.
-    try:
-        write_workbook(run_dir, data)
-    except OSError:
-        pass
-
-
 def clear_field_review(run_dir: Path, record_id: str, page_number: str, file_name: str, field: str) -> None:
-    data = load_labels(run_dir)
-    key = page_key(record_id, page_number, file_name)
-    entry = data["pages"].get(key)
-    if not entry or field not in entry.get("fields", {}):
+    store = RunStore.get(run_dir)
+    if store is None:
         return
-    del entry["fields"][field]
-    if not entry["fields"] and not entry.get("page_info"):
-        del data["pages"][key]
-    save_labels(run_dir, data)
-    _refresh_workbook(run_dir, data)
-
-
-# ---------------------------------------------------------------- page information (collected only)
-# Facts the reviewer records about a page that no extractor detects and no accuracy counts,
-# e.g. the page's correct position in the document. Stored per page beside the field reviews.
-
-
-def save_page_info(
-    run_dir: Path, record_id: str, page_number: str, file_name: str, page_sequence: str, reviewer: str
-) -> dict[str, Any] | None:
-    """Save (or, when page_sequence is blank, remove) the page's correct sequence number."""
-    text = str(page_sequence or "").strip()
-    if text and not (text.isdigit() and int(text) > 0):
-        raise ValueError("The correct page sequence number must be a whole number of 1 or more.")
-    data = load_labels(run_dir)
-    key = page_key(record_id, page_number, file_name)
-    entry = data["pages"].setdefault(
-        key,
-        {"record_id": record_id, "page_number": str(page_number), "file_name": file_name, "fields": {}},
-    )
-    if text:
-        entry["page_info"] = {"page_sequence": int(text), "reviewer": reviewer.strip(), "saved_at": _now()}
-    else:
-        entry.pop("page_info", None)
-        if not entry.get("fields"):
-            del data["pages"][key]
-    save_labels(run_dir, data)
-    _refresh_workbook(run_dir, data)
-    return entry.get("page_info") if text else None
-
-
-def page_info(run_dir: Path, record_id: str, page_number: str, file_name: str) -> dict[str, Any] | None:
-    key = page_key(record_id, page_number, file_name)
-    return load_labels(run_dir)["pages"].get(key, {}).get("page_info")
-
-
-def pooled_page_info(run_dirs: list[Path], key: str) -> dict[str, Any] | None:
-    """The latest page information saved for this page in any of the runs (a rerun keeps it)."""
-    best: dict[str, Any] | None = None
-    for run_dir in run_dirs:
-        path = labels_path(run_dir)
-        if not path.is_file():
-            continue
-        info = _read_labels(str(path), _mtime(path))["pages"].get(key, {}).get("page_info")
-        if info and (best is None or info.get("saved_at", "") > best.get("saved_at", "")):
-            best = {**info, "run": run_dir.name}
-    return best
+    with store.lock:
+        name = sheet_name(field)
+        key = (record_id, str(page_number), file_name)
+        pos = _page_field_positions(store, name, field, key)
+        if not len(pos):
+            return
+        base = store.base[name]
+        if not (base["reviewed_at"].to_numpy()[pos] != "").any():
+            return
+        _drop_review_rows(store, name, field, key)
+        for c in REVIEW_COLUMNS:
+            base.iloc[pos, base.columns.get_loc(c)] = ""
+        store._set_label(name, field, key)
+        store.changed(name)
 
 
 # ---------------------------------------------------------------- pooled labels and accuracy
 
 
+_POOLED: dict[str, Any] = {"sig": None, "value": {}}
+_POOLED_LOCK = threading.Lock()
+
+
 def pooled_labels(run_dirs: list[Path]) -> dict[tuple[str, str], dict[str, Any]]:
-    """(page key, field) -> latest label across runs, with the page's ocr_sha1."""
+    """(page key, field) -> latest label across runs, with the page's ocr_sha1. Cached until any run's
+    reviews change, so repeated calls within a request cost nothing."""
+    signature = labels_signature(run_dirs)
+    with _POOLED_LOCK:
+        if _POOLED["sig"] == signature:
+            return _POOLED["value"]
     pooled: dict[tuple[str, str], dict[str, Any]] = {}
     for run_dir in run_dirs:
-        path = labels_path(run_dir)
-        if not path.is_file():
+        store = RunStore.get(run_dir)
+        if store is None:
             continue
-        for key, entry in _read_labels(str(path), _mtime(path))["pages"].items():
-            for field, label in entry.get("fields", {}).items():
+        for key, entry in store.labels()["pages"].items():
+            for field, label in entry["fields"].items():
                 current = pooled.get((key, field))
                 if current is None or label.get("reviewed_at", "") > current.get("reviewed_at", ""):
-                    pooled[(key, field)] = {**label, "ocr_sha1": entry.get("ocr_sha1", ""), "run": run_dir.name}
+                    pooled[(key, field)] = {**label, "ocr_sha1": entry.get("ocr_sha1", ""), "run": Path(run_dir).name}
+    with _POOLED_LOCK:
+        _POOLED["sig"], _POOLED["value"] = signature, pooled
     return pooled
 
 
@@ -620,7 +1066,7 @@ def extracted_pairs(frame: pd.DataFrame) -> dict[tuple[str, str], dict[str, Any]
     for row in frame.to_dict("records"):
         key = (page_key(row["record_id"], row["page_number"], row["file_name"]), row["field"])
         slot = out.setdefault(key, {"found": [], "ocr_sha1": row["ocr_sha1"]})
-        if row["is_placeholder"] != "1" and row["value_norm"] and (_run_accepted(row) or _run_selected(row)):
+        if str(row["is_placeholder"]) != "1" and row["value_norm"] and (_run_accepted(row) or _run_selected(row)):
             slot["found"].append(
                 {
                     "candidate_id": row["candidate_id"],
@@ -652,10 +1098,28 @@ def _pair_totals(score: Counter) -> dict[str, Any]:
 def evaluate(run_dir: Path, pooled: dict[tuple[str, str], dict[str, Any]]) -> dict[str, Any]:
     """KV key-value pair accuracy of a run over every page-field that has a matching label:
     correct = right pairs, total = right + wrong + missed."""
-    return evaluate_log(run_log(run_dir), pooled)
+    per_field: dict[str, Counter] = {field: Counter() for field in KV_FIELDS}
+    store = RunStore.get(run_dir)
+    if store is not None:
+        for (pkey, field), label in pooled.items():
+            if field in per_field:
+                contribution = store.score_of("kv", pkey, field, label)
+                if contribution is not None:
+                    per_field[field].update(contribution)
+    return _kv_result(per_field)
+
+
+def _kv_result(per_field: dict[str, Counter]) -> dict[str, Any]:
+    overall: Counter = sum(per_field.values(), Counter())
+    return {
+        **_pair_totals(overall),
+        "page_fields": overall["page_fields"],
+        "fields": {field: {**_pair_totals(score), "page_fields": score["page_fields"]} for field, score in per_field.items()},
+    }
 
 
 def evaluate_log(frame: pd.DataFrame, pooled: dict[tuple[str, str], dict[str, Any]]) -> dict[str, Any]:
+    """The same score for a candidate log held in memory (rules_check re-extracts without a run)."""
     per_field: dict[str, Counter] = {field: Counter() for field in KV_FIELDS}
     for key, extracted in extracted_pairs(frame).items():
         label = pooled.get(key)
@@ -664,12 +1128,7 @@ def evaluate_log(frame: pd.DataFrame, pooled: dict[tuple[str, str], dict[str, An
             continue
         per_field[field].update(score_pairs(extracted["found"], label))
         per_field[field]["page_fields"] += 1
-    overall: Counter = sum(per_field.values(), Counter())
-    return {
-        **_pair_totals(overall),
-        "page_fields": overall["page_fields"],
-        "fields": {field: {**_pair_totals(score), "page_fields": score["page_fields"]} for field, score in per_field.items()},
-    }
+    return _kv_result(per_field)
 
 
 def _pct(part: int, whole: int) -> float | None:
@@ -682,34 +1141,15 @@ def evaluate_headings(run_dir: Path, pooled: dict[tuple[str, str], dict[str, Any
     A selected heading is a true positive when a true heading on the page has the same text
     (normalized); its level is right when the reviewed level matches the predicted one.
     """
-    frame = run_log(run_dir)
-    frame = frame[frame["field"].isin(list(HEADING_FIELDS))]
-    selected: dict[tuple[str, str], dict[str, Any]] = {}
-    for row in frame.to_dict("records"):
-        key = (page_key(row["record_id"], row["page_number"], row["file_name"]), row["field"])
-        slot = selected.setdefault(key, {"ocr_sha1": row["ocr_sha1"], "norms": Counter(), "levels": {}})
-        if _run_selected(row) and row["value_norm"]:
-            slot["norms"][row["value_norm"]] += 1
-            slot["levels"].setdefault(row["value_norm"], run_level(row))
-
     out = {field: {"tp": 0, "fp": 0, "fn": 0, "level_ok": 0, "pages": 0, "pages_exact": 0} for field in HEADING_FIELDS}
-    for key, slot in selected.items():
-        label = pooled.get(key)
-        if label is None or not _same_ocr(label, slot["ocr_sha1"]):
-            continue
-        truth = Counter(item["value_norm"] for item in label.get("truth") or [] if item.get("value_norm"))
-        levels: dict[str, str] = {}
-        for item in label.get("truth") or []:
-            levels.setdefault(item.get("value_norm", ""), item.get("level", ""))
-        matched = slot["norms"] & truth
-        tp = sum(matched.values())
-        score = out[key[1]]
-        score["tp"] += tp
-        score["fp"] += sum(slot["norms"].values()) - tp
-        score["fn"] += sum(truth.values()) - tp
-        score["level_ok"] += sum(n for norm, n in matched.items() if slot["levels"].get(norm) == levels.get(norm))
-        score["pages"] += 1
-        score["pages_exact"] += int(slot["norms"] == truth)
+    store = RunStore.get(run_dir)
+    if store is not None:
+        for (pkey, field), label in pooled.items():
+            if field in out:
+                contribution = store.score_of("heading", pkey, field, label)
+                if contribution is not None:
+                    for name, value in contribution.items():
+                        out[field][name] += value
     for score in out.values():
         score["precision"] = _pct(score["tp"], score["tp"] + score["fp"])
         score["recall"] = _pct(score["tp"], score["tp"] + score["fn"])
@@ -731,22 +1171,35 @@ def heading_pairs(score: dict[str, Any]) -> Counter:
 
 
 def evaluate_all(run_dir: Path, pooled: dict[tuple[str, str], dict[str, Any]]) -> dict[str, Any]:
-    """Every extraction module of a run: the KV fields and the heading detectors, each as
+    """Both extraction models of a run: the KV fields and the heading detectors, each as
     right / wrong / missed pairs; the overall accuracy adds them all up. 'kv' keeps the
-    key-value subtotal, 'headings' the detectors' precision / recall / level details."""
+    key-value subtotal, 'headings' the detectors' precision / recall / level details and, summed,
+    their right / wrong / missed lines."""
     kv = evaluate(run_dir, pooled)
     headings = evaluate_headings(run_dir, pooled)
     fields = dict(kv["fields"])
     overall = Counter(right=kv["correct"], wrong=kv["wrong"], missed=kv["missed"], page_fields=kv["page_fields"])
+    heading_total: Counter = Counter()
+    heading_tp = heading_fp = heading_fn = 0
     for name, score in headings.items():
         pairs = heading_pairs(score)
         fields[name] = {**_pair_totals(pairs), "page_fields": pairs["page_fields"]}
         overall.update(pairs)
+        heading_total.update(pairs)
+        heading_tp += score["tp"]
+        heading_fp += score["fp"]
+        heading_fn += score["fn"]
     return {
         **_pair_totals(overall),
         "page_fields": overall["page_fields"],
         "fields": fields,
         "kv": {name: kv[name] for name in ("correct", "wrong", "missed", "total", "accuracy", "page_fields")},
+        "heading": {
+            **_pair_totals(heading_total),
+            "page_fields": heading_total["page_fields"],
+            "precision": _pct(heading_tp, heading_tp + heading_fp),
+            "recall": _pct(heading_tp, heading_tp + heading_fn),
+        },
         "headings": headings,
     }
 
@@ -754,152 +1207,22 @@ def evaluate_all(run_dir: Path, pooled: dict[tuple[str, str], dict[str, Any]]) -
 def reviewed_fields(run_dir: Path, pooled: dict[tuple[str, str], dict[str, Any]] | None = None) -> dict[str, int]:
     """page key -> number of fields reviewed in this run, or (with pooled) reviewed in any run
     on the same OCR: a rerun of a reviewed batch is reviewed."""
-    path = labels_path(run_dir)
     fields: dict[str, set[str]] = {}
-    if path.is_file():
-        for key, entry in _read_labels(str(path), _mtime(path))["pages"].items():
-            fields[key] = set(entry.get("fields", {}))
-    if pooled:
-        frame = run_log(run_dir)
-        if not frame.empty:
-            pages = frame[["record_id", "page_number", "file_name", "field", "ocr_sha1"]].drop_duplicates()
-            for row in pages.to_dict("records"):
-                key = page_key(row["record_id"], row["page_number"], row["file_name"])
-                label = pooled.get((key, row["field"]))
-                if label is not None and _same_ocr(label, row["ocr_sha1"]):
-                    fields.setdefault(key, set()).add(row["field"])
+    for key, entry in load_labels(run_dir)["pages"].items():
+        fields[key] = set(entry["fields"])
+    store = RunStore.get(run_dir)
+    if pooled and store is not None:
+        for (pkey, field), label in pooled.items():
+            info = store.found(field, _split_key(pkey))
+            if info is not None and _same_ocr(label, info["ocr_sha1"]):
+                fields.setdefault(pkey, set()).add(field)
     return {key: len(names) for key, names in fields.items()}
 
 
-def labels_signature(run_dirs: list[Path]) -> tuple[float, ...]:
-    return tuple(_mtime(labels_path(run_dir)) for run_dir in run_dirs)
-
-
-# ---------------------------------------------------------------- workbook
-
-
-def write_workbook(run_dir: Path, data: dict[str, Any] | None = None) -> Path:
-    data = data if data is not None else load_labels(run_dir)
-    page_fields: list[dict[str, Any]] = []
-    candidates: list[dict[str, Any]] = []
-    added: list[dict[str, Any]] = []
-    page_info_rows: list[dict[str, Any]] = []
-    for entry in data["pages"].values():
-        base = {
-            "RecordId": entry["record_id"],
-            "FileName": entry["file_name"],
-            "PageNumber": entry["page_number"],
-        }
-        if entry.get("page_info"):
-            info = entry["page_info"]
-            page_info_rows.append(
-                {**base, "CorrectPageSequence": info.get("page_sequence", ""),
-                 "Reviewer": info.get("reviewer", ""), "SavedAt": info.get("saved_at", "")}
-            )
-        for field, label in entry.get("fields", {}).items():
-            where = {**base, "Field": FIELDS.get(field, field)}
-            kv = field in KV_FIELDS
-            pairs = score_pairs(label.get("extracted") or [], label) if kv else Counter()
-            page_fields.append(
-                {
-                    **where,
-                    "Extracted": " | ".join(item["value"] for item in label.get("extracted", [])),
-                    "Truth": " | ".join(item["value"] for item in label.get("truth", [])),
-                    "NotPresent": label.get("not_present", False),
-                    "Right": pairs["right"] if kv else "",
-                    "Wrong": pairs["wrong"] if kv else "",
-                    "Missed": pairs["missed"] if kv else "",
-                    "Correct": not (pairs["wrong"] or pairs["missed"]) if kv else label.get("correct", False),
-                    "Reviewer": label.get("reviewer", ""),
-                    "ReviewedAt": label.get("reviewed_at", ""),
-                    "Notes": label.get("notes", ""),
-                }
-            )
-            for cid, verdict in label.get("candidates", {}).items():
-                candidates.append(
-                    {
-                        **where,
-                        "CandidateId": cid,
-                        "Key": verdict.get("key", ""),
-                        "KeyText": verdict.get("key_text", ""),
-                        "Region": verdict.get("region", ""),
-                        "Value": verdict.get("value", ""),
-                        "Selected": verdict.get("selected", False),
-                        "Verdict": verdict.get("verdict", ""),
-                        "Reason": {**REASONS, **HEADING_REASONS}.get(verdict.get("reason", ""), ""),
-                        "BelongsTo": FIELDS.get(verdict.get("belongs_to", ""), ""),
-                        "PreferKey": verdict.get("prefer_key_text", "") or verdict.get("prefer_key", ""),
-                        "IdType": ID_TYPES.get(verdict.get("id_type", ""), ""),
-                        "Level": verdict.get("level", ""),
-                        "BlockBefore": verdict.get("block_before", ""),
-                        "BlockAfter": verdict.get("block_after", ""),
-                    }
-                )
-            for item in label.get("added", []):
-                added.append(
-                    {
-                        **where,
-                        "ForCandidate": item.get("for_candidate", ""),
-                        "Key": item.get("key", ""),
-                        "Value": item.get("value", ""),
-                        "IdType": ID_TYPES.get(item.get("id_type", ""), ""),
-                        "Level": item.get("level", ""),
-                        "Value2": item.get("value2", ""),
-                        "ValueWords": " ".join(map(str, item.get("value_words", []))),
-                        "KeyWords": " ".join(map(str, item.get("key_words", []))),
-                    }
-                )
-
-    pooled = pooled_labels([run_dir])
-    score = evaluate_all(run_dir, pooled)
-    headings = [
-        {
-            "Detector": FIELDS[field],
-            "PagesReviewed": item["pages"],
-            "Precision%": item["precision"],
-            "Recall%": item["recall"],
-            "LevelAccuracy%": item["level_accuracy"],
-            "PagesExact%": item["page_accuracy"],
-            "TP": item["tp"],
-            "FP": item["fp"],
-            "FN": item["fn"],
-        }
-        for field, item in score["headings"].items()
-    ]
-    def accuracy_row(name: str, item: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "Field": name,
-            "PageFields": item["page_fields"],
-            "Right": item["correct"],
-            "Wrong": item["wrong"],
-            "Missed": item["missed"],
-            "Accuracy%": item["accuracy"],
-        }
-
-    accuracy = [accuracy_row(FIELDS[field], item) for field, item in score["fields"].items() if field in KV_FIELDS]
-    accuracy.append(accuracy_row("Key-value fields", score["kv"]))
-    accuracy += [accuracy_row(FIELDS[field], item) for field, item in score["fields"].items() if field in HEADING_FIELDS]
-    accuracy.append(accuracy_row("All modules", score))
-
-    path = workbook_path(run_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with pd.ExcelWriter(path, engine="openpyxl") as writer:
-        pd.DataFrame(accuracy).to_excel(writer, sheet_name="Field_Accuracy", index=False)
-        pd.DataFrame(headings).to_excel(writer, sheet_name="Heading_Accuracy", index=False)
-        pd.DataFrame(page_fields, columns=[
-            "RecordId", "FileName", "PageNumber", "Field", "Extracted", "Truth",
-            "NotPresent", "Right", "Wrong", "Missed", "Correct", "Reviewer", "ReviewedAt", "Notes",
-        ]).to_excel(writer, sheet_name="Page_Fields", index=False)
-        pd.DataFrame(candidates, columns=[
-            "RecordId", "FileName", "PageNumber", "Field", "CandidateId", "Key", "KeyText",
-            "Region", "Value", "Selected", "Verdict", "Reason", "BelongsTo", "PreferKey", "Level",
-            "BlockBefore", "BlockAfter",
-        ]).to_excel(writer, sheet_name="Candidates", index=False)
-        pd.DataFrame(added, columns=[
-            "RecordId", "FileName", "PageNumber", "Field", "ForCandidate", "Key", "Value", "Level", "Value2",
-            "ValueWords", "KeyWords",
-        ]).to_excel(writer, sheet_name="Added", index=False)
-        pd.DataFrame(page_info_rows, columns=[
-            "RecordId", "FileName", "PageNumber", "CorrectPageSequence", "Reviewer", "SavedAt",
-        ]).to_excel(writer, sheet_name="Page_Info", index=False)
-    return path
+def labels_signature(run_dirs: list[Path]) -> tuple[Any, ...]:
+    """Changes whenever any run's reviews change (a cache key for the scores)."""
+    out: list[Any] = []
+    for run_dir in run_dirs:
+        store = RunStore.get(run_dir)
+        out.append((str(run_dir), store.version if store else 0))
+    return tuple(out)

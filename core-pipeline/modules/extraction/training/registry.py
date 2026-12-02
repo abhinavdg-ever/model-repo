@@ -92,3 +92,16 @@ def is_runnable(version: str) -> bool:
         bool(_manifest(folder).get("fields_trained")) and (folder / "thresholds.json").is_file()
         for folder in config.trained_folders(version)
     )
+
+
+def next_version(kind: str = "kv") -> str:
+    """The next number for this model. KV and headings count separately, so the next heading
+    model after Heading_v003 is v004 even when KV_v004 already exists."""
+    prefix = {"kv": "KV", "heading": "Heading"}[kind]
+    root = Path(config.Model_Registry)
+    numbers = [
+        int(match.group(2)[1:])
+        for path in root.iterdir()
+        if path.is_dir() and (match := _SPLIT_FOLDER.fullmatch(path.name)) and match.group(1) == prefix
+    ] if root.is_dir() else []
+    return f"v{max(numbers, default=0) + 1:03d}"

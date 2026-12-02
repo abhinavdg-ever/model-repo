@@ -7,9 +7,14 @@ from __future__ import annotations
 import re
 
 from ..electronic_signature.extract import is_credential
-from ..util.dates import canonical_date, find_date_ranges
+from ..util.dates import canonical_date, find_date_ranges, find_dates
 
-_NAME_FIELDS = frozenset({"name", "provider_name", "electronic_signature"})
+_NAME_FIELDS = frozenset({"name", "provider_name"})
+# Words that sit between the name and the date of a signature line, never part of either.
+_ESIG_FILLER = frozenset({
+    "on", "at", "am", "pm", "by", "signed", "electronically", "esigned", "signature", "dated", "date", "time",
+})
+_CLOCK = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?\b", re.IGNORECASE)
 _TITLES = frozenset({"mr", "mrs", "ms", "miss", "mx", "dr"})
 _SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv"})
 _RANGE_SPLIT = re.compile(r"\s+(?:-|–|to|thru|through)\s+", re.IGNORECASE)
@@ -50,6 +55,20 @@ def norm_name(value: str) -> str:
             continue
         words.append(folded)
     return " ".join(sorted(words))
+
+
+def norm_esig(value: str) -> str:
+    """'name words|ISO date' of a whole signature value ('Valerie Fuller, D.O. on 01/19/2024 at
+    11:26 am' == 'Fuller, Valerie 1/19/24'); "" when it has neither."""
+    text = value or ""
+    dates = find_dates(text)
+    date = norm_date(dates[0].group(1)) if dates else ""
+    if dates:
+        text = text[: dates[0].start()] + " " + text[dates[0].end():]
+    text = _CLOCK.sub(" ", text)
+    words = [word for word in re.split(r"[\s,;]+", text) if word.strip(".()").casefold() not in _ESIG_FILLER]
+    name = norm_name(" ".join(words))
+    return f"{name}|{date}" if name or date else ""
 
 
 def norm_page(page_no: str, total: str = "") -> str:
@@ -93,6 +112,19 @@ def normalize(field: str, value: str, extra: str = "") -> str:
         return norm_id(value)
     if field in _NAME_FIELDS:
         return norm_name(value)
+    if field == "electronic_signature":
+        return norm_esig(value)
     if field == "page_no":
         return norm_page(value, extra)
     return (value or "").strip().casefold()
+
+
+def normalize_selected(field: str, value: str) -> str:
+    """Normal form of words a reviewer selected on the page. The selection can be anything the
+    OCR read, right or wrong, so it never fails: text the field's normalizer cannot parse
+    keeps its lower-cased words, which still compares equal to the same selection."""
+    norm = normalize(field, value)
+    if field == "page_no":
+        found = _PAGE_TEXT.search(value or "")
+        norm = norm_page(found.group(1), found.group(2) or "") if found else ""
+    return norm or " ".join(re.findall(r"[a-z0-9]+", (value or "").casefold()))

@@ -322,6 +322,10 @@ def _word_stream(words: list[Word]) -> list[tuple[str, int]]:
     stream: list[tuple[str, int]] = []
     for word in words:
         for part in _parts(word.content):
+            # A DOB label glued to the name before it ('JAMESDOB:') is its own part.
+            if len(part) >= 6 and part.endswith("dob") and part[:-3].isalpha():
+                stream.extend([(part[:-3], word.index), ("dob", word.index)])
+                continue
             stream.append((part, word.index))
     return stream
 

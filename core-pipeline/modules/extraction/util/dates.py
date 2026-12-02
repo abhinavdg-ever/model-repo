@@ -36,9 +36,10 @@ _DATE_BODY = (
     rf"{_MONTH}[/-]\d{{1,2}}[/-]\d{{2,4}}"
 )
 
-# A date ends at a word boundary, or where OCR glued the next label onto its last digit
-# ('DOB: 06/28/1995Encounter Date: 11/14/2024'). A digit after it still blocks ('06/28/19951').
-_END = r"(?:\b|(?<=\d)(?=[A-Za-z]))"
+# A date ends at a word boundary, where OCR glued the next label onto its last digit
+# ('DOB: 06/28/1995Encounter Date: 11/14/2024'), or where a four-digit year runs into a clock
+# time ('01/13/202514:30'). Any other digit after it still blocks ('06/28/19951').
+_END = r"(?:\b|(?<=\d)(?=[A-Za-z])|(?<=\d{4})(?=\d{1,2}:\d{2}))"
 
 # Capture group 1 is always the full date text.
 _DATE = re.compile(rf"\b({_DATE_BODY}){_END}", flags=re.IGNORECASE)

@@ -87,8 +87,9 @@ _FUTURE = frozenset(
      "tentative", "projected"}
 )
 _AMENDED = frozenset({"amended", "amendment", "amend"})
-# A problem list's column words before a bare 'Date' ('Onset Date', 'Resolution Date'): other events' dates.
-_COLUMN_WORDS = frozenset({"onset", "resolution", "resolved"})
+# Table column words before a bare 'Date' ('Onset Date', 'Resolution Date', a care team's or a
+# medication's 'Start Date'): other events' dates.
+_COLUMN_WORDS = frozenset({"onset", "resolution", "resolved", "start"})
 # One-word keys that name a date themselves: repeated down a column they still label each row.
 _DATE_WORDS = frozenset({"date", "dos", "dt", "dated", "time"})
 OTHER_TIME = _PAST | _FUTURE | _AMENDED
