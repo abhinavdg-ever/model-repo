@@ -451,6 +451,9 @@ def _classify(
         if page_inputs.pass_no == 2 and page_inputs.short_verdict:
             verdict = _llm_review(page_id, verdict, page_inputs)
         if page_inputs.short_verdict:
+            # 2026-12-02 (user): a short page is never High in the page confidence (imaging_final
+            # flags it in review_fields from blank_junk.json pass_2.short_page).
+            verdict.votes["is_short"] = True
             # 2026-11-23 (user): a short page's verdict reads at most short_page.confidence_cap (90%).
             cap = float(method.canon().raw["short_page"].get("confidence_cap", 0.9))
             if verdict.confidence is not None and verdict.confidence > cap:
@@ -2171,6 +2174,7 @@ def _pass_entry(row: dict[str, Any], pass_no: int) -> dict[str, Any]:
         if votes.get("reached_classifier"):
             entry["route"] = f"{entry['route']} -> others"
         entry["model"] = votes.get("bert")
+        entry["short_page"] = bool(votes.get("is_short"))
         service = votes.get("service")
         if isinstance(service, dict):
             entry["model_service"] = {k: service.get(k) for k in (

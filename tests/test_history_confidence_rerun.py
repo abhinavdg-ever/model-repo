@@ -22,7 +22,7 @@ def test_page_level_is_the_page_score_banded():
     assert page_level({**high, "member_id": 0.1}, False)[0] == "high"
     # Blank / junk page: only Blank / Junk and Codability count.
     assert page_level({"dos": 0.1, "blank_junk": 0.995}, True)[:2] == ("high", 0.995)
-    assert page_level({"dos": 0.1, "blank_junk": 0.9, "codability": 0.6}, True)[:2] == ("medium", 0.70)  # 0.75 less 5 points
+    assert page_level({"dos": 0.1, "blank_junk": 0.9, "codability": 0.6}, True)[:2] == ("medium", 0.65)  # 0.75 less 2 x 5 points (Blank / Junk under 95%, 2026-12-02)
     assert page_level({}, False) is None
     assert page_level('{"dos": 0.9}', False)[0] == "high"
     assert page_level({"blank_junk": 0.1, "codability": 0.1}, True)[1] == 0.2  # the floor

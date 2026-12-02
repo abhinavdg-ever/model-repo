@@ -8,7 +8,8 @@
  * (nothing read, a default value) is not counted.
  *
  * Page (2026-11-30, user): the Page Score -- the plain average of the counted fields' confidences,
- * less 5 points for each field below 75% (2026-12-01, user) -- is the page's %, and its level is that score banded (High 80%+, Medium 50-80%, Low under 50%).
+ * less 5 points for each field below 75% (Blank / Junk: below 95%; 2026-12-01 / 12-02, user), at
+ * most Medium (79%) on a short page or with a DOS below 75% (2026-12-02, user) -- is the page's %, and its level is that score banded (High 80%+, Medium 50-80%, Low under 50%).
  * (2026-11-22 to 11-29 the level was NPS-like: (High fields - Low fields) / fields; still reported
  * as ``nps``.) A Blank / Junk or duplicate page counts only what matters for it: Blank / Junk and
  * Codability.
@@ -52,6 +53,13 @@ export const MEMBER_NOT_FOUND = NOT_FOUND_CONFIDENCE;
  * below 75%. */
 export const PENALTY_BELOW = 0.75;
 export const PENALTY_EACH = 0.05;
+/** 2026-12-02 (user): Blank / Junk is penalised from below 95% (not 75%). */
+export const PENALTY_BELOW_FEATURE: Record<string, number> = { blank_junk: 0.95 };
+/** 2026-12-02 (user): never High -- a short page (the pipeline's review field "short_page"), or a
+ * DOS below 75% -- the page reads at most Medium (79%). */
+export const MEDIUM_CAP = 0.79;
+export const DOS_CAP_BELOW = 0.75;
+export const SHORT_PAGE = "short_page";
 
 /** The features counted, in the accuracy list's order: [key, label]. */
 export const CONFIDENCE_FIELDS: [string, string][] = [
@@ -270,9 +278,13 @@ export function pageConfidence(page: ImagingPageResult): PageConfidence {
   // count stays as ``nps`` for reference.
   const nps = npsScore(counts)!;
   // 2026-12-01 (user): 5 points off for each field below 75%.
-  const low = fields.filter((f) => f.value < PENALTY_BELOW).length;
+  const low = fields.filter((f) => f.value < (PENALTY_BELOW_FEATURE[f.key] ?? PENALTY_BELOW)).length;
   const average = fields.reduce((sum, f) => sum + f.value, 0) / fields.length;
-  const score = round4(Math.max(FLOOR, average - PENALTY_EACH * low));
+  let score = round4(Math.max(FLOOR, average - PENALTY_EACH * low));
+  const dos = fields.find((f) => f.key === "dos");
+  if ((page.reviewFields ?? []).includes(SHORT_PAGE) || (dos && dos.value < DOS_CAP_BELOW)) {
+    score = Math.min(score, MEDIUM_CAP);
+  }
   return { level: band(score), value: score, nps: nps.nps, score, counts, fields };
 }
 

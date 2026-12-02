@@ -341,6 +341,24 @@ def review_fields(confidences: dict[str, float]) -> list[str]:
                   if isinstance(v, (int, float)) and not isinstance(v, bool) and conf.needs_review(v))
 
 
+SHORT_PAGE = "short_page"
+
+
+def short_pages(chart_name: str) -> set[str]:
+    """2026-12-02 (user): the page names blank / junk pass 2 judged as short pages
+    (staging/blank_junk.json pass_2.short_page); none when the file cannot be read."""
+    import json
+
+    from modules.blank_junk.stage import votes_path
+
+    try:
+        pages = json.loads(votes_path(chart_name).read_text(encoding="utf-8")).get("pages") or {}
+    except (OSError, ValueError, AttributeError):
+        return set()
+    return {name for name, page in pages.items()
+            if isinstance(page, dict) and isinstance(page.get("pass_2"), dict) and page["pass_2"].get("short_page")}
+
+
 def page_texts(conn: Any, chart_id: int, pages: list[dict[str, Any]], quality: dict[int, Any]) -> dict[int, str]:
     """Each page's best OCR text (Final 2, Final 1, then Tesseract), for note_sections."""
     from common.db import get_ocr_texts
@@ -647,8 +665,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             row["is_duplicate"] = False
 
         # Below the review line anywhere: the page needs review (2026-10-25, user).
-        for row in rows.values():
+        short = short_pages(ctx.chart_name)
+        names_by_id = {page["id"]: page["page_name"] for page in ctx.pages}
+        for page_id, row in rows.items():
             row["review_fields"] = review_fields(row.get("confidences") or {})
+            # 2026-12-02 (user): a short page is never High: "short_page" caps the page confidence
+            # at Medium in review-ui.
+            if names_by_id.get(page_id) in short:
+                row["review_fields"] = sorted({*row["review_fields"], SHORT_PAGE})
             row["needs_review"] = bool(row["needs_review"] or row["review_fields"])
 
         csv_rows: list[dict[str, Any]] = []

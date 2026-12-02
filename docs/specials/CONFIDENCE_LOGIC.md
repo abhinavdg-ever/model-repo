@@ -122,7 +122,7 @@ Low as in section 1.
 
 **Page** (2026-11-30, user): the **Page Score** -- the plain average of the counted features'
 confidences (a feature with no confidence is left out; at least 20%), **less 5 points for each feature
-below 75%** (2026-12-01, user) -- is the page's %, and its level
+below 75%** (2026-12-01, user; Blank / Junk: below 95%, 2026-12-02), **at most 79% (Medium) on a short page (pipeline review field `short_page`, from blank / junk pass 2) or with a DOS below 75%** (2026-12-02, user) -- is the page's %, and its level
 is that score banded (High 80%+, Medium 50-80%, Low under 50%). Shown as Page Confidence only (no
 separate Page Score since 2026-11-30). (2026-11-22 to 11-29 the level came from (High - Low) / features.)
 
