@@ -21,8 +21,8 @@ old date is taken only when nothing recent was found, or only a recent one under
    Within a group the highest score (model, else rules). Only weak keys have a
    floor: score above 0.3 (`weak_min_score`). Its confidence is that score.
    Exception (2026-12-02, `weak_edge`): a weak date under the floor still counts when
-   the rules accepted it at 0.8+ and it is in the header / footer band; its
-   confidence stays the model's (low).
+   KV Extract accepted and selected it and the rules scored it 0.8+, at any model
+   score; its confidence stays the model's (low).
    Spaced slashes (`05 / 20 / 2025`) are merged into one OCR word first, so they
    count as plain dates.
 2. **Edge keyword**, only when 1 has no date. A DOS label that starts within

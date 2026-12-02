@@ -84,10 +84,9 @@ class DosProfile:
     old_before_year: int = 0
     old_strong_at: float = 0.5
     neighbours: dict[str, float] = field(default_factory=dict)
-    # 2026-12-02 (user): a weak date under the floor still counts when the rules accepted it at
-    # this score or more and it sits in one of these bands (a footer 'Date: 2-14-25').
+    # 2026-12-02 (user): a weak date under the floor still counts when KV Extract accepted and
+    # selected it and the rules scored it at this or more (a footer 'Date: 2-14-25').
     weak_edge_rule_score: float = 0.0
-    weak_edge_regions: frozenset[str] = frozenset()
 
 
 def _letters(text: str) -> str:
@@ -136,7 +135,6 @@ def _build_profile(data: dict[str, Any]) -> DosProfile:
         old_strong_at=float((data.get("old_dates") or {}).get("strong_at", 0.5)),
         neighbours={k: float(v) for k, v in (data.get("neighbours") or {}).items()},
         weak_edge_rule_score=float((data.get("weak_edge") or {}).get("min_rule_score", 0.0) or 0.0),
-        weak_edge_regions=frozenset(str(r).casefold() for r in (data.get("weak_edge") or {}).get("regions") or []),
     )
 
 
@@ -561,14 +559,14 @@ def kv_page_date(
 
 def weak_edge(item: dict[str, Any], prof: Optional[DosProfile] = None) -> bool:
     """2026-12-02 (user): a weak key's date the model scored under ``weak_min_score`` still
-    counts when the rules accepted it at ``weak_edge.min_rule_score`` or more and it sits in
-    the header / footer band (``weak_edge.regions``). Its confidence stays the model's (low)."""
+    counts when KV Extract accepted and selected it and the rules scored it at
+    ``weak_edge.min_rule_score`` or more, at any model score and anywhere on the page. Its
+    confidence stays the model's (low)."""
     prof = prof or profile()
-    if not prof.weak_edge_regions or not item.get("rule_accepted"):
+    if prof.weak_edge_rule_score <= 0 or not item.get("selected"):
         return False
     rule = item.get("rule_score")
-    return (rule is not None and float(rule) >= prof.weak_edge_rule_score
-            and str(item.get("region") or "").casefold() in prof.weak_edge_regions)
+    return rule is not None and float(rule) >= prof.weak_edge_rule_score
 
 
 def kv_reported(item: dict[str, Any], dated: Optional[list[dict[str, Any]]] = None) -> float:
