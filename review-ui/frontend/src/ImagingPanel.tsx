@@ -2289,9 +2289,6 @@ function PageDetails({
   // Pipeline values the untouched cells offer (filled as the cells render).
   const offered = useRef<Record<string, string>>({});
   const values = { ...stored, ...edits };
-  // The ground truth's Duplicate as entered (saved or not): Yes shows Page Type / Subtype as
-  // Not Found.
-  const gtDup = duplicateSide((qaMode ? truthStored.duplicate : values.duplicate) ?? page.groundTruth?.isDuplicate) === "yes";
   // 2026-11-06 (user): nothing is checked across fields; Save never waits.
   const problems: Record<string, string> = {};
   const dirty =
@@ -2445,8 +2442,8 @@ function PageDetails({
   }
   /** 2026-11-16 (user): picking Blank / Junk or Duplicate sets the Page Type and Subtype to
    * match, still editable: Yes (Blank) -> Blank, Yes (Junk) -> Others (the pipeline's junk
-   * default; change it to Letter/Fax, Cover Page ...), Duplicate Yes -> none (shown Not
-   * Found). Back to No clears a type that was set this way. null: leave them alone. */
+   * default; change it to Letter/Fax, Cover Page ...). Duplicate Yes leaves them alone (2026-12-02,
+   * user; was none). Back to No clears a type that was set this way. null: leave them alone. */
   function typeFor(id: string, next: string): { type: string; subtype: string } | null {
     const value = next.trim().toLowerCase();
     const current = shownPageType().trim().toLowerCase();
@@ -2457,7 +2454,8 @@ function PageDetails({
       if (value === "no" && (current === "blank" || current === "others")) return { type: "", subtype: "" };
       return null;
     }
-    if (id === "duplicate" && value === "yes") return { type: "", subtype: "" };
+    // 2026-12-02 (user): marking Duplicate Yes no longer clears the other metrics (Page Type /
+    // Subtype stay as entered or offered).
     return null;
   }
   // The Page Type the reviewer sees: the ground truth, else the Final value offered.
@@ -2682,8 +2680,6 @@ function PageDetails({
             // Not Found only while empty: the reviewer can still type a type over it.
             // Page Type / Subtype offer the Final value like every other row (2026-11-16, user);
             // a duplicate (Yes) reads Not Found while empty.
-            truthShown: gtDup && !(values.page_type ?? "").trim() ? NOT_FOUND : undefined,
-            blankIsNone: gtDup && pageTypeKnown,
             // Our L1 (an older client label still scores, gtPageTypeCanon.json), with
             // the accuracy report's rules: the better of Final and Extracted. Page
             // Subtype lists the L2s of the L1 picked, not saved yet; Specialty has no
@@ -2709,7 +2705,6 @@ function PageDetails({
               noMark: true,
             }),
             processed: pipelineDup ? NOT_FOUND : fmtPageType(finalParts.subtype, pageTypeKnown),
-            truthShown: gtDup && !(values.page_subtype ?? "").trim() ? NOT_FOUND : undefined,
             l2Of: "page_type",
           },
           {
