@@ -38,3 +38,10 @@ def test_kv_date_confidence_is_the_model_score_alone():
     items = {it["iso"]: it for it in _kv_items(rows)}
     assert items["2026-05-01"]["kv_confidence"] == 0.8
     assert items["2026-06-01"]["kv_confidence"] == 0.6
+
+
+def test_kv_date_confidence_is_at_least_30_percent():
+    from modules.dos.stage import _kv_items
+
+    (item,) = _kv_items([{"value": "04/15/2026", "score": 0.9, "model_score": 0.017, "accepted": True}])
+    assert item["kv_confidence"] == 0.3

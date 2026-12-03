@@ -47,3 +47,10 @@ def test_selected_kv_row():
             {"value": "05/01/2026", "accepted": True, "selected": True, "score": 0.8, "model_score": 0.0123}]
     assert selected_kv_dos(rows) == {"iso": "2026-05-01", "score": 0.8, "model_score": 0.0123}
     assert selected_kv_dos([]) is None
+
+
+
+def test_imaging_final_raises_the_dos_confidence_to_the_floor():
+    from modules import confidence as conf
+
+    assert conf.floor() == 0.3 and conf.at_least_floor(0.017) == 0.3

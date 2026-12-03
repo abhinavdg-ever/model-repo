@@ -23,7 +23,7 @@ def test_the_one_rule_helpers_2026_11_14():
     assert conf.needs_review(conf.backup()) and conf.needs_review(conf.flipped())
     assert conf.flipped() < conf.backup()  # a flipped value sorts first in review
     assert conf.carried(0.9) == pytest.approx(0.81) and conf.carried(None) is None
-    assert conf.carried(conf.backup()) == pytest.approx(0.36) and conf.carried(conf.flipped()) == pytest.approx(0.27)
+    assert conf.carried(conf.backup()) == pytest.approx(0.36) and conf.carried(conf.flipped()) == pytest.approx(0.3)  # 0.27 -> floor 0.30
     assert conf.measured() == 1.0 and conf.pass1_rule() == 0.95
 
 
@@ -41,7 +41,7 @@ def test_backing_keywords_lift_the_model_and_penalties_multiply():
     assert conf.score(0.9, "keywords_disagree") == pytest.approx(0.63)
     assert conf.score(0.9, "conflict", "conflict") == pytest.approx(0.72)  # a reason counts once
     assert conf.score(1.0, "no_model", "fallback") == pytest.approx(0.51)
-    assert conf.score(1.7) == 1.0 and conf.score(-0.2) == 0.2 and conf.score(None) is None  # floor 0.20 (2026-11-19)
+    assert conf.score(1.7) == 1.0 and conf.score(-0.2) == 0.3 and conf.score(None) is None  # floor 0.30 (2026-12-04; 0.20 from 2026-11-19)
 
 
 def test_under_the_modules_own_bar_reads_under_the_review_line():
@@ -96,12 +96,12 @@ def test_member_name_dob_and_id_each_have_their_own_confidence():
                         detected_dob="01/02/1950", detection_source_dob="rule based",
                         detected_member_id="X123", detection_source_member_id="rule based")
     # 2026-11-20 (user): the DOB shown came from its row (0.9 x 0.2 = 0.18 -> floor 0.20).
-    assert member_field_confidences(page, staged) == {"name": 0.744, "dob": 0.2, "member_id": 0.6}  # rules only: 0.60
-    assert _page_confidence(page, staged) == 0.2  # the lowest of the three
+    assert member_field_confidences(page, staged) == {"name": 0.744, "dob": 0.3, "member_id": 0.6}  # rules only: 0.60
+    assert _page_confidence(page, staged) == 0.3  # the lowest of the three (floor 0.30)
     # the member found in a row's sentence: that row's score x model_score
     searched = _member_page("verified", detected_name="Carl Rogers", detection_source_name="rule based",
                             ner_key_source_name="sentence: Patient")
-    assert member_field_confidences(searched, staged)["name"] == 0.25
+    assert member_field_confidences(searched, staged)["name"] == 0.3  # 0.25 -> floor 0.30
     # found on the page with no key / value row reading it: the whole-page find, 0.60
     whole = _member_page("verified", detected_name="Carl Rogers", detection_source_name="ner")
     assert member_field_confidences(whole, None)["name"] == 0.6
@@ -258,7 +258,7 @@ def test_member_id_confidence_is_the_mean_of_the_chosen_ids():
 
 def test_no_confidence_below_the_floor():
     """2026-11-19 (user): no confidence below 20%, any field."""
-    assert conf.chosen(0.007) == 0.2 and conf.kv_row(0.5, 0.1) == 0.2 and conf.at_least_floor(0.05) == 0.2
+    assert conf.chosen(0.007) == 0.3 and conf.kv_row(0.5, 0.1) == 0.3 and conf.at_least_floor(0.05) == 0.3
     assert conf.at_least_floor(None) is None and conf.chosen(0.9) == 0.9
 
 

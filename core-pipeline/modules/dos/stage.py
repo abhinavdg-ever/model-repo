@@ -186,9 +186,11 @@ def _date_rows(hit: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+
 def _kv_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Staged DOS rows as the dates dos_logic reads; ``confidence`` is the model's score, or
     the rules' score when no model ran."""
+    from modules import confidence as conf
     from modules.extraction.results import row_confidence
     from modules.extraction.util.dates import canonical_date, is_iso_date
 
@@ -211,10 +213,10 @@ def _kv_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "confidence": row.get("model_score") if row.get("model_score") is not None else row.get("score"),
                 "model_scored": row.get("model_score") is not None,
                 "rule_score": row.get("score"),
-                # What a chosen KV date stores (2026-12-04, user): the model's score alone; a
-                # rules-only row (no model score) keeps the rules' 0.60.
-                "kv_confidence": float(row["model_score"]) if row.get("model_score") not in (None, "")
-                else row_confidence(row),
+                # What a chosen KV date stores (2026-12-04, user): the model's score alone, at
+                # least the floor (0.30); a rules-only row (no model score) keeps the rules' 0.60.
+                "kv_confidence": conf.at_least_floor(float(row["model_score"]))
+                if row.get("model_score") not in (None, "") else row_confidence(row),
                 # KV Extract's own pick (accepted and selected): credited when rows share a date.
                 "selected": bool(row.get("accepted") and row.get("selected")),
             }

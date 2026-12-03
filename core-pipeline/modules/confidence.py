@@ -325,8 +325,8 @@ def weakest(values: Iterable[Optional[float]]) -> Optional[float]:
 
 
 def floor() -> float:
-    """The lowest confidence any field shows (2026-11-19, user): 0.20."""
-    return float(settings().get("floor", 0.2))
+    """The lowest confidence any field shows (2026-11-19, user; 0.30 since 2026-12-04)."""
+    return float(settings().get("floor", 0.3))
 
 
 def at_least_floor(value: Optional[float]) -> Optional[float]:

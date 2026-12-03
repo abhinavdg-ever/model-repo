@@ -635,7 +635,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             row["dos_from"], row["dos_to"] = dos_from, dos_to
             row["dos_source"] = "page" if dos_from else None
             if dos_confidence is not None:
-                row["confidences"]["dos"] = dos_confidence
+                # Every Final confidence is at least the floor (0.30 since 2026-12-04, user).
+                row["confidences"]["dos"] = conf.at_least_floor(dos_confidence)
             if dos_rule != "extracted":
                 logger.debug("final dos %s page %s: %s", ctx.chart_name, page["page_name"], dos_rule)
             if blank_or_junk and row["confidences"].get("blank_junk") is not None:

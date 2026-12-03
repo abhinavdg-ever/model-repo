@@ -27,7 +27,7 @@ accuracy from the profile menu on the Accuracy view ("Calibrate Confidence" Off 
 on read, so the stored values stay the pipeline's. The Codability tab's **i** (Agreement) shows Page Type / Codability accuracy per
 tier A-E. The Overview's band tables count pages by streams matched (0/7 .. 7/7) before Match / No Match.
 
-No confidence is shown below **0.20** (the floor; a lower value is raised to it). A field with no
+No confidence is shown below **0.30** (2026-12-04, user; was 0.20) (the floor; a lower value is raised to it). A field with no
 value read (no DOS, nothing extracted, a default date) has **no confidence**, not a number.
 
 1. **A model decided:** the model's own probability for the value it chose.
@@ -53,7 +53,7 @@ All numbers are in `core-pipeline/resources/canon/confidence_canon.json` and rel
 | Carried from the anchor page | anchor x **0.90** | `carried_factor` |
 | A measured fact (no ink, no text) | **1.0** | `measured` |
 | A blank / junk pass-1 text rule | **0.95** | `pass1_rule` |
-| Floor | **0.20** | `floor` |
+| Floor | **0.30** (was 0.20) | `floor` |
 
 ---
 

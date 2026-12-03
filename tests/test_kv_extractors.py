@@ -291,7 +291,7 @@ class TestKvPriority:
     def test_a_service_date_beats_a_higher_scored_weak_date_at_any_score(self):
         assert _dos_page("Office visit.", [_kv("2024-03-01", "weak", 0.95, "Date"),
                                           _kv("2024-03-02", "service", 0.20, "Date of Service")])[:4] == (
-            "2024-03-02", "2024-03-02", "kv", 0.2)  # 2026-11-20: the winning row's own (0.20 -> floor), no flip
+            "2024-03-02", "2024-03-02", "kv", 0.3)  # 2026-11-20: the winning row's own (0.20 -> floor 0.30), no flip
 
     def test_a_weak_date_needs_a_score_above_0_3(self):
         assert _dos_page("Office visit.", [_kv("2024-03-01", "weak", 0.3, "Date")])[2] == ""
