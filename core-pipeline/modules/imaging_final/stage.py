@@ -509,7 +509,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # A stand-alone non-visit document (dos_default): each page its own date, or none
             # (2026-12-01, user; was 2222-02-22).
             dates = own[page_id] if not document or document.get("dos_default") else document
-            dos_origin = "document" if document and not document.get("dos_default") else "page"
+            # 2026-12-03 (user): an Invoice page keeps its own date (Key/Value Extract's selected one).
+            if (kind.get("decided_by") == INVOICE_DECIDED_BY or str(kind.get("page_type") or "") == "Invoice") \
+                    and own[page_id]["dos_from"]:
+                dates = own[page_id]
+            dos_origin = "document" if dates is document else "page"
             with_specialty = has_specialty(verdict.page_type, verdict.page_subtype) and not signature_log
             # 2026-11-01 (user): a Codable page is Non-Codable when every provider credential
             # in its *document* is a non-codable one (RN, LPN, MA, PharmD ...): one nurse's

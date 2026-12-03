@@ -27,6 +27,7 @@ from common.db import (
 from common.db.paths import imaging_csv, write_csv
 from apps.worker.stages._support import (
     BJ_EXCLUDE,
+    INVOICE_DECIDED_BY,
     best_page_text,
     unwrap_ocr_content,
     mark_completed,
@@ -238,6 +239,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             eligible = set(ctx.todo)
             text, tesseract = _combined_text(conn, chart_id, ctx.pages, eligible)
             classification = get_page_classification_map(conn, chart_id)
+            # 2026-12-03 (user): a page blank / junk kept as Main because it is an invoice (page type
+            # Invoice) is an Invoice page too.
+            invoices |= {pid for pid, kind in classification.items()
+                         if (kind or {}).get("decided_by") == INVOICE_DECIDED_BY
+                         or str((kind or {}).get("page_type") or "") == "Invoice"}
             # Every page's Tesseract text, read only for print stamps (never a DOS).
             prelim = get_ocr_texts(conn, chart_id, "tesseract")
 
