@@ -381,15 +381,10 @@ def test_no_signature_means_no_provider():
     """2026-11-05 (user): the provider name and credentials are looked for only when an
     Electronic Signature is found."""
     providers = [{"key": "Physician", "value": "Finkelstein Tom I, MD", "score": 0.7728, "accepted": True, "selected": True}]
-    credentials = [{"key": "Credential", "value": "MD", "provider_name": "Weidong Huang", "score": 0.8, "accepted": True}]
+    credentials = [{"key": "Credential", "value": "MD", "provider_name": "Weidong Huang", "score": 0.9, "accepted": True}]
     fields = signature_fields([], providers, credentials)
     assert (fields["signature_present"], fields["provider_name"], fields["provider_credentials"]) == (False, None, None)
     assert fields["signers"] == []
-    # 2026-12-01 (user): credentials scored over 0.8 stand for the signature (here not placed on the
-    # page: at most 80%).
-    fields = signature_fields([], providers, [{**credentials[0], "score": 0.9}])
-    assert (fields["signature_present"], fields["provider_name"], fields["provider_credentials"]) == (True, "Weidong Huang", "MD")
-    assert fields["confidence"] == 0.8
 
 
 def test_rn_and_do_credential_rows_never_fill_a_signer():

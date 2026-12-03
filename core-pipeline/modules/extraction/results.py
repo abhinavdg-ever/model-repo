@@ -269,13 +269,6 @@ def _ignored_credential(value: Optional[str]) -> bool:
     return re.sub(r"[^A-Za-z]", "", value or "").upper() in IGNORED_DERIVED_CREDENTIALS
 
 
-# 2026-12-01 (user): no Electronic Signature, but provider credentials read with a score over
-# CREDENTIAL_SIGNATURE_ABOVE -- at the bottom of the page (their box from CREDENTIAL_BOTTOM_FROM of the
-# page height down) they are the signature, at their own confidence; elsewhere still the signature,
-# at most CREDENTIAL_ELSEWHERE_CONFIDENCE.
-CREDENTIAL_SIGNATURE_ABOVE = 0.8
-CREDENTIAL_BOTTOM_FROM = 2 / 3
-CREDENTIAL_ELSEWHERE_CONFIDENCE = 0.80
 # 2026-12-02 (user): a signature towards the middle of the page's text -- its centre between
 # SIGNATURE_MID_FROM and SIGNATURE_MID_UNTIL of the text's extent (the page's extracted rows, top to
 # bottom; the page height when there are none) -- reads 90% of its value (2026-12-03, user; was
@@ -303,36 +296,6 @@ def signature_in_place(row: Optional[dict[str, Any]], page_height: Any,
             return None
     frac = (centre - top) / (bottom - top)
     return not (SIGNATURE_MID_FROM < frac < SIGNATURE_MID_UNTIL)
-
-
-def credential_signature(credential_hits: Any, page_height: Any) -> Optional[dict[str, Any]]:
-    """The credentials row that stands for a signature (no Electronic Signature on the page): a
-    provider_credentials row naming its provider, scored over CREDENTIAL_SIGNATURE_ABOVE, not RN /
-    DO, not a facility; the lowest one at the bottom of the page first (``at_bottom``), else the best
-    scored anywhere. None when there is none."""
-    from modules.names import is_facility_name
-
-    rows = [item for item in _as_hits(credential_hits)
-            if (_score(item) or 0.0) > CREDENTIAL_SIGNATURE_ABOVE and _text(item, "value")
-            and _text(item, "provider_name") and not _ignored_credential(_text(item, "value"))
-            and not is_facility_name(_text(item, "provider_name"))]
-    if not rows:
-        return None
-    try:
-        height = float(page_height or 0)
-    except (TypeError, ValueError):
-        height = 0.0
-
-    def top(item: dict[str, Any]) -> Optional[float]:
-        box = item.get("box")
-        if not height or not isinstance(box, (list, tuple)) or len(box) < 4:
-            return None
-        return float(box[1]) / height
-
-    bottom = [item for item in rows if (top(item) or 0.0) >= CREDENTIAL_BOTTOM_FROM]
-    if bottom:
-        return {"row": max(bottom, key=lambda item: (top(item) or 0.0, _score(item) or 0.0)), "at_bottom": True}
-    return {"row": max(rows, key=lambda item: _score(item) or 0.0), "at_bottom": False}
 
 
 def signature_fields(
@@ -364,10 +327,6 @@ def signature_fields(
     ``signers`` lists them, the selected one first, then by score; the same person once.
     ``provider_name`` / ``provider_credentials`` are the first signer's.
 
-    No Electronic Signature (2026-12-01, user): a ``provider_credentials`` row naming its provider
-    with a score over 0.8 is the signature (``credential_signature``) -- at the bottom of the page at its
-    own confidence, elsewhere at most 80%.
-
     Confidence (2026-11-14, user) is each signature row's own (``_confidence``: the KV
     model_score, rules only -> backup, model vs rules -> flipped). Each signer carries its
     own; the page's is the lowest of them.
@@ -384,30 +343,6 @@ def signature_fields(
         "provider_version": PROVIDER_VERSION,
     }
     if not rows:
-        # 2026-12-01 (user): credentials read with a score over 0.8 stand for the signature -- at the
-        # bottom of the page at their own confidence, elsewhere at most 80%.
-        found = credential_signature(credential_hits, page_height)
-        if found is not None:
-            row = found["row"]
-            name = split_name_credentials(_text(row, "provider_name"))[0] or _text(row, "provider_name")
-            # The credentials row's own score (over 0.8) -- not the rules-only backup.
-            confidence = round(float(_score(row) or 0.0), 4)
-            if not found["at_bottom"]:
-                confidence = min(float(confidence or 0.0), CREDENTIAL_ELSEWHERE_CONFIDENCE)
-            signer = {"name": name, "credentials": _text(row, "value"), "signature_date": None,
-                      "confidence": confidence}
-            return {
-                **empty,
-                "signature_present": True,
-                "signature_key": _text(row, "key"),
-                "region": "bottom" if found["at_bottom"] else _text(row, "region"),
-                "sentence": _text(row, "sentence"),
-                "provider_name": name,
-                "provider_credentials": signer["credentials"],
-                "confidence": confidence,
-                "source": "credentials_bottom" if found["at_bottom"] else "credentials",
-                "signers": [signer],
-            }
         # 2026-11-05 (user): no Electronic Signature -> Signature No and no provider: the
         # provider name and credentials are looked for only with a signature.
         return empty
