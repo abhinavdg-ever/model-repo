@@ -1342,9 +1342,8 @@ function GroundTruthCell({
         ? row.compare(stored)
         : enteredMark(row.extracted, row.processed, stored, Boolean(row.presence))
       : null;
-  // A blank label on a row that expects none (DOS) is judged on the Extracted date: none is
-  // a match, one is wrong. The Final date a continuation page carries from its document
-  // does not count against it. The 2222-02-02 placeholder is not a date.
+  // A blank label on a row that expects none (DOS): no date is a match, a date is wrong.
+  // The 2222-02-02 placeholder is not a date.
   const truthBlank = noValue(stored);
   // 2026-11-14 (user): on a labelled page a blank Member Name / DOB / ID is Not Found, and
   // Not Found = Not Found is a match: a tick when the pipeline found none, a cross when it did.
@@ -1352,9 +1351,16 @@ function GroundTruthCell({
   // text and not matched.
   const memberBlank = (MEMBER_FIELDS.has(row.id) || row.id === "provider_credentials") && noValue(stored) && !suggest && !verdict;
   const blankNone = (truthBlank && Boolean(row.blankIsNone)) || memberBlank;
+  // 2026-12-04 (user): Not Found matches Not Found by mode: Only E the Extracted DOS, Final only
+  // the Final, both either side (a cross only when both show a date).
+  const dated = (value: string) => valueFound(value) && !value.includes("2222");
   const blankCross = blankNone && (memberBlank
     ? valueFound(row.processed)
-    : valueFound(row.extracted) && !row.extracted.includes("2222"));
+    : scoreExtractedOnly()
+      ? dated(row.extracted)
+      : scoreFinalOnly()
+        ? dated(row.processed)
+        : dated(row.extracted) && dated(row.processed));
   // 2026-11-29 (user): page-level accuracy (the tick / cross against the ground truth) is for
   // admins only.
   const mark = !isScoringAdmin() ? null : blankCross ? (
@@ -2084,7 +2090,8 @@ function dosCompareRow(
       : finalDosValue(page, extracted, side, processed, skipped);
   // 2026-12-01 (user): Not Found reads NOT_FOUND_CONFIDENCE (90%).
   const confidence = fmtConfidence(
-    notFoundValue(final) ? NOT_FOUND_CONFIDENCE : finalOr(page, "dos", page.dosConfidence),
+    // A Not Found reads the confidence imaging_final stored for it, else 90%.
+    notFoundValue(final) ? finalOr(page, "dos", NOT_FOUND_CONFIDENCE) : finalOr(page, "dos", page.dosConfidence),
     processed,
     skipped ? { skipped: true } : undefined,
   );

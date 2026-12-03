@@ -43,6 +43,9 @@ from app.store.shared import _fmt_dos_display, _normalize_kind
 
 logger = logging.getLogger("review_ui.postgres")
 
+# A Final DOS imaging_final left empty: Not Found (2026-12-04, user), never the Extracted date.
+NOT_FOUND = "Not Found"
+
 # API kind → ocr_results.ocr_type
 KIND_TO_OCR_TYPE: dict[str, str] = {
     "preliminary": "tesseract",
@@ -656,8 +659,8 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields["finalSpecialty"] = final_specialty or None
                 fields["finalPageType"] = compose_page_type(final_type, final_sub) or None
                 fields["finalCodeable"] = _CODEABLE_DISPLAY.get(category or "")
-                fields["finalDosFrom"] = _fmt_date(final_from)
-                fields["finalDosTo"] = _fmt_date(final_to)
+                fields["finalDosFrom"] = _fmt_date(final_from) or NOT_FOUND
+                fields["finalDosTo"] = _fmt_date(final_to) if final_from else NOT_FOUND
     except Exception as exc:
         logger.warning("imaging overlay unavailable for %s: %s", folder_id, exc)
         return by_page

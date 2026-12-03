@@ -394,8 +394,9 @@ def _page(row: tuple, extra: tuple = ()) -> ImagingPageResult:
         orientationAngle=_float(orientation),
         finalPageType=compose_page_type(_text(final_type), _text(final_subtype)) or None,
         finalCodeable=_CODEABLE.get(final_key, final_key or None) if final_key else None,
-        finalDosFrom=_fmt_date(final_from),
-        finalDosTo=_fmt_date(final_to),
+        # 2026-12-04 (user): a Final DOS imaging_final left empty is Not Found.
+        finalDosFrom=_fmt_date(final_from) or ("Not Found" if final_confidences is not None else None),
+        finalDosTo=_fmt_date(final_to) if final_from else ("Not Found" if final_confidences is not None else None),
         providerName=provider_name or None,
         providerCredentials=provider_credentials or None,
         providerSignature=_signed(final_signed),

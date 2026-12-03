@@ -405,10 +405,10 @@ function pageValues(
     "GT_Member DOB": gtMember(gt?.memberDob),
     "Algo_Member DOB": MEMBER_SIDE_TEXT[memberPipeline(raw.memberDob, dobIsMember)],
     "GT_DOS From": text(gt?.dosFrom),
-    "Algo_DOS From": pipelineDate(raw.finalDosFrom) || pipelineDate(raw.dosFrom),
+    "Algo_DOS From": finalNotFound(raw) ? "" : pipelineDate(raw.finalDosFrom) || pipelineDate(raw.dosFrom),
     "Algo_Extracted DOS From": pipelineDate(raw.dosFrom),
     "GT_DOS To": text(gt?.dosTo),
-    "Algo_DOS To": pipelineDate(raw.finalDosTo) || pipelineDate(raw.dosTo),
+    "Algo_DOS To": finalNotFound(raw) ? "" : pipelineDate(raw.finalDosTo) || pipelineDate(raw.dosTo),
     "Algo_Extracted DOS To": pipelineDate(raw.dosTo),
     "GT_Blank/Junk": gt ? blankJunkTruth(gt) ?? "" : "",
     "Algo_Blank/Junk": text(raw.blankOrJunk),
@@ -688,6 +688,11 @@ function text(value: string | null | undefined): string {
 
 /** A pipeline DOS, "" for none. The continuity stage writes DOS_DEFAULT_DATE
  * (2222-02-02) as the Final DOS of a page with no date: that is no date. */
+/** The Final DOS is Not Found (imaging_final stored none). */
+function finalNotFound(page: ImagingPageResult): boolean {
+  return text(page.finalDosFrom).toLowerCase() === "not found";
+}
+
 function pipelineDate(value: string | null | undefined): string {
   const date = text(value);
   // 2026-12-01 (user): no 2222-02-22 either -- an older run's non-visit placeholder is no date, so
@@ -776,10 +781,14 @@ function pageScores(
   // Final stage left empty is the Extracted value, so it scores in full.
   const finalType = text(page.finalPageType) || text(page.pageType);
   const finalParts = splitPageType(finalType);
-  const finalFrom = pipelineDate(page.finalDosFrom) || pipelineDate(page.dosFrom);
-  const finalTo =
-    pipelineDate(page.finalDosTo) ||
-    (pipelineDate(page.finalDosFrom) ? pipelineDate(page.finalDosFrom) : pipelineDate(page.dosTo));
+  // 2026-12-04 (user): a Final DOS of Not Found (imaging_final stored none) is no date, not the
+  // Extracted one.
+  const finalNone = finalNotFound(page);
+  const finalFrom = finalNone ? "" : pipelineDate(page.finalDosFrom) || pipelineDate(page.dosFrom);
+  const finalTo = finalNone
+    ? ""
+    : pipelineDate(page.finalDosTo) ||
+      (pipelineDate(page.finalDosFrom) ? pipelineDate(page.finalDosFrom) : pipelineDate(page.dosTo));
   const finalBits = groundTruthBits({
     ...input,
     pageType: finalParts.family,
