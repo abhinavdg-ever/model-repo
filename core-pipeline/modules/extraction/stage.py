@@ -393,17 +393,6 @@ def _selected(staged_page: Optional[staging.StagedPage], field_id: str) -> list[
     return staged_page.selected(field_id)
 
 
-def signature_text_position(staged_page: Optional[staging.StagedPage]) -> Optional[float]:
-    """2026-12-03 (user): where the page's signature sits in its text, 0 (first line) to 1 (last
-    line); None without a signature row with a box."""
-    from .results import signature_row, text_position
-
-    if staged_page is None:
-        return None
-    row = signature_row(staged_page.rows("electronic_signature"), staged_page.rows("provider_credentials"))
-    return text_position(row, staged_page.height, _text_bounds(staged_page)) if row else None
-
-
 def _text_bounds(staged_page: staging.StagedPage) -> Optional[tuple[float, float]]:
     """The page's text extent (top, bottom) from every staged row's box, any field: where the
     page's text starts and ends (2026-12-02, signature position). None without boxes."""
