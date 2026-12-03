@@ -1382,7 +1382,8 @@ function GroundTruthCell({
         <span className={stored ? "imaging-gt-text" : "imaging-gt-copied"} title={stored || undefined}>
           {row.truthShown ?? shownAs(row, stored || emptyLabel(row.id))}
         </span>
-        {(stored || blankCross || memberBlank) && !row.noMark ? mark : null}
+        {/* 2026-12-04 (user): a DOS with no labelled date shows its tick / cross too (Not Found = Not Found). */}
+        {(stored || blankCross || blankNone) && !row.noMark ? mark : null}
       </span>
     );
   }
