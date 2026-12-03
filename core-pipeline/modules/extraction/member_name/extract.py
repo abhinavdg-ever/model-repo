@@ -62,7 +62,7 @@ _QUOTES = "\"'“”‘’("
 _SPLIT_KEYS = {"last name": "last", "first name": "first"}
 _INSURED_KEYS = frozenset({"insured name"})
 _PROVIDER_BEFORE = frozenset(
-    {"by", "provider", "physician", "dr", "pcp", "attending", "author", "signed", "seen", "director"}
+    {"by", "provider", "physician", "dr", "pcp", "attending", "author", "signed", "seen"}
 )
 
 _NOT_NAME = frozenset(
@@ -331,15 +331,6 @@ def extract_box(hit: KeyHit, hits: list[KeyHit] | None = None) -> NameHit:
     )
 
 
-def _word_before(tokens: list[Token], first: int) -> str:
-    """The word printed right before tokens[first], past a colon or comma token ('Director:' is
-    read as 'Director' and ':'), lowercased and without punctuation."""
-    at = first - 1
-    while at >= 0 and not tokens[at].text.strip(":,.;-"):
-        at -= 1
-    return tokens[at].text.strip(":,.").casefold() if at >= 0 else ""
-
-
 def _anchor_zone(cy: float, page_h: float) -> str | None:
     """Keyless only in header/footer max bands. Mid is out of scope."""
     if page_h <= 0:
@@ -397,7 +388,7 @@ def extract_keyless(
         parsed = _parse(tokens, start, line_h, stops, allow_initial=False)
         if parsed is None or parsed.credential_after:
             continue
-        before = _word_before(tokens, parsed.first)
+        before = tokens[parsed.first - 1].text.strip(":,.").casefold() if parsed.first > 0 else ""
         if before in _PROVIDER_BEFORE:
             continue
         ner_text, ner_score = _ner_support(raws, tokens[parsed.first].start, tokens[parsed.last].end)
@@ -572,7 +563,7 @@ def extract_edge_lines(words, page_h: float, hits: list[KeyHit]) -> list[NameHit
             parsed = _parse(tokens, start, line_h, stops, allow_initial=True)
             if parsed is None or parsed.credential_after:
                 continue
-            before = _word_before(tokens, parsed.first)
+            before = tokens[parsed.first - 1].text.strip(":,.").casefold() if parsed.first else ""
             if before in _PROVIDER_BEFORE:
                 continue
             if anchor_at:
