@@ -157,6 +157,11 @@ def kv_value_words(field: str, row, value: str, words: list[Word]) -> list[Word]
             word for word in words
             if box is not None and box.left <= word.box.cx <= box.right and box.top <= word.box.cy <= box.bottom
         ]
+    if field == "electronic_signature":
+        # The name and the date are two runs of words, usually with "on" / "at" between.
+        run = locate_value(field, row, row.provider_name, words) if row.provider_name else []
+        run = run + (locate_value(field, row, row.signature_date, words) if row.signature_date else [])
+        return list({word.index: word for word in run}.values())
     return locate_value(field, row, value, words) if value else []
 
 
@@ -246,8 +251,9 @@ def field_value(field: str, row) -> tuple[str, str]:
     if field in DETECTORS:
         return row.text, row.level
     if field == "electronic_signature":
-        # 2026-12-03 (user): the name is the value again (the drop's 'name + date' undone).
-        return row.provider_name, row.signature_date
+        # The person name and the date are the value. A credential anywhere in the name
+        # is the designation (detail), not part of the name.
+        return " ".join(part for part in (row.provider_name, row.signature_date) if part), getattr(row, "designation", "") or ""
     if field == "page_no":
         return row.page_no, row.page_total
     if field == "dos":

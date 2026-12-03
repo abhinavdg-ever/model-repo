@@ -143,7 +143,33 @@ def _parse_name(tokens: list[Token], start: int, stop: int, line_h: float) -> _N
     full_words = [word for word in core if len(word.rstrip(".")) >= 2]
     if len(full_words) < 2 or not core:
         return None
+    if _address(tokens, first, last, line_h, core):
+        return None
     return _Name(first=first, last=last, core=core, has_credential=has_credential)
+
+
+# Street words: a 'name' holding or followed by one is an address ('1425 S. GREENFIELD RD').
+_STREET = frozenset(
+    {"rd", "road", "street", "ave", "avenue", "blvd", "boulevard", "suite", "ste", "plaza", "hwy",
+     "highway", "pkwy", "parkway"}
+)
+
+
+def _address(tokens: list[Token], first: int, last: int, line_h: float, core: list[str]) -> bool:
+    """The parsed words are a street address: a house number right before them, or a street
+    word inside or right after them."""
+    if any(word.strip(",.").casefold() in _STREET for word in core):
+        return True
+    if first > 0 and re.fullmatch(r"\d{2,6}", tokens[first - 1].text.strip(",.")) and same_line(
+        tokens[first - 1], tokens[first], line_h
+    ):
+        return True
+    after = tokens[last + 1] if last + 1 < len(tokens) else None
+    return bool(
+        after is not None
+        and same_line(tokens[last], after, line_h)
+        and after.text.strip(",.").casefold() in _STREET
+    )
 
 
 def _printed(tokens: list[Token], name: _Name, text: str) -> str:
@@ -396,8 +422,30 @@ def mark_selected(rows: list[ESigHit]) -> None:
     winner.selected = True
 
 
+_WEAK_SOURCES = frozenset({"printed_window", "printed_beside"})
+
+
+def _table_column_name(name: str, words: list[Word]) -> bool:
+    """The name is a table's column value ('Author: Swift, Tina L, CNA' on row after row): its
+    first word is printed three times or more at one left edge, one under the other."""
+    first = next(iter(re.findall(r"[A-Za-z]{2,}", name)), "").casefold()
+    if not first:
+        return False
+    found = [word for word in words if re.sub(r"[^a-z]", "", word.content.casefold()) == first]
+    for word in found:
+        height = max(word.box.height(), 1.0)
+        stacked = [other for other in found if abs(other.box.left - word.box.left) <= height]
+        if len(stacked) >= 3:
+            return True
+    return False
+
+
 def extract_page(hits: list[KeyHit], words: list[Word] | None = None) -> list[ESigHit]:
     rows = extract_field_keys(hits, "electronic_signature", lambda hit: extract_box(hit, words))
+    # A name read from the box or beside a status key that is a table column's value is not a signer.
+    for row in rows:
+        if words and row.accepted and row.source in _WEAK_SOURCES and _table_column_name(row.provider_name, words):
+            row.accepted, row.provider_name, row.designation = False, "", ""
     # The name beside a status key is a fallback: a signature phrase that names its signer
     # ('Electronically signed by Shaffner, James, DO at 3/10/2026') is the page's signature.
     if any(row.accepted and row.provider_name and row.source != "printed_beside" for row in rows):
