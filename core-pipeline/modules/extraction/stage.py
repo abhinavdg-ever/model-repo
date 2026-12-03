@@ -414,7 +414,9 @@ def page_signature(staged_page: Optional[staging.StagedPage]) -> dict[str, Any]:
     electronic signatures; with a single one, its accepted provider_name and
     provider_credentials rows for what that signature lacks."""
     if staged_page is None:
-        return signature_fields(None)
+        # 2026-12-03 (user): Key/Value Extract never read the page: Signature No, still with a
+        # low confidence -- the backup (0.40), flagged -- never blank.
+        return {**signature_fields(None), "confidence": conf.backup()}
     # Every row: signature_fields counts the accepted ones and those scored above 0.7.
     fields = signature_fields(
         staged_page.rows("electronic_signature"),

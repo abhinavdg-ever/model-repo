@@ -28,3 +28,12 @@ def test_middle_signature_reads_95_percent_of_its_value():
     end = signature_fields([_sig(880, 920)], page_height=1000, text_bounds=(50, 950))
     assert end["confidence"] > 0.95
     assert abs(mid["confidence"] - round(end["confidence"] * 0.95, 4)) < 1e-4
+
+
+def test_page_never_read_still_has_a_low_confidence():
+    """2026-12-03 (user): Key/Value Extract never read the page: Signature No at the backup (0.40)."""
+    from modules.extraction.stage import page_signature
+
+    fields = page_signature(None)
+    assert fields["signature_present"] is False
+    assert fields["confidence"] == 0.4
