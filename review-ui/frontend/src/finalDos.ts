@@ -9,8 +9,10 @@
  *    Extract's accepted + selected date and its rule score x model score is under 0.30, the
  *    Final DOS is Not Found, confidence 1 - (score x model score), at most 0.80.
  * 3. A Final DOS that is that accepted + selected date reads its model score.
- * 4. A Final DOS that differs from the Extracted one (no Extracted DOS) reads 90% of its
- *    confidence, at most 0.90.
+ * 4. Where the pipeline's own Final (the older continuity rule: the document's date) differs
+ *    from the Extracted DOS, the Extracted-based confidence (rule 3's model score, else the
+ *    stage's own) reads 90% of itself, at most 0.90 (2026-12-04, user). Not on a Not Found
+ *    (rule 2 has its own). With no Extracted DOS, the pipeline's Final keeps its own confidence.
  *
  * Temporary: when the backend applies this rule it sets ``finalDosDerived`` on the page, and this
  * step leaves such a page as sent. Once every page arrives derived, delete this file and its call
@@ -56,6 +58,14 @@ function kvProduct(kv: NonNullable<ImagingPageResult["dosKvSelected"]>): number 
   return model ?? score;
 }
 
+/** The pipeline's Final DOS (the older continuity rule) is a date other than the Extracted one. */
+function continuityDiffers(page: ImagingPageResult): boolean {
+  if (!realDate(page.finalDosFrom)) return false;
+  const ownTo = realDate(page.dosTo) ? page.dosTo : page.dosFrom;
+  const finalTo = realDate(page.finalDosTo) ? page.finalDosTo : page.finalDosFrom;
+  return !sameDate(page.finalDosFrom, page.dosFrom) || !sameDate(finalTo, ownTo);
+}
+
 export function withDerivedFinalDos(page: ImagingPageResult): ImagingPageResult {
   // The backend already applied the rule: its values stand.
   if (page.finalDosDerived) return page;
@@ -78,11 +88,14 @@ export function withDerivedFinalDos(page: ImagingPageResult): ImagingPageResult 
         confidence = num(kv.modelScore) ?? confidence;
       }
     }
+    if (from !== NOT_FOUND && confidence != null && continuityDiffers(page)) {
+      confidence = Math.min(FINAL_DIFFERS_MAX, confidence * FINAL_DIFFERS_FACTOR);
+    }
   } else {
     if (!realDate(page.finalDosFrom)) return page;
     from = page.finalDosFrom;
     to = realDate(page.finalDosTo) ? page.finalDosTo : page.finalDosFrom;
-    confidence = stored == null ? null : Math.min(FINAL_DIFFERS_MAX, stored * FINAL_DIFFERS_FACTOR);
+    confidence = stored;
   }
   // A run from before the Final confidences keeps none (its pages read the stage's own number).
   let confidences = page.finalConfidences;

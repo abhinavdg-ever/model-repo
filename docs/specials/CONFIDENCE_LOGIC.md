@@ -85,7 +85,7 @@ All numbers are in `core-pipeline/resources/canon/confidence_canon.json` and rel
 1. Final = the page's Extracted DOS first; with none, the pipeline's Final (the document's date).
 2. A non-first page of a document (Continue / Last) whose Extracted DOS is Key/Value Extract's accepted + selected date with rule score x model score under 0.30: Not Found, confidence 1 - (score x model score), at most 0.80.
 3. The accepted + selected date kept: its model score.
-4. Final differs from Extracted (no Extracted DOS): 90% of the Final's confidence, at most 0.90.
+4. Where the pipeline's own Final (the older continuity rule: the document's date) differs from the Extracted DOS, the Extracted-based confidence (rule 3's model score, else the stage's own) reads 90% of itself, at most 0.90 (2026-12-04, user). Not on a Not Found. With no Extracted DOS the pipeline's Final keeps its own confidence.
 
 ---
 
