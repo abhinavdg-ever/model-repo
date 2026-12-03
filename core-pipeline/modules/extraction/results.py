@@ -289,6 +289,14 @@ def signature_in_place(row: Optional[dict[str, Any]], page_height: Any,
                        text_bounds: Optional[tuple[float, float]] = None) -> Optional[bool]:
     """2026-12-02 (user): False when the signature sits towards the middle of the page's text, True
     when it is at its top or towards its end; None when it cannot be told (no box, no extent)."""
+    frac = text_position(row, page_height, text_bounds)
+    return None if frac is None else not (SIGNATURE_MID_FROM < frac < SIGNATURE_MID_UNTIL)
+
+
+def text_position(row: Optional[dict[str, Any]], page_height: Any,
+                  text_bounds: Optional[tuple[float, float]] = None) -> Optional[float]:
+    """Where a row's box centre sits in the page's text, 0 (its first line) to 1 (its last):
+    the text extent ``text_bounds`` (top, bottom), else the page height. None without a box."""
     box = (row or {}).get("box")
     if not isinstance(box, (list, tuple)) or len(box) < 4:
         return None
@@ -301,8 +309,19 @@ def signature_in_place(row: Optional[dict[str, Any]], page_height: Any,
             return None
         if bottom <= 0:
             return None
-    frac = (centre - top) / (bottom - top)
-    return not (SIGNATURE_MID_FROM < frac < SIGNATURE_MID_UNTIL)
+    return (centre - top) / (bottom - top)
+
+
+def signature_row(hit: Any = None, credential_hits: Any = None) -> Optional[dict[str, Any]]:
+    """The row the page's signature was read from, as signature_fields picks it: the selected
+    counted electronic signature, else the best counted one; with none, the best credentials row
+    that names its provider."""
+    rows = [row for row in _as_hits(hit) if _counts(row)]
+    if rows:
+        return _best([row for row in rows if row.get("selected")]) or _best(rows)
+    named = [item for item in _as_hits(credential_hits)
+             if _counts(item) and _text(item, "provider_name") and not _ignored_credential(_text(item, "value"))]
+    return _best(named)
 
 
 def credential_signature(credential_hits: Any, page_height: Any) -> Optional[dict[str, Any]]:

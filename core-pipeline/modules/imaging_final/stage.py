@@ -160,24 +160,39 @@ def _signatures(rows: dict[int, dict[str, Any]]) -> dict[int, dict[str, Any]]:
 SIGNATURE_SKIP_L1 = frozenset({"Lab Report", "Medication Record"})
 SIGNATURE_SKIP_L2 = frozenset({"Lab and Imaging Results", "Medication List"})
 MIDDLE_SIGNATURE_FACTOR = 0.80
+# 2026-12-03 (user): a lab / medication page's signature is never dropped. In the last third of its
+# text it is the note's sign-off (x MIDDLE_SIGNATURE_FACTOR, as any middle page); above that, or
+# where it cannot be told, it reads 90% of its value, at most 90% (LAB_SIGNATURE_FACTOR / _CAP).
+SIGNATURE_KEEP_FROM = 2 / 3
+LAB_SIGNATURE_FACTOR = 0.90
+LAB_SIGNATURE_CAP = 0.90
 
 
 def progress_note_signatures(signatures: dict[int, dict[str, Any]], documents: dict[int, list[int]],
-                             verdicts: dict[int, Any], classification: dict[int, dict[str, Any]]
+                             verdicts: dict[int, Any], classification: dict[int, dict[str, Any]],
+                             positions: Optional[dict[int, Optional[float]]] = None,
+                             short: frozenset[int] | set[int] = frozenset(),
                              ) -> dict[int, dict[str, Any]]:
     """2026-11-24 (user): in a Progress Note encounter the first and last pages keep their provider
-    signature; a middle page's is dropped when the page is a lab or medication page (its own type
-    Lab Report / Medication Record, or its Progress Note sub-type Lab and Imaging Results /
-    Medication List), else kept at its confidence x MIDDLE_SIGNATURE_FACTOR. Other encounters are
-    unchanged. provider_signature_results keeps every signature as extracted."""
+    signature, and so does the last page that is not short (2026-12-03: a short last page does not
+    take that away). A middle lab or medication page (its own type Lab Report / Medication Record,
+    or its Progress Note sub-type Lab and Imaging Results / Medication List) keeps its signature
+    (2026-12-03, user; was dropped): in the last third of its text (``positions``: 0 first line ..
+    1 last line) at x MIDDLE_SIGNATURE_FACTOR like any middle page, above that or unknown at
+    x LAB_SIGNATURE_FACTOR capped at LAB_SIGNATURE_CAP. Other encounters are unchanged.
+    provider_signature_results keeps every signature as extracted."""
     out = dict(signatures)
+    positions = positions or {}
     for pages in documents.values():
         if len(pages) < 3:
             continue
         first = verdicts.get(pages[0])
         if first is None or path_of(first.page_type, first.page_subtype)[0] != "Progress Note":
             continue
+        last_full = next((pid for pid in reversed(pages) if pid not in short), None)
         for page_id in pages[1:-1]:
+            if page_id == last_full:
+                continue
             row = signatures.get(page_id) or {}
             if not (row.get("signature_present") or row.get("provider_name")):
                 continue
@@ -185,13 +200,15 @@ def progress_note_signatures(signatures: dict[int, dict[str, Any]], documents: d
             kind = classification.get(page_id) or {}
             own_l1 = path_of(kind.get("page_type"), kind.get("page_subtype"))[0]
             l2 = path_of(verdict.page_type, verdict.page_subtype)[1] if verdict is not None else None
-            if own_l1 in SIGNATURE_SKIP_L1 or l2 in SIGNATURE_SKIP_L2:
-                out[page_id] = {**row, "signature_present": False, "provider_name": None,
-                                "provider_credentials": None, "signers": None, "provider_confidence": None,
-                                "provider_dropped": "a lab / medication page in the middle of a Progress Note"}
-            elif row.get("provider_confidence") is not None:
-                out[page_id] = {**row, "provider_confidence": round(
-                    float(row["provider_confidence"]) * MIDDLE_SIGNATURE_FACTOR, 4)}
+            at = positions.get(page_id)
+            sign_off = at is not None and at >= SIGNATURE_KEEP_FROM
+            lab = own_l1 in SIGNATURE_SKIP_L1 or l2 in SIGNATURE_SKIP_L2
+            value = _number(row.get("provider_confidence"))
+            if value is None:
+                continue
+            value = (min(value * LAB_SIGNATURE_FACTOR, LAB_SIGNATURE_CAP) if lab and not sign_off
+                     else value * MIDDLE_SIGNATURE_FACTOR)
+            out[page_id] = {**row, "provider_confidence": round(value, 4)}
     return out
 
 
@@ -475,11 +492,17 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 type_document_of[p.page_id] = [q.page_id for q in packet]
 
         document_of = {pid: pages for pages in documents.values() for pid in pages}
+        from modules.extraction.stage import signature_text_position
+
+        short_names = short_pages(ctx.chart_name)
         signatures = progress_note_signatures(
             signatures, documents,
             {pid: decide_final(final_pages[pid], [final_pages[q] for q in type_document_of.get(pid, [])] or None)
              for pages in documents.values() for pid in pages},
-            classification)
+            classification,
+            positions={page["id"]: signature_text_position(staged.page(page["page_name"]) if staged else None)
+                       for page in ctx.pages if page["id"] in signatures},
+            short={page["id"] for page in ctx.pages if page["page_name"] in short_names})
         rows: dict[int, dict[str, Any]] = {}
         non_codable_pages = 0
         # Every row first: a duplicate copies its reference page's, which can
