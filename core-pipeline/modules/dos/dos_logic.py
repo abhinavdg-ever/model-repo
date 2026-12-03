@@ -14,7 +14,7 @@ Per page, two states:
      CONFIDENCE_LOGIC.md section 12, ``PageDate.reported``): the KV model's score for the
      chosen pair (``kv_reported``); a rule that picked another date than the model's best ->
      flipped (0.30); every other source (edge, keyword pass, dictation, signature date,
-     neighbours, a rules-only pair) -> backup (0.40); no DOS / the default date -> none.
+     a rules-only pair) -> backup (0.40); no DOS / the default date -> none.
      The older value (``kv_confidence``, ``PageDate.confidence``) still drives the
      signature fallback and the neighbour check, so no date changes.
   2. Edge keyword, only when key/value has no date — a DOS label (Encounter Date, Visit
@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from typing import Any, Optional
 
@@ -83,7 +83,6 @@ class DosProfile:
     # 2026-11-23 (user): a date before this year is taken only when nothing recent is strong.
     old_before_year: int = 0
     old_strong_at: float = 0.5
-    neighbours: dict[str, float] = field(default_factory=dict)
     # 2026-12-02 (user): a weak date under the floor still counts when KV Extract accepted and
     # selected it and the rules scored it at this or more (a footer 'Date: 2-14-25').
     weak_edge_rule_score: float = 0.0
@@ -134,7 +133,6 @@ def _build_profile(data: dict[str, Any]) -> DosProfile:
         signature_fallback_below=float(data.get("signature_fallback_below", 0.0)),
         old_before_year=int((data.get("old_dates") or {}).get("before_year", 0) or 0),
         old_strong_at=float((data.get("old_dates") or {}).get("strong_at", 0.5)),
-        neighbours={k: float(v) for k, v in (data.get("neighbours") or {}).items()},
         weak_edge_rule_score=float((data.get("weak_edge") or {}).get("min_rule_score", 0.0) or 0.0),
         weak_edge_max_confidence=float((data.get("weak_edge") or {}).get("max_confidence", 0.0) or 0.0),
     )
@@ -368,7 +366,7 @@ class PageDate:
     dos_to: str
     confidence: float
     keyword: str
-    source: str  # kv | edge | edge_tesseract | admit_discharge | dictation | keyword_pass | signature | neighbours
+    source: str  # kv | edge | edge_tesseract | admit_discharge | dictation | keyword_pass | signature
     is_pair: bool = False
     # A key/value date gave it (extraction_method kv).
     kv_backed: bool = False
@@ -731,56 +729,6 @@ def signature_page_date(signature_dates: list[str], prof: Optional[DosProfile] =
                     "electronic signature", "signature")
 
 
-# DOS sources that are fallbacks: checked against the neighbouring pages' dates.
-FALLBACK_SOURCES = frozenset({"keyword_pass", "signature", "dictation"})
-
-
-def consistent_with_neighbours(found: list[Optional[PageDate]], kinds: list[str],
-                               prof: Optional[DosProfile] = None) -> list[Optional[PageDate]]:
-    """2026-11-01 (user): dates do not vary within a run of pages. For a page (not lab) with
-    no DOS, a DOS under ``neighbours.below``, or a fallback DOS (keyword pass, signature,
-    dictation), against the sure dated pages (each at least ``below``) within ``max_gap``
-    pages before and after it:
-
-    * both sides agree on one date -> the page takes it (confidence = the weaker
-      neighbour's x ``factor``);
-    * otherwise a date the page has that is outside the neighbours' dates (from the
-      earliest to the latest) is dropped: the page has no DOS rather than a stray one.
-    A page with no sure neighbour keeps what it has."""
-    prof = prof or profile()
-    cfg = prof.neighbours
-    if not cfg:
-        return found
-    gap, below, factor = int(cfg.get("max_gap", 2)), float(cfg.get("below", 0.5)), float(cfg.get("factor", 0.9))
-
-    def sure(i: int) -> bool:
-        return found[i] is not None and found[i].confidence >= below
-
-    out = list(found)
-    for i, page in enumerate(found):
-        weak = page is None or page.confidence < below or page.source in FALLBACK_SOURCES
-        if kinds[i] == "lab" or not weak:
-            continue
-        before = next((j for j in range(i - 1, max(-1, i - gap - 1), -1) if sure(j)), None)
-        after = next((j for j in range(i + 1, min(len(found), i + gap + 1)) if sure(j)), None)
-        sides = [found[j] for j in (before, after) if j is not None]
-        if not sides:
-            continue
-        if len(sides) == 2 and (sides[0].dos_from, sides[0].dos_to) == (sides[1].dos_from, sides[1].dos_to):
-            a = sides[0]
-            out[i] = PageDate(a.dos_from, a.dos_to, round(min(s.confidence for s in sides) * factor, 4),
-                              f"pages {before + 1} and {after + 1}", "neighbours", is_pair=a.is_pair,
-                              # 2026-11-20 (user): a date carried from neighbours: the weaker x 0.90.
-                              reported=conf.carried(min(x.stored_confidence for x in sides)))
-            continue
-        if page is not None:
-            lo = min(s.dos_from for s in sides)
-            hi = max(s.dos_to or s.dos_from for s in sides)
-            if page.dos_from < lo or (page.dos_to or page.dos_from) > hi:
-                out[i] = None  # a stray date outside the neighbours': no DOS
-    return out
-
-
 # --- date formats ------------------------------------------------------------
 
 
@@ -836,7 +784,7 @@ def extract_dos_from_page_text(page_text: str) -> Optional[dict]:
 _MATCH_TYPE = {
     "kv": "kv", "edge": "edge_keyword", "edge_tesseract": "edge_keyword_tesseract",
     "admit_discharge": "admit_discharge", "dictation": "dictation_date",
-    "keyword_pass": "keyword_pass", "signature": "signature_date", "neighbours": "neighbours",
+    "keyword_pass": "keyword_pass", "signature": "signature_date",
 }
 
 
@@ -911,7 +859,6 @@ def detect_dos_per_page(
     prof = profile()
     pages: list[dict] = []
     founds: list[Optional[PageDate]] = []
-    kinds: list[str] = []
     for page in split_ocr_into_pages(text):
         page_text = text[page["start"] : page["end"]]
         cleaned = re.sub(
@@ -996,6 +943,6 @@ def detect_dos_per_page(
             candidate_log.extend({"page_name": page_name, **asdict(hit)} for hit in hits)
         pages.append(page)
         founds.append(found)
-        kinds.append(kind)
-    founds = consistent_with_neighbours(founds, kinds, prof)
+    # 2026-12-04 (user): no neighbour step -- a page keeps its own date or none (was: an undated
+    # or weak page between two agreeing pages took their date; a stray one was dropped).
     return [_row(page, found, prof) for page, found in zip(pages, founds)]

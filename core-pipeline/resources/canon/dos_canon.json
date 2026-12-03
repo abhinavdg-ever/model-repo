@@ -207,12 +207,6 @@
   "note_keyword_pass": "2026-11-01 (user): on a discharge or Progress Note page the label step reads a DOS label anywhere on the page (other pages: the first / last edge_words words); with still no date, the keyword pass takes its weak key/value dates under weak_min_score.",
   "signature_fallback_below": 0.5,
   "note_signature": "2026-11-01 (user): when a page has no DOS, or one under signature_fallback_below, and kv_extract read an electronic signature with a date, the last signature's date (the main doctor's) is the DOS.",
-  "neighbours": {
-    "max_gap": 2,
-    "below": 0.5,
-    "factor": 0.9
-  },
-  "note_neighbours": "2026-11-01 (user): dates are kept consistent across pages. A page (not lab) with no DOS, one under neighbours.below, or a fallback DOS (keyword pass, signature, dictation): when the sure dated pages within max_gap before and after agree on one date it takes that date (confidence = the weaker neighbour's x factor); otherwise a date of its own outside the neighbours' dates is dropped (no DOS rather than a stray one).",
   "old_dates": {
     "before_year": 2020,
     "strong_at": 0.5,

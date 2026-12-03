@@ -87,20 +87,14 @@ class TestSignatureFallback:
         assert hit["dos_from_iso"] == "2024-04-30"
 
 
-class TestNeighbours:
-    def test_an_undated_page_between_two_agreeing_pages_takes_their_date(self):
+class TestNoNeighbourStep:
+    """2026-12-04 (user): the neighbour step is gone -- a page keeps its own date or none."""
+
+    def test_an_undated_page_between_two_agreeing_pages_stays_undated(self):
         rows = {p: [_kv("Date of Service", "service", "2024-06-01", "Date of Service: 06/01/2024", 0.9)]
                 for p in ("1.jpg", "3.jpg")}
         hits = _pages("a", "middle, no date", "c", kv_dates=rows)
-        assert (hits[1]["dos_from_iso"], hits[1]["match_type"]) == ("2024-06-01", "neighbours")
-
-    def test_disagreeing_neighbours_or_a_lab_page_change_nothing(self):
-        rows = {"1.jpg": [_kv("Date of Service", "service", "2024-06-01", "Date of Service: 06/01/2024", 0.9)],
-                "3.jpg": [_kv("Date of Service", "service", "2024-06-09", "Date of Service: 06/09/2024", 0.9)]}
-        assert _pages("a", "b", "c", kv_dates=rows)[1]["dos_from_iso"] == ""
-        same = {p: rows["1.jpg"] for p in ("1.jpg", "3.jpg")}
-        lab = _pages("a", "b", "c", kv_dates=same, page_families={"2.jpg": "Lab Report"})
-        assert lab[1]["dos_from_iso"] == ""
+        assert hits[1]["dos_from_iso"] == "" and hits[1]["match_type"] == "no_date_found"
 
 
 class TestProviderRoleWords:
@@ -154,14 +148,13 @@ class TestNonCodableCredentials:
 
 
 class TestStrayFallbackDates:
-    def test_a_signature_date_outside_the_neighbours_dates_is_dropped(self):
+    def test_a_signature_date_outside_the_neighbours_dates_is_kept(self):
+        """2026-12-04 (user): no neighbour step, so a page's own signature date stands."""
         rows = {p: [_kv("Date of Service", "service", "2024-06-01", "Date of Service: 06/01/2024", 0.9)]
                 for p in ("1.jpg",)}
         rows["3.jpg"] = [_kv("Date of Service", "service", "2024-06-09", "Date of Service: 06/09/2024", 0.9)]
         hits = _pages("a", "b", "c", kv_dates=rows, signature_dates={"2.jpg": ["2025-01-15"]})
-        assert hits[1]["dos_from_iso"] == "" and hits[1]["match_type"] == "no_date_found"
-        inside = _pages("a", "b", "c", kv_dates=rows, signature_dates={"2.jpg": ["2024-06-05"]})
-        assert inside[1]["dos_from_iso"] == "2024-06-05"
+        assert (hits[1]["dos_from_iso"], hits[1]["match_type"]) == ("2025-01-15", "signature_date")
 
     def test_a_label_in_the_middle_counts_on_a_note_in_the_label_step(self):
         middle = " ".join(["word"] * 40) + " Date of Service: 04/02/2024 " + " ".join(["word"] * 40)
