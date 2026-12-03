@@ -307,8 +307,8 @@ def signature_fields(
 ) -> dict[str, Any]:
     """The page's provider signature.
 
-    ``hit`` is the page's electronic-signature rows; one counts when accepted or scored
-    above COUNTS_ABOVE (0.7). Signature present = at least one signer was found (a name or
+    ``hit`` is the page's electronic-signature rows; one counts when Key/Value Extract accepted it
+    (2026-12-03, user; was: or scored above COUNTS_ABOVE). Signature present = at least one signer was found (a name or
     credentials); a signature with neither is No. With **no counted signature**: Signature
     No and no provider (2026-11-05, user: the provider is looked for only with a signature).
     A ``provider_credentials`` row reading RN or DO is never used to fill a signer.
@@ -319,10 +319,9 @@ def signature_fields(
 
     - **Several accepted:** that is all. A signer still missing its name or its
       credentials is removed.
-    - **One counted:** a missing name from a counted ``provider_credentials`` row that
-      names its provider (``credential_hits``), else the page's counted ``provider_name``
-      rows (``provider_hits``, the best-scoring); missing credentials from the counted
-      ``provider_credentials`` (the same provider's first).
+    - **One counted:** what its own row gives (2026-12-03, user: never the page's
+      ``provider_name`` / ``provider_credentials`` rows; ``provider_hits`` / ``credential_hits``
+      are no longer read for the signer).
 
     ``signers`` lists them, the selected one first, then by score; the same person once.
     ``provider_name`` / ``provider_credentials`` are the first signer's.
@@ -331,7 +330,10 @@ def signature_fields(
     model_score, rules only -> backup, model vs rules -> flipped). Each signer carries its
     own; the page's is the lowest of them.
     """
-    rows = [row for row in _as_hits(hit) if _counts(row)]
+    # 2026-12-03 (user): only Key/Value Extract's accepted Electronic Signature rows are a signature
+    # (no rule-score fallback), and the signer is read from that row alone -- never from the page's
+    # provider_name / provider_credentials rows.
+    rows = [row for row in _as_hits(hit) if row.get("accepted", True) not in (False, 0, "0", "false", "False", "")]
     # 2026-11-05 (user): a provider_credentials row reading RN or DO is never used to derive
     # a signer's name or credentials.
     credential_hits = [item for item in _as_hits(credential_hits) if not _ignored_credential(_text(item, "value"))]
@@ -360,33 +362,7 @@ def signature_fields(
         row_dropped = False
         if name and is_facility_name(name):
             name, dropped_facility, row_dropped = None, True, True
-        if not several:
-            counted_creds = [item for item in _as_hits(credential_hits) if _counts(item) and _text(item, "value")]
-            if not name:
-                # A credential row that names its provider ('Meghan Newman' + 'FNP'), then the
-                # page's provider_name rows.
-                named = _best([item for item in counted_creds if _text(item, "provider_name")
-                               and not is_facility_name(_text(item, "provider_name"))])
-                if named is not None:
-                    name = split_name_credentials(_text(named, "provider_name"))[0]
-                    creds = creds or _text(named, "value")
-            if not name:
-                best = _best([item for item in _as_hits(provider_hits) if _counts(item) and _text(item, "value")
-                              and not is_facility_name(split_name_credentials(_text(item, "value"))[0])])
-                if best is not None:
-                    name, from_name = split_name_credentials(_text(best, "value"))
-                    creds = creds or from_name
-            if not creds:
-                accepted = counted_creds
-                same = [
-                    item for item in accepted
-                    if name and _text(item, "provider_name")
-                    and _text(item, "provider_name").casefold() in name.casefold()
-                ]
-                chosen = (same or accepted)[:1]
-                if chosen:
-                    creds = _text(chosen[0], "value")
-        elif not (name and creds) and not row_dropped:
+        if several and not (name and creds) and not row_dropped:
             continue  # several signatures: one without a name and credentials is removed
         if not name and not creds and not row_dropped:
             continue

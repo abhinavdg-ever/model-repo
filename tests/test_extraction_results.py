@@ -116,20 +116,16 @@ def test_a_missing_name_comes_from_ner_text_and_credentials_from_the_sentence():
     assert (fields["provider_name"], fields["provider_credentials"]) == ("WILLIAM J WALL III", "MD")
 
 
-def test_one_signature_falls_back_to_the_page_provider_and_credentials():
+def test_the_signer_comes_from_the_electronic_signature_row_only():
+    """2026-12-03 (user): only Key/Value Extract's Electronic Signature; never the page's
+    provider_name / provider_credentials rows."""
     nameless = [{"key": "Signed", "sentence": "Electronically Signed", "score": 0.7, "accepted": True}]
-    fields = signature_fields(
-        nameless,
-        [{"value": "Not Accepted, DO", "score": 0.6, "accepted": False},  # neither accepted nor > 0.7
-         {"value": "Daniel J Hamilton, MD", "score": 0.8, "accepted": True}],
-        [],
-    )
-    assert (fields["provider_name"], fields["provider_credentials"]) == ("Daniel J Hamilton", "MD")
+    fields = signature_fields(nameless, [{"value": "Daniel J Hamilton, MD", "score": 0.8, "accepted": True}], [])
+    assert (fields["signature_present"], fields["provider_name"]) == (False, None)
     no_creds = [{"key": SIGNED_BY, "provider_name": "Meghan Newman", "sentence": "Signed by Meghan Newman",
                  "score": 0.9, "accepted": True}]
-    fields = signature_fields(no_creds, [], [{"value": "NP", "provider_name": "Other Person", "accepted": True},
-                                              {"value": "FNP", "provider_name": "Meghan Newman", "accepted": True}])
-    assert fields["provider_credentials"] == "FNP"  # the same provider's first
+    fields = signature_fields(no_creds, [], [{"value": "FNP", "provider_name": "Meghan Newman", "accepted": True}])
+    assert (fields["provider_name"], fields["provider_credentials"]) == ("Meghan Newman", None)
 
 
 def test_several_signatures_stop_at_their_own_fields_and_drop_incomplete_ones():
@@ -317,12 +313,10 @@ def test_confidence_is_the_signature_rows_model_score_and_the_mean_of_signers():
     """2026-11-14 (user; CONFIDENCE_LOGIC.md section 12): the 0.75 / 0.9 factors are gone."""
     own = signature_fields([{"key": SIGNED_BY, "provider_name": "A. Patel, MD", "score": 0.8, "accepted": True}])
     assert own["confidence"] == 0.6  # rules only: a rules find (2026-11-19)
-    outside = signature_fields(
-        [{"key": "Signed", "sentence": "Electronically Signed", "score": 0.8, "accepted": True,
-          "rule_accepted": True, "model_score": 0.88}],
-        [{"value": "Daniel J Hamilton, MD", "score": 0.9, "accepted": True}],
-    )
-    assert outside["confidence"] == 0.704  # 0.8 x 0.88 (2026-11-19); the name from outside does not lower it
+    scored = signature_fields(
+        [{"key": SIGNED_BY, "provider_name": "Daniel J Hamilton, MD", "score": 0.8, "accepted": True,
+          "rule_accepted": True, "model_score": 0.88}])
+    assert scored["confidence"] == 0.704  # 0.8 x 0.88 (2026-11-19)
     several = signature_fields([
         {"key": SIGNED_BY, "provider_name": "A. Patel, MD", "score": 0.8, "accepted": True, "selected": True,
          "rule_accepted": True, "model_score": 0.92},
@@ -355,21 +349,22 @@ def test_row_and_credentials_confidence_2026_11_14():
     assert _named_confidence(named, [{"value": "Other Doctor", "model_score": 0.83}]) == 0.6  # elsewhere: a rules find
 
 
-def test_a_row_counts_when_accepted_or_scored_above_0_7():
-    high = signature_fields([{"key": SIGNED_BY, "provider_name": "A. Patel, MD", "score": 0.75, "accepted": False}])
-    assert (high["signature_present"], high["provider_name"]) == (True, "A. Patel")
+def test_only_an_accepted_row_counts():
+    """2026-12-03 (user): no rule-score fallback (was: accepted or scored above 0.7)."""
+    high = signature_fields([{"key": SIGNED_BY, "provider_name": "A. Patel, MD", "score": 0.95, "accepted": False}])
+    assert (high["signature_present"], high["provider_name"]) == (False, None)
     low = signature_fields([{"key": SIGNED_BY, "provider_name": "A. Patel, MD", "score": 0.7, "accepted": False}])
     assert low["signature_present"] is False
 
 
-def test_a_missing_name_comes_from_a_credential_row_that_names_its_provider():
+def test_a_missing_name_is_never_taken_from_a_credential_row():
+    """2026-12-03 (user): was taken from a credential row naming its provider."""
     fields = signature_fields(
         [{"key": "Signed", "sentence": "Electronically Signed", "score": 0.8, "accepted": True}],
         [{"value": "Other Doctor, DO", "score": 0.95, "accepted": True}],
-        [{"value": "FNP", "provider_name": "Meghan Newman", "score": 0.9, "accepted": False}],  # counts: > 0.7
+        [{"value": "FNP", "provider_name": "Meghan Newman", "score": 0.9, "accepted": True}],
     )
-    assert (fields["provider_name"], fields["provider_credentials"]) == ("Meghan Newman", "FNP")
-    assert fields["confidence"] == 0.6  # the signature row's: rules only (2026-11-19)
+    assert (fields["signature_present"], fields["provider_name"], fields["provider_credentials"]) == (False, None, None)
 
 
 def test_a_signature_with_no_name_and_no_credentials_anywhere_is_no():
@@ -396,7 +391,7 @@ def test_rn_and_do_credential_rows_never_fill_a_signer():
         assert fields["provider_name"] != "Jane Roe" and fields["provider_credentials"] != value
     credentials = [{"key": "Credential", "value": "FNP", "provider_name": "Jane Roe", "score": 0.9, "accepted": True}]
     fields = signature_fields(signature, [], credentials)
-    assert (fields["provider_name"], fields["provider_credentials"]) == ("Jane Roe", "FNP")
+    assert (fields["provider_name"], fields["provider_credentials"]) == (None, None)  # 2026-12-03: never filled
 
 
 def test_heading_candidates_keep_every_heading_row_with_the_page_size():
@@ -434,7 +429,7 @@ def test_a_facility_is_never_the_provider_2026_11_19():
         [{"value": "Mercy Hospital", "score": 0.9, "accepted": True},
          {"value": "Jane Roe, MD", "score": 0.8, "accepted": True}],
     )
-    assert fallback["provider_name"] == "Jane Roe"
+    assert fallback["provider_name"] is None  # 2026-12-03: no other row fills it
 
 
 def test_one_signer_twice_is_listed_once_and_a_facility_signature_stays_yes():
