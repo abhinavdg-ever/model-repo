@@ -162,7 +162,8 @@ SIGNATURE_SKIP_L2 = frozenset({"Lab and Imaging Results", "Medication List"})
 MIDDLE_SIGNATURE_FACTOR = 0.80
 # 2026-12-03 (user): a lab / medication page's signature is never dropped. In the last third of its
 # text it is the note's sign-off (x MIDDLE_SIGNATURE_FACTOR, as any middle page); above that, or
-# where it cannot be told, it reads 90% of its value, at most 90% (LAB_SIGNATURE_FACTOR / _CAP).
+# where it cannot be told, 90% of that, at most 90% (LAB_SIGNATURE_FACTOR / _CAP): never above a
+# sign-off.
 SIGNATURE_KEEP_FROM = 2 / 3
 LAB_SIGNATURE_FACTOR = 0.90
 LAB_SIGNATURE_CAP = 0.90
@@ -179,7 +180,8 @@ def progress_note_signatures(signatures: dict[int, dict[str, Any]], documents: d
     or its Progress Note sub-type Lab and Imaging Results / Medication List) keeps its signature
     (2026-12-03, user; was dropped): in the last third of its text (``positions``: 0 first line ..
     1 last line) at x MIDDLE_SIGNATURE_FACTOR like any middle page, above that or unknown at
-    x LAB_SIGNATURE_FACTOR capped at LAB_SIGNATURE_CAP. Other encounters are unchanged.
+    x MIDDLE_SIGNATURE_FACTOR x LAB_SIGNATURE_FACTOR capped at LAB_SIGNATURE_CAP (so never above a
+    sign-off). Other encounters are unchanged.
     provider_signature_results keeps every signature as extracted."""
     out = dict(signatures)
     positions = positions or {}
@@ -206,8 +208,9 @@ def progress_note_signatures(signatures: dict[int, dict[str, Any]], documents: d
             value = _number(row.get("provider_confidence"))
             if value is None:
                 continue
-            value = (min(value * LAB_SIGNATURE_FACTOR, LAB_SIGNATURE_CAP) if lab and not sign_off
-                     else value * MIDDLE_SIGNATURE_FACTOR)
+            value *= MIDDLE_SIGNATURE_FACTOR
+            if lab and not sign_off:
+                value = min(value * LAB_SIGNATURE_FACTOR, LAB_SIGNATURE_CAP)
             out[page_id] = {**row, "provider_confidence": round(value, 4)}
     return out
 

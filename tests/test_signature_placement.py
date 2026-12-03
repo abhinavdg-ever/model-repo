@@ -1,6 +1,6 @@
 """Provider signatures in a Progress Note encounter (2026-11-24, user): first / last page keep
 theirs; a middle page's is kept at x 0.80; a middle lab / medication page's (2026-12-03, user: never
-dropped) at x 0.90 capped at 0.90 unless in the last third of its text. Other encounters are unchanged. Made-up values."""
+dropped) at x 0.80 x 0.90 (at most 0.90) unless in the last third of its text. Other encounters are unchanged. Made-up values."""
 from __future__ import annotations
 
 import sys
@@ -31,9 +31,9 @@ def test_progress_note_middle_pages():
     classification = {5: {"page_type": "Lab Report", "page_subtype": None}}
     out = progress_note_signatures(sigs, {1: [1, 2, 3, 4, 5, 6]}, verdicts, classification)
     assert out[1] == sigs[1] and out[6] == sigs[6]                           # first / last page
-    assert out[2]["provider_name"] == "P2" and out[2]["provider_confidence"] == 0.81  # lab results, x 0.90
-    assert out[4]["provider_confidence"] == 0.81                             # medication list
-    assert out[5]["provider_confidence"] == 0.81                             # its own type: Lab Report
+    assert out[2]["provider_name"] == "P2" and out[2]["provider_confidence"] == 0.648  # lab results, x 0.90
+    assert out[4]["provider_confidence"] == 0.648                             # medication list
+    assert out[5]["provider_confidence"] == 0.648                             # its own type: Lab Report
     assert out[3]["provider_name"] == "P3" and out[3]["provider_confidence"] == 0.72  # kept, x 0.80
     assert sigs[3]["provider_confidence"] == 0.9                             # input untouched
 
@@ -47,7 +47,7 @@ def test_other_encounters_unchanged():
 
 def test_sign_off_in_last_third_kept_and_last_full_page():
     """2026-12-03 (user): a lab / medication page's signature in the last third of its text reads
-    x 0.80, elsewhere x 0.90 capped at 0.90; the last page that is not short keeps its signature as is."""
+    x 0.80, elsewhere x 0.80 x 0.90; the last page that is not short keeps its signature as is."""
     sigs = {i: _sig(f"P{i}") for i in range(1, 7)}
     pn = lambda l2: V(page_type=f"Progress Note ({l2})", page_subtype=None)  # noqa: E731
     verdicts = {1: pn("CC/HPI"), 2: pn("Medication List"), 3: pn("Medication List"),
@@ -55,8 +55,8 @@ def test_sign_off_in_last_third_kept_and_last_full_page():
     positions = {2: 0.9, 3: 0.5, 4: None, 5: 0.3}
     out = progress_note_signatures(sigs, {1: [1, 2, 3, 4, 5, 6]}, verdicts, {}, positions=positions, short={6})
     assert out[2]["provider_name"] == "P2" and out[2]["provider_confidence"] == 0.72  # last third: kept
-    assert out[3]["provider_name"] == "P3" and out[3]["provider_confidence"] == 0.81  # middle: x 0.90
-    assert out[4]["provider_confidence"] == 0.81                                      # unknown: x 0.90
+    assert out[3]["provider_name"] == "P3" and out[3]["provider_confidence"] == 0.648  # middle: x 0.90
+    assert out[4]["provider_confidence"] == 0.648                                      # unknown: x 0.90
     assert out[5] == sigs[5]                       # the last page that is not short (page 6 is short)
     assert out[6] == sigs[6]
 
@@ -76,4 +76,4 @@ def test_lab_signature_capped_at_90():
     pn = lambda l2: V(page_type=f"Progress Note ({l2})", page_subtype=None)  # noqa: E731
     out = progress_note_signatures(sigs, {1: [1, 2, 3]}, {1: pn("CC/HPI"), 2: pn("Medication List"), 3: pn("Signature")}, {},
                                    positions={2: 0.4})
-    assert out[2]["provider_confidence"] == 0.9
+    assert out[2]["provider_confidence"] == 0.72
