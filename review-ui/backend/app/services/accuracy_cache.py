@@ -14,7 +14,6 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from app.services import final_dos
 from app.store.postgres.repository import _blank_junk_ui, _fmt_date
 from app.core.config import Settings
 from app.core.schemas import (
@@ -521,8 +520,6 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
             # found only when it is this member's (2026-10-27, user).
             cur.execute(_MANIFEST_MEMBERS, (names,))
             members = {str(chart): (_text(name), _iso(dob)) for chart, name, dob in cur.fetchall()}
-            # 2026-12-04 (user): the Final DOS derived as on the page view (services/final_dos.py).
-            dos_inputs = final_dos.read_inputs(cur, names)
         if source == "bulk_upload":
             rows = _with_bulk_labels(
                 rows, latest_bulk_labels(conn, settings.database_url, names, settings.db_schema)
@@ -534,8 +531,6 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
     for row in rows:
         chart_name = str(row[0])
         page = _page(row[:34], row[35:])
-        if row[31] or page.finalDosFrom:
-            page = final_dos.apply(page, dos_inputs.get((chart_name, str(row[19]))))
         hit = duplicates.get((chart_name, page.fileName))
         if hit and hit[1]:
             page = page.model_copy(update={"isDuplicate": True, "duplicateOf": hit[0]})

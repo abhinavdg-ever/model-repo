@@ -529,13 +529,16 @@ class TestStage:
             assert rows[second]["page_type_source"] == "continuation"
             assert rows[second]["continuation_rule"] == "agreed_first_page"
             assert rows[second]["codability"] == "Discharge"
-            assert rows[second]["dos_from"] == "2024-03-14"
-            assert rows[second]["dos_source"] == "document"
+            # 2026-12-04 (user): the Final DOS is the page's own; page 2 has none (Not Found), the
+            # document's date only cuts its confidence (0.90 x 0.90).
+            assert rows[first]["dos_from"] == "2024-03-14" and rows[first]["dos_source"] == "page"
+            assert rows[second]["dos_from"] is None and rows[second]["dos_source"] is None
+            assert rows[second]["confidences"]["dos"] == 0.81
             assert rows[first]["page_type_source"] == "page"
             assert rows[second]["document_seq"] == 1
             with open(final["final_csv"], newline="", encoding="utf-8") as handle:
                 final_rows = list(csv.DictReader(handle))
-            assert final_rows[1]["dos_from"] == "2024-03-14"
+            assert final_rows[0]["dos_from"] == "2024-03-14" and final_rows[1]["dos_from"] == ""
             assert final_rows[1]["classification_category"] == "discharge_summary"
 
             # A duplicate of page 2 (skipped after blank/junk) takes page 2's
@@ -555,8 +558,8 @@ class TestStage:
             assert rows[third]["duplicate_of_page_id"] == second
             assert rows[third]["page_type"] == "Discharge Summary"
             assert rows[third]["page_type_source"] == "duplicate"
-            assert rows[third]["dos_from"] == "2024-03-14"
-            assert rows[third]["dos_source"] == "duplicate"
+            # Page 2's Final DOS (none since 2026-12-04): the duplicate takes the same.
+            assert rows[third]["dos_from"] is None and rows[third]["dos_source"] is None
             assert rows[third]["document_seq"] == 1
             assert rows[second]["duplicate_of_page_id"] is None
         finally:

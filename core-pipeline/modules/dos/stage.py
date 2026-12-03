@@ -211,9 +211,10 @@ def _kv_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "confidence": row.get("model_score") if row.get("model_score") is not None else row.get("score"),
                 "model_scored": row.get("model_score") is not None,
                 "rule_score": row.get("score"),
-                # The row's own confidence (2026-11-14: model_score, flipped when model and
-                # rules disagree, backup with rules only): what a chosen KV date stores.
-                "kv_confidence": row_confidence(row),
+                # What a chosen KV date stores (2026-12-04, user): the model's score alone; a
+                # rules-only row (no model score) keeps the rules' 0.60.
+                "kv_confidence": float(row["model_score"]) if row.get("model_score") not in (None, "")
+                else row_confidence(row),
                 # KV Extract's own pick (accepted and selected): credited when rows share a date.
                 "selected": bool(row.get("accepted") and row.get("selected")),
             }

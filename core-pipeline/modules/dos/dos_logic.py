@@ -559,7 +559,7 @@ def kv_page_date(
                      str(item.get("keyword") or ""), "kv", is_pair=is_pair, reported=kv_reported(source, dated))
     if (not relaxed and item.get("tier") == "weak" and score(item) <= prof.weak_min_score
             and prof.weak_edge_max_confidence > 0):
-        # 2026-12-02 (user): a weak date kept by weak_edge: rule score x model score, capped.
+        # 2026-12-02 (user): a weak date kept by weak_edge: its model score (2026-12-04), capped.
         cap = prof.weak_edge_max_confidence
         found.confidence = min(found.confidence, cap)
         found.reported = min(found.reported, cap) if found.reported is not None else cap
@@ -570,7 +570,7 @@ def weak_edge(item: dict[str, Any], prof: Optional[DosProfile] = None) -> bool:
     """2026-12-02 (user): a weak key's date the model scored under ``weak_min_score`` still
     counts when KV Extract accepted and selected it and the rules scored it at
     ``weak_edge.min_rule_score`` or more, at any model score and anywhere on the page. Its
-    confidence: rule score x model score, capped at ``weak_edge.max_confidence`` (0.30)."""
+    confidence: its model score (2026-12-04), capped at ``weak_edge.max_confidence`` (0.30)."""
     prof = prof or profile()
     if prof.weak_edge_rule_score <= 0 or not item.get("selected"):
         return False
@@ -580,7 +580,7 @@ def weak_edge(item: dict[str, Any], prof: Optional[DosProfile] = None) -> bool:
 
 def kv_reported(item: dict[str, Any], dated: Optional[list[dict[str, Any]]] = None) -> float:
     """A key/value date's stored confidence: the row's own (``kv_confidence`` from staging:
-    rule score x model_score, model_score alone when the score is 0, 0.60 with rules only;
+    model_score alone since 2026-12-04, user; 0.60 with rules only;
     2026-11-20, user: the winning row's, no longer cut to ``flipped`` when the rules' priority
     picked another date than the model's best); ``confidence.backup`` when the row has none."""
     value = item.get("kv_confidence")

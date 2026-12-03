@@ -217,13 +217,6 @@ def fetch(
             except Exception as exc:  # noqa: BLE001 - this chart only, not the batch
                 failed[chart] = f"page {row[1]}: {exc}".splitlines()[0][:300]
                 pages.pop(chart, None)
-        # 2026-12-04 (user): the Final DOS derived as on the page view (services/final_dos.py).
-        from app.services import final_dos
-
-        dos_inputs = final_dos.read_inputs(cur, chart_names)
-        for chart, chart_pages in pages.items():
-            pages[chart] = [final_dos.apply(page, dos_inputs.get((chart, page.fileName)))
-                            for page in chart_pages]
         cur.execute(_LAST_RUN, (chart_names,))
         last_run = {str(name): updated for name, updated in cur.fetchall()}
     documents = {

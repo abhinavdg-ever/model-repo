@@ -39,7 +39,6 @@ from app.services.imaging_overlays import (
     signer_fields,
     subtype_confidence,
 )
-from app.services.final_dos import derive_final_dos, selected_kv_dos
 from app.store.shared import _fmt_dos_display, _normalize_kind
 
 logger = logging.getLogger("review_ui.postgres")
@@ -518,7 +517,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
         with _skip_on_error("dos", folder_id):
             # DOS (Extracted): the DOS stage's own row per page, the same values it
             # writes to <chart>_dos.csv.
-            for page_name, d_from, d_to, doc_from, doc_to, conf, *kv in rows.get("dos") or []:
+            for page_name, d_from, d_to, doc_from, doc_to, conf in rows.get("dos") or []:
                 if str(page_name) in junk_pages and str(page_name) not in invoice_pages:
                     continue
                 fields = _ensure(str(page_name))
@@ -528,9 +527,6 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields["docDosTo"] = _fmt_date(doc_to)
                 if conf is not None:
                     fields["dosConfidence"] = float(conf)
-                selected = selected_kv_dos(kv[0] if kv else None)
-                if selected:
-                    fields["dosKvSelected"] = selected
 
         with _skip_on_error("page_classification", folder_id):
             # Codable / non-codable / discharge (page_classification)
@@ -662,13 +658,6 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields["finalCodeable"] = _CODEABLE_DISPLAY.get(category or "")
                 fields["finalDosFrom"] = _fmt_date(final_from)
                 fields["finalDosTo"] = _fmt_date(final_to)
-
-        with _skip_on_error("final_dos", folder_id):
-            # 2026-12-04 (user): the Final DOS is derived here (services/final_dos.py) on every
-            # page the DOS or Final stage reached; the frontend shows and scores it as sent.
-            for fields in by_page.values():
-                if "dosFrom" in fields or "finalDosFrom" in fields:
-                    fields.update(derive_final_dos(fields))
     except Exception as exc:
         logger.warning("imaging overlay unavailable for %s: %s", folder_id, exc)
         return by_page

@@ -14,10 +14,10 @@ Most Finals are the page's own value. Three are decided across a document:
   Progress Note: Progress Note / Lab and Imaging Results; ``final_placement``).
   ``page_type_source`` is page / continuation / embedded, and
   ``continuation_rule`` names the rule.
-* **Date of service**: the document's first dated page's; **encounter type**:
-  its first page's (``continuity.engine.document_finals``; ``dos_source`` = document). A
-  stand-alone document of non-visit page types shares no DOS: each page keeps its own date or none
-  (2026-12-01, user; was 2222-02-22).
+* **Date of service** (2026-12-04, user; ``final_dos.py``): the page's own (Extracted) DOS or
+  none; a weak selected Key/Value Extract date on a continuation page is none; the document's
+  first dated page's date (``continuity.engine.document_finals``) only cuts the confidence where
+  it differs. **Encounter type**: the document's first page's.
 
 Blank and junk pages belong to no document and keep their own values. A
 duplicate page is skipped by every stage after blank/junk, so it takes the
@@ -59,6 +59,7 @@ from apps.worker.stages._support import (
 )
 from modules import confidence as conf
 from modules.continuity.engine import document_finals
+from modules.imaging_final.final_dos import final_dos, selected_kv_dos
 from modules.page_classify import result as page_result
 from modules.page_classify.arbitration import FinalPage, decide_final, note_sections, packets, path_of
 from modules.non_codable_credentials import only_non_codable
@@ -619,6 +620,24 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 blank_junk=blank_junk,
                 quality=quality,
             )
+            # 2026-12-04 (user): the Final DOS is the page's own (Extracted) DOS; a weak selected
+            # Key/Value Extract date on a continuation page is none; the document's carried date
+            # only cuts the confidence where it differs (final_dos.py).
+            staged_page = staged.page(page["page_name"]) if staged is not None else None
+            dos_from, dos_to, dos_confidence, dos_rule = final_dos(
+                own[page_id]["dos_from"], own[page_id]["dos_to"],
+                _number((dos.get(page_id) or {}).get("confidence")),
+                carried_from=dates["dos_from"], carried_to=dates["dos_to"],
+                position=(continuity.get(page_id) or {}).get("position"),
+                kv=selected_kv_dos(staged_page.rows("dos")) if staged_page is not None else None,
+                not_found=conf.not_found(),
+            )
+            row["dos_from"], row["dos_to"] = dos_from, dos_to
+            row["dos_source"] = "page" if dos_from else None
+            if dos_confidence is not None:
+                row["confidences"]["dos"] = dos_confidence
+            if dos_rule != "extracted":
+                logger.debug("final dos %s page %s: %s", ctx.chart_name, page["page_name"], dos_rule)
             if blank_or_junk and row["confidences"].get("blank_junk") is not None:
                 row["confidences"]["codability"] = row["confidences"]["blank_junk"]
             rows[page_id] = row

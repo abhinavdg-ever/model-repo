@@ -103,13 +103,10 @@ _OVERLAY_SQL: dict[str, str] = {
                             SELECT p.page_name,
                                    d.date_of_service_from, d.date_of_service_to,
                                    d.date_of_service_from_doclevel, d.date_of_service_to_doclevel,
-                                   d.confidence,
-                                   -- 2026-12-03 (user): KV Extract's DOS rows, for the Final DOS rule.
-                                   a.extraction_fields -> 'fields' -> 'dos'
+                                   d.confidence
                             FROM dos_extraction_results d
                             JOIN page_list p ON p.id = d.page_id
                             JOIN chart_list c ON c.id = d.chart_id
-                            LEFT JOIN additional_page_details a ON a.page_id = d.page_id
                             WHERE c.chart_name = %s
                             """,
     "page_classification": """

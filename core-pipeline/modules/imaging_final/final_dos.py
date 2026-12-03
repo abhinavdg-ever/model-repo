@@ -1,0 +1,77 @@
+"""The Final DOS (2026-12-03/04, user): built from the page's own (Extracted) DOS.
+
+1. Final = the page's Extracted DOS, a date or none (Not Found). The document's date that
+   continuity carries to its pages is no longer the Final; it only decides rule 4.
+2. On a non-first page of a document (continue / last), when the Extracted DOS is Key/Value
+   Extract's accepted + selected date and its rule score x model score is under 0.30: none (Not
+   Found), confidence 1 - (score x model score), at most 0.80.
+3. The accepted + selected date kept: its model score.
+4. Where the document's carried date differs from the Extracted DOS: that confidence x 0.90, at
+   most 0.90 (not on rule 2's Not Found).
+"""
+from __future__ import annotations
+
+from typing import Any, Optional
+
+WEAK_CONTINUATION_BELOW = 0.30
+WEAK_NOT_FOUND_CAP = 0.80
+CARRIED_DIFFERS_FACTOR = 0.90
+CARRIED_DIFFERS_MAX = 0.90
+CONTINUATION_POSITIONS = ("continue", "last")
+
+
+def _number(value: Any) -> Optional[float]:
+    try:
+        return float(value) if value not in (None, "") and not isinstance(value, bool) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def selected_kv_dos(rows: Any) -> Optional[dict[str, Any]]:
+    """Key/Value Extract's DOS row it accepted and selected: its ISO date, rule score and model
+    score (None when it has none or no date)."""
+    from modules.extraction.util.dates import canonical_date, is_iso_date
+
+    for row in rows if isinstance(rows, list) else []:
+        if not (isinstance(row, dict) and row.get("accepted") and row.get("selected")):
+            continue
+        iso = canonical_date(str(row.get("dos_from") or row.get("value") or ""))
+        if is_iso_date(iso):
+            return {"iso": iso, "score": _number(row.get("score")), "model_score": _number(row.get("model_score"))}
+    return None
+
+
+def final_dos(
+    own_from: Optional[str],
+    own_to: Optional[str],
+    own_confidence: Optional[float],
+    *,
+    carried_from: Optional[str],
+    carried_to: Optional[str],
+    position: Optional[str],
+    kv: Optional[dict[str, Any]],
+    not_found: float,
+) -> tuple[Optional[str], Optional[str], Optional[float], str]:
+    """(dos_from, dos_to, confidence, rule): ``own_*`` the page's Extracted DOS (ISO or None),
+    ``carried_*`` the document's date continuity carries to the page, ``kv`` selected_kv_dos,
+    ``not_found`` the Not Found confidence. ``rule`` names what decided it (for the log)."""
+    own_to = own_to or own_from
+    carried_to = carried_to or carried_from
+    rule = "extracted"
+    final_from, final_to = own_from, own_to
+    if own_from:
+        confidence = own_confidence
+        if kv and kv.get("iso") == own_from:
+            score, model = kv.get("score"), kv.get("model_score")
+            product = score * model if score is not None and model is not None else (model if model is not None else score)
+            if (str(position or "").strip().lower() in CONTINUATION_POSITIONS
+                    and product is not None and product < WEAK_CONTINUATION_BELOW):
+                return None, None, min(WEAK_NOT_FOUND_CAP, 1 - product), "weak_continuation"
+            if model is not None:
+                confidence, rule = model, "kv_model"
+    else:
+        confidence = not_found
+    if confidence is not None and carried_from and (carried_from, carried_to) != (own_from, own_to):
+        confidence = min(CARRIED_DIFFERS_MAX, confidence * CARRIED_DIFFERS_FACTOR)
+        rule += "+carried_differs"
+    return final_from, final_to, (round(confidence, 4) if confidence is not None else None), rule

@@ -65,7 +65,7 @@ All numbers are in `core-pipeline/resources/canon/confidence_canon.json` and rel
 | **Member ID** | the mean of every ID row KV Extract accepted and selected |
 | **Member verification (chart)** | not a confidence: the agreement rate (pages agreeing / pages checked) |
 | **Provider signature** | the signature row's score x `model_score` (rules only: 0.60); several signers: their mean; a facility read as the provider: 0.60 or lower. A signature towards the middle of the page's text (its centre 25-75% of the text's extent): 90% of its value, e.g. 0.80 -> 0.72 (2026-12-02, user; ×0.90 since 2026-12-03). In a Progress Note document of 3+ pages, a page other than the first, the last and the last that is not short: another ×0.90; nothing is dropped (the 2026-11-24 drop of lab / medication pages undone 2026-12-03). No signature: 1 - the best model-scored candidate; KV read the page and offered none: 1.0; KV never read the page: 0.40 (2026-12-03, user) |
-| **DOS** | the KV row the shown date came from: score x `model_score`. Label backups (edge label, keyword pass, dictated date, an admit / discharge side from rules): 0.60. Signature date: 0.40. Neighbours' agreed date, the document's carried date: the source x 0.90. No DOS / default: none |
+| **DOS** | the KV row the shown date came from: its `model_score` alone (2026-12-04, user; was score x `model_score`; rules only 0.60; a weak date kept by weak_edge at most 0.30). Label backups (edge label, keyword pass, dictated date, an admit / discharge side from rules): 0.60. Signature date: 0.40. Neighbours' agreed date, the document's carried date: the source x 0.90. No DOS / default: none |
 | **Blank / Junk** | section 4 |
 | **Duplicate** | from the match score s to the original: Yes `max(0.30, 1 - 10 x (1 - s))` (exact 1.0, 98% 0.80, 95% 0.50); Partial (a blocked exact match) 1.0. No: s < 0.80 -> 1.0; 0.80-0.90 -> 1.0 falling to 0.80; 0.90-1.00 -> 0.80 falling to 0.30; nothing to compare: 1.0 |
 | **Page type / sub-type** (Extracted) | **By agreement of the leaf model and the keywords on the chosen type's FAMILY** (2026-11-24, user; on the family since 2026-11-25, the level the ground truth grades; `page_classify/agreement.py`, settings in `page_keywords.json` -> `confidence.agreement`). Each approach's families are ranked by their best path; *mass* = the model's probability over every type in the chosen family. **A** both rank the family first: mass; **B** model first, keywords 2nd-3rd: mass x 0.90; **C** model first only: mass x 0.75, at most 0.79; **D** model ranks it 2nd-3rd: 0.40 + 0.50 x mass, at most 0.69; **E** otherwise: 0.20 + 0.50 x mass, at most 0.49 (D and E spread with the model, not one value each: 2026-11-25, user, no pile on). No model: D (keywords' first family) 0.55, E 0.30. An Others leaf: 0.40; the model overruling a Deciding keyword: 0.30 |
@@ -81,11 +81,11 @@ All numbers are in `core-pipeline/resources/canon/confidence_canon.json` and rel
 
 **Final vs Extracted (review-ui, 2026-12-03, user).** Page Type, Codability and DOS each have a Final and an Extracted value. Where only the Extracted value matches the ground truth, the metric reads the Extracted value's own confidence. Where the Final value differs from the Extracted one, the metric reads at most 0.90 (`FINAL_DIFFERS_CAP`, confidenceLevel.ts). In the pipeline a carried value already reads the anchor's × 0.90. On Final only (the client's copy) neither applies: the Final value's own confidence.
 
-**Final DOS in review-ui (2026-12-03/04, user; `review-ui/backend/app/services/final_dos.py`).** The backend derives the Final DOS from the Extracted one for the page view, the Accuracy report and Manual Review; the frontend is unchanged.
-1. Final = the page's Extracted DOS, a date or Not Found. The pipeline's continuity Final (the document's date) is not shown.
-2. A non-first page of a document (Continue / Last) whose Extracted DOS is Key/Value Extract's accepted + selected date with rule score x model score under 0.30: Not Found, confidence 1 - (score x model score), at most 0.80.
+**Final DOS (pipeline, 2026-12-03/04, user; `core-pipeline/modules/imaging_final/final_dos.py`).** imaging_final writes it; review-ui shows what it stores.
+1. Final = the page's own (Extracted) DOS, a date or none (Not Found). The document's date continuity carries is no longer the Final.
+2. A non-first page of a document (continue / last) whose Extracted DOS is Key/Value Extract's accepted + selected date with rule score x model score under 0.30: none, confidence 1 - (score x model score), at most 0.80.
 3. The accepted + selected date kept: its model score.
-4. Where the pipeline's continuity Final differs from the Extracted DOS: that confidence x 0.90, at most 0.90 (Not Found 0.90 -> 0.81). Not on rule 2's Not Found.
+4. Where the document's carried date differs from the Extracted DOS: that confidence x 0.90, at most 0.90 (Not Found 0.90 -> 0.81). Not on rule 2's none.
 
 ---
 

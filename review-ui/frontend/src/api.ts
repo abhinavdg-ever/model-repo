@@ -235,8 +235,6 @@ export type ImagingPageResult = {
   finalCodeable?: string | null;
   finalDosFrom?: string | null;
   finalDosTo?: string | null;
-  /** The backend derived the Final DOS (services/final_dos.py, 2026-12-04). */
-  finalDosDerived?: boolean | null;
   /** Final specialty (imaging_final): the page's own. */
   finalSpecialty?: string | null;
   /** Each Final value's confidence (imaging_final.confidences): >= 0.8 good, 0.5–0.8
@@ -788,7 +786,7 @@ const DUPLICATE_COPIED: (keyof ImagingPageResult)[] = [
   "memberName", "memberDob", "memberId", "memberConfidence",
   "encounterType", "encounterConfidence",
   "dosFrom", "dosTo", "dosConfidence", "docDosFrom", "docDosTo", "dosMatch", "finalDos",
-  "finalDosFrom", "finalDosTo", "finalDosDerived", "finalPageType", "finalCodeable", "finalSpecialty",
+  "finalDosFrom", "finalDosTo", "finalPageType", "finalCodeable", "finalSpecialty",
   "pageType", "pageTypeConfidence", "subtypeConfidence", "codabilityConfidence", "specialty", "specialtyConfidence",
   "pageTypeSemantic", "isCodeable",
   "providerName", "providerCredentials", "providerSignature", "providerSignatureConfidence", "providerSigners",
