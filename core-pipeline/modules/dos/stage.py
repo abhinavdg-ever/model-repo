@@ -70,6 +70,40 @@ DOS_COLS = [
 CANDIDATE_COLS = ["chart_name", "page_name", *LabelledDate.__dataclass_fields__]
 
 
+def invoice_dates(hits: list[dict[str, Any]], kv_dates: dict[str, list[dict[str, Any]]],
+                  invoice_names: set[str]) -> list[dict[str, Any]]:
+    """2026-12-03 (user): on a page tagged Invoice, the date Key/Value Extract accepted and selected
+    is the page's DOS at any model score (the first such row; a range keeps its end). Its
+    confidence is the row's own (rule score x model score, never below the floor). A page with no
+    selected date keeps what the rules found."""
+    from modules import confidence as conf
+
+    out = [hit for hit in hits if str(hit.get("page_name") or "") not in invoice_names]
+    kept = {str(hit.get("page_name") or ""): hit for hit in hits if str(hit.get("page_name") or "") in invoice_names}
+    for name in sorted(invoice_names):
+        chosen = next((item for item in kv_dates.get(name) or [] if item.get("selected")), None)
+        if chosen is None:
+            if name in kept:
+                out.append(kept[name])
+            continue
+        iso_to = chosen.get("iso_to") or chosen["iso"]
+        out.append({
+            **(kept.get(name) or {}),
+            "page_name": name,
+            "dos_from": chosen.get("raw") or chosen["iso"],
+            "dos_to": chosen.get("raw") if iso_to == chosen["iso"] else iso_to,
+            "dos_from_iso": chosen["iso"],
+            "dos_to_iso": iso_to,
+            "match_type": "invoice_kv_selected",
+            "keyword": chosen.get("keyword") or "",
+            "confidence": chosen.get("kv_confidence") if chosen.get("kv_confidence") is not None
+            else conf.rules_find(),
+            "page_source": "kv",
+            "kv_backed": True,
+        })
+    return out
+
+
 def _page_method(hit: dict[str, Any]) -> str:
     return "kv" if hit.get("kv_backed") or hit.get("page_source") == "kv" else "rules"
 
@@ -257,6 +291,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         )
 
         by_name = {p["page_name"]: p for p in ctx.pages}
+        # 2026-12-03 (user): a page tagged Invoice takes Key/Value Extract's selected date,
+        # whatever the model scored it.
+        invoice_names = {p["page_name"] for p in ctx.pages if p["id"] in invoices}
+        hits = invoice_dates(hits, kv_dates, invoice_names)
         csv_rows: list[dict[str, Any]] = []
         written: set[int] = set()
 
