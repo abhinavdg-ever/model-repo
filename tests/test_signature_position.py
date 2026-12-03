@@ -1,4 +1,4 @@
-"""2026-12-02 (user): a signature towards the middle of the page's text reads at most 95%."""
+"""2026-12-02 (user): a signature towards the middle of the page's text reads 95% of its value (2026-12-03)."""
 import sys
 from pathlib import Path
 
@@ -23,8 +23,8 @@ def test_position():
     assert signature_in_place({"value": "x"}, 1000) is None
 
 
-def test_middle_signature_capped_at_95():
+def test_middle_signature_reads_95_percent_of_its_value():
     mid = signature_fields([_sig(480, 520)], page_height=1000, text_bounds=(50, 950))
     end = signature_fields([_sig(880, 920)], page_height=1000, text_bounds=(50, 950))
-    assert mid["confidence"] <= 0.95
     assert end["confidence"] > 0.95
+    assert abs(mid["confidence"] - round(end["confidence"] * 0.95, 4)) < 1e-4

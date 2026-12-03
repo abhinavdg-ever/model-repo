@@ -278,10 +278,11 @@ CREDENTIAL_BOTTOM_FROM = 2 / 3
 CREDENTIAL_ELSEWHERE_CONFIDENCE = 0.80
 # 2026-12-02 (user): a signature towards the middle of the page's text -- its centre between
 # SIGNATURE_MID_FROM and SIGNATURE_MID_UNTIL of the text's extent (the page's extracted rows, top to
-# bottom; the page height when there are none) -- reads at most 95%.
+# bottom; the page height when there are none) -- reads 95% of its value (2026-12-03, user; was
+# capped at 95%).
 SIGNATURE_MID_FROM = 0.25
 SIGNATURE_MID_UNTIL = 0.75
-SIGNATURE_MID_CONFIDENCE = 0.95
+SIGNATURE_MID_FACTOR = 0.95
 
 
 def signature_in_place(row: Optional[dict[str, Any]], page_height: Any,
@@ -474,10 +475,10 @@ def signature_fields(
         # A signature with no name and no credentials anywhere is not a provider signature.
         return {**empty, "signature_present": False}
     if signature_in_place(primary, page_height, text_bounds) is False:
-        # 2026-12-02 (user): towards the middle of the page's text: at most 95%.
+        # 2026-12-02 (user): towards the middle of the page's text: 95% of its value (2026-12-03).
         for signer in signers:
             if signer["confidence"] is not None:
-                signer["confidence"] = min(float(signer["confidence"]), SIGNATURE_MID_CONFIDENCE)
+                signer["confidence"] = round(float(signer["confidence"]) * SIGNATURE_MID_FACTOR, 4)
     lead = signers[0]
     # One signer: its confidence. Several: the mean of the listed signers (2026-11-19, user;
     # was the lowest).
