@@ -2663,15 +2663,20 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
                 {pageRows.map((row) => (
                   <tr
                     key={row.chartId}
-                    // 2026-12-04 (user): hovering a chart shows its tags too.
-                    title={[
-                      row.confidence?.level
-                        ? `Confidence ${row.confidence.level}: pages High ${row.confidence.counts.high} · Medium ${row.confidence.counts.medium} · Low ${row.confidence.counts.low}`
-                        : "",
-                      row.tags?.length ? `Tags: ${row.tags.join(", ")}` : "",
-                    ].filter(Boolean).join("\n") || undefined}
+                    title={row.confidence?.level
+                      ? `Confidence ${row.confidence.level}: pages High ${row.confidence.counts.high} · Medium ${row.confidence.counts.medium} · Low ${row.confidence.counts.low}`
+                      : undefined}
                   >
-                    <th scope="row">
+                    <th
+                      scope="row"
+                      // 2026-12-04 (user): hovering the chart name shows its tags, run, batch and cluster.
+                      title={[
+                        `Tags: ${row.tags?.length ? row.tags.join(", ") : "None"}`,
+                        `Run: ${row.runId || "None"}`,
+                        `Batch: ${row.batchId || "None"}`,
+                        `Cluster: ${row.chartCluster || "None"}`,
+                      ].join("\n")}
+                    >
                       <a
                         className="accuracy-chart-link"
                         href={chartHref(row.chartId)}
