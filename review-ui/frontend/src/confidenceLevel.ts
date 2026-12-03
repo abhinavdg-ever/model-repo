@@ -209,8 +209,80 @@ export function rawFieldValue(page: ImagingPageResult, key: string): number | nu
     // 2026-12-01 (user): no DOS on the page (an older run's 2222 placeholder is none) -> 90%.
     return NOT_FOUND_CONFIDENCE;
   }
-  const value = rawValue(page, key);
-  return value == null ? null : round4(value);
+  const value = sideValue(page, key);
+  if (value == null) return null;
+  // 2026-12-03 (user): a Final value that differs from the Extracted one reads at most 90%.
+  return round4(finalDiffers(page, key) ? Math.min(value, FINAL_DIFFERS_CAP) : value);
+}
+
+/** 2026-12-03 (user): the most a metric reads when its Final value differs from the Extracted. */
+export const FINAL_DIFFERS_CAP = 0.9;
+
+/** Which metrics only the Extracted value matched (accuracy.ts registers it; none without
+ * ground truth). */
+let extractedMatches: ((page: ImagingPageResult) => ReadonlySet<string>) | null = null;
+export function setExtractedMatches(fn: (page: ImagingPageResult) => ReadonlySet<string>): void {
+  extractedMatches = fn;
+}
+
+/** The Extracted value's own confidence for a metric that has a Final and an Extracted value. */
+function extractedConfidence(page: ImagingPageResult, key: string): number | null {
+  switch (key) {
+    case "page_type": return num(page.pageTypeConfidence);
+    case "codability": return num(page.codabilityConfidence) ?? num(page.pageTypeConfidence);
+    case "dos": return num(page.dosConfidence);
+    default: return null;
+  }
+}
+
+/** The metric's confidence: the Final value's; the Extracted value's where only it matched the
+ * ground truth (2026-12-03, user). */
+function sideValue(page: ImagingPageResult, key: string): number | null {
+  if (extractedMatches?.(page).has(key)) {
+    const own = extractedConfidence(page, key);
+    if (own != null) return own;
+  }
+  return rawValue(page, key);
+}
+
+function plain(value: string | null | undefined): string {
+  return (value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function codableSide(value: string | null | undefined): string {
+  const t = plain(value);
+  if (!t || t.includes("sure")) return "";
+  if (t.includes("discharge")) return "discharge";
+  return /non|not/.test(t) ? "non_codable" : /cod/.test(t) ? "codable" : t;
+}
+
+/** The page's Final value is there and differs from its Extracted value. */
+export function finalDiffers(page: ImagingPageResult, key: string): boolean {
+  switch (key) {
+    case "page_type":
+    {
+      // A page with no Extracted type of its own (Not Available) has nothing to differ from.
+      const own = plain(page.pageType);
+      if (!own || own === "not available") return false;
+      return Boolean(plain(page.finalPageType)) && plain(page.finalPageType) !== own;
+    }
+    case "codability": {
+      const fin = codableSide(page.finalCodeable);
+      const own = codableSide(page.isCodeable);
+      return Boolean(fin && own) && fin !== own;
+    }
+    case "dos": {
+      const real = (v: string | null | undefined) => (found(v) && !plain(v).startsWith("2222") ? plain(v) : "");
+      const finFrom = real(page.finalDosFrom);
+      if (!finFrom) return false;
+      const finTo = real(page.finalDosTo) || finFrom;
+      const ownFrom = real(page.dosFrom);
+      const ownTo = real(page.dosTo) || ownFrom;
+      return finFrom !== ownFrom || finTo !== ownTo;
+    }
+    default:
+      return false;
+  }
 }
 
 function found(value: string | null | undefined): boolean {

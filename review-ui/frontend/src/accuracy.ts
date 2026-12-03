@@ -1,4 +1,4 @@
-import { CONFIDENCE_FIELDS, chartConfidence, featureConfidences, rawFeatureConfidences, isCriticalPageType, levelLabel, pageConfidence, type ChartConfidence, type PageConfidence } from "./confidenceLevel";
+import { CONFIDENCE_FIELDS, setExtractedMatches, chartConfidence, featureConfidences, rawFeatureConfidences, isCriticalPageType, levelLabel, pageConfidence, type ChartConfidence, type PageConfidence } from "./confidenceLevel";
 import type { ImagingManifestDetails,
   ImagingDocumentResponse,
   ImagingPageResult,
@@ -741,6 +741,9 @@ function pageScores(
   dupCall: { expected: boolean; predicted: boolean } | null;
   codableCell: string | null;
   signature: SignatureCall | null;
+  /** Metrics only the Extracted value matched (the Final did not): their confidence is the
+   * Extracted value's (2026-12-03, user). */
+  extractedOnly: string[];
 } {
   const parts = splitPageType(page.pageType);
   const input = {
@@ -979,8 +982,42 @@ function pageScores(
     dosCells,
     codableCell,
     signature: signatureCalled,
+    extractedOnly: extractedOnlyMatches(),
   };
+
+  function extractedOnlyMatches(): string[] {
+    if (!page.groundTruth || scoreFinalOnly()) return [];
+    const better = (own: Verdict | null, fin: Verdict | null) =>
+      (own === "yes" && fin !== "yes") || (own === "maybe" && fin !== "yes" && fin !== "maybe");
+    const out: string[] = [];
+    if (pageTypeLabelled && !typeOut.gt && !typeOut.pipeline
+        && better(single(bits.pageType), single(finalBits.pageType))) out.push("page_type");
+    if (gtCodable !== "none" && codableVerdict(ownSide) === "yes" && codableVerdict(finalSide) !== "yes") {
+      out.push("codability");
+    }
+    if (!dosSkipped && dosVerdict(bits) === "yes" && dosVerdict(finalBits) !== "yes") out.push("dos");
+    return out;
+  }
 }
+
+/** Every section on: the confidence side is decided on whatever the page carries. */
+const ALL_SECTIONS: ImagingSectionsProcessed = {
+  member: true, dos: true, hw: true, quality: true, rotation: true, junk: true,
+  codeable: true, encounter: true, sequencing: true, verification: true,
+};
+const NO_KEYS: ReadonlySet<string> = new Set();
+const extractedOnlyCache = new WeakMap<ImagingPageResult, { gt: unknown; keys: ReadonlySet<string> }>();
+
+// 2026-12-03 (user): where only the Extracted value matches the ground truth, the metric's
+// confidence is the Extracted value's (confidenceLevel.ts asks through this).
+setExtractedMatches((page) => {
+  if (!page.groundTruth) return NO_KEYS;
+  const hit = extractedOnlyCache.get(page);
+  if (hit && hit.gt === page.groundTruth) return hit.keys;
+  const keys: ReadonlySet<string> = new Set(pageScores(page, ALL_SECTIONS).extractedOnly);
+  extractedOnlyCache.set(page, { gt: page.groundTruth, keys });
+  return keys;
+});
 
 /** A page's overall match over the seven streams: ``matches`` = how many match (0..7).
  * A Page Type Partial counts as a match here (2026-12-03, user: the Page Type metric scores it

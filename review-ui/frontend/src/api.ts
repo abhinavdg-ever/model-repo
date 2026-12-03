@@ -194,6 +194,8 @@ export type ImagingPageResult = {
   classificationTier?: string | null;
   /** The subtype's own confidence (the deepest named level), apart from the page type's. */
   subtypeConfidence?: number | null;
+  /** The page's own (Extracted) codability confidence (2026-12-03). */
+  codabilityConfidence?: number | null;
   pageQualityTag?: string | null;
   /** The OCR match rate the routing ended on, 0-1 (2026-11-19, user). */
   ocrMatchRate?: number | null;
@@ -785,7 +787,7 @@ const DUPLICATE_COPIED: (keyof ImagingPageResult)[] = [
   "encounterType", "encounterConfidence",
   "dosFrom", "dosTo", "dosConfidence", "docDosFrom", "docDosTo", "dosMatch", "finalDos",
   "finalDosFrom", "finalDosTo", "finalPageType", "finalCodeable", "finalSpecialty",
-  "pageType", "pageTypeConfidence", "subtypeConfidence", "specialty", "specialtyConfidence",
+  "pageType", "pageTypeConfidence", "subtypeConfidence", "codabilityConfidence", "specialty", "specialtyConfidence",
   "pageTypeSemantic", "isCodeable",
   "providerName", "providerCredentials", "providerSignature", "providerSignatureConfidence", "providerSigners",
 ];

@@ -537,6 +537,11 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                                              axes_json.get("l3"), axes_json.get("l3_confidence"))
                     if sub is not None:
                         fields["subtypeConfidence"] = sub
+                    # 2026-12-03 (user): the Extracted codability's own confidence, used when only
+                    # the Extracted value matches the ground truth.
+                    cod_conf = axes_json.get("codeability_confidence")
+                    if isinstance(cod_conf, (int, float)):
+                        fields["codabilityConfidence"] = float(cod_conf)
                 fields["specialty"] = specialty or "Unknown"
                 if specialty_conf:
                     fields["specialtyConfidence"] = float(specialty_conf)
