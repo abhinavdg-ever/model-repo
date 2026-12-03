@@ -2663,9 +2663,13 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
                 {pageRows.map((row) => (
                   <tr
                     key={row.chartId}
-                    title={row.confidence?.level
-                      ? `Confidence ${row.confidence.level}: pages High ${row.confidence.counts.high} · Medium ${row.confidence.counts.medium} · Low ${row.confidence.counts.low}`
-                      : undefined}
+                    // 2026-12-04 (user): hovering a chart shows its tags too.
+                    title={[
+                      row.confidence?.level
+                        ? `Confidence ${row.confidence.level}: pages High ${row.confidence.counts.high} · Medium ${row.confidence.counts.medium} · Low ${row.confidence.counts.low}`
+                        : "",
+                      row.tags?.length ? `Tags: ${row.tags.join(", ")}` : "",
+                    ].filter(Boolean).join("\n") || undefined}
                   >
                     <th scope="row">
                       <a
