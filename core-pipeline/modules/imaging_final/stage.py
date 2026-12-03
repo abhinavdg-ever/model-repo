@@ -413,8 +413,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # 2026-11-14 (user, "for now"): the member and provider extraction stay on blank / junk
         # pages (pass 1 and 2) -- kv_extract reads them -- so they are shown (was cleared
         # 2026-11-02 / 2026-11-06). Page type, DOS and encounter type are still cleared.
-        for pid in [pid for pid, row in blank_junk.items() if (row or {}).get("blank_junk_flag") in ("blank", "junk")]:
-            for values in (classification, dos, encounters):
+        for pid, row in blank_junk.items():
+            if (row or {}).get("blank_junk_flag") not in ("blank", "junk"):
+                continue
+            # 2026-12-03 (user): a Junk / Invoice page keeps its DOS, as any other page.
+            invoice = row.get("blank_junk_flag") == "junk" and str(row.get("junk_subtype") or "") == "Invoice"
+            for values in ((classification, encounters) if invoice else (classification, dos, encounters)):
                 values.pop(pid, None)
 
         # Each page's own DOS, Extracted page type and encounter type come

@@ -468,6 +468,8 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
         # when a later stage wrote a row for it (continuity junks a short page contained in a
         # nearby page after page type, DOS and member ran on it).
         junk_pages: set[str] = set()
+        # 2026-12-03 (user): a Junk / Invoice page shows its DOS, as any other page.
+        invoice_pages: set[str] = set()
         with _skip_on_error("blank_junk", folder_id):
             # Blank/junk — v7 stamps exactly one final row per page,
             # so precedence is not re-derived here any more.
@@ -475,6 +477,8 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields = _ensure(str(page_name))
                 if (flag or "").strip().lower() in ("blank", "junk"):
                     junk_pages.add(str(page_name))
+                if (flag or "").strip().lower() == "junk" and str(subtype or "") == "Invoice":
+                    invoice_pages.add(str(page_name))
                 if (flag or "").strip().lower() == "blank":
                     fields.pop("pageQualityTag", None)
                     fields.pop("pageQualityConfidence", None)
@@ -514,7 +518,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
             # DOS (Extracted): the DOS stage's own row per page, the same values it
             # writes to <chart>_dos.csv.
             for page_name, d_from, d_to, doc_from, doc_to, conf in rows.get("dos") or []:
-                if str(page_name) in junk_pages:
+                if str(page_name) in junk_pages and str(page_name) not in invoice_pages:
                     continue
                 fields = _ensure(str(page_name))
                 fields["dosFrom"] = _fmt_date(d_from)
