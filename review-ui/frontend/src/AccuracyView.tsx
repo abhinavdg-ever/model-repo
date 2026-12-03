@@ -1786,8 +1786,8 @@ function isActive(value: ColumnRanges | undefined): boolean {
   return Boolean(value && Object.values(value).some(Boolean));
 }
 
-/** The filter button on the Last Run At header: keep files last run at or after a date and
- * time. Same button and popover as the score columns; the picker is History's. */
+/** The filter button on the Last Run At header: keep files last run from a date and time, up
+ * to another (a range, 2026-12-04, user). Same button and popover as the score columns. */
 function RunAfterColumnFilter({
   value,
   onChange,
@@ -1807,6 +1807,7 @@ function RunAfterColumnFilter({
       {(close) => (
         <RunAfterForm
           value={value}
+          range
           onApply={(next) => {
             onChange(next);
             close();
@@ -2501,7 +2502,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
               </span>
             </div>
             <p className="accuracy-compared">
-              {runAfter ? <>Run after <strong>{fmtRunAfter(runAfter)}</strong> · </> : null}
+              {runAfter ? <>{runAfter.includes("|") ? "Last run" : "Run after"} <strong>{fmtRunAfter(runAfter)}</strong> · </> : null}
               {allFilterCount || query.trim() ? <>Filtered · </> : null}
               Comparison: <strong>{filtered.length}</strong> {filtered.length === 1 ? "Chart" : "Charts"},{" "}
               <strong>{overall.scored}</strong> {overall.scored === 1 ? "Page" : "Pages"}

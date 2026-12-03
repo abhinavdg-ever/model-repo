@@ -31,8 +31,21 @@ function indiaDaysAgo(days: number): string {
   return indiaParts(new Date(Date.now() - days * 86_400_000).toISOString()).date;
 }
 
-/** "17 Oct 2026, 12:00 am", India time, for text that names the filter. */
-export function formatRunAfter(iso: string): string {
+/** A run-time filter value: "from" (runs at or after it) or, with a range (2026-12-04, user),
+ * "from|until" where either side may be empty. */
+function splitRange(value: string): [string, string] {
+  const [from = "", until = ""] = value.split("|");
+  return [from, until];
+}
+
+/** "17 Oct 2026, 12:00 am", India time, for text that names the filter ("a – b" for a range). */
+export function formatRunAfter(value: string): string {
+  if (value.includes("|")) {
+    const [from, until] = splitRange(value);
+    if (from && until) return `${formatRunAfter(from)} – ${formatRunAfter(until)}`;
+    return from ? `${formatRunAfter(from)} onwards` : `up to ${formatRunAfter(until)}`;
+  }
+  const iso = value;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return new Intl.DateTimeFormat("en-IN", {
@@ -46,11 +59,14 @@ export function formatRunAfter(iso: string): string {
   }).format(d);
 }
 
-/** True when the ISO run time is at or after ``runAfter`` (no filter: always). */
+/** True when the ISO run time is at or after ``runAfter`` (no filter: always); a range
+ * ("from|until") also needs it at or before ``until``. */
 export function ranAfter(lastRun: string | null | undefined, runAfter: string | null): boolean {
   if (!runAfter) return true;
   const ran = lastRun ? new Date(lastRun).getTime() : NaN;
-  return !Number.isNaN(ran) && ran >= new Date(runAfter).getTime();
+  if (Number.isNaN(ran)) return false;
+  const [from, until] = splitRange(runAfter);
+  return (!from || ran >= new Date(from).getTime()) && (!until || ran <= new Date(until).getTime());
 }
 
 const QUICK: [string, number][] = [
@@ -127,16 +143,31 @@ function TimePicker({ value, onChange }: { value: string; onChange: (next: strin
 export function RunAfterForm({
   value,
   onApply,
+  range = false,
 }: {
   value: string | null;
-  /** The ISO date-time (India offset) to keep runs at or after, or null to clear. */
+  /** The ISO date-time (India offset) to keep runs at or after, or null to clear; with
+   * ``range``, "from|until" (either side may be empty). */
   onApply: (next: string | null) => void;
+  /** Offer an Until date and time too (Accuracy, 2026-12-04, user). */
+  range?: boolean;
 }) {
-  const [date, setDate] = useState(() => indiaParts(value).date);
-  const [time, setTime] = useState(() => indiaParts(value).time);
+  const [fromValue, untilValue] = value ? splitRange(value) : ["", ""];
+  const [date, setDate] = useState(() => (fromValue || !untilValue ? indiaParts(fromValue || null).date : ""));
+  const [time, setTime] = useState(() => indiaParts(fromValue || null).time);
+  const [untilDate, setUntilDate] = useState(() => (untilValue ? indiaParts(untilValue).date : ""));
+  const [untilTime, setUntilTime] = useState(() => (untilValue ? indiaParts(untilValue).time : "23:55"));
+
+  const at = (day: string, clock: string) => `${day}T${clock || "00:00"}:00${RUN_AFTER_OFFSET}`;
 
   function apply() {
-    if (date) onApply(`${date}T${time || "00:00"}:00${RUN_AFTER_OFFSET}`);
+    if (range && untilDate) {
+      // The Until minute counts whole (11:55 PM keeps a run at 11:55:40 PM).
+      const until = new Date(new Date(at(untilDate, untilTime)).getTime() + 59_999).toISOString();
+      onApply(`${date ? at(date, time) : ""}|${until}`);
+      return;
+    }
+    if (date) onApply(at(date, time));
   }
 
   return (
@@ -174,12 +205,33 @@ export function RunAfterForm({
           <TimePicker value={time} onChange={setTime} />
         </div>
       </div>
-      <p className="run-after-hint">India time · charts last run at or after this</p>
+      {range ? (
+        <div className="run-after-fields">
+          <label>
+            <span>Until date</span>
+            <input
+              type="date"
+              value={untilDate}
+              onChange={(e) => setUntilDate(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && apply()}
+            />
+          </label>
+          <div className="run-after-field">
+            <span>Until time</span>
+            <TimePicker value={untilTime} onChange={setUntilTime} />
+          </div>
+        </div>
+      ) : null}
+      <p className="run-after-hint">
+        {range
+          ? "India time · charts last run from the first date and time up to the second (either may be left empty)"
+          : "India time · charts last run at or after this"}
+      </p>
       <div className="run-after-actions">
         <button type="button" className="run-after-clear" onClick={() => onApply(null)} disabled={!value}>
           Clear
         </button>
-        <button type="button" className="run-after-apply" onClick={apply} disabled={!date}>
+        <button type="button" className="run-after-apply" onClick={apply} disabled={!date && !(range && untilDate)}>
           Apply
         </button>
       </div>
