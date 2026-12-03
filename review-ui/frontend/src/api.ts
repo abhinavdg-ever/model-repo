@@ -2,7 +2,6 @@ import { dbChoiceHeader, type DbBackendInfo } from "./dbBackend";
 import { groundTruthQuery, readGroundTruthSource } from "./groundTruthSource";
 import { readSession, type Session } from "./session";
 import { setCalibration, type Calibration } from "./confidenceLevel";
-import { withDerivedFinalDos } from "./finalDos";
 
 export type OcrRunStatus =
   | "QUEUED"
@@ -236,9 +235,7 @@ export type ImagingPageResult = {
   finalCodeable?: string | null;
   finalDosFrom?: string | null;
   finalDosTo?: string | null;
-  /** KV Extract's accepted + selected DOS row (2026-12-03): finalDos.ts derives the Final DOS. */
-  dosKvSelected?: { date: string; score: number | null; modelScore: number | null } | null;
-  /** The backend derived the Final DOS itself (finalDos.ts then leaves the page as sent). */
+  /** The backend derived the Final DOS (services/final_dos.py, 2026-12-04). */
   finalDosDerived?: boolean | null;
   /** Final specialty (imaging_final): the page's own. */
   finalSpecialty?: string | null;
@@ -791,7 +788,7 @@ const DUPLICATE_COPIED: (keyof ImagingPageResult)[] = [
   "memberName", "memberDob", "memberId", "memberConfidence",
   "encounterType", "encounterConfidence",
   "dosFrom", "dosTo", "dosConfidence", "docDosFrom", "docDosTo", "dosMatch", "finalDos",
-  "finalDosFrom", "finalDosTo", "dosKvSelected", "finalPageType", "finalCodeable", "finalSpecialty",
+  "finalDosFrom", "finalDosTo", "finalDosDerived", "finalPageType", "finalCodeable", "finalSpecialty",
   "pageType", "pageTypeConfidence", "subtypeConfidence", "codabilityConfidence", "specialty", "specialtyConfidence",
   "pageTypeSemantic", "isCodeable",
   "providerName", "providerCredentials", "providerSignature", "providerSignatureConfidence", "providerSigners",
@@ -812,8 +809,6 @@ export function withDuplicateValues(doc: ImagingDocumentResponse): ImagingDocume
   doc = doc.pages.some((page) => withBlankFromType(page) !== page)
     ? { ...doc, pages: doc.pages.map(withBlankFromType) }
     : doc;
-  // 2026-12-03 (user): the Final DOS derived on the frontend, before a duplicate copies it.
-  doc = { ...doc, pages: doc.pages.map(withDerivedFinalDos) };
   const byName = new Map(doc.pages.map((page) => [page.fileName, page]));
   let changed = false;
   const pages = doc.pages.map((page) => {

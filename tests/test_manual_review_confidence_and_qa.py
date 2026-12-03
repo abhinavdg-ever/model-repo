@@ -259,7 +259,7 @@ def test_a_bad_page_fails_its_chart_only_in_the_batch_read(monkeypatch):
             self.last = sql
 
         def fetchall(self):
-            return rows if "page_list" in self.last else []
+            return rows if self.last is algo._PAGES else []
 
     @contextmanager
     def fake(url, schema):

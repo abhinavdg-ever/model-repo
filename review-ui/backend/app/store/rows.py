@@ -39,6 +39,7 @@ from app.services.imaging_overlays import (
     signer_fields,
     subtype_confidence,
 )
+from app.services.final_dos import derive_final_dos, selected_kv_dos
 from app.store.shared import _fmt_dos_display, _normalize_kind
 
 logger = logging.getLogger("review_ui.postgres")
@@ -175,26 +176,6 @@ def json_text(value: Any) -> str | None:
     if isinstance(value, bool):
         return "true" if value else "false"
     return json.dumps(value)
-
-
-def _number(value: Any) -> float | None:
-    try:
-        return float(value) if value not in (None, "") else None
-    except (TypeError, ValueError):
-        return None
-
-
-def selected_kv_dos(rows: Any) -> dict[str, Any] | None:
-    """KV Extract's DOS row it accepted and selected (2026-12-03, user): its date, rule score and
-    model score, which the frontend's Final DOS rule reads (``finalDos.ts``)."""
-    for row in rows if isinstance(rows, list) else []:
-        if not (isinstance(row, dict) and row.get("accepted") and row.get("selected")):
-            continue
-        value = str(row.get("dos_from") or row.get("value") or "").strip()
-        if value:
-            return {"date": value, "score": _number(row.get("score")),
-                    "modelScore": _number(row.get("model_score"))}
-    return None
 
 
 @contextmanager
@@ -681,6 +662,13 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields["finalCodeable"] = _CODEABLE_DISPLAY.get(category or "")
                 fields["finalDosFrom"] = _fmt_date(final_from)
                 fields["finalDosTo"] = _fmt_date(final_to)
+
+        with _skip_on_error("final_dos", folder_id):
+            # 2026-12-04 (user): the Final DOS is derived here (services/final_dos.py) on every
+            # page the DOS or Final stage reached; the frontend shows and scores it as sent.
+            for fields in by_page.values():
+                if "dosFrom" in fields or "finalDosFrom" in fields:
+                    fields.update(derive_final_dos(fields))
     except Exception as exc:
         logger.warning("imaging overlay unavailable for %s: %s", folder_id, exc)
         return by_page

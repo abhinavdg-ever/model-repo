@@ -139,7 +139,7 @@ function yearOf(raw: string): string {
   return String(year <= pivot ? 2000 + year : 1900 + year);
 }
 
-export function parseDate(value: string | null | undefined): [string, string, string] | null {
+function parseDate(value: string | null | undefined): [string, string, string] | null {
   const raw = text(value).replace(/(\d)(?:st|nd|rd|th)\b/gi, "$1").replace(/\bsept\b/gi, "Sep");
   if (!raw || missing(raw)) return null;
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);

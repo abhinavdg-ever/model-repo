@@ -332,10 +332,10 @@ class ImagingPageResult(BaseModel):
     subtypeConfidence: float | None = None
     # The page's own (Extracted) codability confidence, page_classification.axes (2026-12-03).
     codabilityConfidence: float | None = None
-    # 2026-12-03 (user): KV Extract's accepted + selected DOS row {date, score, modelScore}.
+    # 2026-12-03 (user): KV Extract's accepted + selected DOS row {date, score, modelScore}, read by
+    # services/final_dos.py.
     dosKvSelected: dict[str, Any] | None = None
-    # Set True once the backend applies the Final DOS rule itself; the frontend's finalDos.ts
-    # then leaves the page as sent (2026-12-03, user: the frontend copy goes when the backend has it).
+    # The Final DOS was derived by services/final_dos.py (2026-12-04, user).
     finalDosDerived: bool | None = None
     pageQualityTag: str | None = None
     # The OCR match rate the routing ended on, 0-1 (2026-11-19, user): Rejection Rules.

@@ -171,8 +171,14 @@ def system_csv(docs: Iterable[tuple[str, ImagingDocumentResponse]], calibration:
             skipped = _is_skipped(page)
             own_from = _date(page.dosFrom)
             own_to = _date(page.dosTo) or own_from
-            dos_from = _final_date(_date(page.finalDosFrom), own_from) or own_from
-            dos_to = _final_date(_date(page.finalDosTo) or _date(page.finalDosFrom), own_to) or own_to
+            if page.finalDosDerived:
+                # 2026-12-04 (user): the derived Final DOS (services/final_dos.py), no fallback: empty or
+                # "Not Found" is Not Found.
+                dos_from = _date(page.finalDosFrom)
+                dos_to = _date(page.finalDosTo) or dos_from
+            else:
+                dos_from = _final_date(_date(page.finalDosFrom), own_from) or own_from
+                dos_to = _final_date(_date(page.finalDosTo) or _date(page.finalDosFrom), own_to) or own_to
             page_type, page_subtype = _page_type(page.finalPageType or page.pageType)
             own_type, own_subtype = _page_type(page.pageType)
             # 2026-11-29 (user): a duplicate shows its original's type (imaging_overlays copies it).
