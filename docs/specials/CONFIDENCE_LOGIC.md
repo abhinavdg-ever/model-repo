@@ -79,7 +79,7 @@ All numbers are in `core-pipeline/resources/canon/confidence_canon.json` and rel
 | **Continuity** (document break) | rules engine (live): a points score through `1 / (1 + exp(-score / 2))`, `abs(2P - 1)`; a decisive rule at least 0.90. Continuity clue model (shadow until switched on): its **calibrated** P(break): confidence `max(p, 1 - p)` |
 | **Page sequence** | printed "page x of y" 1.0, "page x" 0.85; a held page 0.48; other pages: the share of numbered pages that kept their place (>= 3), else 0.60. Not part of the Final confidences |
 
-**Final vs Extracted (review-ui, 2026-12-03, user).** Page Type, Codability and DOS each have a Final and an Extracted value. Where only the Extracted value matches the ground truth, the metric reads the Extracted value's own confidence. Where the Final value differs from the Extracted one, the metric reads at most 0.90 (`FINAL_DIFFERS_CAP`, confidenceLevel.ts). In the pipeline a carried value already reads the anchor's × 0.90.
+**Final vs Extracted (review-ui, 2026-12-03, user).** Page Type, Codability and DOS each have a Final and an Extracted value. Where only the Extracted value matches the ground truth, the metric reads the Extracted value's own confidence. Where the Final value differs from the Extracted one, the metric reads at most 0.90 (`FINAL_DIFFERS_CAP`, confidenceLevel.ts). In the pipeline a carried value already reads the anchor's × 0.90. On Final only (the client's copy) neither applies: the Final value's own confidence.
 
 ---
 

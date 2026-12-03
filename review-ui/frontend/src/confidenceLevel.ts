@@ -19,6 +19,7 @@
  * weighted High 1.0, Medium 0.6, Low 0.)
  */
 import type { ImagingPageResult } from "./api";
+import { scoreFinalOnly } from "./clientView";
 
 export type Level = "high" | "medium" | "low";
 
@@ -211,8 +212,9 @@ export function rawFieldValue(page: ImagingPageResult, key: string): number | nu
   }
   const value = sideValue(page, key);
   if (value == null) return null;
-  // 2026-12-03 (user): a Final value that differs from the Extracted one reads at most 90%.
-  return round4(finalDiffers(page, key) ? Math.min(value, FINAL_DIFFERS_CAP) : value);
+  // 2026-12-03 (user): a Final value that differs from the Extracted one reads at most 90% -- not
+  // on Final only (the client's copy): there the Final value's own confidence, as stored.
+  return round4(!scoreFinalOnly() && finalDiffers(page, key) ? Math.min(value, FINAL_DIFFERS_CAP) : value);
 }
 
 /** 2026-12-03 (user): the most a metric reads when its Final value differs from the Extracted. */

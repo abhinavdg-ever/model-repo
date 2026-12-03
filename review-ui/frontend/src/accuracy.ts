@@ -1006,16 +1006,18 @@ const ALL_SECTIONS: ImagingSectionsProcessed = {
   codeable: true, encounter: true, sequencing: true, verification: true,
 };
 const NO_KEYS: ReadonlySet<string> = new Set();
-const extractedOnlyCache = new WeakMap<ImagingPageResult, { gt: unknown; keys: ReadonlySet<string> }>();
+const extractedOnlyCache = new WeakMap<ImagingPageResult, { gt: unknown; mode: string; keys: ReadonlySet<string> }>();
 
 // 2026-12-03 (user): where only the Extracted value matches the ground truth, the metric's
 // confidence is the Extracted value's (confidenceLevel.ts asks through this).
 setExtractedMatches((page) => {
-  if (!page.groundTruth) return NO_KEYS;
+  // Final only (the client's copy): always the Final value's confidence.
+  if (!page.groundTruth || scoreFinalOnly()) return NO_KEYS;
+  const mode = scoreExtractedOnly() ? "extracted" : "both";
   const hit = extractedOnlyCache.get(page);
-  if (hit && hit.gt === page.groundTruth) return hit.keys;
+  if (hit && hit.gt === page.groundTruth && hit.mode === mode) return hit.keys;
   const keys: ReadonlySet<string> = new Set(pageScores(page, ALL_SECTIONS).extractedOnly);
-  extractedOnlyCache.set(page, { gt: page.groundTruth, keys });
+  extractedOnlyCache.set(page, { gt: page.groundTruth, mode, keys });
   return keys;
 });
 
