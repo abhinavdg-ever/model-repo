@@ -1,6 +1,6 @@
-"""Provider signatures in a Progress Note encounter (2026-11-24, user): first / last page keep
-theirs; a middle lab / medication page's is dropped; another middle page's is kept at x 0.80.
-Other encounters are unchanged. Made-up values."""
+"""Provider signatures in a Progress Note document (2026-12-03, user; the 2026-11-24 drop undone):
+nothing is dropped; the first page, the last page and the last page that is not short keep theirs;
+every other page reads x 0.90. Other documents are unchanged. Made-up values."""
 from __future__ import annotations
 
 import sys
@@ -28,18 +28,17 @@ def test_progress_note_middle_pages():
     pn = lambda l2: V(page_type=f"Progress Note ({l2})", page_subtype=None)  # noqa: E731
     verdicts = {1: pn("CC/HPI"), 2: pn("Lab and Imaging Results"), 3: pn("Assessment and Plan"),
                 4: pn("Medication List"), 5: pn("Physical Exam"), 6: pn("Signature")}
-    classification = {5: {"page_type": "Lab Report", "page_subtype": None}}
-    out = progress_note_signatures(sigs, {1: [1, 2, 3, 4, 5, 6]}, verdicts, classification)
-    assert out[1] == sigs[1] and out[6] == sigs[6]                           # first / last page
-    assert out[2]["provider_name"] is None and out[2]["signature_present"] is False  # lab results
-    assert out[4]["provider_name"] is None                                   # medication list
-    assert out[5]["provider_name"] is None                                   # its own type: Lab Report
-    assert out[3]["provider_name"] == "P3" and out[3]["provider_confidence"] == 0.72  # kept, x 0.80
-    assert sigs[3]["provider_confidence"] == 0.9                             # input untouched
+    out = progress_note_signatures(sigs, {1: [1, 2, 3, 4, 5, 6]}, verdicts, short={6})
+    assert out[1] == sigs[1] and out[6] == sigs[6]                    # first / last page
+    assert out[5] == sigs[5]                                          # the last page that is not short
+    for pid in (2, 3, 4):                                             # lab / medication kept too
+        assert out[pid]["provider_name"] == f"P{pid}" and out[pid]["signature_present"] is True
+        assert out[pid]["provider_confidence"] == 0.81                # x 0.90
+    assert sigs[3]["provider_confidence"] == 0.9                      # input untouched
 
 
-def test_other_encounters_unchanged():
+def test_other_documents_unchanged():
     sigs = {i: _sig(f"P{i}") for i in range(1, 4)}
     lab = V(page_type="Lab Report (Chemistry)", page_subtype=None)
-    out = progress_note_signatures(sigs, {1: [1, 2, 3]}, {1: lab, 2: lab, 3: lab}, {})
+    out = progress_note_signatures(sigs, {1: [1, 2, 3]}, {1: lab, 2: lab, 3: lab})
     assert out == sigs

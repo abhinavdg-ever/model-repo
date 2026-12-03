@@ -155,21 +155,19 @@ def _signatures(rows: dict[int, dict[str, Any]]) -> dict[int, dict[str, Any]]:
     return out
 
 
-# 2026-11-24 (user): inside a Progress Note encounter, a middle page's signature is a lab's or a
-# medication list's when the page is one; otherwise it is kept, less sure.
-SIGNATURE_SKIP_L1 = frozenset({"Lab Report", "Medication Record"})
-SIGNATURE_SKIP_L2 = frozenset({"Lab and Imaging Results", "Medication List"})
-MIDDLE_SIGNATURE_FACTOR = 0.80
+# 2026-11-24 (user) rule undone 2026-12-03 (user): no signature is dropped. In a Progress Note
+# document a middle page's signature (not the first page, the last page, nor the last page that is
+# not short) reads x MIDDLE_SIGNATURE_FACTOR.
+MIDDLE_SIGNATURE_FACTOR = 0.90
 
 
 def progress_note_signatures(signatures: dict[int, dict[str, Any]], documents: dict[int, list[int]],
-                             verdicts: dict[int, Any], classification: dict[int, dict[str, Any]]
+                             verdicts: dict[int, Any], short: frozenset[int] | set[int] = frozenset(),
                              ) -> dict[int, dict[str, Any]]:
-    """2026-11-24 (user): in a Progress Note encounter the first and last pages keep their provider
-    signature; a middle page's is dropped when the page is a lab or medication page (its own type
-    Lab Report / Medication Record, or its Progress Note sub-type Lab and Imaging Results /
-    Medication List), else kept at its confidence x MIDDLE_SIGNATURE_FACTOR. Other encounters are
-    unchanged. provider_signature_results keeps every signature as extracted."""
+    """2026-12-03 (user): in a Progress Note document of three pages or more, the first page, the
+    last page and the last page that is not short keep their signature's confidence; every other
+    page's reads x MIDDLE_SIGNATURE_FACTOR. Nothing is dropped; other documents are unchanged.
+    provider_signature_results keeps every signature as extracted."""
     out = dict(signatures)
     for pages in documents.values():
         if len(pages) < 3:
@@ -177,21 +175,13 @@ def progress_note_signatures(signatures: dict[int, dict[str, Any]], documents: d
         first = verdicts.get(pages[0])
         if first is None or path_of(first.page_type, first.page_subtype)[0] != "Progress Note":
             continue
+        last_full = next((pid for pid in reversed(pages) if pid not in short), None)
         for page_id in pages[1:-1]:
             row = signatures.get(page_id) or {}
-            if not (row.get("signature_present") or row.get("provider_name")):
+            if page_id == last_full or row.get("provider_confidence") is None:
                 continue
-            verdict = verdicts.get(page_id)
-            kind = classification.get(page_id) or {}
-            own_l1 = path_of(kind.get("page_type"), kind.get("page_subtype"))[0]
-            l2 = path_of(verdict.page_type, verdict.page_subtype)[1] if verdict is not None else None
-            if own_l1 in SIGNATURE_SKIP_L1 or l2 in SIGNATURE_SKIP_L2:
-                out[page_id] = {**row, "signature_present": False, "provider_name": None,
-                                "provider_credentials": None, "signers": None, "provider_confidence": None,
-                                "provider_dropped": "a lab / medication page in the middle of a Progress Note"}
-            elif row.get("provider_confidence") is not None:
-                out[page_id] = {**row, "provider_confidence": round(
-                    float(row["provider_confidence"]) * MIDDLE_SIGNATURE_FACTOR, 4)}
+            out[page_id] = {**row, "provider_confidence": round(
+                float(row["provider_confidence"]) * MIDDLE_SIGNATURE_FACTOR, 4)}
     return out
 
 
@@ -475,11 +465,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 type_document_of[p.page_id] = [q.page_id for q in packet]
 
         document_of = {pid: pages for pages in documents.values() for pid in pages}
+        short_names = short_pages(ctx.chart_name)
         signatures = progress_note_signatures(
             signatures, documents,
             {pid: decide_final(final_pages[pid], [final_pages[q] for q in type_document_of.get(pid, [])] or None)
              for pages in documents.values() for pid in pages},
-            classification)
+            short={page["id"] for page in ctx.pages if page["page_name"] in short_names})
         rows: dict[int, dict[str, Any]] = {}
         non_codable_pages = 0
         # Every row first: a duplicate copies its reference page's, which can
