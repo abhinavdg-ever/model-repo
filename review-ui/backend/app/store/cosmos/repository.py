@@ -474,11 +474,16 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                 name, m.get("extracted_name"), m.get("extracted_dob"), m.get("extracted_member_id"),
                 m.get("confidence"), m.get("page_status"), m.get("other_names"),
             ))
-        for name, r in chart.each("dos"):
+        for d in chart.pages:
+            r = d.get("dos")
+            if not r:
+                continue
+            extra = d.get("additional_details")
+            fields = (extra.get("extraction_fields") or {}).get("fields") if isinstance(extra, dict) else None
             out["dos"].append((
-                name, r.get("date_of_service_from"), r.get("date_of_service_to"),
+                chart.names[int(d["page_id"])], r.get("date_of_service_from"), r.get("date_of_service_to"),
                 r.get("date_of_service_from_doclevel"), r.get("date_of_service_to_doclevel"),
-                r.get("confidence"),
+                r.get("confidence"), fields.get("dos") if isinstance(fields, dict) else None,
             ))
         for name, pc in chart.each("classification"):
             axes = pc.get("axes")

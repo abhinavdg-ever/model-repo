@@ -81,6 +81,12 @@ All numbers are in `core-pipeline/resources/canon/confidence_canon.json` and rel
 
 **Final vs Extracted (review-ui, 2026-12-03, user).** Page Type, Codability and DOS each have a Final and an Extracted value. Where only the Extracted value matches the ground truth, the metric reads the Extracted value's own confidence. Where the Final value differs from the Extracted one, the metric reads at most 0.90 (`FINAL_DIFFERS_CAP`, confidenceLevel.ts). In the pipeline a carried value already reads the anchor's × 0.90. On Final only (the client's copy) neither applies: the Final value's own confidence.
 
+**Final DOS in review-ui (2026-12-03, user; `review-ui/frontend/src/finalDos.ts`).** The frontend derives the Final DOS from the page's values; the page view, the confidence and the accuracy all read it. The backend's Manual Review (excel_compare) does not yet: to follow. When the backend applies it, it sets `finalDosDerived` on the page; finalDos.ts then leaves that page as sent, and the file is removed once all pages arrive derived.
+1. Final = the page's Extracted DOS first; with none, the pipeline's Final (the document's date).
+2. A non-first page of a document (Continue / Last) whose Extracted DOS is Key/Value Extract's accepted + selected date with rule score x model score under 0.30: Not Found, confidence 1 - (score x model score), at most 0.80.
+3. The accepted + selected date kept: its model score.
+4. Final differs from Extracted (no Extracted DOS): 90% of the Final's confidence, at most 0.90.
+
 ---
 
 ## 4. Blank / Junk

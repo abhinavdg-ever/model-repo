@@ -177,6 +177,26 @@ def json_text(value: Any) -> str | None:
     return json.dumps(value)
 
 
+def _number(value: Any) -> float | None:
+    try:
+        return float(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def selected_kv_dos(rows: Any) -> dict[str, Any] | None:
+    """KV Extract's DOS row it accepted and selected (2026-12-03, user): its date, rule score and
+    model score, which the frontend's Final DOS rule reads (``finalDos.ts``)."""
+    for row in rows if isinstance(rows, list) else []:
+        if not (isinstance(row, dict) and row.get("accepted") and row.get("selected")):
+            continue
+        value = str(row.get("dos_from") or row.get("value") or "").strip()
+        if value:
+            return {"date": value, "score": _number(row.get("score")),
+                    "modelScore": _number(row.get("model_score"))}
+    return None
+
+
 @contextmanager
 def _skip_on_error(name: str, folder_id: str) -> Iterator[None]:
     """One part of a chart's overlay: a failure while applying its rows skips that part
@@ -517,7 +537,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
         with _skip_on_error("dos", folder_id):
             # DOS (Extracted): the DOS stage's own row per page, the same values it
             # writes to <chart>_dos.csv.
-            for page_name, d_from, d_to, doc_from, doc_to, conf in rows.get("dos") or []:
+            for page_name, d_from, d_to, doc_from, doc_to, conf, *kv in rows.get("dos") or []:
                 if str(page_name) in junk_pages and str(page_name) not in invoice_pages:
                     continue
                 fields = _ensure(str(page_name))
@@ -527,6 +547,9 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields["docDosTo"] = _fmt_date(doc_to)
                 if conf is not None:
                     fields["dosConfidence"] = float(conf)
+                selected = selected_kv_dos(kv[0] if kv else None)
+                if selected:
+                    fields["dosKvSelected"] = selected
 
         with _skip_on_error("page_classification", folder_id):
             # Codable / non-codable / discharge (page_classification)
