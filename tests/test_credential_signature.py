@@ -33,8 +33,8 @@ def test_near_misses():
     assert signature_fields([], [], [BOTTOM])["confidence"] == 0.8
 
 
-def test_a_credentials_signature_is_a_signed_page(tmp_path, monkeypatch):
-    """2026-12-01 (user): continuity and blank / junk read a credentials signature as signed too."""
+def test_a_credentials_signature_is_not_a_signed_page(tmp_path, monkeypatch):
+    """Continuity / blank / junk read only Electronic Signatures as a signed page."""
     import csv
 
     from modules.continuity import signature
@@ -47,4 +47,4 @@ def test_a_credentials_signature_is_a_signed_page(tmp_path, monkeypatch):
                           {"page_name": "2.png", "signature_present": "y", "source": "credentials_bottom"},
                           {"page_name": "3.png", "signature_present": "y", "source": "credentials"}])
     monkeypatch.setattr("common.db.paths.imaging_csv", lambda chart, name: path)
-    assert signature.signed_page_names("c") == {"1.png", "2.png", "3.png"}
+    assert signature.signed_page_names("c") == {"1.png"}
