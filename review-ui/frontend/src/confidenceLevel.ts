@@ -100,6 +100,14 @@ export function bandFor(key: string, value: number): Level {
   return value >= highAt ? "high" : value >= lowBelow ? "medium" : "low";
 }
 
+/** Very High (2026-12-04, user): a High page whose every counted field reaches its own minimum --
+ * Member, DOS, Page Type, Codability, Provider Signature and Orientation 90%+, Blank / Junk 99%+
+ * -- and that is not a short page. Shown as its own bucket above High; the page's level (and every
+ * High / Medium / Low count) stays High. */
+export const VERY_HIGH_MIN: Record<string, number> = {
+  member: 0.9, dos: 0.9, page_type: 0.9, codability: 0.9, provider: 0.9, orientation: 0.9, blank_junk: 0.99,
+};
+
 export type FieldConfidence = { key: string; label: string; value: number; level: Level };
 export type PageConfidence = {
   level: Level | null;
@@ -111,6 +119,8 @@ export type PageConfidence = {
   score: number | null;
   counts: Record<Level, number>;
   fields: FieldConfidence[];
+  /** Every counted field at its VERY_HIGH_MIN, not a short page (a High page). */
+  veryHigh?: boolean;
 };
 
 function num(value: unknown): number | null {
@@ -361,7 +371,14 @@ export function pageConfidence(page: ImagingPageResult): PageConfidence {
   if ((page.reviewFields ?? []).includes(SHORT_PAGE) || (dos && dos.value < DOS_CAP_BELOW)) {
     score = Math.min(score, MEDIUM_CAP);
   }
-  return { level: band(score), value: score, nps: nps.nps, score, counts, fields };
+  const veryHigh = band(score) === "high" && !(page.reviewFields ?? []).includes(SHORT_PAGE)
+    && fields.every((f) => f.value >= (VERY_HIGH_MIN[f.key] ?? HIGH_AT));
+  return { level: band(score), value: score, nps: nps.nps, score, counts, fields, veryHigh };
+}
+
+/** A page's bucket as shown: Very High, else its level. */
+export function pageLevelLabel(pc: Pick<PageConfidence, "level" | "veryHigh"> | null | undefined): string {
+  return pc?.veryHigh ? "Very High" : levelLabel(pc?.level ?? null);
 }
 
 /** Final page types (their family) whose Low page makes the whole chart Low and which count twice in
@@ -399,6 +416,8 @@ export type ChartConfidence = {
   reason: string | null;
   /** Pages per level; pages with nothing to score are not counted. */
   counts: Record<Level, number>;
+  /** Of the High pages, how many are Very High (2026-12-04, user). */
+  veryHigh?: number;
   /** Page numbers per level, for "Low: 3, 8, 12". */
   pages: Record<Level, number[]>;
 };
@@ -407,16 +426,18 @@ export function chartConfidence(pages: ImagingPageResult[]): ChartConfidence {
   const counts: Record<Level, number> = { high: 0, medium: 0, low: 0 };
   const byLevel: Record<Level, number[]> = { high: [], medium: [], low: [] };
   const scored: { level: Level; value: number; critical: boolean }[] = [];
+  let veryHigh = 0;
   for (const page of pages) {
     const pc = pageConfidence(page);
     if (!pc.level || pc.value == null) continue;
     counts[pc.level] += 1;
+    if (pc.veryHigh) veryHigh += 1;
     byLevel[pc.level].push(page.pageNumber);
     scored.push({ level: pc.level, value: pc.value, critical: isCriticalPageType(page.finalPageType) });
   }
   const score = chartScore(scored);
-  if (!score) return { level: null, value: null, reason: null, counts, pages: byLevel };
-  return { level: score.level, value: score.value, reason: score.reason, counts, pages: byLevel };
+  if (!score) return { level: null, value: null, reason: null, counts, pages: byLevel, veryHigh };
+  return { level: score.level, value: score.value, reason: score.reason, counts, pages: byLevel, veryHigh };
 }
 
 export function levelLabel(level: Level | null): string {

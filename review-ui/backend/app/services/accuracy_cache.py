@@ -186,6 +186,52 @@ SELECT chart_name, page_number, source_page_id,
 """
 
 
+# 2026-12-04 (user: the Confidence Analysis must score a page as the page view does): what the
+# page view's overlay (store/rows.py) adds that v_accuracy_page lacks -- the stage confidences
+# (Blank / Junk, the Extracted page type, codability and DOS) and the Final review fields
+# (short_page caps the page at Medium).
+_PAGE_CONFIDENCE_INPUTS = """
+SELECT c.chart_name, p.page_name, b.blank_junk_flag, b.junk_subtype, b.confidence,
+       pc.confidence, to_jsonb(pc) -> 'axes' ->> 'codeability_confidence', d.confidence,
+       to_jsonb(f) -> 'review_fields'
+  FROM chart_list c
+  JOIN page_list p ON p.chart_id = c.id
+  LEFT JOIN v_page_blank_junk_final b ON b.page_id = p.id
+  LEFT JOIN page_classification pc ON pc.page_id = p.id
+  LEFT JOIN dos_extraction_results d ON d.page_id = p.id
+  LEFT JOIN imaging_final f ON f.page_id = p.id
+ WHERE c.chart_name = ANY(%s)
+"""
+
+
+def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, object]]:
+    """(chart, page) -> the page view's stage confidences and review fields, set as store/rows.py
+    sets them: Blank / Junk's on every page (also the page type's on a Blank / Junk page); the
+    classification's page type and codability and the DOS only on a page not Blank / Junk (an
+    Invoice junk page keeps its DOS)."""
+    out: dict[tuple[str, str], dict[str, object]] = {}
+    for chart, page, flag, subtype, bj_conf, pt_conf, cod_conf, dos_conf, review in rows:
+        flag_text = str(flag or "").strip().lower()
+        junk = flag_text in ("blank", "junk")
+        invoice = flag_text == "junk" and str(subtype or "") == "Invoice"
+        values: dict[str, object] = {}
+        if bj_conf is not None:
+            values["blankJunkConfidence"] = float(bj_conf)
+            values["pageTypeConfidence"] = float(bj_conf)
+        if not junk:
+            if pt_conf is not None:
+                values["pageTypeConfidence"] = float(pt_conf)
+            cod = _float(cod_conf)
+            if cod is not None:
+                values["codabilityConfidence"] = cod
+        if dos_conf is not None and (not junk or invoice):
+            values["dosConfidence"] = float(dos_conf)
+        if isinstance(review, list):
+            values["reviewFields"] = [str(k) for k in review]
+        out[(str(chart), str(page))] = values
+    return out
+
+
 # Duplicate page -> the page it duplicates, so a duplicate scores with its original's
 # Blank/Junk tag (as review-ui shows it). Also the Partials (2026-11-13, user): a 100% text
 # match a hard block kept a normal page ("Copy of N" before), for Duplicate accuracy.
@@ -521,6 +567,8 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
             # found only when it is this member's (2026-10-27, user).
             cur.execute(_MANIFEST_MEMBERS, (names,))
             members = {str(chart): (_text(name), _iso(dob)) for chart, name, dob in cur.fetchall()}
+            cur.execute(_PAGE_CONFIDENCE_INPUTS, (names,))
+            confidence_inputs = _confidence_inputs(cur.fetchall())
         if source == "bulk_upload":
             rows = _with_bulk_labels(
                 rows, latest_bulk_labels(conn, settings.database_url, names, settings.db_schema)
@@ -532,6 +580,9 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
     for row in rows:
         chart_name = str(row[0])
         page = _page(row[:34], row[35:])
+        extra = confidence_inputs.get((chart_name, str(row[19])))
+        if extra:
+            page = page.model_copy(update=extra)
         hit = duplicates.get((chart_name, page.fileName))
         if hit and hit[1]:
             page = page.model_copy(update={"isDuplicate": True, "duplicateOf": hit[0]})

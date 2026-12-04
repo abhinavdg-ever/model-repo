@@ -21,7 +21,7 @@ import {
   savePageSequences,
 } from "./api";
 import { asManifestMember, credentialsVerdict, isInvoicePage, memberNameConflict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
-import { MEMBER_NOT_FOUND, NOT_FOUND_CONFIDENCE, levelLabel, pageConfidence } from "./confidenceLevel";
+import { MEMBER_NOT_FOUND, NOT_FOUND_CONFIDENCE, levelLabel, pageConfidence, pageLevelLabel } from "./confidenceLevel";
 import {
   duplicateDisplayConfidence,
   formatDuplicateLabel,
@@ -3645,7 +3645,7 @@ function PageConfidenceStrip({ page }: { page: ImagingPageResult }) {
   return (
     <div className={`confidence-strip level-${pc.level}${finalOnly ? " is-final-only" : ""}`} title={detail}>
       <span>
-        <strong>Page Confidence:</strong> {levelLabel(pc.level)}
+        <strong>Page Confidence:</strong> {pageLevelLabel(pc)}
         {pc.value != null ? ` (${Math.round(pc.value * 100)}%)` : ""}
       </span>
       <span>

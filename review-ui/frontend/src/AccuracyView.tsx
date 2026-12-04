@@ -1088,6 +1088,13 @@ const BANDS: [string, number][] = [
   ["<30%", 0],
 ];
 
+/** The % bands as table rows, coloured by the level each band falls in. */
+const BAND_ROWS: [string, string][] = BANDS.map(([label, lo]) => [label, lo >= 0.8 ? "high" : lo >= 0.5 ? "medium" : "low"]);
+/** 2026-12-04 (user): the page buckets, Very High (every field at its own minimum) apart from High. */
+const BUCKET_ROWS: [string, string][] = [["Very High", "high"], ["High", "high"], ["Medium", "medium"], ["Low", "low"]];
+const bucketIndex = (pc: { level: Level | null; veryHigh?: boolean }) =>
+  pc.veryHigh ? 0 : pc.level === "high" ? 1 : pc.level === "medium" ? 2 : 3;
+
 /** 2026-11-23 (user): Orientation -- 1-point bands from 95. */
 const STRICT_BANDS: [string, number][] = [
   ...[99, 98, 97, 96, 95].map((lo) => [`${lo}-${lo + 1}%`, lo / 100] as [string, number]),
@@ -1188,6 +1195,11 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
     // 2026-11-25 (user): per band, pages by how many streams match (0/7 .. 7/7).
     const streamRow = () => new Array<number>(OVERALL_STREAMS + 1).fill(0);
     const pageStreams = Array.from({ length: BANDS.length }, streamRow);
+    // 2026-12-04 (user): the same, by page bucket (Very High / High / Medium / Low).
+    const bucketBands: LevelScore[] = Array.from({ length: BUCKET_ROWS.length }, emptyScore);
+    const bucketMetricBands = new Map<MetricId, LevelScore[]>();
+    for (const metric of LIVE_METRICS) bucketMetricBands.set(metric.id, Array.from({ length: BUCKET_ROWS.length }, emptyScore));
+    const bucketStreams = Array.from({ length: BUCKET_ROWS.length }, streamRow);
     const perFeature = new Map<string, Record<Level, number>>();
     const cross: Record<Level, LevelScore> = { high: emptyScore(), medium: emptyScore(), low: emptyScore() };
     const byMetric = new Map<MetricId, Record<Level, LevelScore>>();
@@ -1225,9 +1237,13 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
           scored.push({ level: pc.level, value: pc.value ?? 0, critical: Boolean(page.critical) });
           if (page.overall) addVerdict(pageBands[bandIndex(pc.value)], page.overall);
           if (page.overall && page.matches != null) pageStreams[bandIndex(pc.value)][page.matches] += 1;
+          const bucket = bucketIndex(pc);
+          if (page.overall) addVerdict(bucketBands[bucket], page.overall);
+          if (page.overall && page.matches != null) bucketStreams[bucket][page.matches] += 1;
           for (const metric of LIVE_METRICS) {
             const verdict = page.scores[metric.id];
             if (verdict != null) addVerdict(pageMetricBands.get(metric.id)![bandIndex(pc.value)], verdict);
+            if (verdict != null) addVerdict(bucketMetricBands.get(metric.id)![bucket], verdict);
           }
           addVerdict(cross[pc.level], page.overall);
         }
@@ -1274,7 +1290,8 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
       }
     }
     const chartMean = chartValues.length ? Math.round((100 * chartValues.reduce((s, x) => s + x, 0)) / chartValues.length) : null;
-    return { pageLevels, total, level: score?.level ?? null, reason: score?.reason ?? null, pageBands, pageMetricBands, pageStreams, chartBands, chartMetricBands, chartMean,
+    return { pageLevels, total, level: score?.level ?? null, reason: score?.reason ?? null, pageBands, pageMetricBands, pageStreams,
+             bucketBands, bucketMetricBands, bucketStreams, chartBands, chartMetricBands, chartMean,
              mean: score ? Math.round(100 * score.value) : null, perFeature, cross, byMetric, pooled, deciles, agreement };
   }, [open, rows]);
 
@@ -1369,6 +1386,9 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
                 <BandTables title="Page Confidence" unit="Page"
                   note="The average of the page's metric confidences, banded (High 80%+, Medium 50-80%, Low under 50%). Colours everywhere follow this."
                   bands={data.pageBands} metricBands={data.pageMetricBands} streams={data.pageStreams} />
+                <BandTables title="Page Buckets" unit="Page" rows={BUCKET_ROWS}
+                  note="Pages by bucket. Very High: every counted field at its own minimum (Member, DOS, Page Type, Codability, Provider Signature, Orientation 90%+; Blank / Junk 99%+) and not a short page. High, Medium, Low: the Page Score banded (80%+, 50-80%, under 50%), Very High pages not included in High."
+                  bands={data.bucketBands} metricBands={data.bucketMetricBands} streams={data.bucketStreams} />
                 </>
                 )}
               </div>
@@ -1391,13 +1411,14 @@ const STREAM_HEADS = Array.from({ length: OVERALL_STREAMS + 1 }, (_, k) => `${k}
  * clearly set apart with two tables): pages by the measure's band (Match = every metric
  * matching), then each metric's accuracy by the same band. ``charts``: the chart group's
  * chart counts per band. */
-function BandTables({ title, note, unit, bands, charts, metricBands, streams }: {
+function BandTables({ title, note, unit, bands, charts, metricBands, streams, rows = BAND_ROWS }: {
   title: string; note: string; unit: "Chart" | "Page"; bands: LevelScore[]; charts?: number[];
   metricBands: Map<MetricId, LevelScore[]>; streams: number[][];
+  /** The rows: [label, its colour class]; the % bands by default. */
+  rows?: [string, string][];
 }) {
   const streamTotal = streams.reduce((acc, row) => acc.map((n, k) => n + row[k]), new Array<number>(OVERALL_STREAMS + 1).fill(0));
   const share = (n: number, total: number) => (total ? `${Math.round((100 * n) / total)}%` : "—");
-  const levelOf = (lo: number) => (lo >= 0.8 ? "high" : lo >= 0.5 ? "medium" : "low");
   // Accuracy (6/7), 2026-11-25 (user): pages with at least 6 of the 7 streams matching, of the
   // pages counted by streams.
   const nearShare = (row: number[]) => share(row[OVERALL_STREAMS - 1] + row[OVERALL_STREAMS], row.reduce((sum, n) => sum + n, 0));
@@ -1429,11 +1450,11 @@ function BandTables({ title, note, unit, bands, charts, metricBands, streams }: 
               </th></tr>
           </thead>
           <tbody>
-            {BANDS.map(([label, lo], i) => {
+            {rows.map(([label, level], i) => {
               const b = bands[i];
               return (
                 <tr key={label}>
-                  <td className={`level-text-${levelOf(lo)}`}>{label}</td>
+                  <td className={`level-text-${level}`}>{label}</td>
                   {charts ? <td className="num">{charts[i].toLocaleString()}</td> : null}
                   <td className="num">{b.pages.toLocaleString()}</td>
                   {streams[i].map((n, k) => <td key={k} className="num">{n.toLocaleString()}</td>)}
@@ -1469,9 +1490,9 @@ function BandTables({ title, note, unit, bands, charts, metricBands, streams }: 
             </tr>
           </thead>
           <tbody>
-            {BANDS.map(([label, lo], i) => (
+            {rows.map(([label, level], i) => (
               <tr key={label}>
-                <td className={`level-text-${levelOf(lo)}`}>{label}</td>
+                <td className={`level-text-${level}`}>{label}</td>
                 {LIVE_METRICS.map((m) => {
                   const b = metricBands.get(m.id)![i];
                   return <td key={m.id} className="num">{b.pages ? scorePct(b) : "—"}</td>;
@@ -2665,7 +2686,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
                   <tr
                     key={row.chartId}
                     title={row.confidence?.level
-                      ? `Confidence ${row.confidence.level}: pages High ${row.confidence.counts.high} · Medium ${row.confidence.counts.medium} · Low ${row.confidence.counts.low}`
+                      ? `Confidence ${row.confidence.level}: pages Very High ${row.confidence.veryHigh ?? 0} · High ${row.confidence.counts.high - (row.confidence.veryHigh ?? 0)} · Medium ${row.confidence.counts.medium} · Low ${row.confidence.counts.low}`
                       : undefined}
                   >
                     <th

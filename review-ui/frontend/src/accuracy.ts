@@ -1,4 +1,4 @@
-import { CONFIDENCE_FIELDS, setExtractedMatches, chartConfidence, featureConfidences, rawFeatureConfidences, isCriticalPageType, levelLabel, pageConfidence, type ChartConfidence, type PageConfidence } from "./confidenceLevel";
+import { CONFIDENCE_FIELDS, setExtractedMatches, chartConfidence, featureConfidences, rawFeatureConfidences, isCriticalPageType, levelLabel, pageConfidence, pageLevelLabel, type ChartConfidence, type PageConfidence } from "./confidenceLevel";
 import type { ImagingManifestDetails,
   ImagingDocumentResponse,
   ImagingPageResult,
@@ -1291,7 +1291,7 @@ export function pageAccuracyTable(charts: ChartAccuracy[], withValues = false): 
         page.overall ? VERDICT_TEXT[page.overall] : "Not Scored",
         // "6 of 7", not "6/7": Excel reads that as a date (2026-11-09, user).
         page.matches == null ? "" : `${page.matches} of ${OVERALL_STREAMS}`,
-        page.confidence ? levelLabel(page.confidence.level) : "",
+        page.confidence ? pageLevelLabel(page.confidence) : "",
         // 2026-11-30 (user): the average of the page's metric confidences (the Page Score column is
         // gone: it is this number).
         pct1(page.confidence?.value),
@@ -1312,7 +1312,7 @@ export function chartAccuracyTable(charts: ChartAccuracy[]): Table {
   const live = METRICS.filter((metric) => !metric.comingSoon);
   const header = ["Chart Name", "Run", "Batch", "Cluster", "Pages Scored",
     ...live.map((metric) => `${metric.label} Accuracy`), "Overall Accuracy",
-    "Chart Confidence", "Chart Confidence %", "Pages High", "Pages Medium", "Pages Low"];
+    "Chart Confidence", "Chart Confidence %", "Pages Very High", "Pages High", "Pages Medium", "Pages Low"];
   const rows = charts.map((chart) => {
     const pct = (value: number | null) => (value == null ? "" : `${Math.round(value)}%`);
     const cc = chart.confidence;
@@ -1321,7 +1321,7 @@ export function chartAccuracyTable(charts: ChartAccuracy[]): Table {
       ...live.map((metric) => pct(accuracyPercent(chart.metrics[metric.id]))),
       pct(accuracyPercent(chart.overall)),
       cc ? levelLabel(cc.level) : "", pct1(cc?.value),
-      cc ? cc.counts.high : "", cc ? cc.counts.medium : "", cc ? cc.counts.low : "",
+      cc ? cc.veryHigh ?? 0 : "", cc ? cc.counts.high - (cc.veryHigh ?? 0) : "", cc ? cc.counts.medium : "", cc ? cc.counts.low : "",
     ];
   });
   return { header, rows };
