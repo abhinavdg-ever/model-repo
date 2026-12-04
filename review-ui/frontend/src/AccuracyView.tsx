@@ -1387,7 +1387,7 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
                   note="The average of the page's metric confidences, banded (High 80%+, Medium 50-80%, Low under 50%). Colours everywhere follow this."
                   bands={data.pageBands} metricBands={data.pageMetricBands} streams={data.pageStreams} />
                 <BandTables title="Page Buckets" unit="Page" rows={BUCKET_ROWS}
-                  note="Pages by bucket. Very High: every counted field at its own minimum (Member, DOS, Page Type, Codability, Provider Signature, Orientation 90%+; Blank / Junk 99%+) and not a short page. High, Medium, Low: the Page Score banded (80%+, 50-80%, under 50%), Very High pages not included in High."
+                  note="Pages by bucket. Very High: every counted field at its own minimum (Member 90%+, DOS 95%+, Page Type and Codability 80%+, Provider Signature 99%+, Blank / Junk 95%+, Orientation 75%+) and not a short page. High, Medium, Low: the Page Score banded (80%+, 50-80%, under 50%), Very High pages not included in High."
                   bands={data.bucketBands} metricBands={data.bucketMetricBands} streams={data.bucketStreams} />
                 </>
                 )}

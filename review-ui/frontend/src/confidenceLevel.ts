@@ -101,11 +101,11 @@ export function bandFor(key: string, value: number): Level {
 }
 
 /** Very High (2026-12-04, user): a High page whose every counted field reaches its own minimum --
- * Member, DOS, Page Type, Codability, Provider Signature and Orientation 90%+, Blank / Junk 99%+
- * -- and that is not a short page. Shown as its own bucket above High; the page's level (and every
+ * Member 90%+, DOS 95%+, Page Type and Codability 80%+, Provider Signature 99%+, Blank / Junk 95%+,
+ * Orientation 75%+ (2026-12-04, user) -- and that is not a short page. Shown as its own bucket above High; the page's level (and every
  * High / Medium / Low count) stays High. */
 export const VERY_HIGH_MIN: Record<string, number> = {
-  member: 0.9, dos: 0.9, page_type: 0.9, codability: 0.9, provider: 0.9, orientation: 0.9, blank_junk: 0.99,
+  member: 0.9, dos: 0.95, page_type: 0.8, codability: 0.8, provider: 0.99, orientation: 0.75, blank_junk: 0.95,
 };
 
 export type FieldConfidence = { key: string; label: string; value: number; level: Level };
