@@ -134,6 +134,14 @@ below 75%** (2026-12-01, user; Blank / Junk: below 95%, 2026-12-02), **at most 7
 is that score banded (High 80%+, Medium 50-80%, Low under 50%). Shown as Page Confidence only (no
 separate Page Score since 2026-11-30). (2026-11-22 to 11-29 the level came from (High - Low) / features.)
 
+**Very High** (2026-12-04, user): a High page, not a short page, whose every counted feature reaches
+its own minimum -- Member 90% (a member not found reads 90%, so it still qualifies), DOS 95%, Page
+Type 80%, Codability 80%, Provider Signature 99%, Blank / Junk 95%, Orientation 75%
+(`VERY_HIGH_MIN` in review-ui `confidenceLevel.ts`). Shown as its own bucket: the page view's strip,
+the page and chart downloads ("Pages Very High"), and the Confidence Analysis' Page Buckets group
+(Very High / High / Medium / Low, High without the Very High pages). The page's level stays High
+everywhere else (colours, the chart score, the High / Medium / Low counts).
+
 **Not Found** (2026-12-01, user): a value not found on the page -- DOS, encounter type, member name /
 DOB / ID -- reads **90%** (`not_found` / `member_not_found` in confidence_canon.json; review-ui reads
 90% for older runs too). Not the duplicate check (its own score) nor the Provider Signature (its
