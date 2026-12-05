@@ -60,11 +60,16 @@ def cost(tokens: dict[str, int], model: str) -> Optional[float]:
     return round((fresh * price_in + cached * price_cached + int(tokens.get("out") or 0) * price_out) / 1000, 6)
 
 
-def row(page: Any, module: str, step: str, model: str, tokens: dict[str, int]) -> dict[str, Any]:
-    return {"page": page, "module": module, "step": step, "model": model,
+def row(page: Any, module: str, step: str, model: str, tokens: dict[str, int],
+        modules: Optional[str] = None) -> dict[str, Any]:
+    """``modules``: what one call answered (LLM assist: "dos, member, provider" or a part of it)."""
+    out: dict[str, Any] = {"page": page, "module": module, "step": step, "model": model,
             "input_tokens": int(tokens.get("in") or 0), "cached_input_tokens": int(tokens.get("cached_in") or 0),
             "output_tokens": int(tokens.get("out") or 0), "reasoning_tokens": int(tokens.get("reasoning") or 0),
             "cost": cost(tokens, model)}
+    if modules is not None:
+        out["modules"] = modules
+    return out
 
 
 def _overall(rows: list[dict[str, Any]]) -> dict[str, Any]:

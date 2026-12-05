@@ -157,3 +157,27 @@ def test_provider_answer_and_final_overlay():
                 "llm_detail": {"based_on": {"signed": False, "name": None}}}}
     assert values.apply_to_signatures(rows) == {4}
     assert rows[4]["signature_present"] is True and rows[4]["signers"] == [{"name": "Jane Smith", "credentials": "MD"}]
+
+
+def test_one_call_per_page_asks_every_flagged_module():
+    page = {"page_name": "p1.png", "id": 1}
+    facts = {"provider": {"x": 1}, "dos": {"y": 2}}
+    messages = stage.page_messages("chart", page, facts, "some text", "text")
+    asked = messages[1]["content"][0]["text"]
+    assert asked == "ASK: dos, provider"
+    assert "### dos" in messages[0]["content"] and "### provider" in messages[0]["content"]
+    assert "### member" not in messages[0]["content"]
+
+    got = {"json": {"dos": {"dos_from": "2024-03-01"}, "provider": "no"}, "model": "m", "tokens": {"in": 5}}
+    split = stage.split_answer(got, ["dos", "provider"])
+    assert split["dos"]["json"] == {"dos_from": "2024-03-01"}
+    assert "error" in split["provider"] and "tokens" not in split["dos"]
+    assert stage.split_answer({"error": "HTTP 500"}, ["member"])["member"]["error"] == "HTTP 500"
+
+
+def test_usage_row_names_the_modules_of_the_call():
+    from common import llm_usage
+
+    row = llm_usage.row(3, "extraction", "llm_assist", "gpt-5-mini", {"in": 100, "out": 10}, modules="dos, member")
+    assert row["modules"] == "dos, member" and row["module"] == "extraction"
+    assert "modules" not in llm_usage.row(3, "blank_junk", "x", "gpt-5-mini", {"in": 1})

@@ -7,20 +7,24 @@ built from Extracted (LLM assist)). review-ui shows Extracted (LLM assist) as "E
 
 * Which pages: ``cases.py`` (DOS D1-D5, member M1-M2). Every other page gets a copy of Extracted
   (``llm_method`` 'extracted'), so the column is always filled.
-* Provider signature (``LLM_PROVIDER``): its own call, with the page image always (the ink).
-* DOS and member are separate calls; blank / junk is its own script (review_llm_bj), not here.
-* DOS call: the page (OCR text and / or image, ``LLM_ASSIST_INPUT``), Key/Value Extract's DOS rows
+* One call per page (2026-12-05, user: a single pass): every extraction module the page was flagged
+  for and that is on (DOS ``LLM_DOS``, member ``LLM_MEMBER``, provider signature ``LLM_PROVIDER``) is
+  asked in the same call, which answers {"dos": .., "member": .., "provider": ..}. The image always
+  goes when the provider question is asked (the ink). Blank / junk is not here: its short-page judge
+  runs in blank_junk pass 2.
+* DOS part: the page (OCR text and / or image, ``LLM_ASSIST_INPUT``), Key/Value Extract's DOS rows
   for it, and the previous / next pages' extractions (their DOS, Key/Value dates, page type and
   continuity position; not their text or image) and the document's date.
-* Member call: the page, Key/Value Extract's name and DOB rows, and the manifest member.
+* Member part: the page, Key/Value Extract's name and DOB rows, and the manifest member.
 * The answer is checked: a date must be a real date; a name must be on the page. Otherwise, or
   when the call fails, the module is off (``LLM_ENABLED`` master, ``LLM_DOS`` / ``LLM_MEMBER``) or Azure
   OpenAI is not configured, the page keeps
   Extracted and ``llm_detail`` says why.
 * Confidence: the LLM's own, at most 0.90 when it changes the value; agreeing with Extracted, the
   higher of the two, at most 0.95.
-* Every call's tokens: ``staging/llm_usage.json`` (modules dos / member, step llm_assist) and
-  run_usage. Every case and answer: ``staging/llm_assist.json``.
+* Every call's tokens: ``staging/llm_usage.json`` (module extraction, step llm_assist, one row per
+  page; its ``modules`` column names what the call answered) and run_usage. Every case and answer:
+  ``staging/llm_assist.json``; ``llm_detail.modules`` on each row says what the page's call covered.
 """
 from __future__ import annotations
 
@@ -52,6 +56,7 @@ logger = logging.getLogger(__name__)
 
 STAGE = "llm_assist"
 STEP = "llm_assist"  # its rows in staging/llm_usage.json
+MODULE = "extraction"  # one call per page; the row's modules column names dos / member / provider
 OUTPUT_FILE = "llm_assist.json"
 PAGE_CHARS = 3500
 SENTENCE_CHARS = 240
@@ -133,7 +138,7 @@ def status(module: Optional[str] = None) -> dict[str, Any]:
 # --- the call --------------------------------------------------------------------------------
 
 
-def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None) -> dict[str, Any]:
+def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers: int = 1) -> dict[str, Any]:
     """One chat call (retried as the blank / junk judge does): {"json", "tokens", "model"} or {"error"}."""
     import time
 
@@ -144,7 +149,7 @@ def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None) -> dict
     url = f"{s['endpoint']}/openai/deployments/{s['deployment']}/chat/completions?api-version={s['api_version']}"
     body = llm_judge.request_body(messages, s["deployment"], s.get("reasoning_effort") or "minimal")  # type: ignore[arg-type]
     if not llm_judge.reasoning_model(s["deployment"]):
-        body["max_tokens"] = 300
+        body["max_tokens"] = 300 * max(1, answers)
     last = ""
     for attempt in range(llm_judge.ATTEMPTS):
         try:
@@ -193,26 +198,47 @@ def _kv_view(rows: list[dict[str, Any]], *keys: str) -> list[dict[str, Any]]:
     return out
 
 
-def dos_messages(chart_name: str, page: dict[str, Any], facts: dict[str, Any], text: str, send: str) -> list[dict[str, Any]]:
-    parts = [{"type": "text", "text": "FACTS (JSON):\n" + json.dumps(facts, default=str)}]
-    parts += _page_parts(chart_name, page["page_name"], text, send)
-    parts.append({"type": "text", "text": "Give the CURRENT page's date of service."})
-    return [{"role": "system", "content": DOS_SYSTEM}, {"role": "user", "content": parts}]
+MODULES = ("dos", "member", "provider")
+SYSTEMS = {"dos": DOS_SYSTEM, "member": MEMBER_SYSTEM, "provider": PROVIDER_SYSTEM}
+QUESTIONS = {"dos": "the CURRENT page's date of service", "member": "who the patient on the CURRENT page is",
+             "provider": "whether the CURRENT page is signed by a provider, and by whom"}
+COMBINED_SYSTEM = (
+    "You check values read from one page of a scanned US medical record. You are asked one or more of the "
+    "questions below, only those listed in ASK. Answer JSON only, one key per question asked, each holding "
+    'that question\'s JSON answer: {"dos": {...}, "member": {...}, "provider": {...}}.'
+)
 
 
-def member_messages(chart_name: str, page: dict[str, Any], facts: dict[str, Any], text: str, send: str) -> list[dict[str, Any]]:
-    parts = [{"type": "text", "text": "FACTS (JSON):\n" + json.dumps(facts, default=str)}]
-    parts += _page_parts(chart_name, page["page_name"], text, send)
-    parts.append({"type": "text", "text": "Who is the patient on the CURRENT page?"})
-    return [{"role": "system", "content": MEMBER_SYSTEM}, {"role": "user", "content": parts}]
+def page_messages(chart_name: str, page: dict[str, Any], facts: dict[str, dict[str, Any]], text: str,
+                  send: str) -> list[dict[str, Any]]:
+    """One call for every module the page was flagged for (2026-12-05, user: a single pass)."""
+    modules = [m for m in MODULES if m in facts]
+    system = COMBINED_SYSTEM + "".join(f"\n\n### {m}\n{SYSTEMS[m]}" for m in modules)
+    parts = [{"type": "text", "text": "ASK: " + ", ".join(modules)},
+             {"type": "text", "text": "FACTS (JSON, by question):\n" + json.dumps(facts, default=str)}]
+    # The provider question needs the ink: the image goes with it whatever the input mode.
+    parts += _page_parts(chart_name, page["page_name"], text, "both" if "provider" in modules and send == "text" else send)
+    parts.append({"type": "text", "text": "Give " + "; ".join(f"{m}: {QUESTIONS[m]}" for m in modules) + "."})
+    return [{"role": "system", "content": system}, {"role": "user", "content": parts}]
 
 
-def provider_messages(chart_name: str, page: dict[str, Any], facts: dict[str, Any], text: str, send: str) -> list[dict[str, Any]]:
-    parts = [{"type": "text", "text": "FACTS (JSON):\n" + json.dumps(facts, default=str)}]
-    # The image matters most here (ink): always sent when there is one, whatever the input mode.
-    parts += _page_parts(chart_name, page["page_name"], text, "both" if send == "text" else send)
-    parts.append({"type": "text", "text": "Is the CURRENT page signed by a provider, and by whom?"})
-    return [{"role": "system", "content": PROVIDER_SYSTEM}, {"role": "user", "content": parts}]
+def split_answer(got: dict[str, Any], modules: list[str]) -> dict[str, dict[str, Any]]:
+    """The one call's result as each module's {json, error, model, tokens}; the tokens go on the
+    first module only (they are counted once, on the call's usage row)."""
+    out: dict[str, dict[str, Any]] = {}
+    whole = got.get("json") if isinstance(got.get("json"), dict) else None
+    for m in modules:
+        one: dict[str, Any] = {k: got[k] for k in ("model",) if got.get(k)}
+        if "error" in got and whole is None:
+            one["error"] = got["error"]
+        else:
+            part = (whole or {}).get(m)
+            if isinstance(part, dict):
+                one["json"] = part
+            else:
+                one["error"] = f"the answer had no '{m}' part"
+        out[m] = one
+    return out
 
 
 def provider_answer(found: Optional[dict[str, Any]], text: str, signed: bool, name: Optional[str],
@@ -354,7 +380,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         mains = [p for p in pages if flags.get(p["id"]) not in cases.NOT_SENT_FLAGS]
         index = {p["id"]: i for i, p in enumerate(mains)}
 
-        jobs: list[tuple[str, dict[str, Any], list[str], list[dict[str, Any]], dict[str, Any]]] = []
+        jobs: list[tuple[str, dict[str, Any], list[str], dict[str, Any]]] = []
         for page in mains:
             pid = page["id"]
             row = dos.get(pid)
@@ -376,7 +402,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         "previous_page": _neighbour(mains[i - 1] if i > 0 else None, own, kv, continuity, kinds, flags),
                         "next_page": _neighbour(mains[i + 1] if i + 1 < len(mains) else None, own, kv, continuity, kinds, flags),
                     }
-                    jobs.append(("dos", page, reasons, dos_messages(ctx.chart_name, page, facts, text_of(pid), s["input"]), facts))
+                    jobs.append(("dos", page, reasons, facts))
             member = members.get(pid)
             if member is not None:
                 reasons = cases.member_cases(name=member.get("extracted_name"), dob=member.get("extracted_dob"),
@@ -392,7 +418,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         "key_value_dob_candidates": _kv_view(rows_of(page, "dob"), "key", "sentence", "value", "score",
                                                              "model_score", "accepted", "selected"),
                     }
-                    jobs.append(("member", page, reasons, member_messages(ctx.chart_name, page, facts, text_of(pid), s["input"]), facts))
+                    jobs.append(("member", page, reasons, facts))
             signature = signatures.get(pid)
             if signature is not None:
                 reasons = cases.provider_cases(signature=signature, credential_rows=rows_of(page, "provider_credentials"),
@@ -414,17 +440,26 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         "key_value_credential_candidates": _kv_view(rows_of(page, "provider_credentials"), "key", "region",
                                                                     "sentence", "value", "accepted", "selected"),
                     }
-                    jobs.append(("provider", page, reasons, provider_messages(ctx.chart_name, page, facts, text_of(pid), s["input"]), facts))
+                    jobs.append(("provider", page, reasons, facts))
 
-        answers: dict[tuple[str, int], dict[str, Any]] = {}
-        to_send = [job for job in jobs if ready[job[0]]]
-        if to_send:
+        # One call per page for every module it was flagged for (and that is on): a single pass.
+        reasons_of = {(kind, page["id"]): reasons for kind, page, reasons, _f in jobs}
+        calls: dict[int, dict[str, Any]] = {}
+        for kind, page, _r, facts in jobs:
+            if ready[kind]:
+                calls.setdefault(page["id"], {"page": page, "facts": {}})["facts"][kind] = facts
+        modules_of = {pid: [m for m in MODULES if m in c["facts"]] for pid, c in calls.items()}
+        results: dict[int, dict[str, Any]] = {}
+        if calls:
+            batch = {pid: page_messages(ctx.chart_name, c["page"], c["facts"], text_of(pid), s["input"])
+                     for pid, c in calls.items()}
             with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-                futures = {(kind, page["id"]): pool.submit(call, messages, chart_id) for kind, page, _r, messages, _f in to_send}
-            answers = {key: f.result() for key, f in futures.items()}
-        reasons_of = {(kind, page["id"]): reasons for kind, page, reasons, _m, _f in jobs}
+                futures = {pid: pool.submit(call, messages, chart_id, len(modules_of[pid])) for pid, messages in batch.items()}
+            results = {pid: f.result() for pid, f in futures.items()}
+        answers: dict[tuple[str, int], dict[str, Any]] = {
+            (m, pid): one for pid, got in results.items() for m, one in split_answer(got, modules_of[pid]).items()}
 
-        usage_rows: dict[str, list[dict[str, Any]]] = {"dos": [], "member": [], "provider": []}
+        usage_rows: list[dict[str, Any]] = []
         log: list[dict[str, Any]] = []
         sent = changed = 0
         with connect() as conn:
@@ -440,8 +475,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     key = ("dos", pid)
                     if key in reasons_of:
                         detail["cases"] = reasons_of[key]
+                        detail["modules"] = modules_of.get(pid) or []
                         got = answers.get(key) or {"error": status("dos")["reason"] or "not called"}
-                        detail.update({k: got.get(k) for k in ("error", "model", "tokens") if got.get(k)})
+                        detail.update({k: got.get(k) for k in ("error", "model") if got.get(k)})
                         checked = dos_answer(got.get("json"), own[pid], own_to, extracted_conf) if "error" not in got else None
                         if got.get("json") is not None:
                             detail["answer"] = {k: got["json"].get(k) for k in ("dos_from", "dos_to", "confidence", "reason")}
@@ -452,12 +488,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                             changed += 0 if checked["agrees"] else 1
                         elif "error" not in got:
                             detail["error"] = "answer not usable (not a date)"
-                        if got.get("tokens"):
-                            sent += 1
-                            usage_rows["dos"].append(llm_usage.row(page.get("page_number") or page["page_name"], "dos", STEP,
-                                                                   got.get("model") or "", got["tokens"]))
                         log.append({"page": page["page_name"], "page_number": page.get("page_number"), "field": "dos",
-                                    **{k: v for k, v in detail.items() if k != "tokens"}, "llm_assist": value})
+                                    **detail, "llm_assist": value})
                     set_dos_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_detail=detail, **value)
                 if pid in members:
                     m = members[pid]
@@ -468,8 +500,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     key = ("member", pid)
                     if key in reasons_of:
                         detail["cases"] = reasons_of[key]
+                        detail["modules"] = modules_of.get(pid) or []
                         got = answers.get(key) or {"error": status("member")["reason"] or "not called"}
-                        detail.update({k: got.get(k) for k in ("error", "model", "tokens") if got.get(k)})
+                        detail.update({k: got.get(k) for k in ("error", "model") if got.get(k)})
                         checked = member_answer(got.get("json"), text_of(pid), name, dob, extracted_conf) if "error" not in got else None
                         if got.get("json") is not None:
                             detail["answer"] = {k: got["json"].get(k) for k in ("patient_name", "patient_dob", "confidence", "reason")}
@@ -480,12 +513,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                             changed += 0 if checked["agrees"] else 1
                         elif "error" not in got:
                             detail["error"] = "answer not usable (a name not on the page or a DOB that is not a date)"
-                        if got.get("tokens"):
-                            sent += 1
-                            usage_rows["member"].append(llm_usage.row(page.get("page_number") or page["page_name"], "member",
-                                                                      STEP, got.get("model") or "", got["tokens"]))
                         log.append({"page": page["page_name"], "page_number": page.get("page_number"), "field": "member",
-                                    **{k: v for k, v in detail.items() if k != "tokens"}, "llm_assist": value})
+                                    **detail, "llm_assist": value})
                     set_member_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_detail=detail, **value)
                 if pid in signatures:
                     sig = signatures[pid]
@@ -498,8 +527,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     key = ("provider", pid)
                     if key in reasons_of:
                         detail["cases"] = reasons_of[key]
+                        detail["modules"] = modules_of.get(pid) or []
                         got = answers.get(key) or {"error": status("provider")["reason"] or "not called"}
-                        detail.update({k: got.get(k) for k in ("error", "model", "tokens") if got.get(k)})
+                        detail.update({k: got.get(k) for k in ("error", "model") if got.get(k)})
                         checked = provider_answer(got.get("json"), text_of(pid), signed, name, extracted_conf) if "error" not in got else None
                         if got.get("json") is not None:
                             detail["answer"] = {k: got["json"].get(k) for k in ("signed", "provider_name", "credentials", "confidence", "reason")}
@@ -511,28 +541,36 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                             changed += 0 if checked["agrees"] else 1
                         elif "error" not in got:
                             detail["error"] = "answer not usable (no signed true / false)"
-                        if got.get("tokens"):
-                            sent += 1
-                            usage_rows["provider"].append(llm_usage.row(page.get("page_number") or page["page_name"], "provider",
-                                                                        STEP, got.get("model") or "", got["tokens"]))
                         log.append({"page": page["page_name"], "page_number": page.get("page_number"), "field": "provider",
-                                    **{k: v for k, v in detail.items() if k != "tokens"}, "llm_assist": value})
+                                    **detail, "llm_assist": value})
                     set_provider_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_detail=detail, **value)
+                got = results.get(pid)
+                if got is not None and got.get("tokens"):
+                    sent += 1
+                    usage_rows.append(llm_usage.row(page.get("page_number") or page["page_name"], MODULE, STEP,
+                                                    got.get("model") or "", got["tokens"],
+                                                    modules=", ".join(modules_of[pid])))
                 if pid in ctx.todo:
                     mark_completed(conn, ctx, pid)
 
-        for module, rows in usage_rows.items():
-            llm_usage.record(ctx.chart_name, module, STEP, rows)
-        _write_log(ctx.chart_name, log, status())
+        for old in MODULES:  # the per-module rows of runs before the single pass
+            llm_usage.record(ctx.chart_name, old, STEP, [])
+        llm_usage.record(ctx.chart_name, MODULE, STEP, usage_rows)
+        call_log = [{"page": calls[pid]["page"]["page_name"], "page_number": calls[pid]["page"].get("page_number"),
+                     "modules": ", ".join(modules_of[pid]), "error": results.get(pid, {}).get("error"),
+                     "tokens": results.get(pid, {}).get("tokens")} for pid in calls]
+        _write_log(ctx.chart_name, log, status(), call_log)
         state = status()
-        summary = {"cases": len(jobs), "sent": sent, "changed": changed, "ready": ready, "reason": state["reason"]}
-        logger.info("llm assist: %s case(s), %s call(s), %s value(s) changed%s", len(jobs), sent, changed,
+        summary = {"cases": len(jobs), "pages_sent": len(calls), "sent": sent, "changed": changed, "ready": ready, "reason": state["reason"]}
+        logger.info("llm assist: %s case(s), %s call(s) (one per page), %s value(s) changed%s", len(jobs), sent, changed,
                     f" ({state['reason']})" if state["reason"] else "")
         return summary
 
 
-def _write_log(chart_name: str, log: list[dict[str, Any]], state: dict[str, Any]) -> None:
-    """``staging/llm_assist.json``: every page sent, why, the answer and the value kept."""
+def _write_log(chart_name: str, log: list[dict[str, Any]], state: dict[str, Any],
+               call_log: Optional[list[dict[str, Any]]] = None) -> None:
+    """``staging/llm_assist.json``: every call (page, the modules it asked), every field sent, why, the
+    answer and the value kept."""
     try:
         from common.config import staging_dir
 
@@ -540,7 +578,7 @@ def _write_log(chart_name: str, log: list[dict[str, Any]], state: dict[str, Any]
         path.parent.mkdir(parents=True, exist_ok=True)
         body = {"chart_name": chart_name, "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "status": {k: state.get(k) for k in ("enabled", "ready", "reason", "deployment", "input", "modules")},
-                "cases_about": cases.__doc__, "pages": log}
+                "cases_about": cases.__doc__, "calls": call_log or [], "pages": log}
         path.write_text(json.dumps(body, indent=1, default=str), encoding="utf-8")
     except Exception as exc:  # noqa: BLE001 - the log is for people, not the run
         logger.warning("llm_assist.json not written for %s: %s", chart_name, exc)
