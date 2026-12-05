@@ -4,6 +4,12 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * LLM assist (2026-12-05, migrations/2026-12-05.sql): dos_extraction_results llm_dos_from / llm_dos_to /
+   llm_confidence / llm_method / llm_detail and member_extraction_results llm_name / llm_dob /
+   llm_confidence / llm_method / llm_detail -- Extracted (LLM assist), written by the new stage
+   llm_assist (pipeline_stage seq 98, before imaging_final); upsert_dos / upsert_member_extraction
+   clear llm_method (stale). v_accuracy_page's extracted_name / extracted_dob / date_of_service_from /
+   _to read the llm_* value when llm_method is set.
  * Member verification Split (2026-11-29, migrations/2026-11-29.sql): member_verification_summary.final_status
    and document_decision allow 'split' (wrong-member pages over the limit, all in the first / last 5 pages).
  * Readability v2 (2026-11-28, migrations/2026-11-28.sql): ocr_quality_results.readability_score /

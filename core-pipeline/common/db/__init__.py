@@ -1267,6 +1267,7 @@ def upsert_dos(
         }
         for seq, item in enumerate(all_dates or [], start=1)
     ]
+    _llm_assist_columns(conn, "dos_extraction_results")
     conn.execute(
         """
         INSERT INTO dos_extraction_results (
@@ -1283,6 +1284,8 @@ def upsert_dos(
             dates                         = EXCLUDED.dates,
             extraction_method             = EXCLUDED.extraction_method,
             confidence                    = EXCLUDED.confidence,
+            -- A new Extracted value: the LLM assist value is stale until llm_assist runs again.
+            llm_method                    = NULL,
             updated_at                    = now()
         """,
         (
@@ -1291,6 +1294,77 @@ def upsert_dos(
             date_of_service_from_doclevel, date_of_service_to_doclevel,
             json.dumps(dates), extraction_method, confidence,
         ),
+    )
+
+
+# LLM assist (2026-12-05, user): Extracted (LLM assist), the llm_* columns beside Extracted.
+# The columns come with schema/migrations/2026-12-05.sql; an older database gets them on first write.
+_LLM_ASSIST_COLUMNS = {
+    "dos_extraction_results": ("llm_dos_from DATE", "llm_dos_to DATE"),
+    "member_extraction_results": ("llm_name VARCHAR(255)", "llm_dob DATE"),
+}
+_LLM_ASSIST_READY: set[str] = set()
+
+
+def _llm_assist_columns(conn: Any, table: str) -> None:
+    if table in _LLM_ASSIST_READY:
+        return
+    for column in _LLM_ASSIST_COLUMNS[table] + ("llm_confidence NUMERIC(5,4)", "llm_method VARCHAR(20)",
+                                                "llm_detail JSONB"):
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}")
+    _LLM_ASSIST_READY.add(table)
+
+
+@_dispatch
+def set_dos_llm_assist(
+    conn: Any,
+    *,
+    chart_id: int,
+    page_id: int,
+    llm_dos_from: Optional[str],
+    llm_dos_to: Optional[str],
+    llm_confidence: Optional[float],
+    llm_method: str,
+    llm_detail: Optional[dict[str, Any]] = None,
+) -> None:
+    """A page's Extracted (LLM assist) DOS (modules/llm_assist): ``llm_method`` 'llm' when the LLM
+    answered, 'extracted' when the page was not sent (or the call failed): a copy of Extracted."""
+    _llm_assist_columns(conn, "dos_extraction_results")
+    conn.execute(
+        """
+        UPDATE dos_extraction_results
+           SET llm_dos_from = %s, llm_dos_to = %s, llm_confidence = %s, llm_method = %s,
+               llm_detail = %s::jsonb, updated_at = now()
+         WHERE chart_id = %s AND page_id = %s
+        """,
+        (llm_dos_from, llm_dos_to, llm_confidence, llm_method, json.dumps(llm_detail or {}, default=str),
+         chart_id, page_id),
+    )
+
+
+@_dispatch
+def set_member_llm_assist(
+    conn: Any,
+    *,
+    chart_id: int,
+    page_id: int,
+    llm_name: Optional[str],
+    llm_dob: Optional[str],
+    llm_confidence: Optional[float],
+    llm_method: str,
+    llm_detail: Optional[dict[str, Any]] = None,
+) -> None:
+    """A page's Extracted (LLM assist) member name / DOB (as set_dos_llm_assist)."""
+    _llm_assist_columns(conn, "member_extraction_results")
+    conn.execute(
+        """
+        UPDATE member_extraction_results
+           SET llm_name = %s, llm_dob = %s, llm_confidence = %s, llm_method = %s,
+               llm_detail = %s::jsonb, updated_at = now()
+         WHERE chart_id = %s AND page_id = %s
+        """,
+        (llm_name, llm_dob, llm_confidence, llm_method, json.dumps(llm_detail or {}, default=str),
+         chart_id, page_id),
     )
 
 
@@ -1823,6 +1897,7 @@ def upsert_member_extraction(
 ) -> None:
     """One page's member row. ``other_names``: the people the page names who are not the
     manifest member (2026-10-27), written when the table has the column."""
+    _llm_assist_columns(conn, "member_extraction_results")
     conn.execute(
         """
         INSERT INTO member_extraction_results (
@@ -1854,6 +1929,7 @@ def upsert_member_extraction(
             provided_dob               = EXCLUDED.provided_dob,
             provided_external_member_id = EXCLUDED.provided_external_member_id,
             matched_member_list_id     = EXCLUDED.matched_member_list_id,
+            llm_method                 = NULL,
             updated_at                 = now()
         """,
         (
@@ -2322,12 +2398,8 @@ def get_dos_map(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
         return conn.get_dos_map(chart_id)
     rows = conn.execute(
         """
-        SELECT page_id,
-               date_of_service_from,
-               date_of_service_to,
-               date_of_service_from_doclevel,
-               date_of_service_to_doclevel,
-               confidence
+        -- Every column: the llm_* ones (Extracted (LLM assist), 2026-12-05) when the table has them.
+        SELECT *
           FROM dos_extraction_results
          WHERE chart_id = %s
         """,

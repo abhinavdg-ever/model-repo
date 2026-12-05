@@ -56,7 +56,8 @@ def settings() -> dict[str, Any]:
     from common import config
 
     return {
-        "enabled": bool(getattr(config, "BLANK_JUNK_LLM", False)),
+        # 2026-12-05 (user): LLM_ENABLED is the master switch over every LLM module.
+        "enabled": bool(getattr(config, "LLM_ENABLED", True)) and bool(getattr(config, "BLANK_JUNK_LLM", False)),
         "endpoint": (getattr(config, "AZURE_OPENAI_ENDPOINT", "") or "").rstrip("/"),
         "key": getattr(config, "AZURE_OPENAI_KEY", "") or "",
         "deployment": getattr(config, "AZURE_OPENAI_DEPLOYMENT", "") or "",
@@ -88,8 +89,14 @@ def status() -> dict[str, Any]:
     missing = [name for name, value in (("AZURE_OPENAI_ENDPOINT", s["endpoint"]), ("AZURE_OPENAI_KEY", s["key"]),
                                         ("AZURE_OPENAI_DEPLOYMENT", s["deployment"])) if not value]
     ready = s["enabled"] and not missing
-    reason = None if ready else ("BLANK_JUNK_LLM is off" if not s["enabled"] else f"missing {', '.join(missing)}")
+    reason = None if ready else (_off_reason("BLANK_JUNK_LLM") if not s["enabled"] else f"missing {', '.join(missing)}")
     return {"enabled": s["enabled"], "ready": ready, "reason": reason, "deployment": s["deployment"] or None}
+
+
+def _off_reason(switch: str) -> str:
+    from common import config
+
+    return "LLM_ENABLED is off" if not getattr(config, "LLM_ENABLED", True) else f"{switch} is off"
 
 
 def ready() -> bool:

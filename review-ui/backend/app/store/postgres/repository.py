@@ -90,8 +90,12 @@ _OVERLAY_SQL: dict[str, str] = {
                             """,
     "member": """
                             SELECT p.page_name,
-                                   m.extracted_name, m.extracted_dob, m.extracted_member_id,
-                                   m.confidence, m.page_status,
+                                   -- Extracted (LLM assist) when llm_assist ran (2026-12-05).
+                                   (CASE WHEN to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN to_jsonb(m) ->> 'llm_name' ELSE m.extracted_name END),
+                                   (CASE WHEN to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(m) ->> 'llm_dob')::date ELSE m.extracted_dob END), m.extracted_member_id,
+                                   (CASE WHEN to_jsonb(m) ->> 'llm_method' = 'llm'
+                                         THEN (to_jsonb(m) ->> 'llm_confidence')::numeric ELSE m.confidence END),
+                                   m.page_status,
                                    -- NULL until migrations/2026-10-27.sql adds the column.
                                    to_jsonb(m) -> 'other_names'
                             FROM member_extraction_results m
@@ -101,9 +105,12 @@ _OVERLAY_SQL: dict[str, str] = {
                             """,
     "dos": """
                             SELECT p.page_name,
-                                   d.date_of_service_from, d.date_of_service_to,
+                                   -- Extracted (LLM assist) when llm_assist ran (2026-12-05).
+                                   (CASE WHEN to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_from')::date ELSE d.date_of_service_from END),
+                                   (CASE WHEN to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_to')::date ELSE d.date_of_service_to END),
                                    d.date_of_service_from_doclevel, d.date_of_service_to_doclevel,
-                                   d.confidence
+                                   (CASE WHEN to_jsonb(d) ->> 'llm_method' = 'llm'
+                                         THEN (to_jsonb(d) ->> 'llm_confidence')::numeric ELSE d.confidence END)
                             FROM dos_extraction_results d
                             JOIN page_list p ON p.id = d.page_id
                             JOIN chart_list c ON c.id = d.chart_id

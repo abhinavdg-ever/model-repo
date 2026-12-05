@@ -42,6 +42,7 @@ from modules.ocr import stage_section_headers as section_headers
 from modules.page_classify import stage as page_subtype
 from modules.continuity import stage as continuity
 from modules.imaging_final import stage as imaging_final
+from modules.llm_assist import stage as llm_assist
 from modules.sequencing import stage as page_sequencing
 from apps.worker.stages.utilities.download_blob import run_download
 
@@ -73,6 +74,9 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     ("continuity", 1, continuity.run),
     ("encounter_type", 1, encounter_type.run),
     ("page_sequencing", 1, page_sequencing.run),
+    # 2026-12-05 (user): Extracted (LLM assist) for DOS and member, after extraction and
+    # continuity (it reads the document's date), before Final (which is built from it).
+    ("llm_assist", 1, llm_assist.run),
     # Last: reads every stage above and writes each field's Final value.
     ("imaging_final", 1, imaging_final.run),
 ]

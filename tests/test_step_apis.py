@@ -37,7 +37,7 @@ class TestTargets:
         assert stages_for("page-type") == OCR + ["kv_extract:1", "blank_junk:2", "page_subtype:1"]
         assert stages_for("member-verify") == OCR + ["kv_extract:1", "blank_junk:2", "member_verify:1"]
         assert stages_for("dos") == DOS
-        assert stages_for("full") == list(CHAIN) and len(CHAIN) == 15
+        assert stages_for("full") == list(CHAIN) and len(CHAIN) == 16
         with pytest.raises(KeyError, match="known"):
             stages_for("nope")
 

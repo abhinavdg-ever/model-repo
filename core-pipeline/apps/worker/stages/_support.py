@@ -261,6 +261,7 @@ STAGE_LABELS = {
     "continuity": "Document Continuity",
     "encounter_type": "Encounter Type",
     "page_sequencing": "Page Sequencing",
+    "llm_assist": "LLM Assist",
     "imaging_final": "Final Values",
     "download_blob": "Download",
 }

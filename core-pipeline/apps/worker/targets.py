@@ -26,6 +26,7 @@ CHAIN: tuple[str, ...] = (
     "continuity:1",
     "encounter_type:1",
     "page_sequencing:1",
+    "llm_assist:1",
     "imaging_final:1",
 )
 

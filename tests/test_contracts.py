@@ -1323,6 +1323,7 @@ class TestCapabilityReporting:
             "12 continuity",  # 2026-11-23 (user): its mode (ml / shadow / rules) and models
             "13 encounter",
             "14 sequencing",
+            "15 LLM assist",
             "skip OCR",
         ]
         assert caps.blob_line(snapshot["blob"])

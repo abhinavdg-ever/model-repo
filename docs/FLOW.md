@@ -17,7 +17,7 @@ Setup and the API: [API.md](API.md). The VM and the release path:
         ▼   │                                         │        ▼
   ┌───────────────────────────┐              ┌──────────────────────────┐
   │ core-pipeline  (port 8001)│              │ review-ui  (4000 / 4001) │
-  │ FastAPI + the 15 stages   │              │ viewer + ground truth    │
+  │ FastAPI + the 16 stages   │              │ viewer + ground truth    │
   │ outputs/charts = scratch  │              │ page images from Blob    │
   └───────────────────────────┘              └──────────────────────────┘
 ```
@@ -47,7 +47,7 @@ INTAKE   download pages -> outputs/charts/<chart>/pages/1.jpg ... N.jpg
 STAGES   1 ocr_quality ─ 2 ocr_prelim ─ 3 blank_junk (1) ─ 4 ocr_final1 ─ 5 ocr_final2 ($)
          ─ 6 section_headers ─ 7 kv_extract ─ 8 blank_junk (2) ─ 9 member_verify
          ─ 10 page_subtype ─ 11 dos_extract ─ 12 continuity ─ 13 encounter_type
-         ─ 14 page_sequencing ─ 15 imaging_final
+         ─ 14 page_sequencing ─ 15 llm_assist ($) ─ 16 imaging_final
    ▼
 FINISH   refresh_chart_status -> completed / needs_review / failed
          outputs written to Blob <output_path>/<chart>/ when an output_path is given
@@ -80,7 +80,8 @@ Final OCR 2, else Final OCR 1, else the preliminary text (only on printed pages)
 | 12 | `continuity` | every page | page types, dates, signatures | `page_continuity_results` | `staging/continuity.json`, `imaging/_continuity.csv` |
 | 13 | `encounter_type` | not blank / junk | best text + documents | `encounter_type_results` | `imaging/_encounter.csv` |
 | 14 | `page_sequencing` | every page (junk set aside) | best text + documents | `page_sequencing_results` | `imaging/_sequencing.csv` |
-| 15 | `imaging_final` | every page | all of the above (in a Progress Note encounter a middle lab / medication page's provider signature is dropped, another middle page's kept at x 0.80; 2026-11-24) | `imaging_final` | `imaging/_final.csv` |
+| 15 | `llm_assist` | DOS: low confidence, weak continuation, a continue page's date differing from its document's, a first page with none, several dates with a weak pick; member: low confidence or 2+ names (`modules/llm_assist/cases.py`). Azure OpenAI (`LLM_ENABLED` master, `LLM_DOS`, `LLM_MEMBER`, `LLM_ASSIST_INPUT`), billed per call | the page (text / image), its Key/Value rows, the neighbours' extractions | `llm_*` columns of `dos_extraction_results` / `member_extraction_results` (Extracted (LLM assist); every page, a copy of Extracted when not sent) | `staging/llm_assist.json`, `staging/llm_usage.json` |
+| 16 | `imaging_final` | every page | all of the above, DOS / member from Extracted (LLM assist) (in a Progress Note encounter a middle lab / medication page's provider signature is dropped, another middle page's kept at x 0.80; 2026-11-24) | `imaging_final` | `imaging/_final.csv` |
 
 **Learned models (2026-11-22).** Continuity and sequencing each have a learned model beside the
 rules: `CONTINUITY_MODE` and `SEQUENCING_MODE` = `rules` | `ml` | `shadow`. **Continuity runs `ml`**
@@ -246,7 +247,7 @@ Service Bus queue `chart-runs` and separate workers run it
                   worker 1     worker 2     worker 3      docker compose up --scale worker=3
                   1 chart      1 chart      1 chart       models loaded once per worker
                      └────────────┴─────┬──────┘
-                                        ▼  each worker runs §2's 15 stages and writes
+                                        ▼  each worker runs §2's 16 stages and writes
                                Postgres (Cosmos later) + Blob directly
 ```
 

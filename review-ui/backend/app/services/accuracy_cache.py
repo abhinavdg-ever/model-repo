@@ -77,11 +77,16 @@ SELECT
     g.rendering_provider,
     g.provider_signature,
     pl.page_name,
-    m.extracted_name,
-    m.extracted_dob,
+    -- Extracted = Extracted (LLM assist) when llm_assist ran (2026-12-05), else the raw value.
+    (CASE WHEN to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN to_jsonb(m) ->> 'llm_name'
+          ELSE m.extracted_name END)::VARCHAR(255)            AS extracted_name,
+    (CASE WHEN to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(m) ->> 'llm_dob')::date
+          ELSE m.extracted_dob END)                           AS extracted_dob,
     m.extracted_member_id,
-    d.date_of_service_from,
-    d.date_of_service_to,
+    (CASE WHEN to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_from')::date
+          ELSE d.date_of_service_from END)                    AS date_of_service_from,
+    (CASE WHEN to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_to')::date
+          ELSE d.date_of_service_to END)                      AS date_of_service_to,
     b.blank_junk_flag,
     b.junk_subtype,
     -- "Page Type (Sub-type)", the shape review-ui shows; a pre-taxonomy row

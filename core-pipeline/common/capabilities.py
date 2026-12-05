@@ -465,6 +465,13 @@ def _blank_junk_llm_status() -> dict[str, Any]:
     return status()
 
 
+def _llm_assist_status() -> dict[str, Any]:
+    """The DOS + member LLM assist stage (2026-12-05): on, and if not, why. Never the key."""
+    from modules.llm_assist.stage import status
+
+    return status()
+
+
 def all_capabilities(*, probe: bool = False) -> dict[str, Any]:
     """Every optional feature at once. `probe=True` allows one blob round trip."""
     from modules.ocr.docling_ocr import docling_status
@@ -477,6 +484,7 @@ def all_capabilities(*, probe: bool = False) -> dict[str, Any]:
         "hw_model": hw_model_status(),
         "blank_junk_model": blank_junk_model_status(),
         "blank_junk_llm": _blank_junk_llm_status(),
+        "llm_assist": _llm_assist_status(),
         "continuity": _continuity_status(),
         "sequencing": _sequencing_status(),
         "page_leaf_model": page_leaf_model_status(),
@@ -538,6 +546,7 @@ def startup_lines(caps: dict[str, Any]) -> list[tuple[str, str]]:
     continuity = caps.get("continuity") or {}
     sequencing = caps.get("sequencing") or {}
     llm = caps.get("blank_junk_llm") or {}
+    assist = caps.get("llm_assist") or {}
     text_part = ""
     if continuity.get("enabled") and continuity.get("ready"):
         text_part = (" (clue model + text model)" if continuity.get("text_model_ready")
@@ -589,5 +598,7 @@ def startup_lines(caps: dict[str, Any]) -> list[tuple[str, str]]:
         ("12 continuity", _model_mode_line(continuity, text_part)),
         ("13 encounter", _one_line(encounter, encounter_on)),
         ("14 sequencing", _model_mode_line(sequencing)),
+        ("15 LLM assist", (f"ON — {assist.get('deployment')} ({assist.get('input')})" if assist.get("ready")
+                           else "off" if not assist.get("enabled") else f"off — {assist.get('reason')}")),
         ("skip OCR", skip_line),
     ]

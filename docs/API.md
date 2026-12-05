@@ -42,7 +42,7 @@ psql "$DATABASE_URL" -f schema/schema.sql
 psql "$DATABASE_URL" -c "SELECT stage_name, pass_no, seq FROM pipeline_stage ORDER BY seq;"
 ```
 
-Expect 15 phase-1 rows (ocr_quality … imaging_final). An empty `pipeline_stage` makes `/ready` return 503.
+Expect 16 phase-1 rows (ocr_quality … llm_assist, imaging_final). An empty `pipeline_stage` makes `/ready` return 503.
 
 ### Optional Azure services
 

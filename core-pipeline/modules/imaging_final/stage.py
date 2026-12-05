@@ -120,6 +120,23 @@ def _iso(value: Any) -> Optional[str]:
     return str(value) if value else None
 
 
+def _raw_member(member: dict[str, Any]) -> dict[str, Any]:
+    """The member row as Extracted wrote it (before Extracted (LLM assist) replaced name / DOB), to
+    read the field confidences from the key/value rows they came from."""
+    if "extracted_name_raw" not in member:
+        return member
+    return {**member, "extracted_name": member.get("extracted_name_raw"), "extracted_dob": member.get("extracted_dob_raw")}
+
+
+def _with_llm_member(fields: Optional[dict[str, Optional[float]]], member: dict[str, Any],
+                     changed: Optional[set[str]]) -> Optional[dict[str, Optional[float]]]:
+    """A member field the LLM changed takes the LLM-assist confidence (2026-12-05)."""
+    if not changed or fields is None:
+        return fields
+    llm = _number(member.get("llm_confidence"))
+    return {**fields, **{f: llm for f in changed if llm is not None}}
+
+
 def _visit_setting(setting: Any) -> Optional[str]:
     """The encounter type Final shows: blank for a document encounter type does not apply
     to (2026-11-02, user: only Progress, Procedure and Operative Notes carry one)."""
@@ -402,6 +419,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             sequencing = get_sequencing_map(conn, chart_id)
             continuity = get_continuity_map(conn, chart_id)
             texts = page_texts(conn, chart_id, ctx.pages, quality)
+        # 2026-12-05 (user): Final is built from Extracted (LLM assist) -- where the LLM answered,
+        # its DOS / member name / DOB replace Extracted before any rule below reads them.
+        from modules.llm_assist.values import apply_to_dos, apply_to_members
+
+        llm_dos_pages = apply_to_dos(dos)
+        llm_member_fields = apply_to_members(members)
         signatures = _signatures(provider_rows)
         from modules.extraction import staging as extraction_staging
         from modules.member.stage import member_field_confidences, member_field_raw
@@ -600,12 +623,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 decider=page_id if verdict.continuation_rule != "agreed" else _anchor(
                     type_pages, verdict.page_type, verdict.page_subtype, classification),
                 replaced=verdict.source in ("continuation", "embedded"),
-                member_fields=(
-                    member_field_confidences(member, staged.page(page["page_name"])) if staged is not None and member
-                    else None
-                ),
+                member_fields=_with_llm_member(
+                    member_field_confidences(_raw_member(member), staged.page(page["page_name"]))
+                    if staged is not None and member else None,
+                    member, llm_member_fields.get(page_id)),
                 member_raw=(
-                    member_field_raw(member, staged.page(page["page_name"])) if staged is not None and member
+                    member_field_raw(_raw_member(member), staged.page(page["page_name"])) if staged is not None and member
                     else None
                 ),
                 type_pages=type_pages,
@@ -624,12 +647,16 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # Key/Value Extract date on a continuation page is none; the document's carried date
             # only cuts the confidence where it differs (final_dos.py).
             staged_page = staged.page(page["page_name"]) if staged is not None else None
+            # A DOS the LLM answered was checked against the page, its key/value rows and the
+            # document's date: Final keeps it and its confidence (no weak-continuation or
+            # carried-date cut on top).
+            by_llm = page_id in llm_dos_pages
             dos_from, dos_to, dos_confidence, dos_rule = final_dos(
                 own[page_id]["dos_from"], own[page_id]["dos_to"],
                 _number((dos.get(page_id) or {}).get("confidence")),
-                carried_from=dates["dos_from"], carried_to=dates["dos_to"],
+                carried_from=None if by_llm else dates["dos_from"], carried_to=None if by_llm else dates["dos_to"],
                 position=(continuity.get(page_id) or {}).get("position"),
-                kv=selected_kv_dos(staged_page.rows("dos")) if staged_page is not None else None,
+                kv=selected_kv_dos(staged_page.rows("dos")) if staged_page is not None and not by_llm else None,
                 not_found=conf.not_found(),
             )
             row["dos_from"], row["dos_to"] = dos_from, dos_to
@@ -642,6 +669,16 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             if blank_or_junk and row["confidences"].get("blank_junk") is not None:
                 row["confidences"]["codability"] = row["confidences"]["blank_junk"]
             rows[page_id] = row
+
+        # 2026-12-05 (user): the first Demographics page alone is Codable, a visual EKG is
+        # Non-Codable, and a Non-Codable page has no provider signature in Final.
+        from modules.imaging_final import chart_codability
+
+        codability_counts = chart_codability.apply(
+            rows, [p["id"] for p in sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))],
+            {pid: (to_q or {}).get("document_type") for pid, to_q in quality.items()})
+        if any(codability_counts.values()):
+            logger.info("chart codability: %s", codability_counts)
 
         # Duplicates are skipped by every stage after blank/junk, so they have
         # no values of their own: they take the reference page's. Their own

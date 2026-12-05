@@ -76,6 +76,8 @@ DEFAULT_PIPELINE_STAGES: list[dict[str, Any]] = [
      "label": "Encounter Type (TF)", "is_phase1": True},
     {"stage_name": "page_sequencing", "pass_no": 1, "seq": 95,
      "label": "Page Sequencing", "is_phase1": True},
+    {"stage_name": "llm_assist", "pass_no": 1, "seq": 98,
+     "label": "LLM Assist (DOS + Member)", "is_phase1": True},
     {"stage_name": "imaging_final", "pass_no": 1, "seq": 100,
      "label": "Final Values", "is_phase1": True},
 ]
@@ -1098,6 +1100,20 @@ class MemoryStore(StoreBackend):
                 "confidence": confidence,
                 "updated_at": _now(),
             }
+
+    def set_dos_llm_assist(self, *, chart_id: int, page_id: int, **fields: Any) -> None:
+        """common.db.set_dos_llm_assist: the llm_* fields on the page's DOS row."""
+        with self._lock:
+            row = self.dos.get(page_id)
+            if row is not None and row.get("chart_id") == chart_id:
+                row.update(fields, updated_at=_now())
+
+    def set_member_llm_assist(self, *, chart_id: int, page_id: int, **fields: Any) -> None:
+        """common.db.set_member_llm_assist: the llm_* fields on the page's member row."""
+        with self._lock:
+            row = self.member_extractions.get(page_id)
+            if row is not None and row.get("chart_id") == chart_id:
+                row.update(fields, updated_at=_now())
 
     def get_dos_map(self, chart_id: int) -> dict[int, dict[str, Any]]:
         with self._lock:

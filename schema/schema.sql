@@ -155,6 +155,8 @@ INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
     ('continuity',       1, 87, 'Document Continuity',           TRUE),
     ('encounter_type',   1, 90, 'Encounter Type (TF)',           TRUE),
     ('page_sequencing',  1, 95, 'Page Sequencing',               TRUE),
+    -- 2026-12-05: Extracted (LLM assist) for DOS and member, before Final.
+    ('llm_assist',       1, 98, 'LLM Assist (DOS + Member)',     TRUE),
     ('imaging_final',    1, 100, 'Final Values',                 TRUE);
 -- rejection_logic (seq 120, is_phase1 = FALSE) is registered in Part 2.
 
@@ -767,6 +769,15 @@ CREATE TABLE dos_extraction_results (
                                     CHECK (extraction_method IS NULL OR extraction_method IN
                                           ('rules','llm','rules+llm','kv')),
     confidence                      NUMERIC(5,4),
+    -- Extracted (LLM assist), 2026-12-05 (modules/llm_assist): the page's DOS after the LLM
+    -- checked it. llm_method 'llm' = the LLM answered; 'extracted' = not sent (or the call
+    -- failed): a copy of the columns above. llm_detail: why it was sent, the answer, the
+    -- Extracted values it was based on (Final uses it only while they still match).
+    llm_dos_from                    DATE,
+    llm_dos_to                      DATE,
+    llm_confidence                  NUMERIC(5,4),
+    llm_method                      VARCHAR(20),
+    llm_detail                      JSONB,
     created_at                      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at                      TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id)
@@ -1129,6 +1140,12 @@ CREATE TABLE member_extraction_results (
     other_names                    JSONB NOT NULL DEFAULT '[]'::jsonb,
 
     confidence                     NUMERIC(5,4),
+    -- Extracted (LLM assist), 2026-12-05: as dos_extraction_results.llm_* (name and DOB).
+    llm_name                       VARCHAR(255),
+    llm_dob                        DATE,
+    llm_confidence                 NUMERIC(5,4),
+    llm_method                     VARCHAR(20),
+    llm_detail                     JSONB,
     provided_name                  VARCHAR(255),
     provided_dob                   DATE,
     provided_external_member_id    VARCHAR(100),
@@ -1399,11 +1416,16 @@ SELECT
     g.rendering_provider,
     g.provider_signature,
     pl.page_name,
-    m.extracted_name,
-    m.extracted_dob,
+    -- Extracted = Extracted (LLM assist) when llm_assist ran (2026-12-05), else the raw value.
+    (CASE WHEN to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN to_jsonb(m) ->> 'llm_name'
+          ELSE m.extracted_name END)::VARCHAR(255)            AS extracted_name,
+    (CASE WHEN to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(m) ->> 'llm_dob')::date
+          ELSE m.extracted_dob END)                           AS extracted_dob,
     m.extracted_member_id,
-    d.date_of_service_from,
-    d.date_of_service_to,
+    (CASE WHEN to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_from')::date
+          ELSE d.date_of_service_from END)                    AS date_of_service_from,
+    (CASE WHEN to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_to')::date
+          ELSE d.date_of_service_to END)                      AS date_of_service_to,
     b.blank_junk_flag,
     b.junk_subtype,
     -- "Page Type (Sub-type)", the shape review-ui shows; a pre-taxonomy row

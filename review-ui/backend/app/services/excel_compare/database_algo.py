@@ -28,8 +28,9 @@ SELECT c.chart_name,
                 NULLIF(regexp_replace(split_part(p.page_name, '.', 1), '\D', '', 'g'), '')::int)
            AS page_number,
        p.page_name,
-       m.extracted_name, m.extracted_dob, m.extracted_member_id,
-       d.date_of_service_from, d.date_of_service_to,
+       -- Extracted = Extracted (LLM assist) when the pipeline llm_assist stage ran (2026-12-05)
+       (CASE WHEN to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN to_jsonb(m) ->> 'llm_name' ELSE m.extracted_name END), (CASE WHEN to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(m) ->> 'llm_dob')::date ELSE m.extracted_dob END), m.extracted_member_id,
+       (CASE WHEN to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_from')::date ELSE d.date_of_service_from END), (CASE WHEN to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_to')::date ELSE d.date_of_service_to END),
        b.blank_junk_flag, b.junk_subtype,
        pc.id IS NOT NULL, pc.page_type, pc.page_subtype, pc.classification_category,
        f.page_type, f.page_subtype, f.classification_category, f.dos_from, f.dos_to,
