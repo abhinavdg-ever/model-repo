@@ -1302,6 +1302,8 @@ def upsert_dos(
 _LLM_ASSIST_COLUMNS = {
     "dos_extraction_results": ("llm_dos_from DATE", "llm_dos_to DATE"),
     "member_extraction_results": ("llm_name VARCHAR(255)", "llm_dob DATE"),
+    "provider_signature_results": ("llm_signature_present BOOLEAN", "llm_provider_name TEXT",
+                                   "llm_provider_credentials TEXT"),
 }
 _LLM_ASSIST_READY: set[str] = set()
 
@@ -1365,6 +1367,33 @@ def set_member_llm_assist(
         """,
         (llm_name, llm_dob, llm_confidence, llm_method, json.dumps(llm_detail or {}, default=str),
          chart_id, page_id),
+    )
+
+
+@_dispatch
+def set_provider_llm_assist(
+    conn: Any,
+    *,
+    chart_id: int,
+    page_id: int,
+    llm_signature_present: Optional[bool],
+    llm_provider_name: Optional[str],
+    llm_provider_credentials: Optional[str],
+    llm_confidence: Optional[float],
+    llm_method: str,
+    llm_detail: Optional[dict[str, Any]] = None,
+) -> None:
+    """A page's Extracted (LLM assist) provider signature (as set_dos_llm_assist)."""
+    _llm_assist_columns(conn, "provider_signature_results")
+    conn.execute(
+        """
+        UPDATE provider_signature_results
+           SET llm_signature_present = %s, llm_provider_name = %s, llm_provider_credentials = %s,
+               llm_confidence = %s, llm_method = %s, llm_detail = %s::jsonb, updated_at = now()
+         WHERE chart_id = %s AND page_id = %s
+        """,
+        (llm_signature_present, llm_provider_name, llm_provider_credentials, llm_confidence, llm_method,
+         json.dumps(llm_detail or {}, default=str), chart_id, page_id),
     )
 
 
@@ -1595,6 +1624,8 @@ def upsert_provider_signature(conn: Any, *, chart_id: int, page_id: int, fields:
                 ", ".join(missing),
             )
     columns = _PROVIDER_SIGNATURE_PRESENT
+    # A new Extracted signature: the LLM assist value is stale until llm_assist runs again.
+    _llm_assist_columns(conn, "provider_signature_results")
     row = {**fields, "signature_present": bool(fields.get("signature_present"))}
     values = [
         json.dumps(row.get(c) or [], default=str) if c == "signers" else row.get(c)
@@ -1606,6 +1637,7 @@ def upsert_provider_signature(conn: Any, *, chart_id: int, page_id: int, fields:
         VALUES (%s, %s, {", ".join(["%s"] * len(columns))})
         ON CONFLICT (page_id) DO UPDATE SET
             {", ".join(f"{c} = EXCLUDED.{c}" for c in columns)},
+            llm_method = NULL,
             updated_at = now()
         """,
         (chart_id, page_id, *values),
@@ -1772,6 +1804,7 @@ def upsert_imaging_final(conn: Any, *, chart_id: int, page_id: int, row: dict[st
         ) VALUES (%s, %s, {", ".join(["%s"] * len(columns))})
         ON CONFLICT (page_id) DO UPDATE SET
             {", ".join(f"{c} = EXCLUDED.{c}" for c in columns)},
+            llm_method = NULL,
             updated_at = now()
         """,
         (chart_id, page_id, *values),

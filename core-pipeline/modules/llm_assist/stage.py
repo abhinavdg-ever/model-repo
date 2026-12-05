@@ -1,4 +1,4 @@
-"""Stage: LLM assist (2026-12-05, user) -- Extracted (LLM assist) for DOS and member.
+"""Stage: LLM assist (2026-12-05, user) -- Extracted (LLM assist) for DOS, member and provider signature.
 
 Runs after extraction, continuity, encounter type and sequencing, before Final. Three values per
 field: Extracted (the DOS / member stages), Extracted (LLM assist) (this stage: the ``llm_*``
@@ -7,6 +7,7 @@ built from Extracted (LLM assist)). review-ui shows Extracted (LLM assist) as "E
 
 * Which pages: ``cases.py`` (DOS D1-D5, member M1-M2). Every other page gets a copy of Extracted
   (``llm_method`` 'extracted'), so the column is always filled.
+* Provider signature (``LLM_PROVIDER``): its own call, with the page image always (the ink).
 * DOS and member are separate calls; blank / junk is its own script (review_llm_bj), not here.
 * DOS call: the page (OCR text and / or image, ``LLM_ASSIST_INPUT``), Key/Value Extract's DOS rows
   for it, and the previous / next pages' extractions (their DOS, Key/Value dates, page type and
@@ -38,9 +39,11 @@ from common.db import (
     get_member_extraction_map,
     get_ocr_texts,
     get_page_classification_map,
+    get_provider_signature_map,
     get_quality_map,
     set_dos_llm_assist,
     set_member_llm_assist,
+    set_provider_llm_assist,
 )
 from apps.worker.stages._support import best_page_text, mark_completed, stage_run
 from modules.llm_assist import cases
@@ -83,6 +86,19 @@ MEMBER_SYSTEM = (
 )
 
 
+PROVIDER_SYSTEM = (
+    "You check the provider signature on one page of a scanned US medical record. A page is signed when a "
+    "treating provider (MD, DO, NP, PA, ...) signed or authenticated it: a handwritten signature, an "
+    "electronic signature line ('Electronically signed by', 'Signed by', 'Authenticated by', 'Attested by') "
+    "or a signature block that closes the note with the provider's name and credentials. Not a signature: a "
+    "provider named in the header or as the PCP / referring / ordering provider, a patient, guardian or "
+    "witness signature, an empty signature line, a fax or print stamp. You get the CURRENT page (text and / "
+    "or image) and the key/value extractor's signature, provider-name and credential candidates. Answer JSON "
+    'only: {"signed": true or false, "provider_name": string or null (as printed, without credentials), '
+    '"credentials": string or null (e.g. "MD"), "confidence": 0-1, "reason": "one short sentence, no names"}.'
+)
+
+
 def settings() -> dict[str, Any]:
     from common import config
     from modules.blank_junk import llm_judge
@@ -91,7 +107,8 @@ def settings() -> dict[str, Any]:
     send = str(getattr(config, "LLM_ASSIST_INPUT", "both") or "both").strip().lower()
     master = bool(getattr(config, "LLM_ENABLED", True))
     return {**s, "master": master, "dos": master and bool(getattr(config, "LLM_DOS", True)),
-            "member": master and bool(getattr(config, "LLM_MEMBER", True)), "input": send if send in INPUTS else "both"}
+            "member": master and bool(getattr(config, "LLM_MEMBER", True)),
+            "provider": master and bool(getattr(config, "LLM_PROVIDER", True)), "input": send if send in INPUTS else "both"}
 
 
 def status(module: Optional[str] = None) -> dict[str, Any]:
@@ -100,7 +117,7 @@ def status(module: Optional[str] = None) -> dict[str, Any]:
     s = settings()
     missing = [f"AZURE_OPENAI_{k.upper()}" for k in ("endpoint", "key", "deployment") if not s[k]]
     modules: dict[str, Any] = {}
-    for name, switch in (("dos", "LLM_DOS"), ("member", "LLM_MEMBER")):
+    for name, switch in (("dos", "LLM_DOS"), ("member", "LLM_MEMBER"), ("provider", "LLM_PROVIDER")):
         enabled = bool(s[name])
         reason = None if enabled and not missing else (
             "LLM_ENABLED is off" if not s["master"] else f"{switch} is off" if not enabled else f"missing {', '.join(missing)}")
@@ -109,7 +126,7 @@ def status(module: Optional[str] = None) -> dict[str, Any]:
         return modules[module]
     ready = any(m["ready"] for m in modules.values())
     reasons = "; ".join(f"{k}: {v['reason']}" for k, v in modules.items() if v["reason"])
-    return {"enabled": s["dos"] or s["member"], "ready": ready, "reason": reasons or None,
+    return {"enabled": s["dos"] or s["member"] or s["provider"], "ready": ready, "reason": reasons or None,
             "deployment": s["deployment"] or None, "input": s["input"], "modules": modules}
 
 
@@ -188,6 +205,43 @@ def member_messages(chart_name: str, page: dict[str, Any], facts: dict[str, Any]
     parts += _page_parts(chart_name, page["page_name"], text, send)
     parts.append({"type": "text", "text": "Who is the patient on the CURRENT page?"})
     return [{"role": "system", "content": MEMBER_SYSTEM}, {"role": "user", "content": parts}]
+
+
+def provider_messages(chart_name: str, page: dict[str, Any], facts: dict[str, Any], text: str, send: str) -> list[dict[str, Any]]:
+    parts = [{"type": "text", "text": "FACTS (JSON):\n" + json.dumps(facts, default=str)}]
+    # The image matters most here (ink): always sent when there is one, whatever the input mode.
+    parts += _page_parts(chart_name, page["page_name"], text, "both" if send == "text" else send)
+    parts.append({"type": "text", "text": "Is the CURRENT page signed by a provider, and by whom?"})
+    return [{"role": "system", "content": PROVIDER_SYSTEM}, {"role": "user", "content": parts}]
+
+
+def provider_answer(found: Optional[dict[str, Any]], text: str, signed: bool, name: Optional[str],
+                    extracted: Optional[float]) -> Optional[dict[str, Any]]:
+    """The checked signature answer {signed, name, credentials, confidence, agrees}, or None when it is
+    not usable. A name that is not in the OCR text is dropped (a handwritten signer may be ink only)."""
+    if not isinstance(found, dict) or not isinstance(found.get("signed"), bool):
+        return None
+    llm_signed = found["signed"]
+    llm_name = str(found.get("provider_name") or "").strip() or None if llm_signed else None
+    if llm_name and not cases.name_on_page(llm_name, text):
+        llm_name = None
+    credentials = str(found.get("credentials") or "").strip()[:60] or None if llm_signed else None
+    agrees = llm_signed == signed
+    return {"signed": llm_signed, "name": llm_name or (name if llm_signed and agrees else None),
+            "credentials": credentials, "agrees": agrees,
+            "confidence": combined_confidence(_stated(found), extracted, agrees)}
+
+
+def _note_end(pid: int, continuity: dict[int, dict[str, Any]], kinds: dict[int, dict[str, Any]]) -> bool:
+    """The page is the last page of a Progress Note document (its own position last / single)."""
+    from modules.page_classify.result import names_of
+
+    c = continuity.get(pid) or {}
+    if c.get("position") not in ("last", "single"):
+        return False
+    doc = c.get("document_seq")
+    pages = [p for p, row in continuity.items() if row.get("document_seq") == doc] if doc is not None else [pid]
+    return any("Progress Note" in names_of(kinds.get(p) or {}) for p in pages)
 
 
 def _stated(found: dict[str, Any]) -> float:
@@ -269,12 +323,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     from modules.extraction import staging as extraction_staging
 
     s = settings()
-    ready = {"dos": bool(status("dos")["ready"]), "member": bool(status("member")["ready"])}
+    ready = {m: bool(status(m)["ready"]) for m in ("dos", "member", "provider")}
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
             final_bj = get_blank_junk_final(conn, chart_id)
             dos = get_dos_map(conn, chart_id)
             members = get_member_extraction_map(conn, chart_id)
+            signatures = get_provider_signature_map(conn, chart_id)
             continuity = get_continuity_map(conn, chart_id)
             kinds = get_page_classification_map(conn, chart_id)
             quality = get_quality_map(conn, chart_id)
@@ -338,6 +393,28 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                                              "model_score", "accepted", "selected"),
                     }
                     jobs.append(("member", page, reasons, member_messages(ctx.chart_name, page, facts, text_of(pid), s["input"]), facts))
+            signature = signatures.get(pid)
+            if signature is not None:
+                reasons = cases.provider_cases(signature=signature, credential_rows=rows_of(page, "provider_credentials"),
+                                               esig_rows=rows_of(page, "electronic_signature"),
+                                               note_end=_note_end(pid, continuity, kinds))
+                if reasons:
+                    facts = {
+                        "page_type": (kinds.get(pid) or {}).get("page_type"),
+                        "document_position": (continuity.get(pid) or {}).get("position"),
+                        "extracted": {"signed": bool(signature.get("signature_present")),
+                                      "provider_name": signature.get("provider_name"),
+                                      "credentials": signature.get("provider_credentials"),
+                                      "confidence": cases.number(signature.get("confidence"))},
+                        "key_value_signature_candidates": _kv_view(rows_of(page, "electronic_signature"), "key", "region",
+                                                                   "sentence", "provider_name", "designation", "source",
+                                                                   "score", "model_score", "accepted", "selected"),
+                        "key_value_provider_name_candidates": _kv_view(rows_of(page, "provider_name"), "key", "region",
+                                                                       "sentence", "value", "accepted", "selected"),
+                        "key_value_credential_candidates": _kv_view(rows_of(page, "provider_credentials"), "key", "region",
+                                                                    "sentence", "value", "accepted", "selected"),
+                    }
+                    jobs.append(("provider", page, reasons, provider_messages(ctx.chart_name, page, facts, text_of(pid), s["input"]), facts))
 
         answers: dict[tuple[str, int], dict[str, Any]] = {}
         to_send = [job for job in jobs if ready[job[0]]]
@@ -347,7 +424,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             answers = {key: f.result() for key, f in futures.items()}
         reasons_of = {(kind, page["id"]): reasons for kind, page, reasons, _m, _f in jobs}
 
-        usage_rows: dict[str, list[dict[str, Any]]] = {"dos": [], "member": []}
+        usage_rows: dict[str, list[dict[str, Any]]] = {"dos": [], "member": [], "provider": []}
         log: list[dict[str, Any]] = []
         sent = changed = 0
         with connect() as conn:
@@ -410,6 +487,37 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         log.append({"page": page["page_name"], "page_number": page.get("page_number"), "field": "member",
                                     **{k: v for k, v in detail.items() if k != "tokens"}, "llm_assist": value})
                     set_member_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_detail=detail, **value)
+                if pid in signatures:
+                    sig = signatures[pid]
+                    signed = bool(sig.get("signature_present"))
+                    name, creds = sig.get("provider_name") or None, sig.get("provider_credentials") or None
+                    extracted_conf = cases.number(sig.get("confidence"))
+                    value = {"llm_signature_present": signed, "llm_provider_name": name, "llm_provider_credentials": creds,
+                             "llm_confidence": extracted_conf, "llm_method": "extracted"}
+                    detail = {"based_on": {"signed": signed, "name": name}}
+                    key = ("provider", pid)
+                    if key in reasons_of:
+                        detail["cases"] = reasons_of[key]
+                        got = answers.get(key) or {"error": status("provider")["reason"] or "not called"}
+                        detail.update({k: got.get(k) for k in ("error", "model", "tokens") if got.get(k)})
+                        checked = provider_answer(got.get("json"), text_of(pid), signed, name, extracted_conf) if "error" not in got else None
+                        if got.get("json") is not None:
+                            detail["answer"] = {k: got["json"].get(k) for k in ("signed", "provider_name", "credentials", "confidence", "reason")}
+                        if checked is not None:
+                            value = {"llm_signature_present": checked["signed"], "llm_provider_name": checked["name"],
+                                     "llm_provider_credentials": checked["credentials"] or (creds if checked["agrees"] else None),
+                                     "llm_confidence": checked["confidence"], "llm_method": "llm"}
+                            detail["agrees"] = checked["agrees"]
+                            changed += 0 if checked["agrees"] else 1
+                        elif "error" not in got:
+                            detail["error"] = "answer not usable (no signed true / false)"
+                        if got.get("tokens"):
+                            sent += 1
+                            usage_rows["provider"].append(llm_usage.row(page.get("page_number") or page["page_name"], "provider",
+                                                                        STEP, got.get("model") or "", got["tokens"]))
+                        log.append({"page": page["page_name"], "page_number": page.get("page_number"), "field": "provider",
+                                    **{k: v for k, v in detail.items() if k != "tokens"}, "llm_assist": value})
+                    set_provider_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_detail=detail, **value)
                 if pid in ctx.todo:
                     mark_completed(conn, ctx, pid)
 

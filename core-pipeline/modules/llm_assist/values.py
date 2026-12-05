@@ -61,3 +61,28 @@ def apply_to_members(members: dict[int, dict[str, Any]]) -> dict[int, set[str]]:
         row["extracted_name"], row["extracted_dob"] = row.get("llm_name"), row.get("llm_dob")
         used[pid] = fields
     return used
+
+
+def apply_to_signatures(signatures: dict[int, dict[str, Any]]) -> set[int]:
+    """Replace each answered page's signature, provider and confidence with the LLM-assist ones (the
+    provider_signature_results rows imaging_final reads); the pages changed."""
+    used: set[int] = set()
+    for pid, row in signatures.items():
+        if (row or {}).get("llm_method") != "llm":
+            continue
+        based = _detail(row).get("based_on") or {}
+        if bool(based.get("signed")) != bool(row.get("signature_present")) or based.get("name") != (row.get("provider_name") or None):
+            continue
+        signed = bool(row.get("llm_signature_present"))
+        row["extracted_signature_present"], row["extracted_provider_name"] = row.get("signature_present"), row.get("provider_name")
+        row["signature_present"] = signed
+        row["provider_name"] = row.get("llm_provider_name") if signed else None
+        row["provider_credentials"] = row.get("llm_provider_credentials") if signed else None
+        if row["provider_name"] != row["extracted_provider_name"]:
+            # One signer: the LLM's (the extracted list named someone else, or nobody).
+            row["signers"] = ([{"name": row["provider_name"], "credentials": row["provider_credentials"]}]
+                              if signed and row["provider_name"] else [])
+        if row.get("llm_confidence") is not None:
+            row["confidence"] = row["llm_confidence"]
+        used.add(pid)
+    return used

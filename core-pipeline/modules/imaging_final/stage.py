@@ -420,11 +420,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             continuity = get_continuity_map(conn, chart_id)
             texts = page_texts(conn, chart_id, ctx.pages, quality)
         # 2026-12-05 (user): Final is built from Extracted (LLM assist) -- where the LLM answered,
-        # its DOS / member name / DOB replace Extracted before any rule below reads them.
-        from modules.llm_assist.values import apply_to_dos, apply_to_members
+        # its DOS / member name / DOB / provider signature replace Extracted before any rule below reads them.
+        from modules.llm_assist.values import apply_to_dos, apply_to_members, apply_to_signatures
 
         llm_dos_pages = apply_to_dos(dos)
         llm_member_fields = apply_to_members(members)
+        apply_to_signatures(provider_rows)
         signatures = _signatures(provider_rows)
         from modules.extraction import staging as extraction_staging
         from modules.member.stage import member_field_confidences, member_field_raw

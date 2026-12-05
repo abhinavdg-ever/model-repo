@@ -6,7 +6,9 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 ```
  * LLM assist (2026-12-05, migrations/2026-12-05.sql): dos_extraction_results llm_dos_from / llm_dos_to /
    llm_confidence / llm_method / llm_detail and member_extraction_results llm_name / llm_dob /
-   llm_confidence / llm_method / llm_detail -- Extracted (LLM assist), written by the new stage
+   llm_confidence / llm_method / llm_detail and provider_signature_results llm_signature_present /
+   llm_provider_name / llm_provider_credentials / llm_confidence / llm_method / llm_detail
+   -- Extracted (LLM assist), written by the new stage
    llm_assist (pipeline_stage seq 98, before imaging_final); upsert_dos / upsert_member_extraction
    clear llm_method (stale). v_accuracy_page's extracted_name / extracted_dob / date_of_service_from /
    _to read the llm_* value when llm_method is set.

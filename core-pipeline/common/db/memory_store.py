@@ -1229,6 +1229,13 @@ class MemoryStore(StoreBackend):
         with self._lock:
             self.provider_signatures[page_id] = {**fields, "chart_id": chart_id, "page_id": page_id, "updated_at": _now()}
 
+    def set_provider_llm_assist(self, *, chart_id: int, page_id: int, **fields: Any) -> None:
+        """common.db.set_provider_llm_assist: the llm_* fields on the page's signature row."""
+        with self._lock:
+            row = self.provider_signatures.get(page_id)
+            if row is not None and row.get("chart_id") == chart_id:
+                row.update(fields, updated_at=_now())
+
     def get_provider_signature_map(self, chart_id: int) -> dict[int, dict[str, Any]]:
         return self._chart_rows(self.provider_signatures, chart_id)
 

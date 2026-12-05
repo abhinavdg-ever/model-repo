@@ -1,4 +1,4 @@
--- 2026-12-05: LLM assist (modules/llm_assist) -- Extracted (LLM assist) for DOS and member.
+-- 2026-12-05: LLM assist (modules/llm_assist) -- Extracted (LLM assist) for DOS, member and provider signature.
 --  * dos_extraction_results / member_extraction_results gain llm_* columns (core-pipeline also
 --    adds them on its first write to an older database).
 --  * pipeline_stage gains llm_assist (seq 98), before imaging_final.
@@ -16,6 +16,13 @@ ALTER TABLE member_extraction_results ADD COLUMN IF NOT EXISTS llm_dob DATE;
 ALTER TABLE member_extraction_results ADD COLUMN IF NOT EXISTS llm_confidence NUMERIC(5,4);
 ALTER TABLE member_extraction_results ADD COLUMN IF NOT EXISTS llm_method VARCHAR(20);
 ALTER TABLE member_extraction_results ADD COLUMN IF NOT EXISTS llm_detail JSONB;
+
+ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_signature_present BOOLEAN;
+ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_provider_name TEXT;
+ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_provider_credentials TEXT;
+ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_confidence NUMERIC(5,4);
+ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_method VARCHAR(20);
+ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_detail JSONB;
 
 INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
     ('llm_assist', 1, 98, 'LLM Assist (DOS + Member)', TRUE)

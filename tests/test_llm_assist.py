@@ -125,3 +125,35 @@ def test_the_accuracy_view_serves_both_extracted_values():
 
     assert "raw_extracted_name" in accuracy_cache._VIEW and "raw_extracted_name" in accuracy_cache._SELECT_RAW
     assert "raw_extracted_name" not in accuracy_cache._SELECT
+
+
+def test_provider_cases():
+    creds_footer = [{"value": "MD", "accepted": True, "region": "footer"}]
+    creds_header = [{"value": "MD", "accepted": True, "region": "header"}]
+    unsigned = {"signature_present": False}
+    assert cases.provider_cases(signature=unsigned, credential_rows=creds_footer, esig_rows=[], note_end=False) == [
+        "P1 credentials_no_signature"]
+    # A provider named in the page header is not a signing line.
+    assert cases.provider_cases(signature=unsigned, credential_rows=creds_header, esig_rows=[], note_end=False) == []
+    assert cases.provider_cases(signature=unsigned, credential_rows=[], esig_rows=[], note_end=True) == [
+        "P2 note_end_unsigned"]
+    assert cases.provider_cases(signature={"signature_present": True, "confidence": 0.3}, credential_rows=[],
+                                esig_rows=[], note_end=True) == ["P3 low_confidence"]
+    assert cases.provider_cases(signature=unsigned, credential_rows=[], note_end=False,
+                                esig_rows=[{"source": "handwritten_reread", "accepted": True}]) == ["P4 handwritten_unused"]
+
+
+def test_provider_answer_and_final_overlay():
+    text = "Assessment and plan ... Jane Smith MD"
+    got = stage.provider_answer({"signed": True, "provider_name": "Jane Smith", "credentials": "MD", "confidence": 0.8},
+                                text, False, None, 1.0)
+    assert got["signed"] and got["name"] == "Jane Smith" and not got["agrees"] and got["confidence"] == 0.8
+    # A name not in the OCR text is dropped; the signature stands.
+    assert stage.provider_answer({"signed": True, "provider_name": "Mary Major"}, text, False, None, 1.0)["name"] is None
+    assert stage.provider_answer({"signed": "yes"}, text, False, None, 1.0) is None
+
+    rows = {4: {"signature_present": False, "provider_name": None, "llm_method": "llm", "llm_signature_present": True,
+                "llm_provider_name": "Jane Smith", "llm_provider_credentials": "MD", "llm_confidence": 0.8,
+                "llm_detail": {"based_on": {"signed": False, "name": None}}}}
+    assert values.apply_to_signatures(rows) == {4}
+    assert rows[4]["signature_present"] is True and rows[4]["signers"] == [{"name": "Jane Smith", "credentials": "MD"}]

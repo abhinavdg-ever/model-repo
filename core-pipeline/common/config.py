@@ -254,12 +254,13 @@ MEMBER_NER_ENABLED = _flag("MEMBER_NER_ENABLED", True)
 BLANK_JUNK_LLM = _flag("BLANK_JUNK_LLM", False)
 # 2026-12-05 (user): LLM modes. LLM_ENABLED is the master switch (false: no module calls the LLM);
 # each module has its own: BLANK_JUNK_LLM (above, the short-page judge in blank / junk pass 2),
-# LLM_DOS and LLM_MEMBER (the LLM assist stage, modules/llm_assist: Extracted (LLM assist) before
+# LLM_DOS, LLM_MEMBER and LLM_PROVIDER (the LLM assist stage, modules/llm_assist: Extracted (LLM assist) before
 # Final). A module calls only when the master and its own switch are on and Azure OpenAI is set.
 # LLM_ASSIST_INPUT: both (OCR text + image) | image | text.
 LLM_ENABLED = _flag("LLM_ENABLED", True)
 LLM_DOS = _flag("LLM_DOS", True)
 LLM_MEMBER = _flag("LLM_MEMBER", True)
+LLM_PROVIDER = _flag("LLM_PROVIDER", True)
 LLM_ASSIST_INPUT = (os.environ.get("LLM_ASSIST_INPUT") or "both").strip().lower()
 AZURE_OPENAI_ENDPOINT = (os.environ.get("AZURE_OPENAI_ENDPOINT") or "").strip()
 AZURE_OPENAI_KEY = (os.environ.get("AZURE_OPENAI_KEY") or "").strip()

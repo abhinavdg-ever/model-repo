@@ -151,11 +151,22 @@ _OVERLAY_SQL: dict[str, str] = {
                                 WHERE c.chart_name = %s
                                 """,
     "provider_signature": """
-                                SELECT p.page_name, s.provider_name, s.signature_present,
-                                       to_jsonb(s) ->> 'provider_credentials',
-                                       to_jsonb(s) -> 'signers',
+                                -- Extracted (LLM assist) when llm_assist ran, unless No LLM (2026-12-05).
+                                SELECT p.page_name,
+                                       (CASE WHEN /*LLM*/TRUE AND to_jsonb(s) ->> 'llm_method' IS NOT NULL
+                                             THEN to_jsonb(s) ->> 'llm_provider_name' ELSE s.provider_name END),
+                                       (CASE WHEN /*LLM*/TRUE AND to_jsonb(s) ->> 'llm_method' IS NOT NULL
+                                             THEN (to_jsonb(s) ->> 'llm_signature_present')::boolean ELSE s.signature_present END),
+                                       (CASE WHEN /*LLM*/TRUE AND to_jsonb(s) ->> 'llm_method' IS NOT NULL
+                                             THEN to_jsonb(s) ->> 'llm_provider_credentials' ELSE to_jsonb(s) ->> 'provider_credentials' END),
+                                       (CASE WHEN /*LLM*/TRUE AND to_jsonb(s) ->> 'llm_method' = 'llm'
+                                             AND to_jsonb(s) ->> 'llm_provider_name' IS DISTINCT FROM s.provider_name
+                                             THEN jsonb_build_array(jsonb_build_object('name', to_jsonb(s) ->> 'llm_provider_name',
+                                                  'credentials', to_jsonb(s) ->> 'llm_provider_credentials'))
+                                             ELSE to_jsonb(s) -> 'signers' END),
                                        to_jsonb(s) ->> 'provider_version',
-                                       s.confidence
+                                       (CASE WHEN /*LLM*/TRUE AND to_jsonb(s) ->> 'llm_method' = 'llm'
+                                             THEN (to_jsonb(s) ->> 'llm_confidence')::numeric ELSE s.confidence END)
                                 FROM provider_signature_results s
                                 JOIN page_list p ON p.id = s.page_id
                                 JOIN chart_list c ON c.id = s.chart_id

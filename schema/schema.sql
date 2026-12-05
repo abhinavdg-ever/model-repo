@@ -917,6 +917,13 @@ CREATE TABLE provider_signature_results (
     signature_date        DATE,
     confidence            NUMERIC(5,4),
     source                VARCHAR(20),
+    -- Extracted (LLM assist), 2026-12-05: as dos_extraction_results.llm_* (signature, provider).
+    llm_signature_present BOOLEAN,
+    llm_provider_name     TEXT,
+    llm_provider_credentials TEXT,
+    llm_confidence        NUMERIC(5,4),
+    llm_method            VARCHAR(20),
+    llm_detail            JSONB,
     created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id)

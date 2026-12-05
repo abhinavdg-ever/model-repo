@@ -14,6 +14,9 @@ Member (its own call, decoupled from blank / junk and DOS):
   M1 low_confidence      the page's member confidence is under 0.50 while a name or DOB was read
   M2 several_names       Key/Value Extract accepted 2+ different names on the page
 
+Provider signature (its own call, 2026-12-05): P1-P4 below (credentials but no signature, an unsigned
+note end, a weak signature, an unused handwritten signer).
+
 Blank / junk / duplicate pages are never sent (their DOS and member values are not shown).
 """
 from __future__ import annotations
@@ -133,3 +136,30 @@ def name_on_page(name: str, text: str) -> bool:
     words = re.findall(r"[a-z]+", (name or "").casefold())
     page = set(re.findall(r"[a-z]+", (text or "").casefold()))
     return bool(words) and all(w in page for w in words if len(w) > 1)
+
+
+# --- provider signature (2026-12-05, user) -----------------------------------------------------
+# P1 credentials_no_signature  Key/Value Extract accepted provider credentials outside the page header
+#                              (a signing line, not "Provider: Dr X, MD" at the top) but counted no signature
+# P2 note_end_unsigned          the last page of a Progress Note document has no signature
+# P3 low_confidence             a signature was found with confidence under 0.50
+# P4 handwritten_unused         the handwritten-signature detector found a signer that was not used
+
+
+def provider_cases(*, signature: dict[str, Any], credential_rows: list[dict[str, Any]],
+                   esig_rows: list[dict[str, Any]], note_end: bool) -> list[str]:
+    """The provider-signature reasons (P1-P4) a page is sent for; empty = not sent."""
+    reasons: list[str] = []
+    signed = bool(signature.get("signature_present"))
+    if not signed and any(row.get("accepted") and row.get("value") and "header" not in str(row.get("region") or "")
+                          for row in credential_rows or []):
+        reasons.append("P1 credentials_no_signature")
+    if not signed and note_end:
+        reasons.append("P2 note_end_unsigned")
+    conf = number(signature.get("confidence"))
+    if signed and conf is not None and conf < LOW_CONFIDENCE_BELOW:
+        reasons.append("P3 low_confidence")
+    if not signed and any(str(row.get("source") or "").startswith("handwritten") and row.get("accepted")
+                          for row in esig_rows or []):
+        reasons.append("P4 handwritten_unused")
+    return reasons

@@ -505,10 +505,15 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
         for name, k in chart.each("continuity"):
             out["continuity"].append((name, k))
         for name, s in chart.each("provider_signature"):
+            # Extracted (LLM assist) unless No LLM (2026-12-05).
+            llm_name = em.row_value(s, "llm_provider_name", "provider_name")
+            signers = s.get("signers")
+            if em.llm() and s.get("llm_method") == "llm" and llm_name != s.get("provider_name"):
+                signers = [{"name": llm_name, "credentials": s.get("llm_provider_credentials")}] if llm_name else []
             out["provider_signature"].append((
-                name, s.get("provider_name"), s.get("signature_present"),
-                jt(s.get("provider_credentials")), s.get("signers"), jt(s.get("provider_version")),
-                s.get("confidence"),
+                name, llm_name, em.row_value(s, "llm_signature_present", "signature_present"),
+                jt(em.row_value(s, "llm_provider_credentials", "provider_credentials")), signers,
+                jt(s.get("provider_version")), em.row_confidence(s),
             ))
         for name, f in chart.each("imaging_final"):
             out["imaging_final"].append((
