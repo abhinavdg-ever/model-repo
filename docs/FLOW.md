@@ -70,7 +70,7 @@ Final OCR 2, else Final OCR 1, else the preliminary text (only on printed pages)
 | 2 | `ocr_prelim` | every page | corrected page if any, else the image | `ocr_results` (tesseract) | `ocr/<chart>_prelim.txt` |
 | 3 | `blank_junk` pass 1 | printed pages | prelim text | `blank_junk_classification` | `imaging/_junk.csv` |
 | 4 | `ocr_final1` | every page (pass-1 blank / junk / duplicate stored only) | corrected page or image | `ocr_results` (RapidOCR) | `ocr/<chart>_final1.json` |
-| 5 | `ocr_final2` | routing table (§4) | corrected page or image | `ocr_results` (Azure) | `ocr/<chart>_final2.json` |
+| 5 | `ocr_final2` | routing table (§4); readability on every page | corrected page or image | `ocr_results` (Azure); `is_readable` + `readability_*` (rules R1-R6 and E1, text cut at the page edge) | `ocr/<chart>_final2.json`, `staging/readability.json` |
 | 6 | `section_headers` | pages with Final 1 / 2 JSON | those JSON files | headers inside `ocr_results` | rewrites the JSON files |
 | 7 | `kv_extract` | pages with word boxes | Final 2 JSON, else Final 1, + image | provider signature, page details | `staging/extraction.json`, `imaging/_provider_signature.csv` |
 | 8 | `blank_junk` pass 2 | handwritten + survivors | best text | final verdict (`is_final`) | rewrites `_junk.csv` |
@@ -87,12 +87,15 @@ Final OCR 2, else Final OCR 1, else the preliminary text (only on printed pages)
 rules. **Continuity runs one way, the hybrid** (2026-12-05, user: no mode, no shadow): the rules score
 every meeting point, the clue model with the page-pair text model decides the document breaks, the fixed
 rules apply after it (a missing model: the rules decide, and `/health` says so), in the same tables and columns, and where it disagrees with the rules the chart's
-`staging/continuity.json` lists it under `model_check` (one continuity file since 2026-12-05). `SEQUENCING_MODE` = `rules` | `ml` | `shadow`; **sequencing runs `shadow`**: the rules' order is written and
+`staging/continuity.json` lists it under `model_check`. That file is the one continuity output (v3, 2026-12-05): a row
+per neighbouring pair with every check as "Name (points / weight)" (e.g. "Different DOS (0 / +5)"), the break score,
+the rules' answer, any fixed rule, the model and text model, the text flow, the short-page check and review. `SEQUENCING_MODE` = `rules` | `ml` | `shadow`; **sequencing runs `shadow`**: the rules' order is written and
 the repair's moves go to `staging/sequencing_shadow.json` (page names and scores, no text). The models are
 `core-pipeline/models/continuity/` (clue model and int8 text model; copied onto each host, not in git) and
 `models/sequencing/pair_model/`; without them the stages run on rules. Trainers: `training/continuity/`,
-`training/sequencing/`. The continuity rules count only a typed signature (an end-of-note one; not a
-header "Signed by" or a lab signature in a results block) for the signed-page break.
+`training/sequencing/`. The continuity rules count only a signature at the END of the page (a typed
+end-of-note one or a handwritten signer; not mid-page, not a header "Signed by", not a lab signature in a
+results block) for the signed-page break, after LLM assist (its answer wins where it ran).
 
 Every stage also writes a `pipeline_jobs` row and updates `page_stage_status` per page.
 One bad page never sinks a chart: its error goes in `page_stage_status.error_message` and
@@ -153,6 +156,11 @@ writes `imaging/<chart>_ocr_routing.csv` and logs the count per row and the page
   `edge_check` in the Docling JSON and `edge_top` / `edge_bottom` in the routing CSV.
 - **Under 50%** overlap a Printed High / Medium page is Low (rows 2 / 4), still to Azure.
 - **After Azure**, any Low page it read whose three engines agree on 50% or more is Medium.
+- **Readability** (stage 5, [`specials/READABILITY_V2_LOGIC.md`](specials/READABILITY_V2_LOGIC.md)):
+  R1 engines match < 50% -> No; R2 good text -> Yes; R3 visibility model + poor text -> No; R4 poor
+  text with Low quality or disagreeing engines -> No; R6 Yes. Beside them **E1, text cut at the page
+  edge** (2026-12-05, `modules/ocr/edge_cut.py`): lines running into the left / right edge ending in
+  broken words ("lo", "with1"), confirmed by ink at the image edge. Strong -> No (E1); weak -> review.
 - **Rejection Rules** (review-ui, Image Quality): a Low page whose final match rate (three
   engines when Azure read it, else Docling vs Tesseract) is under 20%.
 
