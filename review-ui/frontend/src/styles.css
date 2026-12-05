@@ -1775,6 +1775,28 @@ input {
   background: color-mix(in srgb, var(--muted) 14%, transparent);
 }
 
+/* ☰ Show Encounters (2026-12-05, user): a divider where an encounter starts. */
+.filmstrip-encounter {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 72px;
+  border-left: 3px solid var(--brand-600);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--brand-600) 10%, transparent);
+}
+
+.filmstrip-encounter span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 0.65rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--brand-600);
+}
+
 .filmstrip-thumb.active {
   border-color: var(--brand-600);
 }

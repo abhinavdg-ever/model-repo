@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -256,6 +256,8 @@ export default function FolderViewer({
   const [highlightBlankJunk, setHighlightBlankJunk] = useState(false);
   const [highlightDuplicate, setHighlightDuplicate] = useState(false);
   const [highlightNonReadable, setHighlightNonReadable] = useState(false);
+  // 2026-12-05 (user): the ☰ menu can draw a separator in the thumbnails where an encounter starts.
+  const [showEncounters, setShowEncounters] = useState(false);
   // 2026-11-19 (user): the ☰ menu can colour the thumbnails by page confidence.
   const [colorByConfidence, setColorByConfidence] = useState(false);
   // 2026-11-25 (user): colour by the page's confidence or by one metric's (e.g. Orientation:
@@ -505,6 +507,37 @@ export default function FolderViewer({
   // The stored Blank / Junk verdict, as every other view shows it (2026-10-31, user: a blank
   // page read "Yes (Blank)" here until the section headers loaded, then "Yes (Junk)").
   const displayImagingDoc = imagingDoc;
+  // Where each encounter starts in the thumbnails (☰ Show Encounters): the staged encounters
+  // (continuity.json -> encounters) when the chart has them, else the continuity documents.
+  // Junk / blank pages outside any encounter never start one.
+  const encounterStarts = useMemo(() => {
+    const out = new Map<number, { label: string; title: string }>();
+    if (!folder || !imagingDoc) return out;
+    const staged = new Map<string, { seq: number; type: string | null; from: string | null; to: string | null }>();
+    for (const enc of imagingDoc.encounters ?? []) {
+      for (const name of enc.pages ?? []) {
+        staged.set(String(name).trim().toLowerCase(), {
+          seq: enc.seq, type: enc.encounter_label ?? enc.encounter_type ?? null,
+          from: enc.dos_from ?? null, to: enc.dos_to ?? null,
+        });
+      }
+    }
+    let last: number | null = null;
+    folder.pages.forEach((p, idx) => {
+      const page = findImagingPage(imagingDoc, p);
+      const hit = staged.size ? staged.get((page?.fileName ?? p.filename).trim().toLowerCase()) : undefined;
+      const seq = hit ? hit.seq : staged.size ? null : page?.documentSeq ?? null;
+      if (seq == null || seq === last) return;
+      last = seq;
+      const type = hit ? hit.type : (page?.finalPageType || page?.pageType || null);
+      const from = hit ? hit.from : page?.finalDosFrom ?? null;
+      const to = hit ? hit.to : page?.finalDosTo ?? null;
+      const dos = from ? (to && to !== from ? `${from} to ${to}` : from) : "no DOS";
+      const label = `${staged.size ? "Enc" : "Doc"} ${seq}`;
+      out.set(idx, { label, title: `${label} from page ${p.page_number}: ${type || "type not found"}, ${dos}` });
+    });
+    return out;
+  }, [folder, imagingDoc]);
 
   /** Each page's accuracy against its ground truth (the Accuracy View's scoreChart), by file name;
    * pages without ground truth are absent. */
@@ -1484,6 +1517,15 @@ export default function FolderViewer({
                         />
                         Highlight Non-Readable
                       </label>
+                      <label title="A divider in the thumbnails where each encounter starts">
+                        <input
+                          type="checkbox"
+                          checked={showEncounters}
+                          disabled={!imagingDoc}
+                          onChange={() => setShowEncounters((on) => !on)}
+                        />
+                        Show Encounters
+                      </label>
                       {highlightNonReadable ? (
                         <div className="viewer-menu-key" aria-label="Non-readable highlight colour">
                           <span><i className="key-swatch key-non-readable" /> Is Readable? = No</span>
@@ -1698,6 +1740,7 @@ export default function FolderViewer({
               <div className="filmstrip" role="listbox" aria-label="Page thumbnails">
                 {folder.pages.map((p, idx) => {
                   const level = pageLevels[idx];
+                  const encounter = showEncounters ? encounterStarts.get(idx) : undefined;
                   const accLevel = colorByAccuracy && accuracyAvailable
                     ? accuracyColour(findImagingPage(displayImagingDoc, p)?.fileName ?? p.filename) : null;
                   const marks = [
@@ -1706,8 +1749,13 @@ export default function FolderViewer({
                     accLevel ? `mark-conf mark-conf-${accLevel}` : "",
                   ].filter(Boolean).join(" ");
                   return (
+                  <Fragment key={p.filename}>
+                  {encounter ? (
+                    <div className="filmstrip-encounter" title={encounter.title} aria-label={encounter.title}>
+                      <span>{encounter.label}</span>
+                    </div>
+                  ) : null}
                   <button
-                    key={p.filename}
                     type="button"
                     className={`filmstrip-thumb${idx === pageIndex ? " active" : ""}${marks ? ` ${marks}` : ""}`}
                     onClick={() => goToPage(idx)}
@@ -1730,6 +1778,7 @@ export default function FolderViewer({
                       onError={(e) => imageFailed(e.currentTarget.src)}
                     />
                   </button>
+                  </Fragment>
                   );
                 })}
               </div>
