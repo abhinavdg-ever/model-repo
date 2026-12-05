@@ -1,4 +1,5 @@
 import { dbChoiceHeader, type DbBackendInfo } from "./dbBackend";
+import { extractedModeHeader } from "./extractedMode";
 import { groundTruthQuery, readGroundTruthSource } from "./groundTruthSource";
 import { readSession, type Session } from "./session";
 import { setCalibration, type Calibration } from "./confidenceLevel";
@@ -462,6 +463,8 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       // An admin's Postgres / Cosmos choice (ignored by the backend for anyone else).
       ...dbChoiceHeader(),
+      // Extracted = Extracted (LLM assist) or the raw value (2026-12-05).
+      ...extractedModeHeader(),
       ...init?.headers,
     },
   });

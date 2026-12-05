@@ -469,21 +469,21 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                     chart.names.get(int(original)) if original is not None else None,
                     jt(b.get("duplicate_confidence")), b.get("reason"),
                 ))
-        # Extracted = Extracted (LLM assist) when the pipeline's llm_assist ran (2026-12-05).
+        # Extracted = Extracted (LLM assist) when the pipeline's llm_assist ran, unless this browser
+        # asked for No LLM (2026-12-05, app.services.extracted_mode).
+        from app.services import extracted_mode as em
+
         for name, m in chart.each("member_extraction"):
-            assisted, by_llm = m.get("llm_method") is not None, m.get("llm_method") == "llm"
             out["member"].append((
-                name, m.get("llm_name") if assisted else m.get("extracted_name"),
-                m.get("llm_dob") if assisted else m.get("extracted_dob"), m.get("extracted_member_id"),
-                m.get("llm_confidence") if by_llm else m.get("confidence"), m.get("page_status"), m.get("other_names"),
+                name, em.row_value(m, "llm_name", "extracted_name"), em.row_value(m, "llm_dob", "extracted_dob"),
+                m.get("extracted_member_id"), em.row_confidence(m), m.get("page_status"), m.get("other_names"),
             ))
         for name, r in chart.each("dos"):
-            assisted, by_llm = r.get("llm_method") is not None, r.get("llm_method") == "llm"
             out["dos"].append((
-                name, r.get("llm_dos_from") if assisted else r.get("date_of_service_from"),
-                r.get("llm_dos_to") if assisted else r.get("date_of_service_to"),
+                name, em.row_value(r, "llm_dos_from", "date_of_service_from"),
+                em.row_value(r, "llm_dos_to", "date_of_service_to"),
                 r.get("date_of_service_from_doclevel"), r.get("date_of_service_to_doclevel"),
-                r.get("llm_confidence") if by_llm else r.get("confidence"),
+                em.row_confidence(r),
             ))
         for name, pc in chart.each("classification"):
             axes = pc.get("axes")

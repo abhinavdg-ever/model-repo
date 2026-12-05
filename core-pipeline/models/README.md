@@ -12,6 +12,7 @@ keeps its own `core-pipeline/models/`, copied by hand (scp / robocopy) or from B
 | `blank-junk/` | 3, 8 blank / junk | yes | `bert/model.safetensors` (255 MB) |
 | `layout_heron/` | 7 KV extraction (headings) | yes | `model.safetensors` (164 MB) |
 | `kv-extraction/` | 7 KV extraction | yes | the whole folder (14 MB) |
+| `signature_detr/` | 7 KV extraction (handwritten signatures) | no: skipped, no handwritten signer read | `config.json`, `model.safetensors`, `preprocessor_config.json` (174 MB) from huggingface.co/tech4humans/conditional-detr-50-signature-detector (Apache-2.0) |
 | `ner/gliner_low/` or `ner/gliner_medium-v2.1/` | 9 member NER (`MEMBER_NER_MODEL_ID`) | the one in use | `pytorch_model.bin` (582 / 745 MB) |
 | `page-family/page-leaf/` | 10 page type | yes | `encoder/model.safetensors` (413 MB) |
 | `encounter/` | 13 encounter type | yes | `encoder/model.safetensors` (413 MB) |

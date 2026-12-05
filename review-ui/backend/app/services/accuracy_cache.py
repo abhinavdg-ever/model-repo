@@ -145,7 +145,12 @@ SELECT
     -- A replaced view must keep every column it had: without these the replace failed
     -- ("cannot drop columns from view") once the migration had added them (2026-11-29).
     to_jsonb(q) -> 'is_readable'                              AS algo_is_readable,
-    to_jsonb(f) ->> 'readability_rule'                        AS final_readability_rule
+    to_jsonb(f) ->> 'readability_rule'                        AS final_readability_rule,
+    -- Extracted without the LLM assist (2026-12-05): review-ui's "No LLM" switch.
+    m.extracted_name                                          AS raw_extracted_name,
+    m.extracted_dob                                           AS raw_extracted_dob,
+    d.date_of_service_from                                    AS raw_date_of_service_from,
+    d.date_of_service_to                                      AS raw_date_of_service_to
 FROM page_ground_truth g
 LEFT JOIN chart_list c
        ON c.chart_name = g.chart_name
@@ -168,14 +173,14 @@ LEFT JOIN ocr_quality_results q ON q.page_id = pl.id
 LEFT JOIN imaging_final f ON f.page_id = pl.id
 """
 
-_SELECT = """
+_SELECT_TEMPLATE = """
 SELECT chart_name, page_number, source_page_id,
        member_name, member_dob, member_id,
        gt_dos_from, gt_dos_to, encounter_type, gt_page_type, gt_codeable,
        blank_page, junk_page, is_invoice, page_sequence, rotation,
        is_visible, rendering_provider, provider_signature,
-       page_name, extracted_name, extracted_dob, extracted_member_id,
-       date_of_service_from, date_of_service_to,
+       page_name, {extracted}, extracted_member_id,
+       {dates},
        blank_junk_flag, junk_subtype, page_subtype, classification_category,
        external_member_id, member_known, dos_known, junk_known, codeable_known,
        ground_truth_updated_at,
@@ -189,6 +194,22 @@ SELECT chart_name, page_number, source_page_id,
  WHERE chart_name = ANY(%s)
  ORDER BY chart_name, page_number
 """
+
+
+# Extracted: LLM (the view's extracted_* columns) or No LLM (its raw_* columns, 2026-12-05); a
+# view from before 2026-12-05 has no raw_* columns and serves its extracted_* ones.
+_RAW = "(to_jsonb(v_accuracy_page) ->> '{column}')"
+_SELECT = _SELECT_TEMPLATE.format(extracted="extracted_name, extracted_dob",
+                                  dates="date_of_service_from, date_of_service_to")
+_SELECT_RAW = _SELECT_TEMPLATE.format(
+    extracted=(f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_extracted_name' THEN {_RAW.format(column='raw_extracted_name')} "
+               "ELSE extracted_name END), "
+               f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_extracted_dob' THEN {_RAW.format(column='raw_extracted_dob')}::date "
+               "ELSE extracted_dob END)"),
+    dates=(f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_date_of_service_from' "
+           f"THEN {_RAW.format(column='raw_date_of_service_from')}::date ELSE date_of_service_from END), "
+           f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_date_of_service_to' "
+           f"THEN {_RAW.format(column='raw_date_of_service_to')}::date ELSE date_of_service_to END)"))
 
 
 # 2026-12-04 (user: the Confidence Analysis must score a page as the page view does): what the
@@ -507,7 +528,10 @@ def load_report(
 
     # The deployment's DB_BACKEND, or the admin's Postgres / Cosmos switch (2026-11-15).
     on_cosmos = backend.reads_cosmos() if settings is get_settings() else getattr(settings, "db_backend", "postgres") == "cosmos"
-    key = ("cosmos" if on_cosmos else settings.database_url, settings.db_schema, source)
+    from app.services import extracted_mode
+
+    # Extracted: LLM or No LLM (2026-12-05) builds its own report.
+    key = ("cosmos" if on_cosmos else settings.database_url, settings.db_schema, source, extracted_mode.mode())
     asked = time.monotonic()
     if not fresh:
         with _reports_lock:
@@ -527,10 +551,10 @@ def load_report(
         return report
 
 
-_build_locks: dict[tuple[str, str, str], threading.Lock] = {}
+_build_locks: dict[tuple, threading.Lock] = {}
 
 
-def _build_lock(key: tuple[str, str, str]) -> threading.Lock:
+def _build_lock(key: tuple) -> threading.Lock:
     with _reports_lock:
         return _build_locks.setdefault(key, threading.Lock())
 
@@ -554,6 +578,8 @@ def _iso(value: object) -> str | None:
 
 
 def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyReportResponse:
+    from app.services import extracted_mode
+
     if not database_url_usable(settings.database_url):
         raise RuntimeError("database is not configured")
     eligible = _eligible(settings)
@@ -563,7 +589,7 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
     with connection(settings.database_url, settings.db_schema) as conn:
         _ensure(conn, settings.database_url, settings.db_schema)
         with conn.cursor() as cur:
-            cur.execute(_SELECT, (names,))
+            cur.execute(_SELECT if extracted_mode.llm() else _SELECT_RAW, (names,))
             rows = cur.fetchall()
             cur.execute(_DUPLICATES, (names,))
             duplicates = {(str(chart), str(page)): (str(original), bool(full))

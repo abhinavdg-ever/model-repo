@@ -197,10 +197,17 @@ def extract_page_headings(record_id: str, result: PageResult) -> None:
     result.rows.update(found)
 
 
-def extract_document(document, *, headings: bool = True) -> DocumentResult:
+def extract_document(document, *, headings: bool = True, signatures: bool = True) -> DocumentResult:
     started = time.perf_counter()
     pages = [extract_page_all(page) for page in document.pages]
     propagate_names(pages)
+    if signatures:
+        # 2026-12-05 (user): handwritten signatures, read off the page image where the text ends
+        # (optional detector, models/signature_detr; electronic_signature/handwritten.py).
+        from .electronic_signature.handwritten import add_handwritten
+
+        for result in pages:
+            add_handwritten(document.record_id, result)
     if headings:
         for result in pages:
             extract_page_headings(document.record_id, result)

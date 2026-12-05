@@ -324,5 +324,7 @@ def apply_models(log: pd.DataFrame, version: str, heading_version: str | None = 
             log = load_version(name, kind).apply(log)
     # The model takes one DOS per page; an admit + discharge pair on the page is the DOS (a range).
     from ..dos.extract import pair_admit_discharge
+    from ..electronic_signature.handwritten import fill_after_model
 
-    return pair_admit_discharge(log)
+    # A page where the version picked no signer takes the handwritten signer the rules found.
+    return fill_after_model(pair_admit_discharge(log))

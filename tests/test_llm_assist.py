@@ -100,3 +100,28 @@ def test_the_stage_runs_before_final():
     names = [name for name, _p, _f in STAGE_CHAIN]
     assert names.index("llm_assist") == names.index("imaging_final") - 1
     assert names.index("llm_assist") > names.index("continuity")
+
+
+def test_review_ui_extracted_switch_picks_llm_or_raw_per_request():
+    from app.services import extracted_mode as em
+    from app.services.excel_compare import database_algo
+
+    assert "/*LLM*/TRUE AND to_jsonb(m) ->> 'llm_method'" in database_algo._PAGES
+    token = em.use("raw")
+    try:
+        assert "/*LLM*/TRUE" not in em.sql(database_algo._PAGES)
+        row = {"llm_method": "llm", "llm_dos_from": "2024-03-01", "date_of_service_from": "2024-03-02",
+               "llm_confidence": 0.85, "confidence": 0.4}
+        assert em.row_value(row, "llm_dos_from", "date_of_service_from") == "2024-03-02"
+        assert em.row_confidence(row) == 0.4
+    finally:
+        em.reset(token)
+    assert em.llm() and em.row_value(row, "llm_dos_from", "date_of_service_from") == "2024-03-01"
+    assert em.use("anything else") and em.mode() == "llm"
+
+
+def test_the_accuracy_view_serves_both_extracted_values():
+    from app.services import accuracy_cache
+
+    assert "raw_extracted_name" in accuracy_cache._VIEW and "raw_extracted_name" in accuracy_cache._SELECT_RAW
+    assert "raw_extracted_name" not in accuracy_cache._SELECT

@@ -69,8 +69,32 @@ class DbBackendSwitch:
             backend.reset(token)
 
 
+class ExtractedSwitch:
+    """Extracted: LLM (default) or No LLM for one request (2026-12-05, user): the ``X-Extracted``
+    header (llm | raw) sets app.services.extracted_mode for the request. Any user."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.inner(scope, receive, send)
+        from app.services import extracted_mode
+
+        wanted = ""
+        for key, value in scope.get("headers") or []:
+            if key.decode("latin-1").lower() == extracted_mode.HEADER:
+                wanted = value.decode("latin-1").strip().lower()
+        token = extracted_mode.use(wanted)
+        try:
+            await self.inner(scope, receive, send)
+        finally:
+            extracted_mode.reset(token)
+
+
 app = FastAPI(title="Advantmed Imaging UI", version="0.1.0")
 app.add_middleware(DbBackendSwitch)
+app.add_middleware(ExtractedSwitch)
 app.add_middleware(RequestLoggingMiddleware)
 # /ocr and /imaging return whole-chart JSON that compresses 5-10x. Level 5
 # trades a little ratio for much less CPU than the default 9.

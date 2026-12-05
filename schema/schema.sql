@@ -1486,7 +1486,12 @@ SELECT
     -- Readability v2 (2026-11-28): the pipeline's Is Readable (true / false; NULL = older run or
     -- Not Applicable) and its rule (R0 = blank page, Not Applicable: left out of accuracy).
     to_jsonb(q) -> 'is_readable'                              AS algo_is_readable,
-    to_jsonb(f) ->> 'readability_rule'                        AS final_readability_rule
+    to_jsonb(f) ->> 'readability_rule'                        AS final_readability_rule,
+    -- Extracted without the LLM assist (2026-12-05): review-ui's "No LLM" switch.
+    m.extracted_name                                          AS raw_extracted_name,
+    m.extracted_dob                                           AS raw_extracted_dob,
+    d.date_of_service_from                                    AS raw_date_of_service_from,
+    d.date_of_service_to                                      AS raw_date_of_service_to
 FROM page_ground_truth g
 LEFT JOIN chart_list c
        ON c.chart_name = g.chart_name

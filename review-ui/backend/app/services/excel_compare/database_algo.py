@@ -29,8 +29,8 @@ SELECT c.chart_name,
            AS page_number,
        p.page_name,
        -- Extracted = Extracted (LLM assist) when the pipeline llm_assist stage ran (2026-12-05)
-       (CASE WHEN to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN to_jsonb(m) ->> 'llm_name' ELSE m.extracted_name END), (CASE WHEN to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(m) ->> 'llm_dob')::date ELSE m.extracted_dob END), m.extracted_member_id,
-       (CASE WHEN to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_from')::date ELSE d.date_of_service_from END), (CASE WHEN to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_to')::date ELSE d.date_of_service_to END),
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN to_jsonb(m) ->> 'llm_name' ELSE m.extracted_name END), (CASE WHEN /*LLM*/TRUE AND to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(m) ->> 'llm_dob')::date ELSE m.extracted_dob END), m.extracted_member_id,
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_from')::date ELSE d.date_of_service_from END), (CASE WHEN /*LLM*/TRUE AND to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_to')::date ELSE d.date_of_service_to END),
        b.blank_junk_flag, b.junk_subtype,
        pc.id IS NOT NULL, pc.page_type, pc.page_subtype, pc.classification_category,
        f.page_type, f.page_subtype, f.classification_category, f.dos_from, f.dos_to,
@@ -207,7 +207,9 @@ def fetch(
     pages: dict[str, list[ImagingPageResult]] = {}
     failed: dict[str, str] = {}
     with connection(database_url, db_schema) as conn, conn.cursor() as cur:
-        cur.execute(_PAGES, (chart_names,))
+        from app.services import extracted_mode
+
+        cur.execute(extracted_mode.sql(_PAGES), (chart_names,))
         for row in cur.fetchall():
             if row[1] is None:
                 continue  # no page number to match on
