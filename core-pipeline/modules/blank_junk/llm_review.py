@@ -19,8 +19,9 @@ back to its text), text (the OCR text only).
 * Writes ``staging/blank_junk_llm_review.json``: per page the rules' verdict, the model, the LLM's
   answer and whether they agree. Nothing in the database changes: a reviewer decides.
 * No page text in the log or the output file; the LLM is told not to quote names or dates.
-* Token usage and cost per page and per chart (2026-12-05, user): the prices are
-  ``PRICE_LLM_<DEPLOYMENT>_IN/OUT_PER_1000`` (apps.worker.usage), else LIST_PRICES below.
+* Token usage and cost per page and per chart (2026-12-05, user), also as rows of
+  ``staging/llm_usage.json`` (common.llm_usage: page, module, model, input, output, cost, and an
+  overall row); prices from common.llm_usage.
 """
 from __future__ import annotations
 
@@ -44,6 +45,8 @@ except ImportError:  # pragma: no cover - python-dotenv is in requirements-basic
 
 from common.config import page_image_path, staging_dir  # noqa: E402
 
+from common import llm_usage  # noqa: E402
+
 from . import llm_judge  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -52,9 +55,7 @@ OUTPUT_FILE = "blank_junk_llm_review.json"
 REVIEW_STATUS = "review_llm_bj"
 PAGE_CHARS = 3500
 IMAGE_SIDE = 1024
-# Per-1,000-token prices (USD) when no PRICE_LLM_* is set. gpt-5-mini on the client's Azure
-# (2026-12-05, user): $0.28 input, $0.03 cached input, $2.20 output per million tokens.
-LIST_PRICES = {"gpt-5-mini": {"in": 0.00028, "cached_in": 0.00003, "out": 0.0022}}
+LLM_STEP = "llm_review"  # its rows in staging/llm_usage.json (module blank_junk)
 JUNK_KINDS = ("Cover Page", "Cards", "Letter/Fax", "Record Request", "Instructions", "Others")
 
 SYSTEM = (
@@ -190,39 +191,18 @@ def ask(messages_: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         content = (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
         answer = parse(content) or {"error": "the answer was not the JSON asked for"}
-        used = data.get("usage") or {}
-        answer["tokens"] = {
-            "in": int(used.get("prompt_tokens") or 0),
-            "cached_in": int(((used.get("prompt_tokens_details") or {}).get("cached_tokens")) or 0),
-            "out": int(used.get("completion_tokens") or 0),
-            "reasoning": int(((used.get("completion_tokens_details") or {}).get("reasoning_tokens")) or 0),
-        }
+        answer["tokens"] = llm_usage.tokens_of(data.get("usage"))
         return answer
     return {"error": last or "failed"}
 
 
 def prices(deployment: str) -> tuple[Optional[float], Optional[float], Optional[float], str]:
-    """(in, cached in, out) per 1,000 tokens and where they came from."""
-    try:
-        from apps.worker.usage import llm_prices
-
-        price_in, price_out = llm_prices(deployment)
-    except Exception:  # noqa: BLE001 - pricing never stops the review
-        price_in = price_out = None
-    if price_in is not None and price_out is not None:
-        return float(price_in), float(price_in), float(price_out), "PRICE_LLM_* settings"
-    listed = LIST_PRICES.get((deployment or "").lower())
-    if listed:
-        return listed["in"], listed["cached_in"], listed["out"], f"{deployment} Azure price (llm_review.LIST_PRICES)"
-    return None, None, None, "no price known: set PRICE_LLM_<DEPLOYMENT>_IN/OUT_PER_1000"
+    """(in, cached in, out) per 1,000 tokens and where they came from (common.llm_usage)."""
+    return llm_usage.prices(deployment)
 
 
 def cost(tokens: dict[str, int], deployment: str) -> Optional[float]:
-    price_in, price_cached, price_out, _ = prices(deployment)
-    if price_in is None:
-        return None
-    fresh = tokens.get("in", 0) - tokens.get("cached_in", 0)
-    return round((fresh * price_in + tokens.get("cached_in", 0) * price_cached + tokens.get("out", 0) * price_out) / 1000, 6)
+    return llm_usage.cost(tokens, deployment)
 
 
 def _rules_view(page: dict[str, Any]) -> dict[str, Any]:
@@ -297,6 +277,11 @@ def review_chart(chart_name: str, *, dry_run: bool = False, images: bool = True,
     }
     if not dry_run:
         (staging_dir(chart_name) / OUTPUT_FILE).write_text(json.dumps(result, indent=1), encoding="utf-8")
+        # 2026-12-05 (user): every call in staging/llm_usage.json, with the chart's overall row.
+        llm_usage.record(chart_name, "blank_junk", LLM_STEP, [
+            llm_usage.row(record.get("page_number") or name, "blank_junk", LLM_STEP, deployment, record["llm"]["tokens"])
+            for name, record in out_pages.items()
+            if isinstance(record.get("llm"), dict) and record["llm"].get("tokens")])
     return result
 
 

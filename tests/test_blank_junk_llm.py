@@ -70,7 +70,9 @@ def test_usage_is_recorded_and_the_answer_parsed(monkeypatch):
         "usage": {"prompt_tokens": 900, "completion_tokens": 30, "prompt_tokens_details": {"cached_tokens": 100}}})
     usage.take_llm(99)
     out = llm_judge.judge(99, llm_judge.prompt(NOTE, None, SHORT, [method.Line(SHORT, 0.05, 0.07)]))
-    assert out == {"verdict": "main", "confidence": 0.8, "reason": "plan continued"}
+    assert out == {"verdict": "main", "confidence": 0.8, "reason": "plan continued",
+                   # 2026-12-05 (user): the tokens go with the answer, for staging/llm_usage.json.
+                   "model": "gpt-made-up", "tokens": {"in": 900, "cached_in": 100, "out": 30, "reasoning": 0}}
     assert usage.take_llm(99) == {"gpt-made-up": {"calls": 1, "prompt_tokens": 900, "completion_tokens": 30,
                                                   "cached_tokens": 100}}
 

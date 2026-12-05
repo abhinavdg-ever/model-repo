@@ -160,8 +160,13 @@ def judge(chart_id: Optional[int], messages: list[dict[str, str]]) -> dict[str, 
         else:
             record_usage(chart_id, s["deployment"], data.get("usage") or {})
             content = (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
-            answer = parse(content)
-            return answer or {"error": "the answer was not the JSON asked for"}
+            from common.llm_usage import tokens_of
+
+            # 2026-12-05 (user): the tokens go with the answer, for staging/llm_usage.json.
+            answer = parse(content) or {"error": "the answer was not the JSON asked for"}
+            answer["tokens"] = tokens_of(data.get("usage"))
+            answer["model"] = s["deployment"]
+            return answer
         time.sleep(min(8.0, 1.0 * 2 ** attempt))
     logger.warning("blank/junk LLM judge failed (%s)", last)
     return {"error": last or "failed"}

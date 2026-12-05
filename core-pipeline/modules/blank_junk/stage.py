@@ -445,7 +445,8 @@ def _classify(
         answer = llm_judge.judge(chart_id, llm_judge.prompt(
             prev_text, getattr(prev_inputs, "lines", None), text, page_inputs.lines))
         if "error" in answer:
-            verdict.votes["llm"] = {"error": answer["error"], "kept": verdict.rule}
+            verdict.votes["llm"] = {"error": answer["error"], "kept": verdict.rule,
+                                    **{k: answer[k] for k in ("tokens", "model") if k in answer}}
             return verdict
         code = CODE_MAIN if answer["verdict"] == "main" else method._junk_code("Others")
         votes = {**verdict.votes, "llm": {**answer, "rules_rule": verdict.rule, "rules_reason": verdict.reason}}
@@ -2287,6 +2288,20 @@ def _page_features(stats: dict[str, Any]) -> dict[str, Any]:
     })
 
 
+def _record_llm_usage(chart_name: str, rows: list[dict[str, Any]]) -> None:
+    """2026-12-05 (user): the short-page judge's calls (BLANK_JUNK_LLM) in staging/llm_usage.json,
+    one row per page, replacing this step's rows from an earlier run."""
+    from common import llm_usage
+
+    calls = []
+    for row in rows:
+        llm = (row.get("votes") or {}).get("llm")
+        if isinstance(llm, dict) and llm.get("tokens"):
+            calls.append(llm_usage.row(row.get("page_number") or row.get("page_name"), "blank_junk",
+                                       "short_page_judge", str(llm.get("model") or ""), llm["tokens"]))
+    llm_usage.record(chart_name, "blank_junk", "short_page_judge", calls)
+
+
 REVIEW_LLM_STATUS = "review_llm_bj"
 
 
@@ -2678,6 +2693,8 @@ def _run_pass(
             mark_blank_junk_final(conn, chart_id)
             path = _rewrite_csv(conn, chart_id, ctx.chart_name)
         votes_file = _write_votes(ctx.chart_name, pass_no, classified, best_matches, skipped_why)
+        if pass_no == 2:
+            _record_llm_usage(ctx.chart_name, classified)
         # 2026-12-05 (user): no duplicate_similarity_pass<N>.csv any more -- each page's top 3
         # matches are in blank_junk.json; an old file from an earlier run is removed.
         for old in (1, 2):

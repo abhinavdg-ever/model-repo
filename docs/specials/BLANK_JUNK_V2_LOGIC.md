@@ -297,7 +297,11 @@ PREVIOUS, CURRENT and NEXT pages' OCR text (Final OCR 2, else Final OCR 1) and i
 for main / junk (with its kind) / blank, judging handwritten pages and written marks too, and notes
 that a block repeated on a neighbour can still be the page's own content. Answers go to
 `staging/blank_junk_llm_review.json` (rules' verdict, model, LLM answer, agrees or not), with each
-page's tokens and cost and the chart's totals. Nothing in the database changes. `--input image`
+page's tokens and cost and the chart's totals. Every LLM call also goes to
+`staging/llm_usage.json` (`common/llm_usage.py`, 2026-12-05): one row per call -- page, module
+(blank_junk), step (llm_review, or short_page_judge for P4), model, input / cached input / output /
+reasoning tokens, cost -- and a last OVERALL row; a re-run replaces its own step's rows. Nothing in
+the database changes. `--input image`
 sends the images without the OCR text (a page with no image goes as text), `--input text` the text
 only. It reads `core-pipeline/.env` itself. Cost (gpt-5-mini at $0.28 / $0.03 cached / $2.20 per
 million tokens; measured 2026-12-05 on three synthetic pages): about $0.0014 a reviewed page with
