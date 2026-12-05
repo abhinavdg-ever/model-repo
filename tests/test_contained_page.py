@@ -109,17 +109,24 @@ def test_a_contents_pages_next_page_carrying_its_list_is_junk(monkeypatch):
     assert rows[3]["flag"] == "not_blank_junk"
 
 
-def test_the_similarity_matrix_is_containment_one_way(tmp_path, monkeypatch):
-    """2026-11-15 (user): staging duplicate_similarity_pass<N>.csv, page x page, with word counts;
-    page 1 inside page 2 is 100% for row 1 / column 2, not for row 2 / column 1."""
-    import csv
-    monkeypatch.setattr(stage, "staging_dir", lambda chart: tmp_path)
-    pages = [{"id": i, "page_name": f"{i}.jpg", "page_number": i} for i in (1, 2, 3)]
-    texts = {1: "alpha beta gamma delta", 2: "alpha beta gamma delta epsilon zeta eta theta", 3: "other words"}
-    path = stage._write_similarity_matrix("c", 2, pages, texts)
-    rows = {r["page"]: r for r in csv.DictReader(path.open(encoding="utf-8"))}
-    assert rows["1"]["p2"] == "100.0" and rows["2"]["p1"] == "50.0" and rows["1"]["p1"] == "100.0"
-    assert rows["2"]["words"] == "8" and rows["3"]["p1"] == "0.0"
+def test_duplicate_record_lists_the_top_3_compared_pages_and_the_decision():
+    """2026-12-05 (user): no similarity CSV; blank_junk.json shows each page's 3 most similar
+    earlier pages, what each comparison decided, and the duplicate decision."""
+    from modules.blank_junk import dup_rules
+
+    body = " ".join(f"word{i}" for i in range(40))
+    pages = [dup_rules.Page(page_id=i, position=i - 1, text=t) for i, t in
+             ((1, body), (2, body + " extra"), (3, "something else entirely " * 10), (4, body + " other"),
+              (5, body))]
+    outcomes = dup_rules.find(pages)
+    page_by_id = {i: {"page_number": i, "page_name": f"{i}.jpg"} for i in range(1, 6)}
+    record = stage.duplicate_record(outcomes[5], page_by_id)
+    assert record["decision"].startswith("Duplicate of page 1")
+    top = record["top_matches"]
+    assert len(top) == 3 and top[0]["page_number"] == 1 and top[0]["exact"] and top[0]["result"].startswith("duplicate")
+    assert [m["similarity"] for m in top] == sorted((m["similarity"] for m in top), reverse=True)
+    first = stage.duplicate_record(outcomes[1], page_by_id)
+    assert first["top_matches"] == [] and first["decision"].startswith("Not compared")
 
 
 KEEP = {"bert": {"p_keep": 0.9, "p_junk": 0.1, "service": {"flag": "KEEP", "subclass": "", "confidence": 0.9,
@@ -774,3 +781,54 @@ def test_a_repeated_signature_line_with_different_spacing_is_the_neighbours(monk
     page8 = "Electronically Signed By Peter Hale, M.D. on 2/17/2026 10:11:42"
     rows = _run({7: page7, 8: page8}, signed=(7, 8))
     assert rows[8]["flag"] == "junk" and "S6" in rows[8]["reason"], rows[8]["reason"]
+
+
+def test_a_diagnoses_block_repeated_on_the_next_page_is_not_every_line_on_a_neighbour(monkeypatch):
+    """2026-12-05 (user, a chart's page 28): a short page with the running header, "None" (the
+    end of the previous page's last box) and a Visit Diagnoses box that the next note repeats is
+    Main -- the repeated block is its own content, not a running header. S6 (S-A3) counts only
+    the header / footer lines; the keep (S9, header + 3 words) decides."""
+    _keep(monkeypatch)
+    head = "Doe Jane (MRN 1) DOB: 01/01/1950 Encounter Date: 07/23/2025"
+    foot = "Doe Jane (MRN 1) Printed by Someone at 5/29/2026 7:53 AM"
+    dx = "Visit Diagnoses\nWeakness\nMuscle weakness (generalized)"
+    page1 = head + "\n" + BODY + "\nMedication Changes\n" + foot
+    page2 = head + "\nNone\n" + dx + "\n" + foot
+    page3 = head + "\n" + dx + "\n" + BODY.replace("finding", "result") + "\n" + foot
+    texts = {1: page1, 2: page2, 3: page3}
+    pages = [{"id": i, "page_name": f"{i}.jpg", "page_number": i} for i in texts]
+    inputs = {i: method.PageInputs(text="", pass_no=2) for i in texts}
+    for i in texts:
+        inputs[i].content_bottom = 0.9 if len(texts[i]) > 400 else 0.12
+    inputs[2].headings = inputs[3].headings = ("Visit Diagnoses",)  # stage 6's section header
+    rows = {r["page_id"]: r for r in stage._classify(pages, texts, set(texts), inputs=inputs, find_duplicates=True)}
+    assert rows[2]["flag"] == "not_blank_junk", rows[2]["reason"]
+    assert "S6" not in rows[2]["reason"]
+
+
+def test_a_short_page_whose_own_lines_are_only_a_repeated_block_is_junk(monkeypatch):
+    """2026-12-05 (user): S18 (S-W5, tier 3): every line of its own repeated as a block on a
+    neighbour, and no keep -> Junk / Others."""
+    _keep(monkeypatch)
+    head = "Doe Jane (MRN 1) DOB: 01/01/1950 Encounter Date: 07/23/2025"
+    foot = "Doe Jane (MRN 1) Printed by Someone at 5/29/2026 7:53 AM"
+    block = "Insurance Guarantor Information\nPlease bring your card"
+    page1 = head + "\n" + BODY + "\n" + block + "\n" + foot
+    page2 = head + "\n" + block + "\n" + foot
+    rows = _run({1: page1, 2: page2})
+    assert rows[2]["flag"] == "junk", rows[2]["reason"]
+
+
+def test_an_emr_record_cover_is_junk_others():
+    """2026-12-05 (user, a chart's page 44): eClinicalWorks' "Patient Medical Record" cover -- a
+    Page(s) table with "Encounters 2 to 4" and "Total Pages 4" -- is Junk / Others (R4d), even
+    when the model service's protocol keep says Main; a note with a page count is not."""
+    text = ("## Patient Medical Record\nDoe Jane\n70 yo F, DOB: 01/01/1950\nAccount Number: 1\n"
+            "| Patient Medical Record | Page(s) |\n|---|---|\n| Encounters | 2 to 4 |\n| Total Pages | 4 |\n"
+            "Note: There may be certain notes which are not made available as per your physician's "
+            "discretion, please contact your physician's office to obtain those.\n"
+            "Medical record generated by an EMR\nPage 1 of 4")
+    verdict = method.decide(method.PageInputs(text=text, pass_no=2, bert={"p_keep": 0.05, "p_junk": 0.91, "p_blank": 0.03}))
+    assert verdict.code == stage.CODE_OTHERS and verdict.rule == "R4d" and "EMR record cover" in verdict.reason
+    assert method.record_cover("Total Pages 4\nAssessment: stable") is None
+    assert method.record_cover(text + "\n" + "word " * 200) is None

@@ -409,13 +409,14 @@ other's, one pixel of give (`image_min_match`). Not yet calibrated on real chart
 
 Off for now: continuity no longer turns a junk page inside a Progress Note back into Main.
 
-## Debugging file: the page x page similarity matrix
+## Duplicate detail in blank_junk.json (2026-12-05)
 
-Every blank / junk pass writes `staging/duplicate_similarity_pass<N>.csv` (2026-11-15): one row per
-page with `words` and `distinct_words`, then one column per page (`p1`, `p2` …). A cell is the share of
-the **row** page's distinct body words (the duplicate check's body text: header / footer lines and print
-stamps out) found on the **column** page. So a page contained in another is 100% one way only. Numbers
-only, no page text. Pass 1 reads Tesseract, pass 2 the Final OCR.
+The page x page CSV (`staging/duplicate_similarity_pass<N>.csv`, 2026-11-15 to 2026-12-04) is gone;
+an old copy is removed on the next run. Instead each page's `duplicate` record in `blank_junk.json`
+has `decision` (Duplicate of page N, Copy of page N, a review conflict, Not a duplicate, Not
+compared) and `top_matches`: the 3 most similar earlier pages, each with its similarity, whether it
+was an exact match and what the comparison decided (duplicate, blocked by a hard block, below the
+thresholds). The summary row shows them as `copy_check` and `compared_with`.
 
 
 ## The service's protocol keep (2026-11-21, user)
@@ -441,5 +442,7 @@ Below 95% (an Atlas transmittal letter at 72%) the keep stands: such pages are f
   `short_page` with its own checks (SC ... S6). A pass not run on the page reads `skipped: <why>`
   (handwritten / low quality -> pass 2; settled in pass 1; final keep; no final OCR text).
   `notes`: card, index, fax, keep veto, flipped model, LLM and other side findings.
-- `duplicate` -- label, copy_of, rule, score, blocked_by, review, the closest page, similarity / overlap.
-- `final` -- decision, rule, why, pass, confidence, decision_confidence (continuity's weight).
+- `duplicate` -- label, copy_of, rule, score, blocked_by, review, decision, top_matches (the 3 most
+  similar earlier pages), the closest page, similarity / overlap.
+- `final` -- decision, rule, why, pass, confidence, decision_confidence (continuity's weight), and
+  `review`: `review_llm_bj` (with `review_reasons`) or `ok` -- see BLANK_JUNK_V2_LOGIC.md "LLM review".

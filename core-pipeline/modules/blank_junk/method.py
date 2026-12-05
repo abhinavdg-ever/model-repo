@@ -865,6 +865,7 @@ CHECK_NAMES = {
     "S12": "measurements / doses", "S13": "same words as a neighbour", "S14": "words of its own",
     "S15": "5+ own words: to the model", "S16": "tiny page (under 15 characters, no date / provider)",
     "S17": "header plus a title (S-A9)",
+    "S18": "its own lines repeated as a block on a neighbour (S-W5)",
     "V1": "card", "V2": "visual, under 20 words: keep",
     "G1": "card (visual-typed page or strong evidence)", "G2": "handwriting > 30%", "G3": "signature",
     "G4": "lab result", "G5": "medication list", "G6": "clinical content", "G7": "card", "G8": "fax header, unsigned",
@@ -880,7 +881,7 @@ PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V2"), "general": ("G1", "G2",
 PASS2_CHECKS = (PASS2_COMMON + PASS2_ROUTES["short"] + PASS2_ROUTES["visual"] + PASS2_ROUTES["general"]
                 + PASS2_ROUTES["others"])
 # The Short route's checks in the order they run (stage.SHORT_ORDER, then S15 "to the model").
-SHORT_CHECKS = ("S4", "S5", "S6", "S17", "S1", "S2", "S3", "S11", "S12", "S7", "S8", "S9", "S10", "S13", "S16", "S14", "S15")
+SHORT_CHECKS = ("S4", "S5", "S6", "S17", "S1", "S2", "S3", "S11", "S12", "S7", "S8", "S9", "S10", "S13", "S18", "S16", "S14", "S15")
 # Old tags (still passed to ``ruled`` for the strength) -> the ID shown when no step is open.
 RULE_IDS = {"KEEP99": "O3", "LLM": "O4", "INVOICE": "O2", "R5": "O1"}
 KEEP99_ID = "O3"
@@ -1284,6 +1285,14 @@ def decide(inputs: PageInputs) -> Verdict:
         measure = index_measure(text, inputs.headings, inputs.lines) or {}
         return veto(ruled(_junk_code("Others"), "INDEX", f"INDEX: contents page ({index}) -> Junk / Others",
                           margin=measure.get("margin")), 1)
+    record = record_cover(text)
+    if record is not None:
+        # 2026-12-05 (user, a chart's page 44): an EMR print's cover -- "Patient Medical Record",
+        # a Page(s) table ("Encounters 2 to 4", "Total Pages 4"). Not a contents page for the
+        # continuation rule: the page after it is the first encounter.
+        votes["record_cover"] = record
+        return veto(ruled(_junk_code("Others"), "RECORD_COVER",
+                          f"RECORD_COVER: EMR record cover ({record}) -> Junk / Others", margin=1.0), 1)
     step("R4e")
     fax = fax_cover_sheet(text)
     if fax is not None:
@@ -1668,6 +1677,29 @@ def index_page(text: str, headings: tuple[str, ...] = (), lines: Any = None) -> 
     if numbered < INDEX_MIN_ENTRY_SHARE * (numbered + content):
         return None
     return f"'{title_text}' in the top third ({position:.0%} down) and {numbered} lines with page numbers or dates"
+
+
+# 2026-12-05 (user): an EMR print's cover page (eClinicalWorks "Patient Medical Record": a
+# Page(s) table of sections with page ranges and a Total Pages row).
+RECORD_TOTAL_PAGES = re.compile(r"\btotal\s+pages?\b\W*\d{1,4}\b", re.IGNORECASE)
+PAGE_RANGE_CELL = re.compile(r"^(?=.*[A-Za-z]).*?\b\d{1,4}\s*(?:to|-|\u2013)\s*\d{1,4}\s*$", re.IGNORECASE)
+RECORD_COVER_MAX_WORDS = 150
+
+
+def record_cover(text: str) -> Optional[str]:
+    """Why the page is an EMR record cover, or None: a "Total Pages N" row and at least one
+    section with a page range ("Encounters 2 to 4"), on a page of at most RECORD_COVER_MAX_WORDS
+    words."""
+    if not RECORD_TOTAL_PAGES.search(text or "") or _word_count(text or "") > RECORD_COVER_MAX_WORDS:
+        return None
+    ranges = 0
+    for line in (text or "").splitlines():
+        cells = " ".join(part.strip() for part in line.split("|") if part.strip())
+        if cells and PAGE_RANGE_CELL.match(cells) and not RECORD_TOTAL_PAGES.search(cells):
+            ranges += 1
+    if not ranges:
+        return None
+    return f"a Total Pages row and {ranges} section(s) with a page range"
 
 
 def index_entries(text: str) -> int:

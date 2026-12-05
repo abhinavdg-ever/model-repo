@@ -184,7 +184,7 @@ First the page's **own lines** are found: lines not shared with the previous or 
 | --- | --- | --- | --- | --- | --- |
 | S-A1 | 1 | Header / footer only, 1–2 lines | Every line in the header or footer band, at most 2 at each edge, each a running marker or on a neighbour; unsigned | **Blank** | S4 |
 | S-A2 | 1 | Running header / footer only | Every line a running line, with a page number or running label; unsigned | Junk / Others | S5 |
-| S-A3 | 1 | Every line on a neighbour | All lines are the previous or next page's; its own non-repeated electronic signature keeps it; a provider or date in the shared header / footer does not | Junk / Others | S6 |
+| S-A3 | 1 | Every line on a neighbour | All lines are the previous or next page's **running header / footer** (matched from the page's top and bottom edges; 2026-12-05: a block repeated in the middle of a neighbour is the page's own content here, e.g. a visit's Visit Diagnoses printed on each of its notes); its own non-repeated electronic signature keeps it; a provider or date in the shared header / footer does not | Junk / Others | S6 |
 | S-A4 | 1 | Document cover sheet | Own lines are only label / value fields, 3+ fields, one naming the document, no value over 6 words. Labels include (2026-11-29) Document Name, Provider, Upload / Uploaded Date, Size, File Name, Pages; Document Name names the document; a Provider field in the box is not a provider for S-K1 | Junk / Cover Page | S1 |
 | S-A5 | 1 | End of Report | "End of Report" is all of its own lines | Junk / Cover Page | S2 |
 | S-A6 | 1 | Next-page pointer | Its only own content points to another page | Junk / Others | S3 |
@@ -198,6 +198,7 @@ First the page's **own lines** are found: lines not shared with the previous or 
 | S-K6 | 2 | Runs on from the previous page (new, shadow first) | The page's opening continues the previous page's closing paragraph: `prev_text_continuity` shows high character / word similarity and a mid-sentence join (the previous page ends mid-sentence, this one starts mid-thought). Thresholds in canon, set from the shadow run | Main | new |
 | S-W1 | 3 | Fax routing | A fax number and a To / Attn / From line, no note content | Junk / Letter/Fax | S10 |
 | S-W2 | 3 | Same words as a neighbour | 98%+ of its words, in order, are on the previous or next page | Junk / Others | S13 |
+| S-W5 | 3 | Own lines only a repeated block (2026-12-05) | Every line of its own (the running header / footer aside) is a block of 2+ lines repeated on the previous or next page, and no keep fired | Junk / Others | S18 |
 | S-W3 | 3 | Tiny page | Under 15 characters, not visual, no provider or date | Junk / Others | R2c (moved from pass 1) |
 | S-W4 | 3 | Nothing of its own | 0–1 own words, or only section headings, Progress Note header words or title-like lines | Junk / Others | S14 (junk half) |
 | S-M1 | 4 | Model | 2+ own words (2–4 words included: they no longer default to Main) | The model's flag | S14 (keep half), S15, O1 |
@@ -209,6 +210,7 @@ Every verdict on a short page is capped at 0.90 confidence.
 | ID | Tier | Rule | Fires when | Verdict | Was |
 | --- | --- | --- | --- | --- | --- |
 | G-A1 | 1 | Contents page | A contents title in the top third, 3+ entry lines, entries 40%+ of the lines after it | Junk / Others | R4d |
+| G-A1b | 1 | EMR record cover (2026-12-05) | A "Total Pages N" row and 1+ section with a page range ("Encounters 2 to 4"), 150 words or fewer (eClinicalWorks' "Patient Medical Record" print cover). The page after it is not a contents continuation | Junk / Others | R4d |
 | G-A2 | 1 | Fax cover sheet | "Fax" on the page and 2+ routing boxes, or a fax title with From and To labels | Junk / Letter/Fax | R4e |
 | G-A3 | 1 | Retrieval cover sheet | "Retrieved by" on the page, and every other line is a label : value field (Patient Name:, DOB:, Member ID:, Measure:, Dates of Service: …) with no free text; 60 words or fewer | Junk / Cover Page (20 words or fewer), else Junk / Others | R4b |
 | G-A4 | 1 | Strong card | A card with strong evidence (licence, 3+ insurance groups, card-back lines, Medicare or other ID, barcode), or any card on a page typed visual. Letter / statement words do not block a strong card; form words still do | Junk / Cards | G1 |
@@ -279,6 +281,23 @@ Today's O4: a short page with 2+ words whose previous page is a full Progress No
 | No model | 0.40 |
 | Any short page | at most 0.90 |
 | Anything | never below 0.20 |
+
+### LLM review: `review_llm_bj` (2026-12-05)
+
+Every judged page's `final` record in `staging/blank_junk.json` has `review`: `review_llm_bj` or `ok`
+(canon `review_llm`). A page is `review_llm_bj` when:
+
+- a rule made it Blank / Junk and the model's p(keep) is 90%+, or a rule kept it Main and p(junk) is 90%+;
+- its final confidence is under 50%;
+- a check set `review_required` (veto, U1, the service's review flag ...).
+
+Measured blanks (R1a-R1d) and duplicates never are. `python -m modules.blank_junk.llm_review <chart>
+[--dry-run] [--no-images] [--limit N]` (core-pipeline) sends each such page to Azure OpenAI with the
+PREVIOUS, CURRENT and NEXT pages' OCR text (Final OCR 2, else Final OCR 1) and images; the prompt asks
+for main / junk (with its kind) / blank, judging handwritten pages and written marks too, and notes
+that a block repeated on a neighbour can still be the page's own content. Answers go to
+`staging/blank_junk_llm_review.json` (rules' verdict, model, LLM answer, agrees or not). Nothing in
+the database changes. This is separate from P4 (the in-pipeline short-page judge, `BLANK_JUNK_LLM`).
 
 `review_required` is set by: a model veto, a tier-4 probability under 0.70, `pass1_regret`, a duplicate conflict, I5 or I6, a short-page model verdict, and a model BLANK top label on a page with text. The reason list says which.
 

@@ -30,7 +30,7 @@ The score of a pair is the overlap of the two bodies' distinct words.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Optional, Sequence
@@ -186,6 +186,9 @@ class Outcome:
     distance: int = 0
     # The closest page looked at (any score), for blank_junk.json.
     closest: Optional[dict[str, Any]] = None
+    # 2026-12-05 (user): every page compared (its 3 most similar earlier pages, plus its earliest
+    # exact match), best first: page id, similarity, exact, the hard block that stopped it.
+    compared: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def is_duplicate(self) -> bool:
@@ -270,7 +273,10 @@ def find(pages: Sequence[Page], *, all_texts: Optional[Sequence[str]] = None,
             found[pid] = _Pair(pid, 1.0 if exact else score(mine, bodies[pid]), exact, block(pid, page.page_id))
         pairs[page.page_id] = found
         if found:
-            best = max(found.values(), key=lambda p: (p.score, -by_id[p.original].position))
+            ranked = sorted(found.values(), key=lambda p: (-p.score, by_id[p.original].position))
+            out.compared = [{"page_id": p.original, "similarity": round(p.score, 4), "exact": p.exact,
+                             "blocked_by": p.block} for p in ranked]
+            best = ranked[0]
             out.closest = {"page_id": best.original, "similarity": round(best.score, 4),
                            "exact": best.exact, "blocked_by": best.block}
         first_exact.setdefault(mine.exact_key, page.page_id)

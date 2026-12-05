@@ -42,13 +42,8 @@
     "bottom_fraction": 0.75,
     "note_2026_11_19": "2026-11-19 (user): the short page is decided before the other pass-2 rules (stage._short_verdict): no text line in the middle of the page (top_fraction..bottom_fraction, 25%-75%) and no ink there when measured. S1 previous page ends in a Progress Note header (bottom third, one of its last 3) -> Main; S2 a Progress Note header + 3 other words -> Main; S3 an Electronic Signature or provider not repeated on the previous / next page -> Main; S4 only measurements, doses or ICD codes -> Main; S5 98% of its words in order on the previous or next page -> Junk / Others; S6 <= 5 new words: all header words -> Junk / Others, else Main; otherwise the classifier.",
     "junk_below_unique_words": 5,
-    "continue_after_headers": [
-      "Visit Diagnosis",
-      "Encounter",
-      "Summary"
-    ],
-    "use_clinical_headers": true,
-    "repeated_only_max_words": 100
+    "repeated_only_max_words": 100,
+    "note_2026_12_05": "2026-12-05 (user): continue_after_headers / use_clinical_headers removed -- no code read them since the v2 short route (S7, S-K3, carries any Progress Note section)."
   },
   "fax_unsigned": {
     "note": "2026-11-02 (user): pass 2, after every other rule: a page kept as content (Main) one of whose section headers (stage 6, in the Final OCR JSON; 2026-11-03, user: not a band of the page) has one of fax_terms, and that has no signature -- no Electronic Signature from kv_extract and none of signature_terms anywhere on the page -- is Junk / Letter/Fax (rule FAX). A signed faxed page stays Main.",
@@ -937,5 +932,21 @@
         "cpt"
       ]
     }
+  },
+  "review_llm": {
+    "note": "2026-12-05 (user): a page's blank_junk.json final.review is review_llm_bj when the rules and the model disagree (a rule's Blank / Junk with the model's p(keep) at disagree_at or more, or a rule's Main with p(junk) at disagree_at or more), its final confidence is under low_confidence_below, or a check flagged it for review. Measured blanks (no ink, no text, edge lines) and duplicates are left out. python -m modules.blank_junk.llm_review <chart> sends those pages to the LLM with the previous and next pages' text and images.",
+    "disagree_at": 0.9,
+    "low_confidence_below": 0.5,
+    "measured_rules": [
+      "R1a",
+      "R1b",
+      "R1c",
+      "R1d",
+      "B1",
+      "B2",
+      "B3",
+      "B4",
+      "duplicate"
+    ]
   }
 }

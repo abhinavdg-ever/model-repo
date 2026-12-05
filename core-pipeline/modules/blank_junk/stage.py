@@ -262,7 +262,45 @@ def duplicate_record(out: "dup_rules.Outcome", page_by_id: dict[int, dict[str, A
         "score": round(out.score, 4) if out.label else (out.closest or {}).get("similarity"),
         "blocked_by": out.blocked_by or ("" if out.label else (out.closest or {}).get("blocked_by", "")),
         "review": out.review,
+        "decision": duplicate_decision(out, number),
+        # 2026-12-05 (user): the 3 most similar earlier pages and what each comparison decided.
+        "top_matches": [
+            {"page_number": (page_by_id.get(item["page_id"]) or {}).get("page_number"),
+             "page_name": (page_by_id.get(item["page_id"]) or {}).get("page_name"),
+             "similarity": item["similarity"], "exact": item["exact"],
+             "result": _match_result(item, out)}
+            for item in out.compared[:TOP_MATCHES_SHOWN]
+        ],
     }
+
+
+TOP_MATCHES_SHOWN = 3
+
+
+def _match_result(item: dict[str, Any], out: "dup_rules.Outcome") -> str:
+    """One compared page's result, in words: what the duplicate check made of it."""
+    if out.original == item["page_id"] and out.is_duplicate:
+        return f"duplicate ({out.rule})"
+    if out.original == item["page_id"] and out.label == "copy":
+        return f"100% match, blocked: {out.blocked_by}"
+    if item["blocked_by"]:
+        return f"blocked: {item['blocked_by']}"
+    if item["exact"]:
+        return "exact match"
+    return "below the duplicate thresholds"
+
+
+def duplicate_decision(out: "dup_rules.Outcome", number: Any) -> str:
+    """The duplicate check's verdict on the page, in words (2026-12-05, user)."""
+    if out.is_duplicate:
+        return f"Duplicate of page {number} ({out.rule}, {out.score:.0%}, {out.distance} pages apart)"
+    if out.label == "copy":
+        return f"Not a duplicate: Copy of page {number} (100% match, blocked by {out.blocked_by})"
+    if out.review:
+        return f"Not a duplicate: {out.review} (partial matches to one original)"
+    if not out.compared:
+        return "Not compared (no earlier Main page with body text)"
+    return "Not a duplicate"
 
 
 def _classify(
@@ -559,6 +597,10 @@ def _classify(
             # R4d contents page (2026-11-28 ID; "INDEX" on rows written before).
             if not prev_row or not str(prev_row.get("reason") or "").startswith(("R4d", "INDEX")):
                 continue
+            # 2026-12-05 (user): an EMR record cover (also R4d) lists sections, not entries: the
+            # page after it is the first encounter.
+            if "EMR record cover" in str(prev_row.get("reason") or ""):
+                continue
             body = texts.get(pid) or ""
             if method.index_entries(body) >= 2 and len(_words(pid)) <= 120:
                 note = (f"R4d contents page continued: page {page_by_id[prev_id].get('page_number')} is a contents page and "
@@ -644,7 +686,7 @@ def _in_order_share(mine: list[str], theirs: list[str]) -> float:
 # (S-W1 S10, S-W2 S13, S-W3 S16 tiny page, S-W4 S14), then the model.
 SHORT_ORDER = method.SHORT_CHECKS[:-1]  # S15 is the "no rule fired" outcome
 SHORT_V2_TIER = {"S4": 1, "S5": 1, "S6": 1, "S17": 1, "S1": 1, "S2": 1, "S3": 1, "S11": 2, "S12": 2, "S7": 2, "S8": 2,
-                 "S9": 2, "S10": 3, "S13": 3, "S16": 3, "S14": 3}
+                 "S9": 2, "S10": 3, "S13": 3, "S18": 3, "S16": 3, "S14": 3}
 
 # 2026-11-28 (user): a page is compared with its neighbour on one OCR engine, in this order.
 SAME_ENGINE_ORDER = ("docling", "azuredocintel", "tesseract")
@@ -777,6 +819,11 @@ def short_verdict(
     base_text = mine_by[base_engine] if base_engine else text
     page_lines = [line for line in base_text.splitlines() if _line_key(line)]
     theirs_flags = [False] * len(page_lines)
+    # 2026-12-05 (user, page 28 "Visit Diagnoses"): the running header / footer only, matched
+    # from the page's edges. A block repeated in the middle of a neighbour (Epic reprints a
+    # visit's diagnoses on each of its notes) is the page's own content for the tier-1 rules and
+    # the keeps; S18 (tier 3, after the keeps) junks a page whose own lines are all such a block.
+    edge_flags = [False] * len(page_lines)
     for other_id in neighbours:
         theirs_by = (engine_texts or {}).get(other_id) or {}
         if base_engine and (theirs_by.get(base_engine) or "").strip():
@@ -786,9 +833,13 @@ def short_verdict(
         for other_text in others:
             flags = repeated_lines(base_text, other_text, own, inputs.get(other_id))
             theirs_flags = [a or b for a, b in zip(theirs_flags, flags)]
-    own_lines = [line for line, theirs in zip(page_lines, theirs_flags)
+            edges = repeated_lines(base_text, other_text, own, inputs.get(other_id), edges_only=True)
+            edge_flags = [a or b for a, b in zip(edge_flags, edges)]
+    own_lines = [line for line, theirs in zip(page_lines, edge_flags)
                  if not theirs and not EMPTY_VALUE_LINE.match(line.strip())]
-    repeated_keys = [_line_key(line) for line, theirs in zip(page_lines, theirs_flags) if theirs]
+    block_lines = [line for line, theirs, edge in zip(page_lines, theirs_flags, edge_flags)
+                   if theirs and not edge and not EMPTY_VALUE_LINE.match(line.strip())]
+    repeated_keys = [_line_key(line) for line, theirs in zip(page_lines, edge_flags) if theirs]
     own_words = set().union(*(_plain_words(line) for line in own_lines if not a_heading(line))) if own_lines else set()
 
     def added_over_previous() -> set[str]:
@@ -869,7 +920,7 @@ def short_verdict(
         # header and footer, however many lines) -- nothing of its own -> Junk / Others. A provider or
         # date in that header / footer does not keep it, nor (2026-11-29, user) an Electronic Signature:
         # every line being the neighbour's, its signature line is the neighbour's too.
-        if page_lines and all(theirs_flags):
+        if page_lines and all(edge_flags):
             return out(CODE_OTHERS, "SR", f"all {len(page_lines)} lines are on the previous / next page "
                                           "(running header / footer only) -> Junk / Others", 1.0)
         return None
@@ -881,7 +932,7 @@ def short_verdict(
         # date, name or provider inside the shared header never keeps it.
         cfg = _short_canon().get("header_plus_title") or {}
         least = int(cfg.get("min_shared_lines", 3))
-        shared = sum(theirs_flags)
+        shared = sum(edge_flags)
         if shared < least or (pid in signed and not repeated) or method.handwriting_found(own.hw_area_pct):
             return None
         left = [line for line in own_lines if not running_marker_line(line)]
@@ -1049,6 +1100,15 @@ def short_verdict(
         if chars < method.MIN_TEXT_CHARS and not own.provider and not method.ANY_DATE.search(text):
             return out(CODE_OTHERS, "S16", f"tiny page: {chars} characters (< {method.MIN_TEXT_CHARS}) -> Junk / Others",
                        evidence.past_cut(chars, method.MIN_TEXT_CHARS, 0))
+        return None
+
+    def check_S18() -> Optional[dict[str, Any]]:
+        # S-W5 (2026-12-05, user): every line of its own (the running header / footer aside) is a
+        # block repeated on the previous / next page, and no keep fired -> Junk / Others.
+        if block_lines and len(block_lines) == len(own_lines):
+            return out(CODE_OTHERS, "S18", f"its {len(block_lines)} own line(s) are repeated as a block on the "
+                                           "previous / next page -> Junk / Others",
+                       evidence.past_cut(len(block_lines), 1, 4))
         return None
 
     sequence = SHORT_ORDER
@@ -1428,8 +1488,10 @@ def _edge_walk(keys: list[str], their_keys: list[str], out: list[bool]) -> None:
 
 def repeated_lines(mine_text: str, other_text: str,
                    mine_inputs: Optional["method.PageInputs"] = None,
-                   other_inputs: Optional["method.PageInputs"] = None) -> list[bool]:
+                   other_inputs: Optional["method.PageInputs"] = None,
+                   edges_only: bool = False) -> list[bool]:
     """For each non-empty line of ``mine_text``: is it the neighbour's line (2026-11-21, user)?
+    ``edges_only`` (2026-12-05, user): only the running header / footer, from the edges.
     A running header / footer or a block carried over, not the page's own content:
       - a run of 2+ lines that follow each other in the same order on the neighbour, anywhere; or
       - the page's lines from its top edge that repeat the neighbour's from its top, in the same
@@ -1447,7 +1509,7 @@ def repeated_lines(mine_text: str, other_text: str,
     # Which of the neighbour's lines each line matches (_line_on: exact, spacing, a number, or
     # 2026-11-29 fuzzy at canon short.line_match_at).
     matches = [{j for j, theirs in enumerate(their_keys) if _line_on(key, {theirs})} for key in keys]
-    for i in range(len(mine) - 1):
+    for i in range(0 if not edges_only else len(mine), len(mine) - 1):
         if (keys[i], keys[i + 1]) in pairs or any(j + 1 in matches[i + 1] for j in matches[i]):
             out[i] = out[i + 1] = True
     _edge_walk(keys, their_keys, out)
@@ -2058,44 +2120,8 @@ def section_heading_texts(chart_name: str) -> dict[str, tuple[str, ...]]:
 
 
 def similarity_matrix_path(chart_name: str, pass_no: int) -> Path:
+    """The old page x page CSV (2026-11-15 to 2026-12-04), removed on every run since."""
     return staging_dir(chart_name) / f"duplicate_similarity_pass{pass_no}.csv"
-
-
-def similarity_matrix(pages: list[dict[str, Any]], texts: dict[int, str]) -> list[dict[str, Any]]:
-    """Page x page containment on the duplicate check's body text (header / footer lines and
-    print stamps out, dup_rules.body_text): row page R, column page C = the share of R's distinct
-    words that are on C, so a page contained in another is 100% one way and not the other
-    (2026-11-15, user). Each row also carries the page's word count and distinct words."""
-    cfg = dup_rules.settings(method.canon().raw.get("duplicate_logic"))
-    all_texts = [texts.get(page["id"]) or "" for page in pages]
-    repeated = dup_rules.repeated_band_lines(all_texts, cfg)
-    bodies = [dup_rules.body(dup_rules.body_text(text, repeated, cfg)) for text in all_texts]
-    labels = [str(page.get("page_number") or page.get("page_name")) for page in pages]
-    rows: list[dict[str, Any]] = []
-    for i, page in enumerate(pages):
-        row: dict[str, Any] = {"page": labels[i], "page_name": page.get("page_name"),
-                               "words": bodies[i].count, "distinct_words": len(bodies[i].words)}
-        for j, label in enumerate(labels):
-            mine = bodies[i].words
-            row[f"p{label}"] = (round(100.0 * len(mine & bodies[j].words) / len(mine), 1) if mine else "")
-        rows.append(row)
-    return rows
-
-
-def _write_similarity_matrix(chart_name: str, pass_no: int, pages: list[dict[str, Any]],
-                             texts: dict[int, str]) -> Path:
-    """staging/duplicate_similarity_pass<N>.csv (rebuilt every run): see similarity_matrix.
-    Numbers only, no page text."""
-    import csv
-
-    rows = similarity_matrix(pages, texts)
-    path = similarity_matrix_path(chart_name, pass_no)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(rows[0]) if rows else ["page"])
-        writer.writeheader()
-        writer.writerows(rows)
-    return path
 
 
 VOTES_FILE = "blank_junk.json"
@@ -2130,6 +2156,8 @@ def _duplicate_view(row: dict[str, Any]) -> dict[str, Any]:
         "score": record.get("score"),
         "blocked_by": record.get("blocked_by") or "",
         "review": record.get("review") or "",
+        "decision": record.get("decision") or "",
+        "top_matches": record.get("top_matches") or [],
     }
     if match:
         out["closest_page"] = match.get("page_name")
@@ -2206,6 +2234,8 @@ BLANK_JUNK_ABOUT = {
                 "O = model / others); see check_order",
         "rule_meaning": "that check in words",
         "probability": "how sure the decision is (the confidence written to the database)",
+        "review": "review_llm_bj: rules and model disagree, low confidence or flagged -- for "
+                  "python -m modules.blank_junk.llm_review; ok otherwise",
         "decided_in": "pass 1 (Tesseract text) or pass 2 (final OCR text), and the pass-2 route",
         "model_says": "the blank/junk model's chance that the page is a keep / junk / blank",
         "why": "the reason text stored with the page",
@@ -2257,6 +2287,32 @@ def _page_features(stats: dict[str, Any]) -> dict[str, Any]:
     })
 
 
+REVIEW_LLM_STATUS = "review_llm_bj"
+
+
+def review_llm_reasons(entry: dict[str, Any]) -> list[str]:
+    """Why a judged page goes to the LLM review (2026-12-05, user; canon review_llm), [] when it
+    does not: the rules and the model disagree, the confidence is low, or a check flagged it."""
+    cfg = method.canon().raw.get("review_llm") or {}
+    if (entry.get("rule") or "") in set(cfg.get("measured_rules") or ()) or entry.get("verdict") == "Duplicate":
+        return []
+    at = float(cfg.get("disagree_at", 0.9))
+    model = entry.get("model") if isinstance(entry.get("model"), dict) else {}
+    p_keep, p_junk = model.get("p_keep"), model.get("p_junk")
+    out: list[str] = []
+    main = entry.get("verdict") == "Main"
+    if not main and p_keep is not None and float(p_keep) >= at:
+        out.append(f"rules say {entry.get('verdict')}, the model says keep ({float(p_keep):.0%})")
+    if main and p_junk is not None and float(p_junk) >= at:
+        out.append(f"rules say Main, the model says junk ({float(p_junk):.0%})")
+    low = float(cfg.get("low_confidence_below", 0.5))
+    if entry.get("confidence") is not None and float(entry["confidence"]) < low:
+        out.append(f"confidence {float(entry['confidence']):.0%} (under {low:.0%})")
+    if (entry.get("notes") or {}).get("review_required"):
+        out.append("a check flagged it for review")
+    return out
+
+
 def _summary_rows(pages: dict[str, Any]) -> list[dict[str, Any]]:
     """blank_junk.json 'summary' (2026-11-29, user): one plain-English row per page."""
     out: list[dict[str, Any]] = []
@@ -2289,12 +2345,16 @@ def _summary_rows(pages: dict[str, Any]) -> list[dict[str, Any]]:
             "rule": final.get("rule"),
             "rule_meaning": _rule_meaning(final.get("rule")),
             "probability": pct(final.get("confidence")),
+            "review": final.get("review"),
             "decided_in": decided_in,
             "model_says": drop_empty({"keep": pct(model.get("p_keep")), "junk": pct(model.get("p_junk")),
                                       "blank": pct(model.get("p_blank"))}) if model else None,
-            "copy_check": dup.get("label") or (
+            # 2026-12-05 (user): the duplicate decision, then the top 3 pages compared.
+            "copy_check": dup.get("decision") or dup.get("label") or (
                 f"closest page {dup['closest_page']} ({pct(dup.get('similarity'))} alike)"
                 if dup.get("closest_page") and dup.get("similarity") is not None else None),
+            "compared_with": [f"page {m.get('page_number')}: {pct(m.get('similarity'))} alike, {m.get('result')}"
+                              for m in dup.get("top_matches") or []] or None,
             "why": why,
             # U1 (2026-11-29, user): the pass-1 rule a signed page's undo overturned.
             "undid": ((entry.get("notes") or {}).get("signed_undo") or {}).get("undid"),
@@ -2360,6 +2420,10 @@ def _write_votes(
                              "confidence": entry["confidence"],
                              # The weight continuity gives a junk run (the pre-2026-11-14 confidence).
                              "decision_confidence": entry["decision_confidence"]}
+            reasons = review_llm_reasons(entry)
+            page["final"]["review"] = REVIEW_LLM_STATUS if reasons else "ok"
+            if reasons:
+                page["final"]["review_reasons"] = reasons
     order = ("page_number", "stats", "pass_1", "pass_2", "duplicate", "final")
     pages = {name: {k: page[k] for k in order if k in page} for name, page in sorted(
         pages.items(), key=lambda item: (item[1].get("page_number") is None, item[1].get("page_number") or 0, item[0]))}
@@ -2614,10 +2678,10 @@ def _run_pass(
             mark_blank_junk_final(conn, chart_id)
             path = _rewrite_csv(conn, chart_id, ctx.chart_name)
         votes_file = _write_votes(ctx.chart_name, pass_no, classified, best_matches, skipped_why)
-        try:
-            _write_similarity_matrix(ctx.chart_name, pass_no, ctx.pages, texts)
-        except Exception as exc:  # noqa: BLE001 - a debugging file must not fail the stage
-            logger.warning("blank/junk similarity matrix not written: %s", str(exc)[:200])
+        # 2026-12-05 (user): no duplicate_similarity_pass<N>.csv any more -- each page's top 3
+        # matches are in blank_junk.json; an old file from an earlier run is removed.
+        for old in (1, 2):
+            similarity_matrix_path(ctx.chart_name, old).unlink(missing_ok=True)
 
         counts: dict[str, int] = {}
         for row in classified:
