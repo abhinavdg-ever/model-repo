@@ -296,8 +296,12 @@ Measured blanks (R1a-R1d) and duplicates never are. `python -m modules.blank_jun
 PREVIOUS, CURRENT and NEXT pages' OCR text (Final OCR 2, else Final OCR 1) and images; the prompt asks
 for main / junk (with its kind) / blank, judging handwritten pages and written marks too, and notes
 that a block repeated on a neighbour can still be the page's own content. Answers go to
-`staging/blank_junk_llm_review.json` (rules' verdict, model, LLM answer, agrees or not). Nothing in
-the database changes. This is separate from P4 (the in-pipeline short-page judge, `BLANK_JUNK_LLM`).
+`staging/blank_junk_llm_review.json` (rules' verdict, model, LLM answer, agrees or not), with each
+page's tokens and cost and the chart's totals. Nothing in the database changes. `--input image`
+sends the images without the OCR text (a page with no image goes as text), `--input text` the text
+only. It reads `core-pipeline/.env` itself. Cost (gpt-5-mini at $0.28 / $0.03 cached / $2.20 per
+million tokens; measured 2026-12-05 on three synthetic pages): about $0.0014 a reviewed page with
+text and images, $0.0010 images only, $0.0006 text only; real pages carry more text. This is separate from P4 (the in-pipeline short-page judge, `BLANK_JUNK_LLM`).
 
 `review_required` is set by: a model veto, a tier-4 probability under 0.70, `pass1_regret`, a duplicate conflict, I5 or I6, a short-page model verdict, and a model BLANK top label on a page with text. The reason list says which.
 

@@ -55,3 +55,24 @@ def test_parse_keeps_the_junk_kind_only_for_junk():
     assert llm_review.parse('{"verdict": "junk", "junk_kind": "Cards", "confidence": 0.8, "reason": "card"}')["junk_kind"] == "Cards"
     assert llm_review.parse('{"verdict": "main", "junk_kind": "Cards", "confidence": 0.8}')["junk_kind"] is None
     assert llm_review.parse("not json") is None
+
+
+def test_image_only_input_skips_the_ocr_text_where_an_image_is_sent(monkeypatch):
+    """2026-12-05 (user): --input image sends the pages' images without their OCR text; a page
+    without an image still goes as text."""
+    votes = {"pages": {"1.png": {}, "2.png": {}, "3.png": {}}}
+    texts = {"1.png": "first", "2.png": "second", "3.png": "third"}
+    image = {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AA=="}}
+    monkeypatch.setattr(llm_review, "image_part", lambda chart, name: None if name == "3.png" else image)
+    parts = llm_review.messages("c", votes, "2.png", texts, send="image")[1]["content"]
+    sent = " ".join(p["text"] for p in parts if p["type"] == "text")
+    assert "first" not in sent and "second" not in sent and "third" in sent
+    assert sum(p["type"] == "image_url" for p in parts) == 2
+    both = llm_review.messages("c", votes, "2.png", texts, send="both")[1]["content"]
+    assert "second" in " ".join(p["text"] for p in both if p["type"] == "text")
+
+
+def test_cost_uses_the_list_price_without_price_settings(monkeypatch):
+    monkeypatch.delenv("PRICE_LLM_GPT_5_MINI_IN_PER_1000", raising=False)
+    monkeypatch.delenv("PRICE_LLM_GPT_5_MINI_OUT_PER_1000", raising=False)
+    assert llm_review.cost({"in": 4000, "cached_in": 0, "out": 50}, "gpt-5-mini") == round((4000 * 0.00028 + 50 * 0.0022) / 1000, 6)

@@ -7,7 +7,11 @@ else Final OCR 1) and, unless ``--no-images``, its image. The LLM answers Main /
 kind) / Blank, judging handwritten pages and written marks too.
 
     python -m modules.blank_junk.llm_review <chart_name> [<chart_name> ...]
-        [--dry-run] [--no-images] [--limit N]
+        [--dry-run] [--input both|image|text] [--limit N]
+
+``--input`` (2026-12-05, user: skip the OCR when the image is sent, if the cost is high): both
+(default: each page's OCR text and image), image (the images only; a page with no image falls
+back to its text), text (the OCR text only).
 
 * Azure OpenAI, the settings llm_judge reads (``AZURE_OPENAI_ENDPOINT`` / ``_KEY`` /
   ``_DEPLOYMENT`` / ``_API_VERSION``); a vision-capable deployment for the images. It does not
@@ -15,6 +19,8 @@ kind) / Blank, judging handwritten pages and written marks too.
 * Writes ``staging/blank_junk_llm_review.json``: per page the rules' verdict, the model, the LLM's
   answer and whether they agree. Nothing in the database changes: a reviewer decides.
 * No page text in the log or the output file; the LLM is told not to quote names or dates.
+* Token usage and cost per page and per chart (2026-12-05, user): the prices are
+  ``PRICE_LLM_<DEPLOYMENT>_IN/OUT_PER_1000`` (apps.worker.usage), else LIST_PRICES below.
 """
 from __future__ import annotations
 
@@ -29,9 +35,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from common.config import page_image_path, staging_dir
+try:  # a stand-alone run reads core-pipeline/.env, as cli.py does (set variables win)
+    from dotenv import load_dotenv
 
-from . import llm_judge
+    load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
+except ImportError:  # pragma: no cover - python-dotenv is in requirements-basic.txt
+    pass
+
+from common.config import page_image_path, staging_dir  # noqa: E402
+
+from . import llm_judge  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +52,9 @@ OUTPUT_FILE = "blank_junk_llm_review.json"
 REVIEW_STATUS = "review_llm_bj"
 PAGE_CHARS = 3500
 IMAGE_SIDE = 1024
+# Per-1,000-token prices (USD) when no PRICE_LLM_* is set. gpt-5-mini on the client's Azure
+# (2026-12-05, user): $0.28 input, $0.03 cached input, $2.20 output per million tokens.
+LIST_PRICES = {"gpt-5-mini": {"in": 0.00028, "cached_in": 0.00003, "out": 0.0022}}
 JUNK_KINDS = ("Cover Page", "Cards", "Letter/Fax", "Record Request", "Instructions", "Others")
 
 SYSTEM = (
@@ -111,22 +127,28 @@ def image_part(chart_name: str, page_name: str) -> Optional[dict[str, Any]]:
     return {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{data}", "detail": "high"}}
 
 
+INPUTS = ("both", "image", "text")
+
+
 def messages(chart_name: str, votes: dict[str, Any], page_name: str, texts: dict[str, str],
-             images: bool = True) -> list[dict[str, Any]]:
-    """The system prompt and one user message: PREVIOUS, CURRENT, NEXT, each text then image."""
+             images: bool = True, send: str = "both") -> list[dict[str, Any]]:
+    """The system prompt and one user message: PREVIOUS, CURRENT, NEXT, each its text and / or
+    image (``send``: both, image, text)."""
+    if not images:
+        send = "text"
     prev_name, next_name = neighbours(votes, page_name)
     parts: list[dict[str, Any]] = []
     for label, name in (("PREVIOUS", prev_name), ("CURRENT", page_name), ("NEXT", next_name)):
         if name is None:
             parts.append({"type": "text", "text": f"{label} PAGE: none (the chart {'starts' if label == 'PREVIOUS' else 'ends'} here)"})
             continue
-        text = (texts.get(name) or "")[:PAGE_CHARS] or "(no OCR text)"
-        parts.append({"type": "text", "text": f"{label} PAGE -- OCR text:\n{text}"})
-        if images:
-            part = image_part(chart_name, name)
-            if part is not None:
-                parts.append({"type": "text", "text": f"{label} PAGE -- image:"})
-                parts.append(part)
+        part = image_part(chart_name, name) if send in ("both", "image") else None
+        if send != "image" or part is None:
+            text = (texts.get(name) or "")[:PAGE_CHARS] or "(no OCR text)"
+            parts.append({"type": "text", "text": f"{label} PAGE -- OCR text:\n{text}"})
+        if part is not None:
+            parts.append({"type": "text", "text": f"{label} PAGE -- image:"})
+            parts.append(part)
     parts.append({"type": "text", "text": "Decide what the CURRENT page is."})
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": parts}]
 
@@ -169,9 +191,38 @@ def ask(messages_: list[dict[str, Any]]) -> dict[str, Any]:
         content = (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
         answer = parse(content) or {"error": "the answer was not the JSON asked for"}
         used = data.get("usage") or {}
-        answer["tokens"] = {"in": used.get("prompt_tokens"), "out": used.get("completion_tokens")}
+        answer["tokens"] = {
+            "in": int(used.get("prompt_tokens") or 0),
+            "cached_in": int(((used.get("prompt_tokens_details") or {}).get("cached_tokens")) or 0),
+            "out": int(used.get("completion_tokens") or 0),
+            "reasoning": int(((used.get("completion_tokens_details") or {}).get("reasoning_tokens")) or 0),
+        }
         return answer
     return {"error": last or "failed"}
+
+
+def prices(deployment: str) -> tuple[Optional[float], Optional[float], Optional[float], str]:
+    """(in, cached in, out) per 1,000 tokens and where they came from."""
+    try:
+        from apps.worker.usage import llm_prices
+
+        price_in, price_out = llm_prices(deployment)
+    except Exception:  # noqa: BLE001 - pricing never stops the review
+        price_in = price_out = None
+    if price_in is not None and price_out is not None:
+        return float(price_in), float(price_in), float(price_out), "PRICE_LLM_* settings"
+    listed = LIST_PRICES.get((deployment or "").lower())
+    if listed:
+        return listed["in"], listed["cached_in"], listed["out"], f"{deployment} Azure price (llm_review.LIST_PRICES)"
+    return None, None, None, "no price known: set PRICE_LLM_<DEPLOYMENT>_IN/OUT_PER_1000"
+
+
+def cost(tokens: dict[str, int], deployment: str) -> Optional[float]:
+    price_in, price_cached, price_out, _ = prices(deployment)
+    if price_in is None:
+        return None
+    fresh = tokens.get("in", 0) - tokens.get("cached_in", 0)
+    return round((fresh * price_in + tokens.get("cached_in", 0) * price_cached + tokens.get("out", 0) * price_out) / 1000, 6)
 
 
 def _rules_view(page: dict[str, Any]) -> dict[str, Any]:
@@ -196,7 +247,7 @@ def agrees(decision: Optional[str], answer: dict[str, Any]) -> Optional[bool]:
 
 
 def review_chart(chart_name: str, *, dry_run: bool = False, images: bool = True,
-                 limit: Optional[int] = None) -> dict[str, Any]:
+                 limit: Optional[int] = None, send: str = "both") -> dict[str, Any]:
     """Review one chart's review_llm_bj pages; writes staging/blank_junk_llm_review.json."""
     path = staging_dir(chart_name) / "blank_junk.json"
     if not path.is_file():
@@ -213,18 +264,35 @@ def review_chart(chart_name: str, *, dry_run: bool = False, images: bool = True,
         if dry_run:
             record["llm"] = "dry run: not sent"
         else:
-            answer = ask(messages(chart_name, votes, name, texts, images=images))
+            answer = ask(messages(chart_name, votes, name, texts, images=images, send=send))
             record["llm"] = answer
             record["agrees_with_rules"] = agrees(record["rules"]["decision"], answer)
+            if answer.get("tokens"):
+                record["cost"] = cost(answer["tokens"], llm_judge.settings()["deployment"])
         out_pages[name] = record
+    deployment = llm_judge.settings()["deployment"]
+    totals = {"calls": 0, "in": 0, "cached_in": 0, "out": 0, "reasoning": 0}
+    for record in out_pages.values():
+        tokens = (record.get("llm") or {}).get("tokens") if isinstance(record.get("llm"), dict) else None
+        if tokens:
+            totals["calls"] += 1
+            for key in ("in", "cached_in", "out", "reasoning"):
+                totals[key] += int(tokens.get(key) or 0)
+    price_in, _cached, price_out, price_from = prices(deployment)
+    usage = {**totals, "cost": cost(totals, deployment) if totals["calls"] else 0.0,
+             "currency": "USD", "price_in_per_1000": price_in, "price_out_per_1000": price_out,
+             "price_from": price_from,
+             "cost_per_page": round((cost(totals, deployment) or 0.0) / totals["calls"], 6) if totals["calls"] else None}
     result = {
         "chart_name": chart_name,
         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "deployment": llm_judge.settings()["deployment"] or None,
         "images": images,
+        "input": send if images else "text",
         "pages_marked": len(review_pages(votes)),
         "pages_reviewed": len(out_pages),
         "disagreements": sum(1 for r in out_pages.values() if r.get("agrees_with_rules") is False),
+        "usage": usage,
         "pages": out_pages,
     }
     if not dry_run:
@@ -236,11 +304,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Send blank / junk review_llm_bj pages to the LLM.")
     parser.add_argument("charts", nargs="+", help="chart names")
     parser.add_argument("--dry-run", action="store_true", help="list the pages, send nothing")
-    parser.add_argument("--no-images", action="store_true", help="send the OCR text only")
+    parser.add_argument("--no-images", action="store_true", help="send the OCR text only (= --input text)")
+    parser.add_argument("--input", choices=INPUTS, default="both",
+                        help="both: OCR text and image (default); image: images only; text: OCR text only")
     parser.add_argument("--limit", type=int, default=None, help="at most N pages per chart")
     args = parser.parse_args(argv)
+    grand = {"calls": 0, "in": 0, "out": 0, "cost": 0.0}
     for chart in args.charts:
-        result = review_chart(chart, dry_run=args.dry_run, images=not args.no_images, limit=args.limit)
+        result = review_chart(chart, dry_run=args.dry_run, images=not args.no_images, limit=args.limit,
+                              send=args.input)
         if result.get("error"):
             print(f"{chart}: {result['error']}")
             continue
@@ -251,8 +323,22 @@ def main(argv: Optional[list[str]] = None) -> int:
             said = llm if isinstance(llm, str) else (llm.get("error") or
                                                     f"{llm['verdict']}{' / ' + llm['junk_kind'] if llm.get('junk_kind') else ''}"
                                                     f" ({llm['confidence']:.0%})")
+            tokens = llm.get("tokens") if isinstance(llm, dict) else None
+            spent = (f"  [{tokens['in']} in / {tokens['out']} out tokens, ${record.get('cost') or 0:.4f}]"
+                     if tokens else "")
             print(f"  page {record['page_number']}: rules {record['rules']['decision']} ({record['rules']['rule']}) "
-                  f"-> LLM {said}")
+                  f"-> LLM {said}{spent}")
+        usage = result.get("usage") or {}
+        if usage.get("calls"):
+            print(f"  usage: {usage['calls']} call(s), {usage['in']} prompt tokens ({usage['cached_in']} cached), "
+                  f"{usage['out']} completion tokens ({usage['reasoning']} reasoning); cost ${usage['cost']:.4f} "
+                  f"(${usage['cost_per_page']:.4f} a page; {usage['price_from']})")
+            for key in ("calls", "in", "out"):
+                grand[key] += usage[key]
+            grand["cost"] += usage["cost"] or 0.0
+    if len(args.charts) > 1 and grand["calls"]:
+        print(f"all charts: {grand['calls']} call(s), {grand['in']} prompt / {grand['out']} completion tokens, "
+              f"cost ${grand['cost']:.4f}")
     return 0
 
 
