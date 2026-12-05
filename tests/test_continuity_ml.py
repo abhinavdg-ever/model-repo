@@ -138,16 +138,17 @@ class TestRulesEngineSignatures:
     counts (an end-of-note one)."""
 
     def test_typed_flags(self):
-        from modules.continuity.stage import _signed_anywhere, _signed_at_end
+        # 2026-12-05 (user): only a signature at the end of the page counts; one in the middle does not.
+        from modules.continuity.stage import _signed_at_end
 
-        assert _signed_anywhere(NOTE + SIGNED, False) and _signed_at_end(NOTE + SIGNED, False)
+        assert _signed_at_end(NOTE + SIGNED, False)
         header_only = "Signed by Dr Made Up 3/4/2025\n" + NOTE
-        assert not _signed_anywhere(header_only, False) and not _signed_at_end(header_only, False)
+        assert not _signed_at_end(header_only, False)
         lab_only = NOTE + "Specimen: blood\nElectronically signed by Resulting Lab\n" + BODY
-        assert not _signed_anywhere(lab_only, False) and not _signed_at_end(lab_only, False)
+        assert not _signed_at_end(lab_only, False)
         addendum = NOTE + SIGNED + "Additional Documentation\nmore made up\n"
-        assert _signed_anywhere(addendum, False) and not _signed_at_end(addendum, False)
-        assert _signed_anywhere(BODY, True)  # the extraction's accepted e-signature still counts
+        assert not _signed_at_end(addendum, False)
+        assert not _signed_at_end(NOTE + SIGNED + BODY, False)  # signed in the middle of the page
 
 
 class TestTextModel:
@@ -193,7 +194,6 @@ class TestMlModeInTheStage:
     """2026-11-22 (user): continuity runs ml -- the model's decisions are written in the same rows."""
 
     def test_ml_mode_writes_the_models_breaks_in_the_same_rows(self, tmp_path, monkeypatch):
-        from common import config
         from modules.continuity import stage
         from modules.continuity.engine import PageInput, assign, text_lines
         from modules.continuity.ml import model as ml_model
@@ -204,10 +204,9 @@ class TestMlModeInTheStage:
         fixed = [{"break": True, "p_break": 0.9, "score": 4.39, "decided_by": "model", "evidence": "new visit header (+)"},
                  {"break": False, "p_break": 0.1, "score": -4.39, "decided_by": "model", "evidence": "same running header (-)"}]
         monkeypatch.setattr(ml_model, "decide", lambda records, gaps=None: fixed)
-        monkeypatch.setattr(config, "CONTINUITY_MODE", "ml")
         monkeypatch.setattr(stage, "staging_dir", lambda chart: tmp_path / chart / "staging")
         rows, summary = stage._continuity_ml("c1", pages, rules_rows, None, {})
-        assert summary["mode"] == "ml" and summary["ran"]
+        assert summary["mode"] == "hybrid" and summary["ran"]
         seqs = [r["document_seq"] for r in rows]
         assert seqs[0] != seqs[1] and seqs[1] == seqs[2]
         assert rows[1]["decided_by"] == "model" and "new visit header" in rows[1]["evidence"]
@@ -222,7 +221,6 @@ class TestMlFailureKeepsTheRules:
     def test_an_error_in_the_model_keeps_the_rules_rows(self, tmp_path, monkeypatch):
         """2026-11-23 (user: continuity did not run): an exception while the model runs keeps the
         rules' documents instead of failing the stage."""
-        from common import config
         from modules.continuity import stage
         from modules.continuity.engine import PageInput, assign, text_lines
         from modules.continuity.ml import model as ml_model
@@ -235,6 +233,5 @@ class TestMlFailureKeepsTheRules:
             raise ValueError("made up failure")
 
         monkeypatch.setattr(ml_model, "decide", boom)
-        monkeypatch.setattr(config, "CONTINUITY_MODE", "ml")
         rows, summary = stage._continuity_ml("c1", pages, rules_rows, None, {})
         assert rows is rules_rows and summary["ran"] is False and "made up failure" in summary["reason"]

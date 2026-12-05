@@ -472,18 +472,16 @@ class TestStage:
             assert result["documents"] == 1
             # Every score is staged beside extraction.json.
             scores = json.loads(Path(result["continuity_json"]).read_text(encoding="utf-8"))
-            # continuity.json: per page the gap before / after in words, and the result.
-            second_page = scores["pages"]["2.jpg"]
-            assert second_page["prev_to_this"]["decision"] == "Same document"
-            assert second_page["prev_to_this"]["score"] <= -5
-            assert any("page numbers run on" in why for why in second_page["prev_to_this"]["because"])
-            assert scores["pages"]["1.jpg"]["prev_to_this"] == "first page"
-            assert second_page["final"]["document"] == 1
+            # continuity.json (2026-12-05, user): one row per pair of neighbouring pages, every check
+            # as "name (points / weight)", the break score and the result; one output file.
+            (pair,) = scores["summary"]
+            assert pair["pages"] == "1.jpg -> 2.jpg" and pair["result"] == "Same document"
+            assert float(pair["break_score"]) <= -5 and pair["rules_say"] == "Same document"
+            assert "Page numbers run on (-5 / -5)" in pair["checks"]
+            assert "Different DOS (0 / +5)" in pair["checks"]
             assert scores["documents"][0]["pages"] == ["1.jpg", "2.jpg"]
-            # Every signal of every gap is in continuity.json's "detail" (one file, 2026-12-05).
-            detail = scores["detail"]
+            assert not {"pages", "pairs", "detail", "model_check"} & set(scores)
             assert not Path(result["continuity_json"]).with_name("continuity_detail.json").exists()
-            assert detail["pages"][1]["break_before"] <= -5 and detail["pages"][1]["gap_before"]["pair"]
             grouping = {r["page_id"]: r for r in store.continuity.values()}
             # Undated, printed "Page 2 of 2" after "Page 1 of 2": page numbers run on (-5,
             # decisive), a joined gap.
@@ -504,13 +502,9 @@ class TestStage:
             encounter = encounter_stage.run(cid, force=True)
             assert encounter["encounters_json"] == result["continuity_json"]
             staged = json.loads(Path(result["continuity_json"]).read_text(encoding="utf-8"))
-            assert staged["pages"] and staged["documents"]
-            # 2026-11-28 (user): every pair of consecutive pages, its features and final decision.
-            (pair,) = staged["pairs"]
-            assert (pair["p1"], pair["p2"]) == ("1.jpg", "2.jpg") and pair["final_decision"] == "Same document"
-            assert isinstance(pair["features"], dict) and pair["rules"]["decision"] in ("Break", "Same document")
-            tc = pair["text_continuity"]  # closing paragraph -> opening paragraph, every pair
-            assert set(tc) >= {"char_similarity", "word_similarity", "wording_points", "ends_mid_sentence"}
+            assert staged["summary"] and staged["documents"]
+            tc = staged["summary"][0]["text_flow"]  # closing paragraph -> opening paragraph, every pair
+            assert set(tc) >= {"A ends mid-sentence", "B starts mid-thought"}
             (only,) = staged["encounters"]
             assert only["pages"] == ["1.jpg", "2.jpg"] and only["document"] == 1
             assert only["page_family"] == "Discharge Summary"

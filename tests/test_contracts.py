@@ -1320,10 +1320,10 @@ class TestCapabilityReporting:
             "7 KV extract",
             "9 member NER",
             "10 page leaf",  # the page-axes line went with the cascade (2026-11-22)
-            "12 continuity",  # 2026-11-23 (user): its mode (ml / shadow / rules) and models
-            "13 encounter",
-            "14 sequencing",
-            "15 LLM assist",
+            "12 LLM assist",  # 2026-12-05 (user): before continuity, which reads its answers
+            "13 continuity",  # its models
+            "14 encounter",
+            "15 sequencing",
             "skip OCR",
         ]
         assert caps.blob_line(snapshot["blob"])

@@ -152,11 +152,11 @@ INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
     -- Page type before DOS: DOS reads the Extracted sub-type.
     ('page_subtype',     1, 75, 'Codable / Non Codable (TF)', TRUE),
     ('dos_extract',      1, 80, 'Date-of-Service Extraction',    TRUE),
+    -- 2026-12-05: LLM assist before continuity, which reads its answers.
+    ('llm_assist',       1, 85, 'LLM Assist (DOS + Member)',     TRUE),
     ('continuity',       1, 87, 'Document Continuity',           TRUE),
     ('encounter_type',   1, 90, 'Encounter Type (TF)',           TRUE),
     ('page_sequencing',  1, 95, 'Page Sequencing',               TRUE),
-    -- 2026-12-05: Extracted (LLM assist) for DOS and member, before Final.
-    ('llm_assist',       1, 98, 'LLM Assist (DOS + Member)',     TRUE),
     ('imaging_final',    1, 100, 'Final Values',                 TRUE);
 -- rejection_logic (seq 120, is_phase1 = FALSE) is registered in Part 2.
 

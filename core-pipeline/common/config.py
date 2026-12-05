@@ -361,12 +361,10 @@ PAGE_LEAF_MODEL_DIR = _path_under_core(
     os.environ.get("PAGE_LEAF_MODEL_DIR"),
     "models/page-family/page-leaf",
 )
-# Continuity (Brief 3, 2026-11-22): "ml" (default since 2026-11-22, user) = the clue model decides every
-# meeting point (hard rules, visual rule, clue model with the text model, whole-chart pass), written in
-# the same format, and its disagreements with the rules still go to staging/continuity.json (model_check);
-# "shadow" = both run, the rules output is written; "rules" = the rules engine alone. A missing model
-# folder: the rules decide.
-CONTINUITY_MODE = (os.environ.get("CONTINUITY_MODE") or "ml").strip().lower()
+# Continuity runs one way (2026-12-05, user: "make the ML model or hybrid as default, remove any options
+# like shadow"): the hybrid -- the rules score every meeting point, the clue model (with the text model)
+# decides it, the fixed rules apply after the model. No CONTINUITY_MODE. A missing model folder: the rules
+# decide, and /health and continuity.json say so.
 CONTINUITY_MODEL_DIR = _path_under_core(
     os.environ.get("CONTINUITY_MODEL_DIR"),
     "models/continuity/clue_model",

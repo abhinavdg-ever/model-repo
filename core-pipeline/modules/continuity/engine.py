@@ -127,6 +127,8 @@ class PageInput:
     # 2026-11-29 (user): a junk page continuity made Main because it carries the page before it on
     # (same date of service and visit number / header line): it always joins that page.
     joins_previous: bool = False
+    # Why it joins, when not the carried-on rule (2026-12-05: a short page continuity rejoined).
+    joins_why: str = ""
 
     @property
     def located(self) -> bool:
@@ -437,7 +439,7 @@ class Gap:
     def summary(self) -> str:
         top = sorted(self.parts().items(), key=lambda kv: -abs(kv[1]))[:4]
         signals = ", ".join(f"{n} {v:+g}" for n, v in top) or "no signal"
-        if "model" in self.evidence:  # the clue model decided (CONTINUITY_MODE=ml): its top clues
+        if "model" in self.evidence:  # the clue model decided (the hybrid): its top clues
             signals = self.evidence["model"] or "no signal"
         verdict = "break" if self.is_break else "joined"
         text = f"{self.total:+g} {verdict}, {self.level} ({signals})"
@@ -1067,7 +1069,7 @@ def assign(pages: Sequence[PageInput], rules: Optional[Rules] = None,
            model: Optional[dict[tuple[Any, Any], dict[str, Any]]] = None) -> list[dict[str, Any]]:
     """One row per page, in the order given (which must be page order).
 
-    ``model`` (CONTINUITY_MODE=ml, 2026-11-22): (page_id before, page_id after) -> the continuity
+    ``model`` (the hybrid, 2026-11-22; the only mode since 2026-12-05): (page_id before, page_id after) -> the continuity
     clue model's decision for a meeting point of two content pages (``ml/model.py``). It replaces
     the rules' decision there (decided_by decisive / visual_continues / model, score 2 ln(p / (1 - p)),
     the top clues as evidence), and the rules' final pass is skipped: the whole-chart pass already
@@ -1199,7 +1201,7 @@ def _join_rules(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: boo
         return
     carried = None if ends_printed_run(a) else mid_sentence_carry(a, b, rules)
     if b.joins_previous:
-        key, why = "carried_on", "a junk page carrying the page before it on (same DOS and visit / header)"
+        key, why = "carried_on", b.joins_why or "a junk page carrying the page before it on (same DOS and visit / header)"
     elif carried:
         key, why = "mid_sentence", carried
     elif (UNTITLED_SAME_DOS_JOINS and both_progress_notes(a, b) and not visit_heading(b, rules)
@@ -1235,7 +1237,7 @@ def _running_header_rule(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_o
 
 
 def _apply_model(gap: Gap, decision: dict[str, Any]) -> None:
-    """The clue model's decision for this meeting point (CONTINUITY_MODE=ml)."""
+    """The clue model's decision for this meeting point (the hybrid)."""
     p = float(decision["p_break"])
     gap.is_break = bool(decision["break"])
     gap.decided_by = str(decision["decided_by"])

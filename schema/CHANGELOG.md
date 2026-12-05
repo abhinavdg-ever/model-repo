@@ -9,7 +9,7 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
    llm_confidence / llm_method / llm_detail and provider_signature_results llm_signature_present /
    llm_provider_name / llm_provider_credentials / llm_confidence / llm_method / llm_detail
    -- Extracted (LLM assist), written by the new stage
-   llm_assist (pipeline_stage seq 98, before imaging_final); upsert_dos / upsert_member_extraction
+   llm_assist (pipeline_stage seq 85: after dos_extract, before continuity, which reads its answers); upsert_dos / upsert_member_extraction
    clear llm_method (stale). v_accuracy_page's extracted_name / extracted_dob / date_of_service_from /
    _to read the llm_* value when llm_method is set.
  * Member verification Split (2026-11-29, migrations/2026-11-29.sql): member_verification_summary.final_status

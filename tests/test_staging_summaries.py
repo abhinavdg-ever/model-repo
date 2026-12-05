@@ -88,21 +88,21 @@ def test_page_type_summary_keywords_and_model():
 
 
 def test_continuity_summary():
+    """2026-12-05 (user: one continuity output, like blank / junk): one row per neighbouring pair."""
     from modules.continuity import stage as cs
 
     pairs = [{"p1": "1.png", "p2": "2.png", "p1_kind": "main", "p2_kind": "main",
-              "rules": {"score": 4.0, "level": "high", "decision": "Break"},
-              "model": {"p_break": 0.91}, "final_decision": "Break", "decided_by": "rules",
+              "model": {"p_break": 0.91}, "final_decision": "Break", "decided_by": "model",
               "text_continuity": {"ends_mid_sentence": False, "starts_mid_thought": False,
                                   "word_similarity": 0.1, "text_model_p_break": 0.8}},
              {"p1": "1.png", "p2": "3.png", "against": "last content page before it"}]
-    pages = {"1.png": {"this_to_next": {"because": ["different DOS +3"]}}}
-    rows = cs._summary_rows(pairs, pages, {"2.png": {"confidence": 0.9, "review_required": False}})
+    rows = cs._pair_rows(pairs, {"2.png": {"confidence": 0.9, "review_required": False}}, None, {})
     assert len(rows) == 1
     row = rows[0]
     assert row["result"] == "New document starts at 2.png" and row["probability"] == "90%"
-    assert row["model_chance_of_break"] == "91%" and row["text_model_chance_of_break"] == "80%"
-    assert row["reasons"] == ["different DOS +3"] and row["text_flow"]["A ends mid-sentence"] == "No"
+    assert row["model"]["chance of a new document"] == "91%"
+    assert row["text_model"]["chance of a new document"] == "80%"
+    assert row["text_flow"]["A ends mid-sentence"] == "No"
 
 
 def test_staging_debug_sends_staging(monkeypatch):

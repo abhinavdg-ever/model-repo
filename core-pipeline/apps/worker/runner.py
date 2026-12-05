@@ -70,13 +70,14 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     # and non-encounter pages. Neither reads the other's output otherwise.
     ("page_subtype", 1, page_subtype.run),
     ("dos_extract", 1, dos_extract.run),
-    # After page type and DOS: it reads both and carries them across a document.
+    # 2026-12-05 (user): Extracted (LLM assist) for DOS, member and provider signature, after
+    # extraction and before continuity ("continuity to take post llm inputs only"); it works out
+    # its own preliminary documents (continuity.stage.preview). Final is built from it.
+    ("llm_assist", 1, llm_assist.run),
+    # After page type, DOS and LLM assist: it reads them and carries them across a document.
     ("continuity", 1, continuity.run),
     ("encounter_type", 1, encounter_type.run),
     ("page_sequencing", 1, page_sequencing.run),
-    # 2026-12-05 (user): Extracted (LLM assist) for DOS and member, after extraction and
-    # continuity (it reads the document's date), before Final (which is built from it).
-    ("llm_assist", 1, llm_assist.run),
     # Last: reads every stage above and writes each field's Final value.
     ("imaging_final", 1, imaging_final.run),
 ]

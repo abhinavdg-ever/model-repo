@@ -414,13 +414,9 @@ def code_version_line(version: dict[str, Any]) -> str:
 
 
 def _continuity_status() -> dict[str, Any]:
-    """Stage 12 (2026-11-23, user: show continuity = ml at startup): CONTINUITY_MODE and whether the
-    clue model and the page-pair text model loaded (ml without the clue model runs the rules)."""
-    from common.config import CONTINUITY_MODE
-
-    out: dict[str, Any] = {"mode": CONTINUITY_MODE}
-    if CONTINUITY_MODE not in ("ml", "shadow"):
-        return {**out, "enabled": False, "ready": True, "reason": None}
+    """Stage 13: whether the clue model and the page-pair text model loaded. Continuity is always the
+    hybrid (2026-12-05, user); without the clue model the rules decide."""
+    out: dict[str, Any] = {"mode": "hybrid"}
     try:
         from modules.continuity.ml import model, text_model
 
@@ -454,7 +450,7 @@ def _model_mode_line(st: dict[str, Any], extra: str = "") -> str:
         return mode
     if st.get("ready"):
         return f"{mode} — OK{extra}"
-    fallback = " (the rules decide)" if mode == "ml" else ""
+    fallback = " (the rules decide)" if mode in ("ml", "hybrid") else ""
     return f"{mode} — model not loaded: {st.get('reason') or 'unknown'}{fallback}"
 
 
@@ -595,10 +591,10 @@ def startup_lines(caps: dict[str, Any]) -> list[tuple[str, str]]:
         ("7 KV extract", _one_line(kv, kv_on)),
         ("9 member NER", _one_line(ner, ner_on)),
         ("10 page leaf", _one_line(page_leaf, leaf_on)),
-        ("12 continuity", _model_mode_line(continuity, text_part)),
-        ("13 encounter", _one_line(encounter, encounter_on)),
-        ("14 sequencing", _model_mode_line(sequencing)),
-        ("15 LLM assist", (f"ON — {assist.get('deployment')} ({assist.get('input')})" if assist.get("ready")
+        ("12 LLM assist", (f"ON — {assist.get('deployment')} ({assist.get('input')})" if assist.get("ready")
                            else "off" if not assist.get("enabled") else f"off — {assist.get('reason')}")),
+        ("13 continuity", _model_mode_line(continuity, text_part)),
+        ("14 encounter", _one_line(encounter, encounter_on)),
+        ("15 sequencing", _model_mode_line(sequencing)),
         ("skip OCR", skip_line),
     ]

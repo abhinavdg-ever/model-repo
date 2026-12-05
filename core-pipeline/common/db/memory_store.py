@@ -76,7 +76,7 @@ DEFAULT_PIPELINE_STAGES: list[dict[str, Any]] = [
      "label": "Encounter Type (TF)", "is_phase1": True},
     {"stage_name": "page_sequencing", "pass_no": 1, "seq": 95,
      "label": "Page Sequencing", "is_phase1": True},
-    {"stage_name": "llm_assist", "pass_no": 1, "seq": 98,
+    {"stage_name": "llm_assist", "pass_no": 1, "seq": 85,
      "label": "LLM Assist (DOS + Member)", "is_phase1": True},
     {"stage_name": "imaging_final", "pass_no": 1, "seq": 100,
      "label": "Final Values", "is_phase1": True},

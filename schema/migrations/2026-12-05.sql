@@ -1,7 +1,7 @@
 -- 2026-12-05: LLM assist (modules/llm_assist) -- Extracted (LLM assist) for DOS, member and provider signature.
 --  * dos_extraction_results / member_extraction_results gain llm_* columns (core-pipeline also
 --    adds them on its first write to an older database).
---  * pipeline_stage gains llm_assist (seq 98), before imaging_final.
+--  * pipeline_stage gains llm_assist (seq 85), after dos_extract and before continuity.
 --  * v_accuracy_page's Extracted DOS / member name / DOB read Extracted (LLM assist) when it is there.
 -- Re-runnable.
 
@@ -25,8 +25,11 @@ ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_method VARCH
 ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_detail JSONB;
 
 INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
-    ('llm_assist', 1, 98, 'LLM Assist (DOS + Member)', TRUE)
+    ('llm_assist', 1, 85, 'LLM Assist (DOS + Member)', TRUE)
 ON CONFLICT (stage_name, pass_no) DO NOTHING;
+-- Later the same day (user: "continuity to take post llm inputs only"): LLM assist runs before
+-- continuity, seq 85 (was 98, before imaging_final).
+UPDATE pipeline_stage SET seq = 85 WHERE stage_name = 'llm_assist' AND pass_no = 1 AND seq <> 85;
 
 CREATE OR REPLACE VIEW v_accuracy_page AS
 SELECT

@@ -1,6 +1,8 @@
 """Stage: LLM assist (2026-12-05, user) -- Extracted (LLM assist) for DOS, member and provider signature.
 
-Runs after extraction, continuity, encounter type and sequencing, before Final. Three values per
+Runs after extraction and before continuity, which reads its answers (2026-12-05, user: "continuity
+to take post llm inputs only"); the document positions its cases need come from continuity's
+preliminary pass (``preliminary_documents``). Three values per
 field: Extracted (the DOS / member stages), Extracted (LLM assist) (this stage: the ``llm_*``
 columns of ``dos_extraction_results`` / ``member_extraction_results``) and Final (imaging_final,
 built from Extracted (LLM assist)). review-ui shows Extracted (LLM assist) as "Extracted".
@@ -38,7 +40,6 @@ from typing import Any, Optional
 from common.db import (
     connect,
     get_blank_junk_final,
-    get_continuity_map,
     get_dos_map,
     get_member_extraction_map,
     get_ocr_texts,
@@ -344,6 +345,18 @@ def _visit_document(pid: int, continuity: dict[int, dict[str, Any]], kinds: dict
     return not all(uses_default_final_dos(*names_of(kinds.get(p) or {})) for p in pages)
 
 
+def preliminary_documents(chart_id: int, chart_name: str, pages: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """page_id -> {"document_seq", "position"}: continuity's documents on the Extracted values
+    (continuity.stage.preview). Any error leaves {} (the cases that need a document do not fire)."""
+    try:
+        from modules.continuity.stage import preview
+
+        return preview(chart_id, chart_name, pages)
+    except Exception as exc:  # noqa: BLE001 - LLM assist must never stop the chart
+        logger.warning("llm assist chart=%s: preliminary documents not worked out (%s)", chart_name, str(exc)[:200])
+        return {}
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     from common import llm_usage
     from modules.extraction import staging as extraction_staging
@@ -356,10 +369,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             dos = get_dos_map(conn, chart_id)
             members = get_member_extraction_map(conn, chart_id)
             signatures = get_provider_signature_map(conn, chart_id)
-            continuity = get_continuity_map(conn, chart_id)
             kinds = get_page_classification_map(conn, chart_id)
             quality = get_quality_map(conn, chart_id)
             texts_by_engine = {e: get_ocr_texts(conn, chart_id, e) for e in ("tesseract", "docling", "azuredocintel")}
+        # 2026-12-05 (user): continuity runs after this stage and reads its answers, so the
+        # documents here are continuity's preliminary ones (Extracted values, nothing written).
+        continuity = preliminary_documents(chart_id, ctx.chart_name, ctx.pages)
         staged = extraction_staging.read(ctx.chart_name)
         flags = {pid: str((row or {}).get("blank_junk_flag") or "") for pid, row in final_bj.items()}
         pages = sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))

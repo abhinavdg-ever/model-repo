@@ -486,5 +486,11 @@
     "apart_from": [
       "Progress Note"
     ]
+  },
+  "short_page_rejoin": {
+    "comment": "2026-12-05 (user): a page blank / junk filed as Junk on its short-page route (reason short_page:) is still judged by continuity against the content page before it (blank pages between at most). When the continuity clue model (else the page-pair text model) gives P(same document) at or above min_p_same_document, the junk is undone: Main, and the page joins that page's document. Re-checked on every run.",
+    "enabled": true,
+    "min_p_same_document": 0.90,
+    "context_pages": 4
   }
 }

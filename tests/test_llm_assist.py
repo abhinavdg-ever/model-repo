@@ -98,8 +98,9 @@ def test_the_stage_runs_before_final():
     from apps.worker.runner import STAGE_CHAIN
 
     names = [name for name, _p, _f in STAGE_CHAIN]
-    assert names.index("llm_assist") == names.index("imaging_final") - 1
-    assert names.index("llm_assist") > names.index("continuity")
+    # 2026-12-05 (user): "continuity to take post llm inputs only" -- after DOS, before continuity.
+    assert names.index("dos_extract") < names.index("llm_assist") < names.index("continuity")
+    assert names.index("llm_assist") < names.index("imaging_final")
 
 
 def test_review_ui_extracted_switch_picks_llm_or_raw_per_request():

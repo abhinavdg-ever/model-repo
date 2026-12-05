@@ -30,6 +30,7 @@ from datetime import date, datetime, timezone
 from typing import Any, Optional
 
 from common.db import (
+    get_provider_signature_map,
     connect,
     get_additional_page_details_map,
     get_blank_junk_final,
@@ -47,6 +48,7 @@ from apps.worker.stages._support import (
     INVOICE_DECIDED_BY, best_page_text, blank_junk_weights, mark_completed, pass1_ruled_out, pass2_undone_ids, stage_run,
 )
 from modules.blank_junk.method import text_is_visual
+from modules.blank_junk.stage import SHORT_MARK
 from modules.continuity.engine import (
     PageInput,
     assign,
@@ -56,7 +58,6 @@ from modules.continuity.engine import (
 )
 from modules.continuity import duplicates
 from modules.continuity.layout import load_pages, page_layout
-from modules.continuity.signature import has_signature_section, signed_page_names
 from modules.extraction.dos.extract import TIER_RANK
 from modules.extraction.member_id.id_types import guess_id_type
 from modules.extraction.util.dates import canonical_date
@@ -143,17 +144,6 @@ def _staged_trust(staged: Any, dos_from: str) -> Optional[int]:
     return trust_points(min(tiers, key=lambda t: TIER_RANK.get(t, 9)))
 
 
-def _signed_anywhere(text: str, extracted: bool) -> bool:
-    """Signed somewhere (2026-11-22, user; Brief 3 signature types): the extraction's accepted
-    e-signature, or a signature in the text that is not only a header "Signed by" (page metadata) or a
-    lab / radiologist signature inside a result block. Still the signature_break hard rule's input."""
-    from modules.continuity.ml.clues import signature_kinds
-
-    kinds = signature_kinds(text)
-    return extracted or kinds["sig_end_tail"] or kinds["sig_before_section"] or (
-        has_signature_section(text) and not kinds["sig_header"] and not kinds["sig_embedded"])
-
-
 def _signed_at_end(text: str, extracted_in_footer: bool) -> bool:
     """Signed at the end of the note: the last signature, in the closing lines, with no other section
     (Additional Documentation, an addendum, results) after it on the page."""
@@ -166,9 +156,11 @@ def _signed_at_end(text: str, extracted_in_footer: bool) -> bool:
 
 
 def _staged_signature(staged: Any) -> tuple[bool, bool]:
-    """(signed anywhere, signed in the closing lines) from the accepted e-signatures."""
+    """(signed anywhere, signed in the closing lines) from the accepted e-signatures. A handwritten
+    signature counts as closing: its detector looks only where the page's text ends."""
     rows = staged.accepted("electronic_signature") if staged else []
-    return bool(rows), any(str(row.get("region") or "") == "footer" for row in rows)
+    return bool(rows), any(str(row.get("region") or "") == "footer"
+                           or str(row.get("source") or "").startswith("handwritten") for row in rows)
 
 
 def _staged_visits(staged: Any) -> frozenset[str]:
@@ -205,66 +197,6 @@ DETAIL_FILE = "continuity_detail.json"
 
 def scores_path(chart_name: str):
     return staging_dir(chart_name) / STAGING_FILE
-
-
-# Each signal in words, for continuity.json's "because" (2026-10-23, user: make it simple).
-_SAYS = {
-    "different_dos": "different DOS",
-    "same_dos": "same DOS",
-    "pagination_follows": "page numbers run on",
-    "signed_in_tail": "previous page signed at its end",
-    "signed_anywhere": "previous page signed",
-    "last_numbered_page": "previous page is its last numbered page",
-    "has_title": "title at the top",
-    "visit_heading": "visit heading",
-    "page_type_change": "page type changes",
-    "junk_run": "junk pages begin or end",
-    "says_continued": "says continued",
-    "sections_forward": "sections run on in order",
-    "same_visit_number": "same visit number",
-    "text_start": "where the text starts",
-    "same_header_line": "same header line",
-    "same_footer_line": "same footer line",
-    "wording_char": "wording runs on",
-    "wording_word": "wording runs on (words)",
-    "same_junk_kind": "same kind of junk",
-    "blank_between": "blank page between",
-    "cut_mid_sentence": "previous page ends mid-sentence",
-    "starts_mid_thought": "starts mid-sentence",
-    "same_page_type": "same page type",
-}
-
-
-def _because(gap: dict[str, Any]) -> list[str]:
-    """The gap's strongest reasons in words, strongest first (at most four), after any
-    rule that forced it."""
-    out: list[str] = []
-    evidence = gap.get("evidence") or {}
-    if evidence.get("demographics_boundary"):
-        out.append("Demographics page beside another kind of page: always a break")
-    parts = {**(gap.get("ending") or {}), **(gap.get("opening") or {}), **(gap.get("pair") or {})}
-    for name, value in sorted(parts.items(), key=lambda kv: -abs(kv[1]))[:4]:
-        if name == "page_fill":
-            words = "previous page ends early" if value > 0 else "previous page is full"
-        elif name == "visit_heading" and evidence.get("visit_heading"):
-            words = f"visit heading '{evidence['visit_heading']}'"
-        else:
-            words = _SAYS.get(name, name.replace("_", " "))
-        out.append(f"{words} {value:+g}")
-    if gap.get("final_pass"):
-        out.append(f"final pass: {gap['final_pass']}")
-    return out
-
-
-def _gap_view(gap: Optional[dict[str, Any]], edge: str) -> Any:
-    if not gap:
-        return edge
-    return {
-        "decision": "Break" if gap.get("decision") == "break" else "Same document",
-        "score": gap.get("score"),
-        "sure": gap.get("level"),
-        "because": _because(gap),
-    }
 
 
 def _features(gap: Optional[dict[str, Any]]) -> dict[str, Any]:
@@ -323,6 +255,7 @@ def _pairs_view(inputs: list[PageInput], rows: list[dict[str, Any]],
             "p1": item.page_name, "p2": nxt.page_name,
             "p1_kind": item.kind, "p2_kind": nxt.kind,
             "features": _features(gap),
+            "gap": gap,
             "evidence": gap.get("evidence") or {},
             "rules": {"score": gap.get("score"), "level": gap.get("level"),
                       "decision": "Break" if gap.get("decision") == "break" else "Same document" if gap else None,
@@ -350,26 +283,78 @@ def _pairs_view(inputs: list[PageInput], rows: list[dict[str, Any]],
 
 
 CONTINUITY_ABOUT = {
-    "what": "Where does one document end and the next begin? 'summary' has one plain-English row per pair of "
-            "neighbouring pages; 'documents' lists the documents; 'pages' and 'pairs' below have every signal.",
+    "what": "Where does one document end and the next begin? One row per pair of neighbouring pages "
+            "(2026-12-05, user: one output, written like blank_junk.json): every check with its points out "
+            "of its weight, the break score, the model, the text model, the result. 'documents' lists the "
+            "documents that came out.",
     "fields": {
         "pages": "the two neighbouring pages, 'A -> B'",
         "result": "Same document | New document starts at B",
-        "decided_by": "what settled it (the rules, the model, a fixed rule such as a demographics page)",
-        "probability": "how sure the result is (the page's continuity confidence)",
-        "model_chance_of_break": "the continuity model's chance that B starts a new document (when it ran)",
-        "text_model_chance_of_break": "the text model's chance, from A's closing paragraph and B's opening one",
-        "rules": "the rule score (positive = break, negative = runs on), how sure, and the rules' own answer",
-        "reasons": "the strongest signals, in words, with their points",
+        "decided_by": "what settled it: the rules' score (sum), a decisive check, a fixed rule, the clue model",
+        "probability": "how sure the result is (B's continuity confidence)",
+        "break_score": "the checks' points added up: above 0 leans to a new document, below 0 to the same one",
+        "rules_say": "the rules' answer from break_score alone",
+        "checks": "every check, in canon order: 'name (points / weight)'. Positive weight pushes toward a new "
+                  "document, negative toward the same one; 0 = did not fire. 'not scored' when the rules skip "
+                  "the pair (a blank, single junk or duplicate page)",
+        "fixed_rule": "a rule that settled the pair whatever the score (Demographics boundary, signed page, "
+                      "carried on, final pass ...)",
+        "model": "the continuity clue model: its chance that B starts a new document, and its top clues",
+        "text_model": "the page-pair text model's chance that B starts a new document (A's end, B's start)",
         "text_flow": "does A end mid-sentence, does B start mid-thought, how alike the closing / opening wording is",
+        "short_page_check": "B is a short page blank / junk filed as Junk: continuity's chance it continues the page "
+                            "before, the line it must reach, and whether the junk was undone",
         "review": "Yes when a person should check B",
     },
 }
 
+# The checks' names in words (canon continuity_canon.json "points"), in canon order.
+_CHECK_WORDS = {
+    "different_dos": "Different DOS", "same_dos": "Same DOS", "pagination_follows": "Page numbers run on",
+    "signed_in_tail": "Previous page signed at its end", "signed_anywhere": "Previous page signed",
+    "last_numbered_page": "Previous page is its last numbered page", "has_title": "Title at the top",
+    "visit_heading": "Visit heading at the top", "page_type_change": "Page type changes",
+    "junk_run": "Junk pages begin or end", "says_continued": "Says continued",
+    "sections_forward": "Sections run on in order", "same_visit_number": "Same visit number",
+    "page_fill": "Previous page ends early", "text_start": "Where the text starts (recorded only)",
+    "same_header_line": "Same header line", "wording_char": "Wording runs on (characters)",
+    "same_junk_kind": "Same kind of junk", "blank_between": "Blank page between",
+    "same_footer_line": "Same footer line", "wording_word": "Wording runs on (words)",
+    "cut_mid_sentence": "Previous page ends mid-sentence", "starts_mid_thought": "Starts mid-thought",
+    "same_page_type": "Same page type",
+}
 
-def _summary_rows(pairs: list[dict[str, Any]], pages: dict[str, Any],
-                  rows_by_name: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """continuity.json 'summary' (2026-11-29, user): one plain-English row per neighbouring pair."""
+
+def _num(value: float) -> str:
+    return f"{value:+g}" if value else "0"
+
+
+def _check_list(gap: Optional[dict[str, Any]], rules: Any) -> list[str]:
+    """Every check of one scored pair: 'Different DOS (+5 / +5)', 'Same DOS (0 / -5)' ..."""
+    parts = {**(gap.get("ending") or {}), **(gap.get("opening") or {}), **(gap.get("pair") or {})}
+    out = []
+    for name, spec in (getattr(rules, "points", None) or {}).items():
+        weight = float(spec.get("points_three_or_more", spec.get("points", 0)) if name == "junk_run"
+                       else spec.get("points", 0))
+        value = round(float(parts.get(name, 0.0)), 2)
+        out.append(f"{_CHECK_WORDS.get(name, name.replace('_', ' '))} ({_num(value)} / {_num(weight)})")
+    return out
+
+
+def _fixed_rule(gap: dict[str, Any]) -> Optional[str]:
+    found = [str(f) for f in gap.get("flags") or []]
+    if gap.get("final_pass"):
+        found.append(f"final pass: {gap['final_pass']}")
+    if (gap.get("evidence") or {}).get("demographics_boundary"):
+        found.insert(0, "Demographics page beside another kind of page: always a break")
+    if gap.get("decided_by") in ("decisive", "decisive_conflict") and not found:
+        found.append("a decisive check (5 points) settled it")
+    return "; ".join(dict.fromkeys(found)) or None
+
+
+def _pair_rows(pairs: list[dict[str, Any]], rows_by_name: dict[str, dict[str, Any]], rules: Any,
+               short_checks: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """continuity.json 'summary': one row per neighbouring pair, everything about it in one place."""
     from common.staging_files import drop_empty, pct, yes_no
 
     out = []
@@ -378,133 +363,100 @@ def _summary_rows(pairs: list[dict[str, Any]], pages: dict[str, Any],
             continue
         a, b = pair["p1"], pair["p2"]
         row = rows_by_name.get(b) or {}
-        rules = pair.get("rules") or {}
+        gap = pair.get("gap") or {}
         model = pair.get("model") or {}
         text = pair.get("text_continuity") or {}
-        gap = (pages.get(a) or {}).get("this_to_next")
         brk = pair.get("final_decision") == "Break"
+        points = round(sum(float(v) for v in (pair.get("features") or {}).values()), 2) if gap else None
+        short = short_checks.get(b)
         out.append(drop_empty({
             "pages": f"{a} -> {b}",
+            "page_numbers": f"{pair.get('p1_number')} -> {pair.get('p2_number')}",
             "kinds": f"{pair.get('p1_kind')} -> {pair.get('p2_kind')}",
             "result": f"New document starts at {b}" if brk else "Same document",
             "decided_by": pair.get("decided_by"),
             "probability": pct(row.get("confidence")),
-            "model_chance_of_break": pct(model.get("p_break")),
-            "text_model_chance_of_break": pct(text.get("text_model_p_break")),
-            "rules": drop_empty({"score": rules.get("score"), "how_sure": rules.get("level"),
-                                 "answer": rules.get("decision")}),
-            "reasons": (gap or {}).get("because") if isinstance(gap, dict) else None,
+            "break_score": f"{points:+g}" if points is not None else None,
+            "rules_say": ("New document" if points > 0 else "Same document") if points is not None else None,
+            "checks": _check_list(gap, rules) if gap else
+                      f"not scored: {pair.get('p2_kind') if pair.get('p2_kind') != 'main' else pair.get('p1_kind')} "
+                      "page (the rules skip blank, single junk and duplicate pages)",
+            "fixed_rule": _fixed_rule(gap) if gap else None,
+            "model": drop_empty({
+                "chance of a new document": pct(model.get("p_break")),
+                "answer": model.get("decision"),
+                "compared with": model.get("compared_with") if model.get("compared_with") != a else None,
+                "decided by": model.get("decided_by"),
+                "top clues": model.get("clues"),
+            }) if model else None,
+            "text_model": drop_empty({"chance of a new document": pct(text.get("text_model_p_break"))}) or None,
             "text_flow": drop_empty({
                 "A ends mid-sentence": yes_no(text.get("ends_mid_sentence")) if text else None,
                 "B starts mid-thought": yes_no(text.get("starts_mid_thought")) if text else None,
                 "Wording alike (words)": pct(text.get("word_similarity")),
                 "Wording alike (characters)": pct(text.get("char_similarity")),
             }),
+            "short_page_check": drop_empty({
+                "page before": short.get("page_before"),
+                "chance same document": pct(short.get("p_same_document")),
+                "from": short.get("source"),
+                "needs": pct(short.get("needs")),
+                "model chance of a new document": pct((short.get("model") or {}).get("p_break")),
+                "text model chance of a new document": pct((short.get("text_model") or {}).get("p_break")),
+                "result": short.get("result"),
+            }) if short else None,
             "review": yes_no(row.get("review_required")),
         }))
+    # A short page judged against a content page that is not its neighbour (blank pages between).
+    shown = {r["pages"].split(" -> ")[1] for r in out}
+    for name, short in short_checks.items():
+        if name not in shown:
+            out.append(drop_empty({"pages": f"{short.get('page_before')} -> {name}",
+                                   "short_page_check": {k: v for k, v in short.items() if v is not None}}))
     return out
 
 
 def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str, Any]], rules: Any,
                   model_pairs: Optional[dict[tuple[int, int], dict[str, Any]]] = None,
-                  model_check: Optional[dict[str, Any]] = None) -> str:
-    """``continuity.json`` (the one continuity file, 2026-12-05): the documents, then each page's
-    gap before (prev_to_this), gap after (this_to_next) and final result, in words; ``pairs``;
-    ``model_check`` (where the clue model and the rules disagree); ``detail`` (every signal of
-    every gap)."""
+                  model_check: Optional[dict[str, Any]] = None,
+                  short_checks: Optional[dict[str, dict[str, Any]]] = None) -> str:
+    """``continuity.json``, the one continuity output (2026-12-05, user: "write like the blank junk ..
+    just one output"): header, about, one summary row per neighbouring pair (every check as points /
+    weight, the break score, the model, the text model, the short-page check, the result), the
+    documents, and the clue model's status. The encounter stage appends "encounters"."""
     documents: dict[int, dict[str, Any]] = {}
-    detail_documents: dict[int, dict[str, Any]] = {}
-    pages: dict[str, Any] = {}
-    detail_pages = []
     for item, row in zip(inputs, rows):
         number = row["document_seq"]
+        if number is None:
+            continue
         junk = row["segment_kind"] == "junk"
-        if number is not None:
-            doc = detail_documents.setdefault(number, {
-                "document": number, "kind": row["segment_kind"], "pages": [],
-                # A junk group has no visit: its DOS is skipped.
-                "dos_from": "Skipped" if junk else row["final_dos_from"],
-                "dos_to": "Skipped" if junk else row["final_dos_to"],
-                "page_type": row["final_page_type"],
-            })
-            doc["pages"].append(item.page_name)
-            documents.setdefault(number, {
-                "document": number,
-                "kind": "Junk" if junk else "Document",
-                "page_type": row["final_page_type"],
-                "dos": "Skipped" if junk else row["final_dos_from"],
-                "pages": doc["pages"],
-            })
-        before, after = row["signals"]["before"], row["signals"]["after"]
-        pages[item.page_name] = {
-            "page": item.page_number,
-            "kind": item.kind,
-            "prev_to_this": _gap_view(before, "first page"),
-            "this_to_next": _gap_view(after, "last page"),
-            "final": {
-                "document": number,
-                "tag": row["label"],
-                "page_type": row.get("final_page_type"),
-                "dos": row.get("final_dos_from"),
-                "review": bool(row["review_required"]),
-            },
-        }
-        detail_pages.append({
-            "page_name": item.page_name,
-            "page_number": item.page_number,
-            "kind": item.kind,
-            "document": number,
-            "label": row["label"],
-            "tag": row["tag"],
-            "break_before": row["break_before"],
-            "break_after": row["break_after"],
-            "decided_by": row["decided_by"],
-            "confidence": row["confidence"],
-            "confidence_level": row["confidence_level"],
-            "review_required": row["review_required"],
-            "dos_from": item.dos_from,
-            "dos_trust": item.dos_trust,
-            "printed": list(item.printed) if item.printed else None,
-            "signed": item.signed,
-            "signed_in_tail": item.signed_in_tail,
-            "title": item.title_hit,
-            "page_type": item.page_type,
-            "visit_ids": sorted(item.visit_ids),
-            "gap_before": before,
-            "gap_after": after,
-        })
-    written_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    path = scores_path(chart_name)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # The encounter stage, which runs next, appends "encounters" to this file.
-    payload: dict[str, Any] = {
-        "version": 2,
-        "chart_name": chart_name,
-        "written_at": written_at,
-        "documents": list(documents.values()),
-        "pages": pages,
-        # 2026-11-28 (user): every pair of consecutive pages -- features, rules / model, final.
-        "pairs": _pairs_view(inputs, rows, model_pairs),
-    }
-    detail = {
-        "version": 1,
-        "chart_name": chart_name,
-        "written_at": written_at,
-        "canon_version": 4,
-        "documents": list(detail_documents.values()),
-        "pages": detail_pages,
-    }
+        doc = documents.setdefault(number, {
+            "document": number, "kind": "Junk" if junk else "Document", "page_type": row["final_page_type"],
+            "dos": "Skipped" if junk else row["final_dos_from"], "pages": []})
+        doc["pages"].append(item.page_name)
+    pairs = _pairs_view(inputs, rows, model_pairs)
+    numbers = {i.page_name: i.page_number for i in inputs}
+    for pair in pairs:
+        pair["p1_number"], pair["p2_number"] = numbers.get(pair["p1"]), numbers.get(pair["p2"])
     try:
-        summary = _summary_rows(payload["pairs"], pages, {i.page_name: r for i, r in zip(inputs, rows)})
+        summary = _pair_rows(pairs, {i.page_name: r for i, r in zip(inputs, rows)}, rules, short_checks or {})
     except Exception as exc:  # noqa: BLE001 - never lose the file over the summary
         logger.warning("continuity.json summary skipped: %s", exc)
         summary = []
     from common.staging_files import with_summary
 
-    payload = with_summary(payload, CONTINUITY_ABOUT, summary)
+    body: dict[str, Any] = {
+        "version": 3,
+        "chart_name": chart_name,
+        "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "documents": list(documents.values()),
+    }
     if model_check is not None:
-        payload["model_check"] = model_check
-    payload["detail"] = {k: v for k, v in detail.items() if k not in ("chart_name", "written_at")}
+        body["model"] = {k: model_check.get(k) for k in ("mode", "ran", "reason", "points", "disagreements",
+                                                           "model_breaks") if model_check.get(k) is not None}
+    payload = with_summary(body, CONTINUITY_ABOUT, summary)
+    path = scores_path(chart_name)
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
     tmp.replace(path)
@@ -691,6 +643,145 @@ def _unjunk_inside_notes(
     return assign(inputs, rules)
 
 
+# 2026-12-05 (user): "for short pages continuity should still run and judge, and undo the junk on
+# high probability". A page blank / junk filed as Junk on its short-page route (reason short_page:) is
+# judged against the content page before it (blank pages between at most): the clue model's chance
+# that the two are one document (the page-pair text model when the clue model is not installed). At or
+# over continuity_canon.json short_page_rejoin.min_p_same_document the junk is undone: Main, joined to
+# that page's document. Re-checked every run: a page no longer over the line is junk again.
+SHORT_JOINED_MARK = "short_page_joined:"
+
+
+def _short_rejoin_settings() -> dict[str, Any]:
+    from modules.canon_store import CANON_DIR
+
+    try:
+        data = json.loads((CANON_DIR / "continuity_canon.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    found = data.get("short_page_rejoin")
+    return found if isinstance(found, dict) else {}
+
+
+def _previous_content(inputs: list[PageInput], i: int) -> Optional[int]:
+    """The content page right before page i (blank pages between at most), else None."""
+    k = i - 1
+    while k >= 0 and inputs[k].kind == "blank":
+        k -= 1
+    return k if k >= 0 and inputs[k].kind == "main" else None
+
+
+def short_page_odds(inputs: list[PageInput], i: int, k: int, classification: dict[Any, dict[str, Any]],
+                    context: int = 4) -> dict[str, Any]:
+    """How likely page i continues content page k's document: the clue model on up to ``context``
+    content pages ending at k, then page i (its last decision); the text model on (k, i) beside it.
+    ``p_same_document`` = 1 - the clue model's P(break), else 1 - the text model's."""
+    out: dict[str, Any] = {}
+    try:
+        from modules.continuity.ml import model as ml_model
+
+        idx = [j for j in range(k + 1) if inputs[j].kind == "main"][-max(1, context):] + [i]
+        gaps = {n: idx[n + 1] - idx[n] - 1 for n in range(len(idx) - 1) if idx[n + 1] - idx[n] > 1}
+        decisions = ml_model.decide([_ml_record(inputs[j], classification) for j in idx], gaps)
+        if decisions:
+            d = decisions[-1]
+            out["model"] = {"p_break": d.get("p_break"), "decided_by": d.get("decided_by"), "clues": d.get("evidence")}
+    except Exception as exc:  # noqa: BLE001 - a missing model only means no clue-model answer
+        out["model_error"] = f"{type(exc).__name__}: {str(exc)[:120]}"
+    try:
+        from modules.continuity.ml import text_model
+
+        scored = text_model.score([(inputs[k].text or "", inputs[i].text or "")])
+        if scored:
+            out["text_model"] = {"p_break": round(float(scored[0][0]), 4)}
+    except Exception as exc:  # noqa: BLE001
+        out["text_model_error"] = f"{type(exc).__name__}: {str(exc)[:120]}"
+    for source, key in (("clue model", "model"), ("text model", "text_model")):
+        p = (out.get(key) or {}).get("p_break")
+        if p is not None:
+            out["p_same_document"], out["source"] = round(1 - float(p), 4), source
+            break
+    return out
+
+
+def _judge_short_pages(
+    chart_id: int,
+    chart_name: str,
+    inputs: list[PageInput],
+    rows: list[dict[str, Any]],
+    bj: dict[int, dict[str, Any]],
+    rules: Any,
+    texts: dict[int, str],
+    classification: dict[Any, dict[str, Any]],
+    odds: Any = None,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Continuity's judgement of every short junk page (and of every page an earlier run rejoined):
+    the rows (re-assigned when a verdict changed) and, per page name, what was measured and decided
+    (for continuity.json). ``odds``: short_page_odds, replaceable in tests."""
+    cfg = _short_rejoin_settings()
+    checks: dict[str, dict[str, Any]] = {}
+    if not cfg.get("enabled", True):
+        return rows, checks
+    at = float(cfg.get("min_p_same_document", 0.90))
+    context = int(cfg.get("context_pages", 4))
+    odds = odds or short_page_odds
+    join: list[tuple[int, int, float, str]] = []
+    rejunk: list[tuple[int, str, str]] = []
+    for i, item in enumerate(inputs):
+        reason = str((bj.get(item.page_id) or {}).get("reason") or "")
+        earlier = reason.startswith(SHORT_JOINED_MARK)
+        if not (earlier or (item.kind == "junk" and reason.startswith(SHORT_MARK))):
+            continue
+        subtype = (reason[len(SHORT_JOINED_MARK):].split(" (", 1)[0].strip() if earlier else item.junk_subtype) or "Others"
+        k = _previous_content(inputs, i)
+        record: dict[str, Any] = {"needs": at}
+        if k is None:
+            record["result"] = "kept as junk: no content page right before it"
+            measured: dict[str, Any] = {}
+        else:
+            record["page_before"] = inputs[k].page_name
+            measured = odds(inputs, i, k, classification, context)
+            record.update(measured)
+        p = measured.get("p_same_document")
+        if k is not None and p is not None and p >= at:
+            join.append((i, k, float(p), str(measured.get("source"))))
+            record["result"] = f"junk undone -> Main, joins page {inputs[k].page_number}'s document"
+        else:
+            if k is not None:
+                record["result"] = (f"kept as junk: P(same document) {p:.0%} under {at:.0%}" if p is not None
+                                    else "kept as junk: no continuity model answer")
+            if earlier:
+                rejunk.append((i, subtype, record["result"]))
+        checks[item.page_name] = record
+    if not (join or rejunk):
+        return rows, checks
+    with connect() as conn:
+        for i, k, p, source in join:
+            item = inputs[i]
+            why = f"continuity: P(same document as page {inputs[k].page_number}) {p:.0%} ({source})"
+            if item.kind != "main":
+                revise_blank_junk_final(
+                    conn, item.page_id, blank_junk_flag="not_blank_junk", duplicate_of_page_id=None,
+                    reason=f"{SHORT_JOINED_MARK}{item.junk_subtype or 'Others'} ({why} -> Main)",
+                )
+                item.kind, item.junk_subtype = "main", ""
+                item.text = texts.get(item.page_id) or item.text
+                item.lines = item.lines or text_lines(item.text)
+            item.joins_why = f"a short page {why}"
+            _join_previous(inputs, i)
+        for i, subtype, result in rejunk:
+            item = inputs[i]
+            revise_blank_junk_final(
+                conn, item.page_id, blank_junk_flag="junk", duplicate_of_page_id=None,
+                reason=f"{SHORT_MARK}re-checked by continuity, {result} -> Junk / {subtype}", junk_subtype=subtype,
+            )
+            item.kind, item.junk_subtype, item.joins_previous = "junk", subtype, False
+        _rewrite_junk_csv(conn, chart_id, chart_name)
+    logger.info("continuity chart=%s short pages: %d junk undone (joined), %d back to junk",
+                chart_name, len(join), len(rejunk))
+    return assign(inputs, rules), checks
+
+
 def _carried_copy(final: Optional[dict[str, Any]]) -> bool:
     """A Rule A / B duplicate an earlier run's date-of-service block made a plain Main page."""
     reason = str((final or {}).get("reason") or "")
@@ -785,45 +876,47 @@ def _ml_pages(inputs: list[PageInput], classification: dict[Any, dict[str, Any]]
         if mains:
             gaps[len(mains) - 1] = removed
         removed = 0
-        stored = page_result.stored(classification.get(item.page_id) or {})
-        top = [str(t.get("path") or "").split(" > ")[0] for t in ((stored.get("leaf") or {}).get("model_top") or [])]
         mains.append(item)
-        records.append({"text": item.text, "L1": item.page_type, "L2": stored.get("l2") or "",
-                        "specialty": stored.get("specialty") or "", "top5_l1": list(dict.fromkeys(top)) or None,
-                        "visual": item.visual})
+        records.append(_ml_record(item, classification))
     return mains, records, gaps
+
+
+def _ml_record(item: PageInput, classification: dict[Any, dict[str, Any]]) -> dict[str, Any]:
+    """One page as the clue model reads it."""
+    stored = page_result.stored(classification.get(item.page_id) or {})
+    top = [str(t.get("path") or "").split(" > ")[0] for t in ((stored.get("leaf") or {}).get("model_top") or [])]
+    return {"text": item.text, "L1": item.page_type, "L2": stored.get("l2") or "",
+            "specialty": stored.get("specialty") or "", "top5_l1": list(dict.fromkeys(top)) or None,
+            "visual": item.visual}
 
 
 def _continuity_ml(chart_name: str, inputs: list[PageInput], rows: list[dict[str, Any]], rules: Any,
                    classification: dict[Any, dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The clue model's documents (``_continuity_ml_run``); any error in it keeps the rules' rows
     (2026-11-23, user: continuity must always run)."""
-    from common.config import CONTINUITY_MODE
-
     try:
         return _continuity_ml_run(chart_name, inputs, rows, rules, classification)
     except Exception as exc:  # noqa: BLE001 - the model must never stop continuity
         reason = f"{type(exc).__name__}: {(str(exc).splitlines() or [''])[0][:200]}"
         logger.error("continuity chart=%s: the clue model failed (%s); the rules' documents are kept",
                      chart_name, reason)
-        return rows, {"mode": CONTINUITY_MODE, "ran": False, "reason": f"model failed: {reason}"}
+        return rows, {"mode": "hybrid", "ran": False, "reason": f"model failed: {reason}"}
 
 
 def _continuity_ml_run(chart_name: str, inputs: list[PageInput], rows: list[dict[str, Any]], rules: Any,
                        classification: dict[Any, dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """CONTINUITY_MODE: rules -> the rows as they are; shadow -> the clue model runs too and every
-    meeting point where it disagrees with the rules goes to continuity.json's "model_check" (page
-    names, both decisions, P(break), the top clues; no text); ml -> the engine again with the
-    model's decisions (same rows and columns). A missing model keeps the rules' rows."""
-    from common.config import CONTINUITY_MODE
+    """The one way continuity runs (2026-12-05, user: "make the ML model or hybrid as default, remove
+    any options like shadow"): the rules scored every meeting point (``rows``); the clue model, with the
+    text model, decides each one and the engine runs again with its decisions (the fixed rules still
+    apply after it; same rows and columns). Where the model and the rules disagree, the meeting point
+    goes to continuity.json's "model_check" (page names, both decisions, P(break), the top clues; no
+    text). A missing model keeps the rules' rows, and says so."""
     from modules.continuity.ml import model as ml_model
 
-    if CONTINUITY_MODE not in ("shadow", "ml"):
-        return rows, {"mode": "rules"}
     mains, records, gaps = _ml_pages(inputs, classification)
     decisions = ml_model.decide(records, gaps)
     if decisions is None:
-        return rows, {"mode": CONTINUITY_MODE, "ran": False, "reason": ml_model.status().get("reason")}
+        return rows, {"mode": "hybrid", "ran": False, "reason": ml_model.status().get("reason")}
     pairs = {(a.page_id, b.page_id): d for a, b, d in zip(mains, mains[1:], decisions)}
     seq = {item.page_id: row.get("document_seq") for item, row in zip(inputs, rows)}
     disagree = []
@@ -834,7 +927,7 @@ def _continuity_ml_run(chart_name: str, inputs: list[PageInput], rows: list[dict
             disagree.append({"page_before": name[a], "page_after": name[b], "rules": "break" if rules_break else "joined",
                              "model": "break" if d["break"] else "joined", "p_break": d["p_break"],
                              "decided_by": d["decided_by"], "evidence": d["evidence"]})
-    summary = {"mode": CONTINUITY_MODE, "ran": True, "points": len(pairs), "disagreements": len(disagree),
+    summary = {"mode": "hybrid", "ran": True, "points": len(pairs), "disagreements": len(disagree),
                "model_breaks": sum(d["break"] for d in decisions),
                # For continuity.json's pairs; popped before the summary is stored.
                "_pairs": pairs}
@@ -842,8 +935,7 @@ def _continuity_ml_run(chart_name: str, inputs: list[PageInput], rows: list[dict
 
     rows_simple = [{
         "pages": f"{d['page_before']} -> {d['page_after']}",
-        "written": ("the model's answer: " if CONTINUITY_MODE == "ml" else "the rules' answer: ")
-        + ("New document" if (d["model"] if CONTINUITY_MODE == "ml" else d["rules"]) == "break" else "Same document"),
+        "written": "the model's answer: " + ("New document" if d["model"] == "break" else "Same document"),
         "rules_say": "New document" if d["rules"] == "break" else "Same document",
         "model_says": "New document" if d["model"] == "break" else "Same document",
         "model_chance_of_break": pct(d.get("p_break")),
@@ -855,8 +947,7 @@ def _continuity_ml_run(chart_name: str, inputs: list[PageInput], rows: list[dict
          **{k: v for k, v in summary.items() if k != "_pairs"},
          "model": ml_model.status(), "disagreements": disagree},
         {"what": "Pairs of neighbouring content pages where the continuity model and the rules disagree "
-                 "on whether a new document starts. CONTINUITY_MODE=ml: the model's answer is written; "
-                 "shadow: the rules' answer is written. No page text.",
+                 "on whether a new document starts. The model's answer is written. No page text.",
          "fields": {"pages": "the two content pages, 'A -> B' (junk pages between them are skipped)",
                     "written": "which answer went into continuity.json and the database",
                     "rules_say / model_says": "each side's answer",
@@ -866,10 +957,8 @@ def _continuity_ml_run(chart_name: str, inputs: list[PageInput], rows: list[dict
         rows_simple)
     # 2026-12-05 (user: one continuity JSON): written by _write_scores as "model_check".
     summary["_model_check"] = body
-    if CONTINUITY_MODE == "ml":
-        rows = assign(inputs, rules, model=pairs)
-    logger.info("continuity ML chart=%s mode=%s points=%d disagreements=%d", chart_name, CONTINUITY_MODE,
-                len(pairs), len(disagree))
+    rows = assign(inputs, rules, model=pairs)
+    logger.info("continuity chart=%s hybrid points=%d disagreements=%d", chart_name, len(pairs), len(disagree))
     return rows, summary
 
 
@@ -884,99 +973,134 @@ def _rewrite_junk_csv(conn: Any, chart_id: int, chart_name: str) -> None:
     _rewrite_csv(conn, chart_id, chart_name)
 
 
+def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
+                 post_llm: bool = True) -> dict[str, Any]:
+    """Every page as the engine reads it, and what the stage needs beside it. ``post_llm``: the DOS
+    and provider signature after LLM assist (the stage); False reads the Extracted values only
+    (LLM assist's own preliminary documents, ``preview``)."""
+    with connect() as conn:
+        bj = get_blank_junk_final(conn, chart_id)
+        prelim = get_ocr_texts(conn, chart_id, "tesseract")
+        final1 = get_ocr_texts(conn, chart_id, "docling")
+        final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
+        quality = get_quality_map(conn, chart_id)
+        classification = get_page_classification_map(conn, chart_id)
+        dos = get_dos_map(conn, chart_id)
+        signatures = get_provider_signature_map(conn, chart_id) if post_llm else {}
+        details = get_additional_page_details_map(conn, chart_id)
+        # Pages pass 1 settled are read as before Final OCR 1 ran on them (2026-10-22):
+        # their Tesseract text, no Final layout -- that OCR changes nothing downstream.
+        # U1 (2026-11-29, user): a signed page pass 2 undid is read like any other page.
+        settled = pass1_ruled_out(conn, chart_id) - pass2_undone_ids(conn, chart_id)
+
+    # 2026-12-05 (user): "continuity to take post llm inputs only" -- the date of service and the
+    # provider signature as LLM assist left them (Extracted (LLM assist)), when it ran on the page.
+    llm_signed: dict[int, bool] = {}
+    if post_llm:
+        from modules.llm_assist import values as llm_values
+
+        llm_values.apply_to_dos(dos)
+        for pid in llm_values.apply_to_signatures(signatures):
+            llm_signed[pid] = bool(signatures[pid].get("signature_present"))
+    from modules.extraction.stage import ensure_staging
+
+    staging = ensure_staging(chart_id, chart_name)
+    json2 = load_pages(chart_name, "final2")
+    json1 = load_pages(chart_name, "final1")
+
+    rules = load_rules()
+    # 2026-11-14: the weights continuity has always read (the page type's and the junk
+    # verdict's pre-2026-11-14 confidences), so the new confidences change no break.
+    junk_weights = blank_junk_weights(chart_name)
+    # Continuity is chart-global: every page is an input even on a resume.
+    inputs: list[PageInput] = []
+    sources: dict[Any, str] = {}
+    # Every page's own text, duplicates included, for the duplicate check.
+    own_texts: dict[int, str] = {}
+    for page in pages:
+        page_id = page["id"]
+        name = page["page_name"]
+        final = bj.get(page_id)
+        kind = _kind(final)
+        staged = staging.page(name) if staging else None
+        pass1_only = page_id in settled
+        own_texts[page_id] = "" if kind == "blank" else best_page_text(
+            final2=None if pass1_only else final2.get(page_id),
+            final1=None if pass1_only else final1.get(page_id),
+            prelim=prelim.get(page_id),
+            quality_row=quality.get(page_id),
+        )
+        text = "" if kind in ("blank", "duplicate") else own_texts[page_id]
+        lines, headers, source = (
+            ([], [], "") if pass1_only else page_layout(json2.get(name), json1.get(name))
+        )
+        lines = lines or text_lines(text)
+        sources[page_id] = source or "text"
+        page_dos = dos.get(page_id) or {}
+        dos_from = _iso(page_dos.get("date_of_service_from"))
+        kind_row = classification.get(page_id) or {}
+        _sig_any, sig_tail = _staged_signature(staged)
+        inputs.append(
+            PageInput(
+                page_id=page_id,
+                page_name=name,
+                page_number=page.get("page_number"),
+                text=text,
+                lines=lines,
+                section_headers=headers + _staged_sections(staged),
+                # Pages are compared on their family (L1) and full type path.
+                page_type=page_result.family_of(kind_row),
+                page_subtype=kind_row.get("page_subtype") or "",
+                names=page_result.names_of(kind_row),
+                page_confidence=(
+                    junk_weights[name] if kind_row.get("decided_by") == INVOICE_DECIDED_BY and name in junk_weights
+                    else page_result.decision_confidence(kind_row)
+                ),
+                title_hit=bool(page_result.title_of(kind_row)) if page_result.stored(kind_row) else bool(kind_row.get("keyword_title_hit")),
+                dos_from=dos_from if kind == "main" else "",
+                dos_to=_iso(page_dos.get("date_of_service_to")) if kind == "main" else "",
+                dos_trust=(_staged_trust(staged, dos_from) or trust_points(None, rules)) if dos_from else None,
+                # 2026-12-05 (user): a signature in the middle of the page does not count; only one at
+                # the end of the note (its closing lines). LLM assist's answer wins where it ran.
+                signed=llm_signed.get(page_id, _signed_at_end(text, sig_tail)),
+                signed_in_tail=llm_signed.get(page_id, _signed_at_end(text, sig_tail)),
+                printed=_staged_printed(staged, rules.max_total) or _printed(details.get(page_id)),
+                visit_ids=_staged_visits(staged),
+                kind=kind,
+                junk_subtype=str((final or {}).get("junk_subtype") or "") if kind == "junk" else "",
+                junk_confidence=(
+                    junk_weights[name] if kind == "junk" and junk_weights.get(name) is not None
+                    else float(final["confidence"]) if kind == "junk" and (final or {}).get("confidence") is not None
+                    else None
+                ),
+                duplicate_of=(
+                    (final or {}).get("duplicate_of_page_id") or _carried_original(final)
+                ) if kind == "duplicate" else None,
+                visual=kind == "main" and text_is_visual(page_type(quality.get(page_id)), text),
+            )
+        )
+
+    return {"inputs": inputs, "bj": bj, "classification": classification, "own_texts": own_texts,
+            "rules": rules, "sources": sources}
+
+
+def preview(chart_id: int, chart_name: str, pages: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """The documents before LLM assist (2026-12-05: LLM assist runs before continuity and needs each
+    page's document and position): the rules and the clue model on the Extracted values, nothing
+    written. page_id -> {"document_seq", "position"}."""
+    built = build_inputs(chart_id, chart_name, pages, post_llm=False)
+    inputs, rules = built["inputs"], built["rules"]
+    rows = assign(inputs, rules)
+    rows, _summary = _continuity_ml(chart_name, inputs, rows, rules, built["classification"])
+    return {item.page_id: {"document_seq": row.get("document_seq"), "position": row.get("position")}
+            for item, row in zip(inputs, rows) if row.get("document_seq") is not None}
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
-        with connect() as conn:
-            bj = get_blank_junk_final(conn, chart_id)
-            prelim = get_ocr_texts(conn, chart_id, "tesseract")
-            final1 = get_ocr_texts(conn, chart_id, "docling")
-            final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
-            quality = get_quality_map(conn, chart_id)
-            classification = get_page_classification_map(conn, chart_id)
-            dos = get_dos_map(conn, chart_id)
-            details = get_additional_page_details_map(conn, chart_id)
-            # Pages pass 1 settled are read as before Final OCR 1 ran on them (2026-10-22):
-            # their Tesseract text, no Final layout -- that OCR changes nothing downstream.
-            # U1 (2026-11-29, user): a signed page pass 2 undid is read like any other page.
-            settled = pass1_ruled_out(conn, chart_id) - pass2_undone_ids(conn, chart_id)
-
-        from modules.extraction.stage import ensure_staging
-
-        staging = ensure_staging(chart_id, ctx.chart_name)
-        signed_names = signed_page_names(ctx.chart_name)
-        json2 = load_pages(ctx.chart_name, "final2")
-        json1 = load_pages(ctx.chart_name, "final1")
-
-        rules = load_rules()
-        # 2026-11-14: the weights continuity has always read (the page type's and the junk
-        # verdict's pre-2026-11-14 confidences), so the new confidences change no break.
-        junk_weights = blank_junk_weights(ctx.chart_name)
-        # Continuity is chart-global: every page is an input even on a resume.
-        inputs: list[PageInput] = []
-        sources: dict[Any, str] = {}
-        # Every page's own text, duplicates included, for the duplicate check.
-        own_texts: dict[int, str] = {}
-        for page in ctx.pages:
-            page_id = page["id"]
-            name = page["page_name"]
-            final = bj.get(page_id)
-            kind = _kind(final)
-            staged = staging.page(name) if staging else None
-            pass1_only = page_id in settled
-            own_texts[page_id] = "" if kind == "blank" else best_page_text(
-                final2=None if pass1_only else final2.get(page_id),
-                final1=None if pass1_only else final1.get(page_id),
-                prelim=prelim.get(page_id),
-                quality_row=quality.get(page_id),
-            )
-            text = "" if kind in ("blank", "duplicate") else own_texts[page_id]
-            lines, headers, source = (
-                ([], [], "") if pass1_only else page_layout(json2.get(name), json1.get(name))
-            )
-            lines = lines or text_lines(text)
-            sources[page_id] = source or "text"
-            page_dos = dos.get(page_id) or {}
-            dos_from = _iso(page_dos.get("date_of_service_from"))
-            kind_row = classification.get(page_id) or {}
-            sig_any, sig_tail = _staged_signature(staged)
-            inputs.append(
-                PageInput(
-                    page_id=page_id,
-                    page_name=name,
-                    page_number=page.get("page_number"),
-                    text=text,
-                    lines=lines,
-                    section_headers=headers + _staged_sections(staged),
-                    # Pages are compared on their family (L1) and full type path.
-                    page_type=page_result.family_of(kind_row),
-                    page_subtype=kind_row.get("page_subtype") or "",
-                    names=page_result.names_of(kind_row),
-                    page_confidence=(
-                        junk_weights[name] if kind_row.get("decided_by") == INVOICE_DECIDED_BY and name in junk_weights
-                        else page_result.decision_confidence(kind_row)
-                    ),
-                    title_hit=bool(page_result.title_of(kind_row)) if page_result.stored(kind_row) else bool(kind_row.get("keyword_title_hit")),
-                    dos_from=dos_from if kind == "main" else "",
-                    dos_to=_iso(page_dos.get("date_of_service_to")) if kind == "main" else "",
-                    dos_trust=(_staged_trust(staged, dos_from) or trust_points(None, rules)) if dos_from else None,
-                    signed=_signed_anywhere(text, sig_any or name in signed_names),
-                    signed_in_tail=_signed_at_end(text, sig_tail),
-                    printed=_staged_printed(staged, rules.max_total) or _printed(details.get(page_id)),
-                    visit_ids=_staged_visits(staged),
-                    kind=kind,
-                    junk_subtype=str((final or {}).get("junk_subtype") or "") if kind == "junk" else "",
-                    junk_confidence=(
-                        junk_weights[name] if kind == "junk" and junk_weights.get(name) is not None
-                        else float(final["confidence"]) if kind == "junk" and (final or {}).get("confidence") is not None
-                        else None
-                    ),
-                    duplicate_of=(
-                        (final or {}).get("duplicate_of_page_id") or _carried_original(final)
-                    ) if kind == "duplicate" else None,
-                    visual=kind == "main" and text_is_visual(page_type(quality.get(page_id)), text),
-                )
-            )
-
+        built = build_inputs(chart_id, ctx.chart_name, ctx.pages)
+        inputs, bj, classification = built["inputs"], built["bj"], built["classification"]
+        own_texts, rules, sources = built["own_texts"], built["rules"], built["sources"]
         rows = assign(inputs, rules)
         # 2026-11-11 (user): two Progress Note pages whose documents' Final DOS differ are never
         # duplicates (Duplicate_Logic.md block 1).
@@ -985,11 +1109,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # 2026-11-03 (user); continuity reads it as any junk page.
         # 2026-11-06 (user): a junk page inside a Progress Note that is not a short page is Main.
         rows = _unjunk_inside_notes(chart_id, ctx.chart_name, inputs, rows, bj, rules, own_texts)
-        # 2026-11-22 (Brief 3): the continuity clue model beside the rules (CONTINUITY_MODE).
+        # 2026-12-05 (user): a short junk page is still judged; a high P(same document) undoes the junk.
+        rows, short_checks = _judge_short_pages(chart_id, ctx.chart_name, inputs, rows, bj, rules, own_texts,
+                                                classification)
+        # The clue model decides every meeting point the rules scored (the hybrid, the one mode since 2026-12-05).
         rows, ml_summary = _continuity_ml(ctx.chart_name, inputs, rows, rules, classification)
         model_pairs = ml_summary.pop("_pairs", None)
         model_check = ml_summary.pop("_model_check", None)
-        scores_file = _write_scores(ctx.chart_name, inputs, rows, rules, model_pairs, model_check)
+        scores_file = _write_scores(ctx.chart_name, inputs, rows, rules, model_pairs, model_check, short_checks)
 
         csv_rows: list[dict[str, Any]] = []
         documents = junk_segments = 0
