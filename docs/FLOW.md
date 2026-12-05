@@ -86,7 +86,7 @@ Final OCR 2, else Final OCR 1, else the preliminary text (only on printed pages)
 rules: `CONTINUITY_MODE` and `SEQUENCING_MODE` = `rules` | `ml` | `shadow`. **Continuity runs `ml`**
 (default since 2026-11-22, user): the clue model with the page-pair text model decides the document
 breaks, in the same tables and columns, and where it disagrees with the rules the chart's
-`staging/continuity_shadow.json` lists it. **Sequencing runs `shadow`**: the rules' order is written and
+`staging/continuity.json` lists it under `model_check` (one continuity file since 2026-12-05). **Sequencing runs `shadow`**: the rules' order is written and
 the repair's moves go to `staging/sequencing_shadow.json` (page names and scores, no text). The models are
 `core-pipeline/models/continuity/` (clue model and int8 text model; copied onto each host, not in git) and
 `models/sequencing/pair_model/`; without them the stages run on rules. Trainers: `training/continuity/`,

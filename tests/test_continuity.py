@@ -480,8 +480,9 @@ class TestStage:
             assert scores["pages"]["1.jpg"]["prev_to_this"] == "first page"
             assert second_page["final"]["document"] == 1
             assert scores["documents"][0]["pages"] == ["1.jpg", "2.jpg"]
-            # Every signal of every gap is in continuity_detail.json.
-            detail = json.loads(Path(result["continuity_json"]).with_name("continuity_detail.json").read_text(encoding="utf-8"))
+            # Every signal of every gap is in continuity.json's "detail" (one file, 2026-12-05).
+            detail = scores["detail"]
+            assert not Path(result["continuity_json"]).with_name("continuity_detail.json").exists()
             assert detail["pages"][1]["break_before"] <= -5 and detail["pages"][1]["gap_before"]["pair"]
             grouping = {r["page_id"]: r for r in store.continuity.values()}
             # Undated, printed "Page 2 of 2" after "Page 1 of 2": page numbers run on (-5,

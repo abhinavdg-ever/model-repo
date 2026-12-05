@@ -212,7 +212,10 @@ class TestMlModeInTheStage:
         assert seqs[0] != seqs[1] and seqs[1] == seqs[2]
         assert rows[1]["decided_by"] == "model" and "new visit header" in rows[1]["evidence"]
         assert set(rows[0]) == set(rules_rows[0])  # the same columns as the rules write
-        assert (tmp_path / "c1" / "staging" / "continuity_shadow.json").is_file()
+        # 2026-12-05 (user: one continuity JSON): the disagreements go to continuity.json's
+        # "model_check", handed to _write_scores, not to a file of their own.
+        assert summary["_model_check"]["disagreements"] is not None
+        assert not (tmp_path / "c1" / "staging" / "continuity_shadow.json").exists()
 
 
 class TestMlFailureKeepsTheRules:

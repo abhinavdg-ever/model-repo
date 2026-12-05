@@ -197,7 +197,9 @@ def _tail_text(lines: list[Any], fraction: float = 0.33) -> str:
 
 
 STAGING_FILE = "continuity.json"
-# Every gap's full scoring (each signal, sub-scores, flags), for debugging.
+# 2026-12-05 (user: one continuity JSON): the old side files; their content is continuity.json's
+# "detail" (every signal of every gap) and "model_check" (the model vs the rules); an old copy
+# from an earlier run is removed.
 DETAIL_FILE = "continuity_detail.json"
 
 
@@ -404,10 +406,12 @@ def _summary_rows(pairs: list[dict[str, Any]], pages: dict[str, Any],
 
 
 def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str, Any]], rules: Any,
-                  model_pairs: Optional[dict[tuple[int, int], dict[str, Any]]] = None) -> str:
-    """``continuity.json``: the documents, then each page's gap before (prev_to_this), gap
-    after (this_to_next) and final result, in words. Every signal of every gap goes to
-    ``continuity_detail.json`` beside it."""
+                  model_pairs: Optional[dict[tuple[int, int], dict[str, Any]]] = None,
+                  model_check: Optional[dict[str, Any]] = None) -> str:
+    """``continuity.json`` (the one continuity file, 2026-12-05): the documents, then each page's
+    gap before (prev_to_this), gap after (this_to_next) and final result, in words; ``pairs``;
+    ``model_check`` (where the clue model and the rules disagree); ``detail`` (every signal of
+    every gap)."""
     documents: dict[int, dict[str, Any]] = {}
     detail_documents: dict[int, dict[str, Any]] = {}
     pages: dict[str, Any] = {}
@@ -498,10 +502,14 @@ def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str,
     from common.staging_files import with_summary
 
     payload = with_summary(payload, CONTINUITY_ABOUT, summary)
-    for target, body in ((path, payload), (path.with_name(DETAIL_FILE), detail)):
-        tmp = target.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(body, indent=2, default=str), encoding="utf-8")
-        tmp.replace(target)
+    if model_check is not None:
+        payload["model_check"] = model_check
+    payload["detail"] = {k: v for k, v in detail.items() if k not in ("chart_name", "written_at")}
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+    tmp.replace(path)
+    for old in (DETAIL_FILE, SHADOW_FILE):
+        path.with_name(old).unlink(missing_ok=True)
     return str(path)
 
 
@@ -763,7 +771,7 @@ def _review_duplicates(
     return assign(inputs, rules) if blocked else rows
 
 
-SHADOW_FILE = "continuity_shadow.json"
+SHADOW_FILE = "continuity_shadow.json"  # merged into continuity.json's "model_check" (2026-12-05)
 
 
 def _ml_pages(inputs: list[PageInput], classification: dict[Any, dict[str, Any]]) -> tuple[list[PageInput], list[dict[str, Any]], dict[int, int]]:
@@ -804,7 +812,7 @@ def _continuity_ml(chart_name: str, inputs: list[PageInput], rows: list[dict[str
 def _continuity_ml_run(chart_name: str, inputs: list[PageInput], rows: list[dict[str, Any]], rules: Any,
                        classification: dict[Any, dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """CONTINUITY_MODE: rules -> the rows as they are; shadow -> the clue model runs too and every
-    meeting point where it disagrees with the rules goes to staging/continuity_shadow.json (page
+    meeting point where it disagrees with the rules goes to continuity.json's "model_check" (page
     names, both decisions, P(break), the top clues; no text); ml -> the engine again with the
     model's decisions (same rows and columns). A missing model keeps the rules' rows."""
     from common.config import CONTINUITY_MODE
@@ -830,7 +838,7 @@ def _continuity_ml_run(chart_name: str, inputs: list[PageInput], rows: list[dict
                "model_breaks": sum(d["break"] for d in decisions),
                # For continuity.json's pairs; popped before the summary is stored.
                "_pairs": pairs}
-    from common.staging_files import pct, with_summary, write_json
+    from common.staging_files import pct, with_summary
 
     rows_simple = [{
         "pages": f"{d['page_before']} -> {d['page_after']}",
@@ -856,8 +864,8 @@ def _continuity_ml_run(chart_name: str, inputs: list[PageInput], rows: list[dict
                     "model_decided_by": "the model's step that settled it (a hard rule, the clue model, ...)",
                     "points / disagreements / model_breaks": "pairs compared, pairs that disagree, breaks the model made"}},
         rows_simple)
-    if write_json(staging_dir(chart_name) / SHADOW_FILE, body) is None:
-        logger.warning("continuity chart=%s shadow file not written", chart_name)
+    # 2026-12-05 (user: one continuity JSON): written by _write_scores as "model_check".
+    summary["_model_check"] = body
     if CONTINUITY_MODE == "ml":
         rows = assign(inputs, rules, model=pairs)
     logger.info("continuity ML chart=%s mode=%s points=%d disagreements=%d", chart_name, CONTINUITY_MODE,
@@ -980,7 +988,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # 2026-11-22 (Brief 3): the continuity clue model beside the rules (CONTINUITY_MODE).
         rows, ml_summary = _continuity_ml(ctx.chart_name, inputs, rows, rules, classification)
         model_pairs = ml_summary.pop("_pairs", None)
-        scores_file = _write_scores(ctx.chart_name, inputs, rows, rules, model_pairs)
+        model_check = ml_summary.pop("_model_check", None)
+        scores_file = _write_scores(ctx.chart_name, inputs, rows, rules, model_pairs, model_check)
 
         csv_rows: list[dict[str, Any]] = []
         documents = junk_segments = 0

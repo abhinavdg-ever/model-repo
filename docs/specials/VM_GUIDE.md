@@ -465,7 +465,7 @@ with `about` (what the file answers, each field in words) and `summary` (one pla
 page: status, the rule that decided, its probability, the features), then the detail:
 `blank_junk.json`, `readability.json`, `page_classification.json` (model top 3 with
 probabilities, keywords found), `continuity.json` (one row per pair of pages), `rotation.json` (turn / flip / tilt per page),
-`continuity_shadow.json` and `sequencing_shadow.json` (where a model and the rules disagree), `extraction.json`.
+`sequencing_shadow.json` (where the sequencing model and the rules disagree; continuity's are in `continuity.json` -> `model_check` since 2026-12-05), `extraction.json`.
 
 ---
 
