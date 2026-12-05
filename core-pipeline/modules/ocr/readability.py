@@ -167,8 +167,10 @@ def image_measures(path: Any, height_px: int = 1600) -> dict[str, Optional[float
 
 def profile(*, texts: dict[str, Optional[str]], azure_raw: Any, is_visible: Optional[bool],
             visibility_conf: Optional[float], final_quality: Optional[str], match_rate: Optional[float],
-            handwritten_pct: Optional[float], image_path: Any = None) -> dict[str, Any]:
-    """The readability profile (section 3 of the design): numbers and shares only, no text."""
+            handwritten_pct: Optional[float], image_path: Any = None,
+            edge_cut: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    """The readability profile (section 3 of the design): numbers and shares only, no text.
+    ``edge_cut``: modules/ocr/edge_cut.measure_page (text cut at the page edge), checked beside R1-R6."""
     cfg = _canon()
     order = cfg.get("best_engine_order") or ["azuredocintel", "docling", "tesseract"]
     best = next((e for e in order if (texts.get(e) or "").strip()), None)
@@ -209,6 +211,7 @@ def profile(*, texts: dict[str, Optional[str]], azure_raw: Any, is_visible: Opti
         "tesseract_gibberish": tess.get("gibberish"),
         "tesseract_tokens": tess.get("tokens"),
         "ink_pct": None, "sharpness": None, "contrast": None,
+        "edge_cut": edge_cut,
     }
     image = cfg.get("image") or {}
     if tokens < int(cfg.get("min_tokens", 20)) and image.get("enabled", True) and image_path is not None:
@@ -221,6 +224,44 @@ def _band(floor: float, span: float, margin: float) -> float:
 
 
 def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optional[float] = None) -> dict[str, Any]:
+    """R0-R6 on a profile, then the edge-cut check E1 beside them (``apply_edge_cut``)."""
+    return apply_edge_cut(_decide_rules(p, blank=blank, blank_confidence=blank_confidence), p)
+
+
+def apply_edge_cut(out: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
+    """E1 (2026-12-05, user: "edge cut could be a parallel logic, if strong could make a page non
+    readable"): text cut at the left / right page edge (modules/ocr/edge_cut.py). Strong -> a Yes
+    becomes No (rule E1, review); a No stays as its rule decided, the cut named in the reason. Weak
+    -> the answer stands, the page goes to review. Blank pages (R0) are not judged."""
+    rules = out.setdefault("rules", {})
+    ec = p.get("edge_cut") if isinstance(p.get("edge_cut"), dict) else None
+    if out.get("rule") == "R0":
+        rules["E1"] = "not applicable"
+        return out
+    if not ec or not ec.get("measured"):
+        rules["E1"] = "not measured"
+        return out
+    strength = ec.get("strength")
+    what = f"text cut at the page edge: {ec.get('reason')}"
+    if strength == "strong":
+        if out.get("is_readable") is True:
+            c = (_canon().get("confidence") or {}).get("edge_cut") or {}
+            touching = max(1, int(ec.get("touching") or 1))
+            margin = (min(1.0, float(ec.get("share") or 0) / 0.5) + min(1.0, int(ec.get("broken") or 0) / touching)) / 2
+            rules["E1"] = "fired"
+            return {**out, "is_readable": False, "rule": "E1",
+                    "confidence": _band(float(c.get("floor", 0.70)), float(c.get("span", 0.25)), margin),
+                    "review": True, "reason": f"E1: {what} (the rules said {out.get('rule')} Yes)", "rules": rules}
+        rules["E1"] = "fired (already No)"
+        return {**out, "review": True, "reason": f"{out.get('reason')}; also {what}"}
+    if strength == "weak":
+        rules["E1"] = "weak (review)"
+        return {**out, "review": True, "reason": f"{out.get('reason')}; possible {what}"}
+    rules["E1"] = "no"
+    return out
+
+
+def _decide_rules(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optional[float] = None) -> dict[str, Any]:
     """R0-R6 on a profile (2026-11-29 numbering; R1 new): {"is_readable": True / False / None (Not Applicable), "rule",
     "score", "confidence", "review", "reason", "rules": {id: no / fired / not measured}}."""
     cfg = _canon()
@@ -362,7 +403,7 @@ READABILITY_ABOUT = {
         "is_readable": "Yes | No (what the database and the client file get)",
         "rule": "the rule that decided: R1 the OCR engines match under 50% (all engines), R2 good text, R3 visibility model says not visible and the text is poor, R4 poor text "
                 "with Low quality or OCR engines disagreeing, R5 short page with a blurred / faint image, R6 none "
-                "of these (Yes)",
+                "of these (Yes); E1 (checked beside them) text cut at the left / right page edge -> No",
         "probability": "how sure the answer is (the rule's confidence)",
         "review": "Yes when a person should look at the page (every No, and any answer under 70% sure)",
         "why": "the reason in words",
@@ -393,8 +434,16 @@ def _features(decision: dict[str, Any], quality: dict[str, Any], profile_: Optio
         "Handwritten area": pct_of_100(quality.get("handwritten_area_pct"), 1),
         "Image sharpness": p.get("sharpness"),
         "Image contrast": p.get("contrast"),
+        "Text cut at the page edge": _edge_words(p.get("edge_cut")),
         "Final OCR used": decision.get("final_ocr"),
     })
+
+
+def _edge_words(ec: Any) -> Optional[str]:
+    if not isinstance(ec, dict) or not ec.get("measured"):
+        return None
+    label = {"strong": "Yes", "weak": "Possibly"}.get(ec.get("strength"), "No")
+    return label if label == "No" else f"{label} ({ec.get('reason')})"
 
 
 def staging_rows(pages: list[dict[str, Any]], decisions: dict[int, dict[str, Any]],

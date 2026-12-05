@@ -721,7 +721,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 # and R1-R6 on the best text (R0 blank applied in imaging_final).
                 q = quality.get(page_id) or {}
                 detail_q = _detail(q) if q else {}
+                image_path = page_image_path(ctx.chart_name, names.get(page_id, "")) if page_id in names else None
                 try:
+                    # 2026-12-05 (user): text cut at the page edge, beside R1-R6 (E1).
+                    from modules.ocr.edge_cut import measure_page
+
+                    edge = measure_page(azure_raw=stored.get(page_id), docling_raw=texts["docling"].get(page_id),
+                                        image_path=image_path)
                     prof = readability_mod.profile(
                         texts={"azuredocintel": azure, "docling": docling,
                                "tesseract": texts["tesseract"].get(page_id)},
@@ -729,7 +735,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         visibility_conf=(detail_q.get("confidences") or {}).get("visibility"),
                         final_quality=decision.get("final_quality"), match_rate=_final_match_rate(decision),
                         handwritten_pct=q.get("handwritten_area_pct"),
-                        image_path=page_image_path(ctx.chart_name, names.get(page_id, "")) if page_id in names else None)
+                        image_path=image_path, edge_cut=edge)
                     decision["readability"] = {**readability_mod.decide_v2(prof), "profile": prof}
                 except Exception as exc:  # noqa: BLE001 - readability must never stop the stage
                     decision["readability"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}

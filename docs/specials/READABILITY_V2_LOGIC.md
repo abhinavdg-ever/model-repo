@@ -90,6 +90,35 @@ On the best text, with 20 or more tokens:
 
 **Missing values** lean to Yes, as today: an unknown visibility is not "not visible", a missing match rate or agreement is not "under 0.50" (the text score is then the word score), an image that could not be measured fails no image test. A rule that cannot be evaluated is skipped and named as `not measured` in the record.
 
+### E1 — text cut at the page edge (beside the rules, 2026-12-05)
+
+> **2026-12-05 (user):** "edge cut could be a parallel logic, if strong could make a page non readable".
+> Code `core-pipeline/modules/ocr/edge_cut.py`, thresholds `readability_canon.json` → `edge_cut`.
+
+A scan that cut off the left or right side of the page passes every rule above: all the engines read
+the same cut words ("were lo", "with1", "the 1e"), so they agree, and most words are still real. E1 reads
+the layout instead, after R0–R6 have decided:
+
+1. **Lines:** Azure's lines when Azure read the page, else Final OCR 1's word boxes grouped into rows;
+   lines of 3+ words only. A page with fewer than **8** such lines is not judged.
+2. **Touching:** a line whose box ends within **1.2%** of the page width of the left or right edge.
+3. **Broken edge word:** the touching line's last word (right side) or first word (left side) has no
+   closing punctuation and is not a real word (dictionary or canon vocabulary; letters glued to digits
+   such as "with1" are not real), or is a 1–2 letter stub that is not a common short word ("lo", not "of").
+   Numbers and dates are never broken.
+4. **Image:** ink in the outer 0.6% strip of that side on the rows of the touching lines (when the page
+   image can be read).
+
+| Strength | When (one side) | Effect |
+| --- | --- | --- |
+| **Strong** | 4+ touching lines, 15%+ of the page's lines, 2+ broken edge words that are 30%+ of the touching lines, and (image read) ink at the edge on 50%+ of them | A **Yes becomes No**, rule **E1**, review; confidence 0.70 + 0.25 × margin (margin = mean of min(1, share / 0.5) and broken / touching). A No stays with its rule, the cut named in the reason. |
+| **Weak** | 2+ touching lines with 1+ broken edge word, or strong by the OCR but no ink at the edge | The answer stands; **review**, "possible text cut at the page edge" in the reason |
+| None | otherwise | nothing (`rules.E1 = no`) |
+
+Recorded in the profile (`edge_cut`: side, lines, touching, broken, share, image share, source; no text),
+in `staging/readability.json` ("Text cut at the page edge": Yes / Possibly / No) and in `rules.E1`.
+`utilities/edge_cut_report.py` lists the pages already in the database that E1 would call cut.
+
 ### Readability score
 
 One number from 0 to 1 for the review UI and for tuning: the `text_score` when the page has 20+ tokens; otherwise `min(1, sharpness / 120, contrast / 120)` from the image. It explains the verdict; it does not replace the rules.

@@ -218,4 +218,4 @@ python ../utilities/load_chart_clusters.py ../chart-clustering/out/run1/chart_cl
 cd core-pipeline && .venv\Scripts\activate.bat                       (Windows Command Prompt)
 python ..\utilities\load_chart_clusters.py ..\chart-clustering\out\run1\chart_clusters.csv
 ```
-
+- `edge_cut_report.py` — read only: the pages in the database the readability edge-cut check (E1, text cut at the page edge) would call strong / weak, beside their current readability (2026-12-05).
