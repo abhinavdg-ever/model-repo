@@ -58,8 +58,8 @@ logger = logging.getLogger("review_ui.cosmos")
 PHASE1_STAGES: tuple[tuple[str, int], ...] = (
     ("rotation", 1), ("ocr_quality", 1), ("ocr_prelim", 1), ("ocr_final1", 1),
     ("ocr_final2", 1), ("section_headers", 1), ("kv_extract", 1), ("blank_junk", 2),
-    ("member_verify", 1), ("page_subtype", 1), ("dos_extract", 1), ("continuity", 1),
-    ("encounter_type", 1), ("page_sequencing", 1), ("imaging_final", 1),
+    ("member_verify", 1), ("page_subtype", 1), ("dos_extract", 1), ("llm_assist", 1),
+    ("continuity", 1), ("page_sequencing", 1), ("imaging_final", 1),
 )
 _DONE = frozenset({"completed", "skipped"})
 _FINAL_OCR_STAGE = {"docling": "ocr_final1", "azuredocintel": "ocr_final2"}
@@ -541,7 +541,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
         # Unresolved visits write no row, so a finished stage counts even when every page
         # is unresolved.
         flags["encounter"] = has("encounter") or any(
-            key.rsplit("|", 1)[0] == "encounter_type" and (row or {}).get("status") in _DONE
+            key.rsplit("|", 1)[0] in ("encounter_type", "continuity") and (row or {}).get("status") in _DONE
             for d in pages for key, row in (d.get("stages") or {}).items()
         )
         flags["sequencing"] = has("sequencing")

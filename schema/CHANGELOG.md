@@ -4,6 +4,11 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * The 14-stage chain (2026-12-06, migrations/2026-12-06.sql): pipeline_stage ('encounter_type', 1) is no longer
+   phase 1 (row kept; continuity decides the encounter type). Phase-1 labels follow the 14-stage flow (OCR:
+   Tesseract / OCR: Docling, Azure DocIntel + Readability, Member Extraction, Page Type + Encounter Model,
+   LLM (flagged pages), Continuity + Duplicates + Encounter Type, Final + Member Decision + Chart Quality).
+   Fifteen phase-1 rows. No column change.
  * Blank / junk in one pass (2026-12-06, migrations/2026-12-06.sql): pipeline_stage ('blank_junk', 1) is no
    longer phase 1 (label 'Blank/Junk pass 1 (removed 2026-12-06)'; the row is kept); ('blank_junk', 2) is
    'Blank/Junk (one pass)'. A run deletes the chart's earlier pass-1 blank_junk_classification rows.

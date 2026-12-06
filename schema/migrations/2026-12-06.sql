@@ -246,3 +246,23 @@ UPDATE pipeline_stage SET seq = 25 WHERE stage_name = 'ocr_final1' AND pass_no =
 UPDATE pipeline_stage SET is_phase1 = FALSE, label = 'Blank/Junk pass 1 (removed 2026-12-06)'
  WHERE stage_name = 'blank_junk' AND pass_no = 1;
 UPDATE pipeline_stage SET label = 'Blank/Junk (one pass)' WHERE stage_name = 'blank_junk' AND pass_no = 2;
+
+-- The 14-stage chain (2026-12-06, user; Overview step 10): encounter_type is retired (continuity decides each
+-- document's encounter type); its row stays registered, not phase 1. Labels follow the 14-stage flow.
+UPDATE pipeline_stage SET is_phase1 = FALSE, label = 'Encounter Type (retired 2026-12-06; continuity decides)'
+ WHERE stage_name = 'encounter_type' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'Rotation', seq = 5 WHERE stage_name = 'rotation' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'Quality + Page Kind', seq = 10 WHERE stage_name = 'ocr_quality' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'OCR: Tesseract', seq = 20 WHERE stage_name = 'ocr_prelim' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'OCR: Docling', seq = 25 WHERE stage_name = 'ocr_final1' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'Azure DocIntel + Readability', seq = 50 WHERE stage_name = 'ocr_final2' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'Section Headers', seq = 55 WHERE stage_name = 'section_headers' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'Key/Value Extraction', seq = 56 WHERE stage_name = 'kv_extract' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'Blank/Junk (one pass)', seq = 60 WHERE stage_name = 'blank_junk' AND pass_no = 2;
+UPDATE pipeline_stage SET label = 'Member Extraction', seq = 70 WHERE stage_name = 'member_verify' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'Page Type + Encounter Model', seq = 75 WHERE stage_name = 'page_subtype' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'Date of Service', seq = 80 WHERE stage_name = 'dos_extract' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'LLM (flagged pages)', seq = 85 WHERE stage_name = 'llm_assist' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'Continuity + Duplicates + Encounter Type', seq = 87 WHERE stage_name = 'continuity' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'Page Sequencing', seq = 95 WHERE stage_name = 'page_sequencing' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'Final + Member Decision + Chart Quality', seq = 100 WHERE stage_name = 'imaging_final' AND pass_no = 1;

@@ -139,28 +139,29 @@ CREATE TRIGGER trg_pipeline_stage_updated_at
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
-    -- Rotation is first (its own stage since 2026-12-06): it corrects the page image, and the
-    -- quality stage and every OCR pass below read the corrected copy when one exists.
-    ('rotation',         1,  5, 'Rotation',                      TRUE),
-    ('ocr_quality',      1, 10, 'Quality + Page Kind',           TRUE),
-    ('ocr_prelim',       1, 20, 'Preliminary OCR (Tesseract)',   TRUE),
-    -- Final OCR 1 right after Tesseract (2026-12-06): one OCR step, no blank / junk pass between.
-    ('ocr_final1',       1, 25, 'Final OCR 1 (RapidOCR)',        TRUE),
-    ('ocr_final2',       1, 50, 'Final OCR 2 (Azure DocIntel)',  TRUE),
-    ('section_headers',  1, 55, 'Section Header Match',          TRUE),
-    ('kv_extract',       1, 56, 'Key/Value Extraction',          TRUE),
-    -- Blank / junk in ONE pass (2026-12-06), on the final text, stored as pass 2 (pass 1 removed).
-    ('blank_junk',       2, 60, 'Blank/Junk (one pass)',          TRUE),
-    ('member_verify',    1, 70, 'Member Extraction + Verify',    TRUE),
-    -- Page type before DOS: DOS reads the Extracted sub-type.
-    ('page_subtype',     1, 75, 'Codable / Non Codable (TF)', TRUE),
-    ('dos_extract',      1, 80, 'Date-of-Service Extraction',    TRUE),
-    -- 2026-12-05: LLM assist before continuity, which reads its answers.
-    ('llm_assist',       1, 85, 'LLM Assist (DOS + Member)',     TRUE),
-    ('continuity',       1, 87, 'Document Continuity',           TRUE),
-    ('encounter_type',   1, 90, 'Encounter Type (TF)',           TRUE),
-    ('page_sequencing',  1, 95, 'Page Sequencing',               TRUE),
-    ('imaging_final',    1, 100, 'Final Values',                 TRUE);
+    -- The 14-stage flow (2026-12-06, Overview): 1-2 rotation (first: it corrects the image every
+    -- later stage reads) + quality, 3 OCR, 4 Azure + readability + section headers, 6 blank / junk,
+    -- 7 key / value (kv_extract, member, DOS), 8 page type + encounter model, 9 LLM, 10 continuity
+    -- (duplicates, Progress Note sections, encounter type), 11 sequencing, 12-13 final + member
+    -- decision + chart quality. Two dependencies keep the run order off the Overview's numbering:
+    -- blank / junk reads kv_extract's signatures, and DOS reads the page type.
+    ('rotation',         1,   5, 'Rotation',                                  TRUE),
+    ('ocr_quality',      1,  10, 'Quality + Page Kind',                       TRUE),
+    ('ocr_prelim',       1,  20, 'OCR: Tesseract',                            TRUE),
+    ('ocr_final1',       1,  25, 'OCR: Docling',                              TRUE),
+    ('ocr_final2',       1,  50, 'Azure DocIntel + Readability',              TRUE),
+    ('section_headers',  1,  55, 'Section Headers',                           TRUE),
+    ('kv_extract',       1,  56, 'Key/Value Extraction',                      TRUE),
+    -- Blank / junk in ONE pass, stored as pass 2 (pass 1 removed 2026-12-06).
+    ('blank_junk',       2,  60, 'Blank/Junk (one pass)',                     TRUE),
+    ('member_verify',    1,  70, 'Member Extraction',                         TRUE),
+    ('page_subtype',     1,  75, 'Page Type + Encounter Model',               TRUE),
+    ('dos_extract',      1,  80, 'Date of Service',                           TRUE),
+    -- The one LLM stage, before continuity, which reads its answers.
+    ('llm_assist',       1,  85, 'LLM (flagged pages)',                       TRUE),
+    ('continuity',       1,  87, 'Continuity + Duplicates + Encounter Type',  TRUE),
+    ('page_sequencing',  1,  95, 'Page Sequencing',                           TRUE),
+    ('imaging_final',    1, 100, 'Final + Member Decision + Chart Quality',   TRUE);
 -- rejection_logic (seq 120, is_phase1 = FALSE) is registered in Part 2.
 
 -- ---------------------------------------------------------------------

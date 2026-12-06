@@ -31,7 +31,6 @@ from apps.worker.stages._support import stage_label
 import modules.image_preprocess._cv2  # noqa: E402,F401
 from modules.blank_junk import stage as blank_junk_classify
 from modules.dos import stage as dos_extract
-from modules.encounter import stage as encounter_type
 from modules.image_preprocess import rotation_stage
 from modules.image_preprocess import stage as quality_rotation_hw
 from modules.member import stage as member_extract_verify
@@ -54,6 +53,13 @@ StageFn = Callable[..., Any]
 # (stage_name, pass_no, callable). Order matches pipeline_stage.seq; that table
 # is the source of truth for progress reporting, this list for execution.
 STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
+    # The 14-stage flow (2026-12-06, Overview step 10): 1-2 rotation + quality, 3 OCR (Tesseract +
+    # Docling), 4 Azure + readability + section headers, 6 blank / junk (one pass), 7 key / value
+    # (kv_extract, member extraction, DOS), 8 page type + encounter model, 9 LLM, 10 continuity
+    # (duplicates, Progress Note sections, encounter type; the encounter_type stage is retired),
+    # 11 sequencing, 12-13 final + member decision + chart quality; 14 cost is page_usage per run.
+    # Two dependencies keep the run order off the numbering: blank / junk reads kv_extract's
+    # signatures (so kv_extract runs first), and DOS reads the page type (so it runs after it).
     # Rotation runs FIRST so every OCR pass reads an upright page. It needs no
     # OCR output of its own — it works from pixels — and a 90-degree page OCRs
     # badly in all three engines, so measuring before correcting was costing
@@ -80,7 +86,6 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     ("llm_assist", 1, llm_assist.run),
     # After page type, DOS and LLM assist: it reads them and carries them across a document.
     ("continuity", 1, continuity.run),
-    ("encounter_type", 1, encounter_type.run),
     ("page_sequencing", 1, page_sequencing.run),
     # Last: reads every stage above and writes each field's Final value.
     ("imaging_final", 1, imaging_final.run),

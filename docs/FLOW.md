@@ -17,7 +17,7 @@ Setup and the API: [API.md](API.md). The VM and the release path:
         ▼   │                                         │        ▼
   ┌───────────────────────────┐              ┌──────────────────────────┐
   │ core-pipeline  (port 8001)│              │ review-ui  (4000 / 4001) │
-  │ FastAPI + the 16 stages   │              │ viewer + ground truth    │
+  │ FastAPI + the 14 stages   │              │ viewer + ground truth    │
   │ outputs/charts = scratch  │              │ page images from Blob    │
   └───────────────────────────┘              └──────────────────────────┘
 ```
@@ -44,18 +44,22 @@ INTAKE   download pages -> outputs/charts/<chart>/pages/1.jpg ... N.jpg
          chart_list + page_list rows; page_stage_status seeded (pages x stages)
          manifest rows swept earlier are linked to the chart
    ▼
-STAGES   0 rotation ─ 1 ocr_quality ─ 2 ocr_prelim ─ 3 ocr_final1 ─ 4 blank_junk (1) ─ 5 ocr_final2 ($)
-         ─ 6 section_headers ─ 7 kv_extract ─ 8 blank_junk (2) ─ 9 member_verify
-         ─ 10 page_subtype ─ 11 dos_extract ─ 12 llm_assist ($) ─ 13 continuity
-         ─ 14 encounter_type ─ 15 page_sequencing ─ 16 imaging_final
+STAGES   the 14-stage flow (2026-12-06; the Overview's stage numbers in brackets):
+         rotation [2] ─ ocr_quality [1] ─ ocr_prelim + ocr_final1 [3] ─ ocr_final2 ($) + readability [4, 5]
+         ─ section_headers [4] ─ kv_extract [7] ─ blank_junk [6] ─ member_verify [7] ─ page_subtype [8]
+         ─ dos_extract [7] ─ llm_assist ($) [9] ─ continuity [10] ─ page_sequencing [11]
+         ─ imaging_final [12, 13]; cost per page [14] in page_usage
+         Two dependencies keep the run order off the numbering: blank / junk reads kv_extract's
+         signatures, and DOS reads the page type. encounter_type is retired (continuity decides).
    ▼
 FINISH   refresh_chart_status -> completed / needs_review / failed
          outputs written to Blob <output_path>/<chart>/ when an output_path is given
 ```
 
 Progress: `GET /api/charts/{chart_id}` or `/api/charts/by-name/{chart_name}`.
-**Stage 5 is billed per page** (Azure Document Intelligence). **Stage 9 decides
-accept / reject** (it needs GLiNER: without it no page can be marked wrong-member).
+**`ocr_final2` is billed per page** (Azure Document Intelligence). **`imaging_final` decides
+accept / reject** (member decision, stage 13; it needs GLiNER: without it no page can be marked
+wrong-member).
 
 ---
 
@@ -80,7 +84,7 @@ Final OCR 2, else Final OCR 1, else the preliminary text (only on printed pages)
 | 11 | `dos_extract` | not blank / junk | best text + page type | `dos_extraction_results` | `imaging/_dos.csv` |
 | 12 | `llm_assist` | The one LLM stage (2026-12-06, Overview stage 9). Each earlier stage flags only its very unsure pages (`staging/llm_flags.json`; thresholds `resources/canon/llm_canon.json`): readability Q1, blank / junk B1-B2, DOS D1-D5, member M1-M3, provider P1-P4. One Azure OpenAI call per flagged page for every flagged question whose switch is on (`LLM_ENABLED` master, `LLM_READABILITY`, `BLANK_JUNK_LLM`, `LLM_DOS`, `LLM_MEMBER`, `LLM_PROVIDER`), at most `LLM_BUDGET_PCT` (25) % of the chart's pages, worst confidence first; the rest are listed for review. Fixed system prompt (`resources/canon/llm_prompts.json`, key lists from the extractors), numbered candidates, strict JSON; answers checked (a date a candidate or on the page, a name on the page, readability No only with a visible cause) | the full page image (readability, provider, handwritten / mixed pages) else its full layout text; blank / junk adds the previous and next page on one engine | `quality_detail.readability_llm`; the final `blank_junk_classification` row; `llm_*` columns of `dos_extraction_results` / `member_extraction_results` / `provider_signature_results` (`llm_method` llm / extracted / rejected / ambiguous / dropped; every page, a copy of Extracted when not answered); `page_usage` per call | `staging/llm_assist.json`, `staging/llm_usage.json` |
 | 13 | `continuity` | every page | page types, dates (after LLM assist), signatures at the page end only (after LLM assist); short junk pages judged and rejoined at P(same document) >= 0.90. Then the **duplicate check** on the Main pages (`DUPLICATE_CHECK_AT=continuity`, the default; 2026-12-06 encounter against encounter: `modules/continuity/dup_check.py`, same-engine body text, more than 100 words and lengths within 90%, a standalone page vs standalone pages within 5 Main pages (match or containment), an encounter vs earlier encounters with the same Final DOS, one-to-one matches only; duplicates join their original's document) and the **Progress Note sections**: each Progress Note document's pages are Note (through the page the provider signs) or Additional (after it), the signed page is the note end (`modules/continuity/pn_sections.py`) | `page_continuity_results` (+ `pn_section`, `is_note_end`, `note_end_reason`, `note_end_confidence`); duplicates: `blank_junk_classification` pass 3 | `staging/continuity.json` (`progress_notes`, `duplicate_check`), `imaging/_continuity.csv`, `staging/blank_junk.json` |
-| 14 | `encounter_type` | retired 2026-12-06: marks its pages done and writes nothing (the 14-stage chain removes it). Continuity decides each document's encounter type (`modules/continuity/encounter.py`, `encounter_canon.json`): only Progress Note / Discharge Summary documents get a setting (others Not Applicable); a discharge-related page -> Inpatient; else the first page's model answer at 0.60+; else the pages vote with their probabilities (first page x2, a Progress Note's Additional pages out); else the family default (Progress Note: Outpatient F2F) at 0.40 | — | `encounter_type_results` (written by continuity) | `imaging/_encounter.csv` (written by continuity), `staging/continuity.json` `encounters` |
+| 14 | — (`encounter_type`) | removed from the chain 2026-12-06 (Overview step 10; its `pipeline_stage` row kept, not phase 1). Continuity decides each document's encounter type (`modules/continuity/encounter.py`, `encounter_canon.json`): only Progress Note / Discharge Summary documents get a setting (others Not Applicable); a discharge-related page -> Inpatient; else the first page's model answer at 0.60+; else the pages vote with their probabilities (first page x2, a Progress Note's Additional pages out); else the family default (Progress Note: Outpatient F2F) at 0.40 | — | `encounter_type_results` (written by continuity) | `imaging/_encounter.csv` (written by continuity), `staging/continuity.json` `encounters` |
 | 15 | `page_sequencing` | every page (junk set aside) | best text + documents (a Progress Note's Note and Additional pages ordered apart) | `page_sequencing_results` | `imaging/_sequencing.csv` |
 | 16 | `imaging_final` | every page | all of the above, DOS / member from Extracted (LLM assist) (in a Progress Note encounter a middle lab / medication page's provider signature is dropped, another middle page's kept at x 0.80; 2026-11-24) | `imaging_final`; then (2026-12-06, stage 13) the chart's member decision from the Final member values of Main pages (duplicates set aside; an LLM name / DOB verified again, an ambiguous LLM page never wrong member, Needs Review when it is all that stops Rejected) into `member_verification_summary`, and chart quality (readable / pages with a readability answer, each No with its reason) into `chart_list.chart_quality` / `chart_quality_detail` (`modules/member/chart_decision.py`) | `imaging/_final.csv`, `imaging/_member_verification.csv` |
 
@@ -273,7 +277,7 @@ Service Bus queue `chart-runs` and separate workers run it
                   worker 1     worker 2     worker 3      docker compose up --scale worker=3
                   1 chart      1 chart      1 chart       models loaded once per worker
                      └────────────┴─────┬──────┘
-                                        ▼  each worker runs §2's 16 stages and writes
+                                        ▼  each worker runs §2's stages and writes
                                Postgres (Cosmos later) + Blob directly
 ```
 

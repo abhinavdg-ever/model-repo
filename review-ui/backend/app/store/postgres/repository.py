@@ -654,7 +654,7 @@ class PostgresFolderRepository(BlobPageImages, FolderRepository):
                           OR EXISTS(
                             SELECT 1 FROM page_stage_status
                              WHERE chart_id = %s
-                               AND stage_name = 'encounter_type'
+                               AND stage_name IN ('encounter_type', 'continuity')
                                AND status IN ('completed', 'skipped')
                              LIMIT 1
                           ),

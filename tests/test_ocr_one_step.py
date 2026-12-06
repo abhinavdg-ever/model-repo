@@ -86,7 +86,7 @@ def test_final_ocr_1_runs_right_after_tesseract():
     seqs = {(r["stage_name"], r["pass_no"]): r["seq"] for r in DEFAULT_PIPELINE_STAGES}
     assert seqs[("ocr_prelim", 1)] < seqs[("ocr_final1", 1)] < seqs[("ocr_final2", 1)]
     schema = (REPO / "schema" / "schema.sql").read_text(encoding="utf-8")
-    assert "('ocr_final1',       1, 25," in schema
+    assert "('ocr_final1',       1,  25," in schema
 
 
 def test_section_headers_are_kept_on_both_engines(monkeypatch):

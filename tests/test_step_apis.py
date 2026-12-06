@@ -37,7 +37,7 @@ class TestTargets:
         assert stages_for("page-type") == OCR + ["kv_extract:1", "blank_junk:2", "page_subtype:1"]
         assert stages_for("member-verify") == OCR + ["kv_extract:1", "blank_junk:2", "member_verify:1"]
         assert stages_for("dos") == DOS
-        assert stages_for("full") == list(CHAIN) and len(CHAIN) == 16
+        assert stages_for("full") == list(CHAIN) and len(CHAIN) == 15  # 14-stage flow: encounter_type retired 2026-12-06
         with pytest.raises(KeyError, match="known"):
             stages_for("nope")
 
@@ -288,3 +288,19 @@ class TestApiKey:
         assert ok.status_code == 200, ok.text
         run_id = api.mem.create_job(chart_id=None, stage_name="v1_dos")
         assert api.client.get(f"/v1/runs/{run_id}").status_code == 200  # GETs stay open
+
+
+def test_the_chain_follows_the_14_stage_flow():
+    """2026-12-06 (Overview step 10): encounter_type is retired (continuity decides), and the chain
+    order matches the pipeline_stage seed; kv_extract before blank / junk (its signatures) and page
+    type before DOS (the page kind) are the two dependencies kept."""
+    from apps.worker import runner
+    names = [f"{n}:{p}" for n, p, _ in runner.STAGE_CHAIN]
+    assert "encounter_type:1" not in names
+    assert names.index("kv_extract:1") < names.index("blank_junk:2") < names.index("member_verify:1")
+    assert names.index("page_subtype:1") < names.index("dos_extract:1") < names.index("llm_assist:1")
+    assert names.index("llm_assist:1") < names.index("continuity:1") < names.index("page_sequencing:1")
+    assert names[-1] == "imaging_final:1"
+    from common.db.memory_store import DEFAULT_PIPELINE_STAGES
+    seeded = [f"{r['stage_name']}:{r['pass_no']}" for r in sorted(DEFAULT_PIPELINE_STAGES, key=lambda r: r["seq"])]
+    assert seeded == names
