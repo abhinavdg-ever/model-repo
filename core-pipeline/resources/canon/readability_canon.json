@@ -1,26 +1,15 @@
 {
   "version": 1,
-  "note": "2026-11-28 (user), renumbered 2026-11-29: Readability (docs/specials/READABILITY_V2_LOGIC.md). Every threshold of modules/ocr/readability.py; reloads on change. Rules, first that fires: R0 blank page -> Not Applicable; R1 (2026-11-29) the match rate across ALL engines (ocr_agreement) < match_below -> No (Tesseract gibberish named in the reason); R2 min_tokens+ tokens and text_score >= good_text_score -> Yes; R3 visibility model not visible at p >= not_visible_at and (under min_tokens tokens or text_score < not_visible_text_score) -> No; R4 text_score < poor_text_score and (Final Quality Low or ocr_agreement < agreement.low_below) -> No; R5 under min_tokens tokens, ink on the page, sharpness < image.sharpness_below or contrast < image.contrast_below -> No; R6 -> Yes. ocr_agreement = the average pairwise word overlap of every engine that read the page (Tesseract, Docling, Doc Intel). text_score = (2 x word_score + ocr_agreement) / 3; word_score = mean of dictionary share, shape share (and Azure mean word confidence when Azure read the page). Confidence (2026-11-29): every rule also reads the OCR evidence -- match margin = (ocr_agreement - match_below) / (1 - match_below); a Yes (R2, R6) is at most the band at that margin and at most confidence.tesseract_gibberish_cap when Tesseract reads gibberish; a No (R1, R3-R5) is the mean of factors: its rule's band, 1 - ocr_agreement (when measured) and 1.0 when Tesseract reads gibberish.",
+  "note": "2026-12-06 (user; Imaging Pipeline Overview stage 5): the readability bands (modules/ocr/readability.py), replacing R1-R6 of 2026-11-29. Match = the match rate across every engine that read the page; gibberish = the best engine's gibberish rate (modules/ocr/gibberish.py: tokens not in the dictionary or with a special character inside; numbers / dates / codes out; None under min_tokens tokens). First that fits: R0 blank (after blank / junk) -> Not Applicable. Sure No (red, review; confidence sure_no_floor + by margin, at most sure_no_cap): R1 match < sure_no.match_below; R4 gibberish > sure_no.gibberish_above; R3 not visible at p >= sure_no.not_visible_at with under min_tokens tokens; R5 under min_tokens tokens, ink, sharpness or contrast under sure_no.sharpness_below / contrast_below; E1 a strong edge cut. Yes: R2 match >= yes_top.match_at and gibberish <= yes_top.gibberish_max (top_yes_floor + top_yes_span by margin); R6 everything else (yes_floor + yes_span by margin; under review_below human review). Q1 (match 25-50% and gibberish 30-60%, or a weak edge cut with gibberish over 30%): flagged for the LLM stage (llm_canon.json flags.Q1). text_score_weights / use_azure_word_conf: the word and text scores kept in the profile for reading only.",
   "min_tokens": 20,
-  "good_text_score": 0.60,
-  "poor_text_score": 0.30,
-  "not_visible_text_score": 0.35,
-  "not_visible_at": 0.90,
-  "match_below": 0.50,
-  "text_score_weights": {"word_score": 2, "ocr_agreement": 1},
-  "agreement": {"disagree_below": 0.30, "low_below": 0.30},
-  "image": {"enabled": true, "sharpness_below": 30, "contrast_below": 30, "score_full_at": 120, "height_px": 1600},
-  "confidence": {
-    "text_rules": {"floor": 0.70, "span": 0.29, "margin_range": 0.30},
-    "image_rule": {"floor": 0.55, "span": 0.25},
-    "fallback": {"floor": 0.50, "span": 0.20, "nothing_measured": 0.50},
-    "disagree_cap": 0.70,
-    "review_below": 0.70,
-    "tesseract_gibberish_cap": 0.70,
-    "edge_cut": {"floor": 0.70, "span": 0.25}
+  "bands": {
+    "sure_no": {"match_below": 0.25, "gibberish_above": 0.60, "not_visible_at": 0.90, "sharpness_below": 30, "contrast_below": 30},
+    "yes_top": {"match_at": 0.80, "gibberish_max": 0.15},
+    "confidence": {"sure_no_floor": 0.90, "sure_no_cap": 0.99, "top_yes_floor": 0.90, "top_yes_span": 0.09,
+                   "yes_floor": 0.50, "yes_span": 0.40, "review_below": 0.70}
   },
-  "gibberish_below": 0.50,
-  "not_applicable_label": "Not Applicable",
+  "text_score_weights": {"word_score": 2, "ocr_agreement": 1},
+  "image": {"enabled": true, "height_px": 1600},
   "use_azure_word_conf": true,
   "best_engine_order": ["azuredocintel", "docling", "tesseract"],
   "edge_cut": {

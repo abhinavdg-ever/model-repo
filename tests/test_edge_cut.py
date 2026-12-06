@@ -107,7 +107,7 @@ def test_strong_cut_turns_a_readable_page_into_e1_no():
     edge = ec.measure(_cut_page(), cfg=ec.DEFAULTS)
     out = r.decide_v2(_prof(edge))
     assert out["is_readable"] is False and out["rule"] == "E1" and out["review"]
-    assert "R2 Yes" in out["reason"] and out["rules"]["E1"] == "fired" and 0.70 <= out["confidence"] <= 0.95
+    assert "R2 Yes" in out["reason"] and out["rules"]["E1"] == "fired" and 0.90 <= out["confidence"] <= 0.99
 
 
 def test_weak_cut_only_reviews_and_no_cut_changes_nothing():

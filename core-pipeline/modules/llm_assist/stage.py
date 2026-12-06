@@ -462,11 +462,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # The flags of pages still in the chart (a duplicate is never asked).
         flagged = {pid: f for pid, f in llm_flags.read(ctx.chart_name).items()
                    if pid in by_id and bj_flag.get(pid) not in NOT_SENT_FLAGS}
-        # A blank / junk page is asked only its blank / junk (and readability) question.
+        # A blank / junk page is asked only its blank / junk (and readability) question. A Blank page
+        # is never readability No (2026-12-06, user; Overview stage 5): its Q1 flag is dropped.
         for pid, f in flagged.items():
             if bj_flag.get(pid) in ("blank", "junk"):
                 for m in EXTRACTION_MODULES:
                     f.pop(m, None)
+            if bj_flag.get(pid) == "blank":
+                f.pop("readability", None)
         flagged = {pid: f for pid, f in flagged.items() if f}
         chosen = plan(flagged, ready, len(pages), s["budget_pct"], order)
         send: dict[int, list[str]] = chosen["send"]

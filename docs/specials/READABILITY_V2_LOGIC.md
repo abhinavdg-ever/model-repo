@@ -2,6 +2,16 @@
 
 Nov 28, 2026 · @Algodel
 
+> **Status 2026-12-06 (user; Imaging Pipeline Overview stage 5):** R1–R6 below are replaced by the
+> **readability bands**, and the text / word score no longer decides. Match = the match rate across
+> every engine; gibberish = the best engine's gibberish rate (`modules/ocr/gibberish.py`, one
+> definition with stages 3 and 4). **Sure No** (red, review; 0.90 + by margin, at most 0.99): R1 match
+> under 25%, R4 gibberish over 60%, R3 not visible at p 0.90+ with under 20 tokens, R5 under 20 tokens
+> with sharpness or contrast under 30, E1 a strong edge cut. **Yes**: R2 match 80%+ and gibberish 15%
+> or less (0.90–0.99); R6 everything else (0.50–0.90 by margin, under 0.70 human review). **Q1**
+> (match 25–50% and gibberish 30–60%, or a weak edge cut with gibberish over 30%) goes to the LLM
+> stage. A Blank page is Not Applicable, never No. The rest of this page is the 2026-11-28 design.
+
 > **Status 2026-11-29:** built, and R0–R5 are the only readability rules. There is no `READABILITY_LOGIC` switch and no shadow run (user: v2 replaces the first version). The steps below that mention `v1 | v2 | shadow` describe the plan as written.
 
 > **2026-11-29 (user):** the OCR agreement is the match rate across **every** engine that read the page (Tesseract, Docling, Doc Intel), not the closest pair, and a new first rule decides: **R1 — the engines match under 50% → Not readable** (Tesseract gibberish named in the reason). The other rules move down one: R2 good text (Yes), R3 visibility model (No), R4 poor text (No), R5 blurred / faint short page (No), R6 Yes. Page Quality is also lowered on a low match on every page (routing, not only rows 6/7/8/11).

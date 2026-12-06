@@ -1,8 +1,9 @@
 """Readability (2026-11-28, user; was Visibility): ``is_readable`` Yes / No per page, by the
-rules R0-R6 on the page's readability profile (``profile`` / ``decide_v2``; docs/specials/
-READABILITY_V2_LOGIC.md, thresholds in resources/canon/readability_canon.json). Since 2026-11-29
-(user) these are the only rules: the first version (visibility + Low quality + OCR mismatch +
-Tesseract gibberish) and the READABILITY_LOGIC switch are gone.
+readability bands on the page's profile (``profile`` / ``decide_v2``; 2026-12-06, user, Overview
+stage 5: Sure No / Q1 for the LLM / Yes, replacing R1-R6; thresholds in
+resources/canon/readability_canon.json ``bands``). The gibberish rate that decides is
+modules/ocr/gibberish.py's on the best engine; ``gibberish`` below is Tesseract's older measure,
+kept for the routing record and the reason text only.
 
 Gibberish (2026-11-28, user: both tests combined). Tesseract's tokens, numbers / dates /
 punctuation left out, are scored twice:
@@ -177,7 +178,13 @@ def profile(*, texts: dict[str, Optional[str]], azure_raw: Any, is_visible: Opti
     best_text = texts.get(best) or "" if best else ""
     g = gibberish(best_text)
     tess = gibberish(texts.get("tesseract"))
-    tokens = int(g["tokens"])
+    # 2026-12-06 (user; Overview stage 5): the one gibberish rate (modules/ocr/gibberish.py) on the
+    # best engine decides; its word tokens are the page's tokens. The word / text scores stay in
+    # the profile for reading only.
+    from modules.ocr import gibberish as gib
+
+    rate = gib.rate(best_text)
+    tokens = int(rate["tokens"])
     azure_conf = azure_word_confidence(azure_raw) if best == "azuredocintel" and cfg.get("use_azure_word_conf", True) else None
     word_score = None
     if g["dictionary_share"] is not None:
@@ -202,7 +209,8 @@ def profile(*, texts: dict[str, Optional[str]], azure_raw: Any, is_visible: Opti
     if is_visible is not None and visibility_conf is not None:
         p_not_visible = round(float(visibility_conf) if is_visible is False else 1.0 - float(visibility_conf), 4)
     out: dict[str, Any] = {
-        "best_engine": best, "tokens": tokens, "dictionary_share": g["dictionary_share"], "shape_share": g["shape_share"],
+        "best_engine": best, "tokens": tokens, "gibberish_rate": rate["rate"],
+        "gibberish_tokens": rate["gibberish_tokens"], "dictionary_share": g["dictionary_share"], "shape_share": g["shape_share"],
         "azure_word_conf": azure_conf, "word_score": word_score, "ocr_agreement": agreement, "agreement_pair": pair,
         "text_score": text_score, "match_rate": None if match_rate is None else round(float(match_rate), 4),
         "visible": is_visible, "p_not_visible": p_not_visible, "final_quality": final_quality,
@@ -245,12 +253,11 @@ def apply_edge_cut(out: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
     what = f"text cut at the page edge: {ec.get('reason')}"
     if strength == "strong":
         if out.get("is_readable") is True:
-            c = (_canon().get("confidence") or {}).get("edge_cut") or {}
             touching = max(1, int(ec.get("touching") or 1))
             margin = (min(1.0, float(ec.get("share") or 0) / 0.5) + min(1.0, int(ec.get("broken") or 0) / touching)) / 2
             rules["E1"] = "fired"
-            return {**out, "is_readable": False, "rule": "E1",
-                    "confidence": _band(float(c.get("floor", 0.70)), float(c.get("span", 0.25)), margin),
+            return {**out, "is_readable": False, "rule": "E1", "band": "sure_no",
+                    "confidence": _sure_no_confidence(margin),
                     "review": True, "reason": f"E1: {what} (the rules said {out.get('rule')} Yes)", "rules": rules}
         rules["E1"] = "fired (already No)"
         return {**out, "review": True, "reason": f"{out.get('reason')}; also {what}"}
@@ -261,133 +268,124 @@ def apply_edge_cut(out: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _bands() -> dict[str, Any]:
+    cfg = _canon().get("bands") or {}
+    return {
+        "match_below": float((cfg.get("sure_no") or {}).get("match_below", 0.25)),
+        "gibberish_above": float((cfg.get("sure_no") or {}).get("gibberish_above", 0.60)),
+        "not_visible_at": float((cfg.get("sure_no") or {}).get("not_visible_at", 0.90)),
+        "sharpness_below": float((cfg.get("sure_no") or {}).get("sharpness_below", 30)),
+        "contrast_below": float((cfg.get("sure_no") or {}).get("contrast_below", 30)),
+        "top_match_at": float((cfg.get("yes_top") or {}).get("match_at", 0.80)),
+        "top_gibberish_max": float((cfg.get("yes_top") or {}).get("gibberish_max", 0.15)),
+    }
+
+
+def _confidences() -> dict[str, float]:
+    c = (_canon().get("bands") or {}).get("confidence") or {}
+    return {"sure_no_floor": float(c.get("sure_no_floor", 0.90)), "sure_no_cap": float(c.get("sure_no_cap", 0.99)),
+            "top_floor": float(c.get("top_yes_floor", 0.90)), "top_span": float(c.get("top_yes_span", 0.09)),
+            "yes_floor": float(c.get("yes_floor", 0.50)), "yes_span": float(c.get("yes_span", 0.40)),
+            "review_below": float(c.get("review_below", 0.70))}
+
+
+def _sure_no_confidence(margin: float) -> float:
+    c = _confidences()
+    return round(min(c["sure_no_cap"], c["sure_no_floor"] + (c["sure_no_cap"] - c["sure_no_floor"]) * max(0.0, min(1.0, margin))), 4)
+
+
 def _decide_rules(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optional[float] = None) -> dict[str, Any]:
-    """R0-R6 on a profile (2026-11-29 numbering; R1 new): {"is_readable": True / False / None (Not Applicable), "rule",
-    "score", "confidence", "review", "reason", "rules": {id: no / fired / not measured}}."""
-    cfg = _canon()
-    c = cfg.get("confidence") or {}
-    tr, ir, fb = c.get("text_rules") or {}, c.get("image_rule") or {}, c.get("fallback") or {}
-    t_floor, t_span = float(tr.get("floor", 0.70)), float(tr.get("span", 0.29))
-    min_tokens = int(cfg.get("min_tokens", 20))
-    good, poor = float(cfg.get("good_text_score", 0.60)), float(cfg.get("poor_text_score", 0.30))
-    nv_text, nv_at = float(cfg.get("not_visible_text_score", 0.35)), float(cfg.get("not_visible_at", 0.90))
-    agr = cfg.get("agreement") or {}
-    disagree_below, low_below = float(agr.get("disagree_below", 0.30)), float(agr.get("low_below", 0.30))
-    img = cfg.get("image") or {}
-    sharp_below, contrast_below = float(img.get("sharpness_below", 30)), float(img.get("contrast_below", 30))
-    full_at = float(img.get("score_full_at", 120))
-    ts, tokens, agreement = p.get("text_score"), int(p.get("tokens") or 0), p.get("ocr_agreement")
+    """The readability bands (2026-12-06, user; Overview stage 5; replace R1-R6 of 2026-11-29):
+    {"is_readable": True / False / None (Not Applicable), "rule", "band", "score", "confidence",
+    "review", "reason", "rules": {id: no / fired / not measured}}.
+
+    Match = the match rate across every engine that read the page (``ocr_agreement``); gibberish =
+    the best engine's gibberish rate (``gibberish_rate``, None under 20 word tokens). Tesseract's
+    gibberish alone never decides. First that fits:
+
+      R0  blank page (after blank / junk)                                    Not Applicable
+      Sure No (red, review), 0.90 + by margin, at most 0.99:
+      R1  match under 25%
+      R4  gibberish over 60%
+      R3  not visible at p 0.90+ with under 20 tokens
+      R5  under 20 tokens, ink on the page, sharpness or contrast under 30
+      E1  a strong text cut at the page edge (apply_edge_cut)
+      Yes:
+      R2  match 80%+ and gibberish 15% or less                               0.90 - 0.99 by margin
+      R6  everything else                                                    0.50 - 0.90 by margin,
+                                                                             under 0.70 human review
+    The very bad, unsure pages (Q1: match 25-50% and gibberish 30-60%) are Yes here and flagged for
+    the LLM stage (``llm_flag``), whose answer Final takes."""
+    b, c = _bands(), _confidences()
+    min_tokens = int(_canon().get("min_tokens", 20))
+    tokens, match, gib = int(p.get("tokens") or 0), p.get("ocr_agreement"), p.get("gibberish_rate")
     sharp, contrast, ink = p.get("sharpness"), p.get("contrast"), p.get("ink_pct")
     rules: dict[str, str] = {}
-    enough = tokens >= min_tokens and ts is not None
-    score = ts if enough else (None if sharp is None or contrast is None else
-                               round(min(1.0, sharp / full_at, contrast / full_at), 4))
+    known = [x for x in (match, None if gib is None else 1.0 - gib) if x is not None]
+    score = round(sum(known) / len(known), 4) if known else None
+    measures = ", ".join(x for x in (
+        None if match is None else f"match {match:.0%}", None if gib is None else f"gibberish {gib:.0%}",
+        f"{tokens} tokens") if x)
 
-    def result(value: Optional[bool], rule: str, confidence: float, reason: str, review: bool) -> dict[str, Any]:
+    def result(value: Optional[bool], rule: str, band: str, confidence: float, reason: str) -> dict[str, Any]:
         rules[rule] = "fired"
-        if value is False:
-            # 2026-11-29 (user): the OCR evidence is a factor of a Not readable answer's confidence --
-            # the mean of the rule's own confidence, 1 - the match across all engines (when measured;
-            # inversely proportional to it) and, when Tesseract reads gibberish, 1.0.
-            factors = [float(confidence)]
-            if agreement is not None:
-                factors.append(1.0 - float(agreement))
-            if p.get("tesseract_gibberish"):
-                factors.append(1.0)
-            confidence = min(0.99, max(0.01, sum(factors) / len(factors)))
-        review = review or value is False or confidence < float(c.get("review_below", 0.70))
-        return {"is_readable": value, "rule": rule, "score": score, "confidence": round(confidence, 4),
-                "review": bool(review), "reason": f"{rule}: {reason}", "rules": rules}
+        review = value is False or confidence < c["review_below"]
+        return {"is_readable": value, "rule": rule, "band": band, "score": score,
+                "confidence": round(confidence, 4), "review": bool(review), "reason": f"{rule}: {reason}",
+                "rules": rules}
 
     if blank:
-        return result(None, "R0", float(blank_confidence if blank_confidence is not None else 1.0),
-                      "blank page: Not Applicable", False)
+        return result(None, "R0", "not_applicable", float(blank_confidence if blank_confidence is not None else 1.0),
+                      "blank page: Not Applicable")
     rules["R0"] = "no"
-    engines_disagree = agreement is not None and agreement < disagree_below
-    model_disagrees = p.get("visible") is False
-    words = f"words {p.get('word_score')}" + (f", Azure {p.get('azure_word_conf')}" if p.get("azure_word_conf") is not None else "")
-    agree_txt = "" if agreement is None else f", agreement {agreement:.0%}"
-    # R1 (2026-11-29, user: "if the match across the 3 engines is < 50%, no way it is readable"):
-    # the match rate across every engine that read the page under match_below -> No. Tesseract's
-    # gibberish is named in the reason when it holds.
-    match_below = float(cfg.get("match_below", 0.50))
-    tess_score = p.get("tesseract_word_score")
-    if agreement is None:
+    if match is None:
         rules["R1"] = "not measured"
-    elif agreement < match_below:
-        gib = p.get("tesseract_gibberish")
-        return result(False, "R1", _band(t_floor, t_span, (match_below - agreement) / match_below),
-                      f"OCR engines agree {agreement:.0%} across {p.get('agreement_pair') or 'the engines'} (< {match_below:.0%})"
-                      + (f"; Tesseract reads gibberish ({float(tess_score or 0.0):.0%} real words)" if gib else ""), True)
+    elif match < b["match_below"]:
+        return result(False, "R1", "sure_no", _sure_no_confidence((b["match_below"] - match) / b["match_below"]),
+                      f"OCR engines agree {match:.0%} across {p.get('agreement_pair') or 'the engines'} "
+                      f"(< {b['match_below']:.0%})")
     else:
         rules["R1"] = "no"
-
-    # Every answer's confidence reads the OCR evidence too (2026-11-29, user). A Yes is never surer
-    # than the match across all engines allows (its margin above match_below: 0 at 50%, 1 at 100%;
-    # 0.5 when not measured), and at most gibberish_cap when Tesseract reads gibberish. A No averages
-    # its rule's band with 1 - the match and Tesseract's gibberish (result(), above).
-    match_margin = 0.5 if agreement is None else max(0.0, min(1.0, (agreement - match_below) / (1 - match_below)))
-    tess_gib = bool(p.get("tesseract_gibberish"))
-    gib_cap = float(c.get("tesseract_gibberish_cap", 0.70))
-
-    def yes_conf(value: float) -> float:
-        value = min(value, _band(t_floor, t_span, match_margin))
-        return min(value, gib_cap) if tess_gib else value
-
-    ocr_txt = "" if agreement is None else f"; all engines agree {agreement:.0%}"
-    ocr_txt += "; Tesseract gibberish" if tess_gib else ""
-    if not enough:
-        rules["R2"] = "not measured"
-    elif ts >= good:
-        conf_ = yes_conf(_band(t_floor, t_span, (ts - good) / float(tr.get("margin_range", 0.30))))
-        if model_disagrees or engines_disagree:
-            conf_ = min(conf_, float(c.get("disagree_cap", 0.70)))
-        notes = "; model said not visible" if model_disagrees else ""
-        notes += "; engines disagree" if engines_disagree else ""
-        notes += "; Tesseract gibberish" if tess_gib else ""
-        return result(True, "R2", conf_, f"text score {ts:.2f} ({words}{agree_txt}){notes}",
-                      model_disagrees or engines_disagree)
+    if gib is None:
+        rules["R4"] = "not measured"
+    elif gib > b["gibberish_above"]:
+        return result(False, "R4", "sure_no",
+                      _sure_no_confidence((gib - b["gibberish_above"]) / max(1e-6, 1 - b["gibberish_above"])),
+                      f"{p.get('best_engine') or 'the best engine'} reads {gib:.0%} gibberish (> {b['gibberish_above']:.0%})")
     else:
-        rules["R2"] = "no"
+        rules["R4"] = "no"
     pnv = p.get("p_not_visible")
     if pnv is None:
         rules["R3"] = "not measured"
-    elif pnv >= nv_at and (tokens < min_tokens or (ts is not None and ts < nv_text)):
-        text_margin = 1.0 if tokens < min_tokens or ts is None else min(1.0, (nv_text - ts) / nv_text)
-        margin = (min(1.0, (pnv - nv_at) / max(1e-6, 1 - nv_at)) + text_margin) / 2
-        return result(False, "R3", _band(t_floor, t_span, margin),
-                      f"visibility model not visible ({pnv:.0%}) and the text is poor{ocr_txt}", True)
+    elif pnv >= b["not_visible_at"] and tokens < min_tokens:
+        return result(False, "R3", "sure_no",
+                      _sure_no_confidence((pnv - b["not_visible_at"]) / max(1e-6, 1 - b["not_visible_at"])),
+                      f"visibility model not visible ({pnv:.0%}) with {tokens} tokens")
     else:
         rules["R3"] = "no"
-    low = (p.get("final_quality") or "").strip().lower() == "low"
-    if not enough:
-        rules["R4"] = "not measured"
-    elif ts < poor and (low or (agreement is not None and agreement < low_below)):
-        return result(False, "R4", _band(t_floor, t_span, (poor - ts) / poor),
-                      f"text score {ts:.2f} ({words}{agree_txt}){ocr_txt}", True)
+    if tokens >= min_tokens:
+        rules["R5"] = "no"
+    elif sharp is None or contrast is None or not ink:
+        rules["R5"] = "not measured"
+    elif sharp < b["sharpness_below"] or contrast < b["contrast_below"]:
+        worst = min(sharp / b["sharpness_below"], contrast / b["contrast_below"])
+        return result(False, "R5", "sure_no", _sure_no_confidence(1.0 - worst),
+                      f"{tokens} tokens, sharpness {sharp:.0f}, contrast {contrast:.0f} "
+                      f"(< {b['sharpness_below']:.0f} / {b['contrast_below']:.0f})")
     else:
-        rules["R4"] = "no"
-    # R5 (blurred / faint short page -> No) is off since 2026-11-29 (user: a short page is not judged
-    # on its image quality): a short page goes on to R6.
-    rules["R5"] = "off"
-    # R6: Yes, the review band.
-    f_floor, f_span = float(fb.get("floor", 0.50)), float(fb.get("span", 0.20))
-    if enough:
-        conf_ = _band(f_floor, f_span, (ts - poor) / poor)
-    elif sharp is not None and contrast is not None:
-        conf_ = _band(f_floor, f_span, (min(sharp, contrast) - sharp_below) / 60)
-    else:
-        conf_ = float(fb.get("nothing_measured", 0.50))
-    conf_ = yes_conf(conf_)
-    mr = p.get("match_rate")
-    review = (enough and poor <= ts < good) or engines_disagree or (
-        low and mr is not None and mr < float(cfg.get("match_below", 0.50)))
-    why = f"text score {ts:.2f}" if enough else f"{tokens} tokens" + (
-        f", sharpness {sharp:.0f}" if sharp is not None else "")
-    if engines_disagree:
-        why += f", engines disagree (agreement {agreement:.0%})"
-    why += ocr_txt.replace(";", ",")
-    return result(True, "R6", conf_, why, review or tess_gib)
+        rules["R5"] = "no"
+    if match is not None and gib is not None and match >= b["top_match_at"] and gib <= b["top_gibberish_max"]:
+        margin = ((match - b["top_match_at"]) / max(1e-6, 1 - b["top_match_at"])
+                  + (b["top_gibberish_max"] - gib) / max(1e-6, b["top_gibberish_max"])) / 2
+        return result(True, "R2", "yes", c["top_floor"] + c["top_span"] * max(0.0, min(1.0, margin)), measures)
+    rules["R2"] = "no"
+    parts = []
+    if match is not None:
+        parts.append((match - b["match_below"]) / max(1e-6, b["top_match_at"] - b["match_below"]))
+    if gib is not None:
+        parts.append((b["gibberish_above"] - gib) / max(1e-6, b["gibberish_above"] - b["top_gibberish_max"]))
+    margin = max(0.0, min(1.0, sum(parts) / len(parts))) if parts else 0.0
+    return result(True, "R6", "yes", c["yes_floor"] + c["yes_span"] * margin, measures or "nothing measured")
 
 
 # --------------------------------------------------------------------------- staging/readability.json
@@ -505,22 +503,22 @@ def write_staging(chart_name: str, pages: list[dict[str, Any]], decisions: dict[
 
 def llm_flag(p: dict[str, Any], decided: dict[str, Any]) -> Optional[dict[str, Any]]:
     """Q1 (2026-12-06, user; llm_canon.json flags.Q1): a very bad, unsure page for the LLM stage --
-    the match rate across the engines 25-50% AND the best engine's gibberish 30-60% (both bad,
-    neither sure), or a weak edge cut with gibberish over 30%. Gibberish = 1 - word score (the
-    share of real words). None when the page is not flagged; no page text."""
+    the match rate across the engines 25-50% AND the best engine's gibberish rate 30-60% (both bad,
+    neither sure), or a weak edge cut with gibberish over 30%. A Sure No is never flagged (it is
+    sure). None when the page is not flagged; no page text."""
     from common.llm_flags import flag, threshold
 
-    match, word = p.get("ocr_agreement"), p.get("word_score")
-    if word is None or not int(p.get("tokens") or 0):
+    match, gibberish_rate = p.get("ocr_agreement"), p.get("gibberish_rate")
+    if gibberish_rate is None or decided.get("band") == "sure_no" or decided.get("rule") == "R0":
         return None
-    gibberish = 1.0 - float(word)
-    numbers = {"match": None if match is None else float(match), "gibberish": gibberish,
+    gibberish_rate = float(gibberish_rate)
+    numbers = {"match": None if match is None else float(match), "gibberish": gibberish_rate,
                "tokens": int(p.get("tokens") or 0), "rule": decided.get("rule")}
     lo, hi = float(threshold("Q1", "match_min", 0.25)), float(threshold("Q1", "match_max", 0.50))
     g_lo, g_hi = float(threshold("Q1", "gibberish_min", 0.30)), float(threshold("Q1", "gibberish_max", 0.60))
-    if match is not None and lo <= float(match) < hi and g_lo <= gibberish <= g_hi:
+    if match is not None and lo <= float(match) < hi and g_lo <= gibberish_rate <= g_hi:
         return flag("Q1", decided.get("confidence"), **numbers)
     edge = p.get("edge_cut") or {}
-    if edge.get("strength") == "weak" and gibberish > float(threshold("Q1", "weak_edge_gibberish_above", 0.30)):
+    if edge.get("strength") == "weak" and gibberish_rate > float(threshold("Q1", "weak_edge_gibberish_above", 0.30)):
         return flag("Q1", decided.get("confidence"), **numbers, edge_cut="weak")
     return None

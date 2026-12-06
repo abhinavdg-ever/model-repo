@@ -173,10 +173,17 @@ use it. The continuity clue model (`continuity/ml`) scores each page on its own 
   `edge_check` in the Docling JSON and `edge_top` / `edge_bottom` in the routing CSV.
 - **After Azure**, any Low page it read whose three engines agree on 50% or more is Medium.
 - **Readability** (stage 5, [`specials/READABILITY_V2_LOGIC.md`](specials/READABILITY_V2_LOGIC.md)):
-  R1 engines match < 50% -> No; R2 good text -> Yes; R3 visibility model + poor text -> No; R4 poor
-  text with Low quality or disagreeing engines -> No; R6 Yes. Beside them **E1, text cut at the page
-  edge** (2026-12-05, `modules/ocr/edge_cut.py`): lines running into the left / right edge ending in
-  broken words ("lo", "with1"), confirmed by ink at the image edge. Strong -> No (E1); weak -> review.
+  the bands (2026-12-06, user; replace R1-R6). Match = across every engine that read the page;
+  gibberish = the best engine's gibberish rate (`modules/ocr/gibberish.py`). **Sure No** (red, review,
+  0.90 + by margin, at most 0.99): R1 match < 25%; R4 gibberish > 60%; R3 not visible at p 0.90+ with
+  under 20 tokens; R5 under 20 tokens with sharpness or contrast under 30; E1 a strong text cut at the
+  page edge (2026-12-05, `modules/ocr/edge_cut.py`: lines running into the left / right edge ending in
+  broken words, confirmed by ink at the image edge; weak -> review). **Yes**: R2 match 80%+ and
+  gibberish 15% or less (0.90-0.99); R6 everything else (0.50-0.90 by margin, under 0.70 human
+  review). **Q1** (match 25-50% and gibberish 30-60%, or a weak edge cut with gibberish over 30%):
+  flagged for the LLM stage, whose answer Final takes. Tesseract's gibberish alone never decides. A
+  Blank page is Not Applicable (R0, in Final), never No, and its Q1 flag is dropped. Thresholds:
+  `resources/canon/readability_canon.json` `bands`.
 - **Rejection Rules** (review-ui, Image Quality): a Low page whose final match rate (three
   engines when Azure read it, else Docling vs Tesseract) is under 20%.
 

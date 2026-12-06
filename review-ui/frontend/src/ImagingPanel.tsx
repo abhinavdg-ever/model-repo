@@ -2985,11 +2985,11 @@ function notReadableReason(page: ImagingPageResult): string {
   const rate = page.ocrMatchRate;
   switch ((page.readabilityRule ?? "").toUpperCase()) {
     case "R1":
-      return `Text match ${rate == null ? "under 50%" : `${Math.round(rate * 100)}%`} across OCR (< 50%)`;
+      return `Text match ${rate == null ? "under 25%" : `${Math.round(rate * 100)}%`} across OCR (< 25%)`;
     case "R3":
       return "Not visible (page-tag model), little text";
     case "R4":
-      return "Text is gibberish";
+      return "Text is gibberish (over 60%)";
     case "R5":
       return "Blurred / faint image";
     case "E1":
