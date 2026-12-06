@@ -81,33 +81,43 @@ def _row(doc="printed", hw=None, tag="high", legacy=None, hw_method=None):
 SAME = "alpha beta gamma delta epsilon zeta eta theta iota kappa"
 
 
-def test_routing_table_rows():
-    """2026-11-14 (user): the Doc Intel routing table, row by row (modules/ocr/routing.py)."""
+def test_azure_rule_rows():
+    """2026-12-06 (user; Overview stage 4): the Azure rule, row by row (modules/ocr/routing.py)."""
     from modules.ocr.routing import route
 
-    def r(row, q, docling=SAME, tess=SAME, settled=False):
-        d = route(row, quality=q, settled=settled, docling=docling, tesseract=tess)
+    def r(row, q, docling=SAME, tess=SAME, edges=None):
+        d = route(row, quality=q, docling=docling, tesseract=tess, edges=edges)
         return d["row"], d["final_quality"], d["docintel"]
 
-    half = "alpha beta gamma delta epsilon zeta eta theta iota other"  # 90% overlap
+    ninety = "alpha beta gamma delta epsilon zeta eta theta iota other"  # 90% overlap
     assert r(_row(hw=2), "high") == (1, "high", False)
-    assert r(_row(hw=2), "high", tess=half) == (1, "high", False)
-    assert r(_row(hw=2), "high", tess="alpha beta gamma") == (2, "low", True)  # 30%: under 50% is Low
-    assert r(_row(hw=2), "high", tess="alpha beta gamma delta epsilon zeta eta") == (2, "medium", True)
-    assert r(_row(hw=2), "medium") == (3, "high", False)
-    assert r(_row(hw=2), "medium", tess=half) == (4, "medium", True)
-    assert r(_row(hw=2), "low") == (5, "low", True)
-    assert r(_row(hw=25), "high") == (6, "high", True)
-    assert r(_row(doc="handwritten", hw=60), "medium") == (7, "medium", True)
-    assert r(_row(doc="form", hw=1), "high") == (8, "high", True)
-    assert r(_row(doc="visual", hw=1), "medium") == (9, "high", False)
-    assert r(_row(doc="visual", hw=1), "high", docling="few words", tess="other text") == (9, "high", False)
-    assert r(_row(doc="visual", hw=1), "low") == (10, "medium", True)
-    assert r(_row(doc="visual", hw=1), "high", docling=SAME + " " + SAME * 3, tess="zzz") == (10, "medium", True)
-    assert r(_row(doc="uncertain"), "high") == (11, "high", True)
-    assert r(_row(hw=2), "high", docling="") == (11, "high", True)  # no Docling text: always Doc Intel
-    assert r(_row(hw=2), "high", settled=True) == (12, "high", False)
-    assert r(_row(hw=2), None, settled=True) == (12, "low", False)
+    assert r(_row(hw=2), "high", tess=ninety) == (2, "medium", False)
+    assert r(_row(hw=2), "high", tess="alpha beta gamma") == (3, "low", True)
+    assert r(_row(hw=2), "high", edges={"top": "missing", "bottom": "match"}) == (3, "low", True)
+    assert r(_row(hw=2), "high", docling="") == (3, "low", True)  # no Docling text: always Doc Intel
+    assert r(_row(hw=2), "medium") == (4, "medium", True)
+    assert r(_row(hw=2), "low") == (4, "low", True)
+    assert r(_row(hw=12), "high") == (4, "high", True)  # Mixed
+    assert r(_row(doc="handwritten", hw=60), "medium") == (4, "medium", True)
+    assert r(_row(doc="form", hw=1), "high") == (4, "high", True)
+    assert r(_row(doc="visual", hw=1), "high") == (4, "high", True)
+    assert r(_row(doc="uncertain"), "high") == (4, "high", True)
+    assert r(_row(doc="blank", hw_method="blank_page"), "low") == (0, "low", False)
+
+
+def test_the_azure_rule_reads_docling_gibberish_and_its_canon():
+    from modules.ocr import routing
+
+    words = ("patient presents with chest pain and shortness of breath since yesterday morning "
+             "denies fever cough nausea vomiting diarrhea headache dizziness or recent travel").split()
+    clean = " ".join(words)
+    noisy = " ".join(w if i % 4 else "qzxw" + w[:2] for i, w in enumerate(words))  # 25% gibberish
+    d = routing.route(_row(hw=2), quality="high", docling=noisy, tesseract=noisy)
+    assert d["gibberish_rate"]["docling"] > 0.15 and (d["row"], d["docintel"]) == (3, True)
+    assert "gibberish" in d["why"]
+    d = routing.route(_row(hw=2), quality="high", docling=clean, tesseract=clean)
+    assert d["gibberish_rate"]["docling"] == 0.0 and d["row"] == 1
+    assert routing.settings() == {"high_at": 0.95, "medium_at": 0.90, "gibberish_max": 0.15}
 
 
 def test_handwritten_share_decides_printed_or_handwritten():
@@ -129,25 +139,25 @@ def test_handwritten_share_decides_printed_or_handwritten():
 
 
 def test_three_engine_regrade_after_doc_intel():
-    """< 50% average overlap one level down, < 10% Low -- since 2026-11-29 (user) on every row but 12."""
+    """< 50% average overlap one level down, < 10% Low -- since 2026-11-29 (user) on every row but 0."""
     from modules.ocr.routing import after_docintel
 
-    d = {"row": 7, "quality_before": "high", "final_quality": "high", "docintel": True}
+    d = {"row": 4, "quality_before": "high", "final_quality": "high", "docintel": True}
     assert after_docintel(d, [SAME, SAME, SAME])["final_quality"] == "high"
     assert after_docintel(d, [SAME, SAME, "zzz"])["final_quality"] == "medium"
     assert after_docintel(d, ["aaa", "bbb", "ccc"])["final_quality"] == "low"
-    assert after_docintel({"row": 2, "final_quality": "medium", "docintel": True}, ["alpha", "bravo", "charlie"])["final_quality"] == "low"
-    # a visual page with few words (row 9, High, no Doc Intel): its Docling vs Tesseract match decides too
-    assert after_docintel({"row": 9, "final_quality": "high", "docintel": False}, [SAME, "zzz", None])["final_quality"] != "high"
-    # row 12 (settled in pass 1) keeps its grade
-    assert after_docintel({"row": 12, "final_quality": "high"}, ["alpha", "bravo", "charlie"])["final_quality"] == "high"
+    assert after_docintel({"row": 4, "quality_before": "medium", "final_quality": "medium", "docintel": True}, ["alpha", "bravo", "charlie"])["final_quality"] == "low"
+    # a page Doc Intel did not read (row 1): its Docling vs Tesseract match decides too
+    assert after_docintel({"row": 1, "final_quality": "high", "docintel": False}, [SAME, "zzz", None])["final_quality"] != "high"
+    # row 0 (no ink) keeps its grade
+    assert after_docintel({"row": 0, "final_quality": "high"}, ["alpha", "bravo", "charlie"])["final_quality"] == "high"
 
 
 def test_low_page_upgraded_after_doc_intel_and_final_match_rate():
     """2026-11-19 (user): after the three OCRs, a Low page at 50%+ three-way agreement is Medium."""
     from modules.ocr.routing import after_docintel, final_match_rate
 
-    low = {"row": 5, "quality_before": "low", "final_quality": "low", "docintel": True, "overlap": 0.3}
+    low = {"row": 3, "quality_before": "low", "final_quality": "low", "docintel": True, "overlap": 0.3}
     up = after_docintel(low, [SAME, SAME, SAME])
     assert up["final_quality"] == "medium" and up["low_upgraded"] and final_match_rate(up) == 1.0
     stay = after_docintel(low, ["aaa", "bbb", "ccc"])
@@ -161,11 +171,11 @@ def test_a_missing_top_row_caps_the_match_rate():
     """2026-11-19 (user): Docling missing Tesseract's top / bottom row -> match rate under 90%."""
     from modules.ocr.routing import route
 
-    d = route(_row(hw=2), quality="high", settled=False, docling=SAME, tesseract=SAME,
+    d = route(_row(hw=2), quality="high", docling=SAME, tesseract=SAME,
               edges={"top": "missing", "bottom": "match"})
-    assert (d["row"], d["final_quality"], d["docintel"]) == (2, "medium", True)
+    assert (d["row"], d["final_quality"], d["docintel"]) == (3, "low", True)
     assert d["overlap"] < 0.90 and d["overlap_before_edge"] == 1.0
-    d = route(_row(hw=2), quality="high", settled=False, docling=SAME, tesseract=SAME,
+    d = route(_row(hw=2), quality="high", docling=SAME, tesseract=SAME,
               edges={"top": "spacing_fixed", "bottom": "match"})
     assert d["row"] == 1
 
@@ -196,10 +206,10 @@ def test_route_pages_stores_the_row_and_never_regrades_twice():
         store.upsert_ocr_result(chart_id=1, page_id=page_id, ocr_type="docling", raw_text=json.dumps({"content": SAME}))
         store.upsert_ocr_result(chart_id=1, page_id=page_id, ocr_type="tesseract", raw_text=tess)
     for _ in range(2):
-        decisions = route_pages(store, 1, settled=set())
-        assert {pid: d["row"] for pid, d in decisions.items()} == {1: 1, 2: 2}
+        decisions = route_pages(store, 1)
+        assert {pid: d["row"] for pid, d in decisions.items()} == {1: 1, 2: 3}
     quality = store.get_quality_map(1)
-    assert quality[2]["quality_tag"] == "medium"
+    assert quality[2]["quality_tag"] == "low"
     assert quality[2]["quality_detail"]["routing"]["quality_before"] == "high"
 
 

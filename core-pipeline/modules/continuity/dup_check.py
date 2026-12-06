@@ -82,7 +82,7 @@ def dos_block(inputs: Sequence[Any], rows: Sequence[dict[str, Any]], families: S
 
 # --- the comparison (pure: no database) ------------------------------------------------------------
 
-ENGINES = ("azuredocintel", "docling", "tesseract")
+from modules.ocr.same_engine import ORDER as ENGINES  # noqa: E402 - the one same-engine rule
 SETTINGS = {"match_min": 0.98, "contain_min": 0.98, "vicinity": 5, "min_words": 100, "length_min": 0.90}
 MATCH, CONTAINMENT = "match", "containment"
 ENCOUNTER_MATCH, ENCOUNTER_CONTAINMENT = "encounter match", "encounter containment"
@@ -135,7 +135,9 @@ class PairResult:
 
 def shared_engine(a: UnitPage, b: UnitPage) -> Optional[str]:
     """The same-engine rule: the first engine (Doc Intel, Docling, Tesseract) both pages read."""
-    return next((e for e in ENGINES if (a.texts.get(e) or "").strip() and (b.texts.get(e) or "").strip()), None)
+    from modules.ocr import same_engine
+
+    return same_engine.shared((a.texts, b.texts))
 
 
 def in_order_share(short: Sequence[str], long: Sequence[str]) -> float:

@@ -44,7 +44,6 @@ from apps.worker.stages._support import (
     mark_failed,
     mark_processing,
     mark_skipped,
-    pass1_ruled_out,
     stage_run,
 )
 
@@ -483,25 +482,34 @@ def _edge_checked(conn: Any, chart_id: int, page_id: int, raw: Optional[str], te
         page_doc = json.loads(raw or "")
     except (ValueError, TypeError):
         return None
-    if not isinstance(page_doc, dict) or isinstance(page_doc.get("edge_check"), dict):
+    if not isinstance(page_doc, dict) or (isinstance(page_doc.get("edge_check"), dict) and "spacing_fixed" in page_doc):
         return None
     tess = unwrap_ocr_content(tesseract)
     content = str(page_doc.get("content") or "")
     if not tess.strip() or not content.strip() or page_blocks_prelim(quality_row):
         return None
-    fixed, edges = edge_check(content, tess)
-    page_doc["edge_check"] = edges
-    if fixed != content:
-        page_doc["content"] = fixed
-        page_doc["markdown"] = fix_text(str(page_doc.get("markdown") or content), tess)
+    if not isinstance(page_doc.get("edge_check"), dict):
+        fixed, edges = edge_check(content, tess)
+        page_doc["edge_check"] = edges
+        if fixed != content:
+            page_doc["content"] = fixed
+            page_doc["markdown"] = fix_text(str(page_doc.get("markdown") or content), tess)
+    # 2026-12-06 (user): the spacing-only fix, on Docling text an earlier run made too.
+    from modules.ocr.edge_check import spacing_fix
+
+    spaced, n = spacing_fix(str(page_doc["content"]), tess)
+    page_doc["spacing_fixed"] = n
+    if n:
+        page_doc["content"] = spaced
+        page_doc["markdown"] = spacing_fix(str(page_doc.get("markdown") or spaced), tess)[0]
     new_raw = json.dumps(page_doc)
     upsert_ocr_result(conn, chart_id=chart_id, page_id=page_id, ocr_type="docling", raw_text=new_raw)
     return new_raw
 
 
-def route_pages(conn: Any, chart_id: int, settled: set[int]) -> dict[int, dict[str, Any]]:
-    """Every page's routing-table row (modules/ocr/routing.py), before Doc Intel. Stores the
-    Final Quality (provisional for the 3-engine rows) and quality_detail.routing."""
+def route_pages(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
+    """Every page's row of the Azure rule (modules/ocr/routing.py), before Doc Intel. Stores the
+    Final Quality (provisional for row 4) and quality_detail.routing."""
     from modules.ocr.routing import route
 
     docling = get_ocr_texts(conn, chart_id, "docling")
@@ -516,7 +524,7 @@ def route_pages(conn: Any, chart_id: int, settled: set[int]) -> dict[int, dict[s
         detail = _detail(row)
         grade = _stage1_grade(row, detail)
         decision = route(
-            row, quality=grade, settled=page_id in settled,
+            row, quality=grade,
             docling=_docling_content(docling.get(page_id) or ""), tesseract=tesseract.get(page_id),
             edges=_docling_edges(docling.get(page_id) or ""),
         )
@@ -527,10 +535,12 @@ def route_pages(conn: Any, chart_id: int, settled: set[int]) -> dict[int, dict[s
 
 def _store_route(conn: Any, page_id: int, row: dict[str, Any], detail: dict[str, Any],
                  decision: dict[str, Any]) -> None:
+    from modules.ocr.routing import BLANK_ROW
+
     review = row.get("review_required")
     before = (detail.get("routing") or {}).get("review_required_before", review)
     final = decision.get("final_quality")
-    new_review = True if final == "low" and page_type(row) != "blank" and decision["row"] != 12 else before
+    new_review = True if final == "low" and page_type(row) != "blank" and decision["row"] != BLANK_ROW else before
     detail.pop("ocr_overlap", None)
     # Readability (2026-11-29, user: the rules R0-R6 are the only logic; docs/specials/
     # READABILITY_V2_LOGIC.md). Before Doc Intel (route_pages) there is no profile yet: nothing is
@@ -597,17 +607,16 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
-            # Pages pass 1 settled (row 12): not re-graded, not sent to Azure.
-            settled = pass1_ruled_out(conn, chart_id)
-            decisions = route_pages(conn, chart_id, settled)
-            no_azure = {pid for pid, d in decisions.items() if not d["docintel"]}
-            drop = sorted(settled & ctx.todo)
-            bj_skipped = set(drop)
-            mark_skipped(conn, ctx, drop, "blank_junk_pass1")
-            # Rows 1, 3, 9: the Docling (Final OCR 1) text is kept -- skip the billed Azure call.
-            routed_skip = (no_azure - settled) & ctx.todo
-            mark_skipped(conn, ctx, sorted(routed_skip), "high_quality_printed")
-            hq_printed = no_azure - settled
+            # 2026-12-06 (user; Overview stage 4): the Azure rule alone decides. Blank / junk
+            # pass 1 no longer keeps a page from Azure; a page with no ink (row 0) is not sent.
+            from modules.ocr.routing import BLANK_ROW
+
+            decisions = route_pages(conn, chart_id)
+            no_ink = {pid for pid, d in decisions.items() if d["row"] == BLANK_ROW}
+            hq_printed = {pid for pid, d in decisions.items() if not d["docintel"]} - no_ink
+            mark_skipped(conn, ctx, sorted(no_ink & ctx.todo), "no_ink")
+            # Rows 1 and 2: the Docling (Final OCR 1) text is kept -- skip the billed Azure call.
+            mark_skipped(conn, ctx, sorted(hq_printed & ctx.todo), "high_quality_printed")
 
             todo = [p for p in ctx.pages if p["id"] in ctx.todo]
             for page in todo:
@@ -697,8 +706,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 "languages": languages,
             }
             if not str(content or "").strip():
-                if page["id"] in bj_skipped:
-                    entry["skippedReason"] = "blank_junk_pass1"
+                if page["id"] in no_ink:
+                    entry["skippedReason"] = "no_ink"
                 elif page["id"] in hq_printed:
                     entry["skippedReason"] = "high_quality_printed"
             out_pages.append(entry)
@@ -708,7 +717,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         azure_pages = len(azure_page_ids)
         azure_failed = sum(1 for item in results if item.get("error"))
 
-        # Rows 6, 7, 8, 11: Final Quality from the three engines' overlap, now that Doc Intel ran.
+        # Row 4 (and every page Doc Intel read): Final Quality from the engines' overlap, now that Doc Intel ran.
         from collections import Counter
 
         from modules.ocr.routing import after_docintel, final_ocr
@@ -771,9 +780,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         by_row = Counter(d["row"] for d in decisions.values())
         logger.info(
             "Final2: Doc Intel %d page(s) sent (%d failed); %d page(s) routed to Doc Intel, "
-            "%d not (rows 1/3/9), %d blank/junk pass 1; %d page(s) in the chart",
+            "%d not (rows 1 / 2), %d no ink (row 0); %d page(s) in the chart",
             azure_pages, azure_failed, sum(1 for d in decisions.values() if d["docintel"]),
-            len(hq_printed), len(settled & {p["id"] for p in ctx.pages}), len(ctx.pages),
+            len(hq_printed), len(no_ink), len(ctx.pages),
         )
         logger.info("Final2 routing rows: %s",
                     ", ".join(f"row {r}={n}" for r, n in sorted(by_row.items())) or "none")

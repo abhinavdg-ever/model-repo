@@ -24,5 +24,5 @@ def test_gibberish_combines_dictionary_and_shape():
 
 
 def test_route_carries_the_gibberish_measure():
-    d = route({"document_type": "printed"}, quality="low", settled=False, docling=CLEAN, tesseract=GARBAGE)
+    d = route({"document_type": "printed"}, quality="low", docling=CLEAN, tesseract=GARBAGE)
     assert d["tesseract_gibberish"]["gibberish"] is True

@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Optional, Sequence
 
 from modules import confidence as conf
@@ -129,6 +129,11 @@ class PageInput:
     joins_previous: bool = False
     # Why it joins, when not the carried-on rule (2026-12-05: a short page continuity rejoined).
     joins_why: str = ""
+    # 2026-12-06 (user; Overview stage 5, the same-engine rule): the page as each OCR engine read
+    # it, {engine: (text, lines, section_headers)}, and the engine text / lines / headers above
+    # came from. Two pages are compared on the first engine both read (pair_view).
+    by_engine: dict[str, tuple[str, list[Line], list[dict[str, Any]]]] = field(default_factory=dict)
+    engine: str = ""
 
     @property
     def located(self) -> bool:
@@ -137,6 +142,28 @@ class PageInput:
     @property
     def dos(self) -> tuple[str, str]:
         return (self.dos_from, self.dos_to or self.dos_from) if self.dos_from else ("", "")
+
+
+def pair_view(a: PageInput, b: PageInput) -> tuple[PageInput, PageInput]:
+    """The two pages on ONE OCR engine, the first both read (Doc Intel, Docling, Tesseract;
+    modules/ocr/same_engine.py): their text, lines and section headers from it. Unchanged when
+    they share no engine or both already read from it."""
+    from modules.ocr import same_engine
+
+    if not a.by_engine or not b.by_engine:  # blank / duplicate pages: as they are
+        return a, b
+    engine = same_engine.shared((a.by_engine, b.by_engine), has=lambda e, v: bool(v and str(v[0]).strip()))
+    if engine is None:
+        return a, b
+
+    def on(page: PageInput) -> PageInput:
+        if page.engine == engine:
+            return page
+        text, lines, headers = page.by_engine[engine]
+        return replace(page, text=text, lines=list(lines) or text_lines(text), section_headers=list(headers),
+                       engine=engine)
+
+    return on(a), on(b)
 
 
 # --- settings -------------------------------------------------------------------------
@@ -493,7 +520,7 @@ def score_gap(
     a_opens: bool = False,
 ) -> Gap:
     rules = ctx.rules
-    a, b = pages[a_index], pages[b_index]
+    a, b = pair_view(pages[a_index], pages[b_index])
     gap = Gap(a_index, b_index)
     E, O, P = gap.ending, gap.opening, gap.pair
     pts = rules.pts
@@ -881,7 +908,7 @@ def text_continuity(pages: Sequence[PageInput], pairs: Sequence[tuple[int, int]]
     sem = rules.semantic
     blocks: dict[tuple[int, int], tuple[str, str, list[str], list[Line]]] = {}
     for a_index, b_index in pairs:
-        a, b = pages[a_index], pages[b_index]
+        a, b = pair_view(pages[a_index], pages[b_index])
         # Every line, not the body band: a short page's text sits in the header / footer bands.
         a_lines, b_lines = a.lines or text_lines(a.text), b.lines or text_lines(b.text)
         shared = furniture([l.text for l in a_lines], [l.text for l in b_lines], sem.furniture_min_chars)
@@ -1101,8 +1128,9 @@ def assign(pages: Sequence[PageInput], rules: Optional[Rules] = None,
             decision = (model or {}).get((pages[prev].page_id, page.page_id))
             if decision is not None:
                 _apply_model(gap, decision)
-            _join_rules(gap, pages[prev], page, rules, a_opens)
-            _running_header_rule(gap, pages[prev], page, rules, a_opens)
+            pa_view, pb_view = pair_view(pages[prev], page)
+            _join_rules(gap, pa_view, pb_view, rules, a_opens)
+            _running_header_rule(gap, pa_view, pb_view, rules, a_opens)
             gaps[(prev, i)] = gap
             if gap.is_break:
                 segments.append(_Segment(kind, [i]))

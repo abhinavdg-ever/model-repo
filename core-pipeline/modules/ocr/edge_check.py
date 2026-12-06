@@ -95,3 +95,37 @@ def fix_text(text: str, tesseract: str) -> str:
 
 def edge_missing(status: Optional[dict[str, str]]) -> bool:
     return bool(status) and "missing" in (status.get("top"), status.get("bottom"))
+
+
+def lines_match(status: Optional[dict[str, str]]) -> bool:
+    """The first and last lines agree (2026-12-06, user; the Azure rule): neither edge is missing.
+    An edge with nothing to compare (skipped), or a page never checked, does not count against it."""
+    return not edge_missing(status)
+
+
+def spacing_fix(docling: str, tesseract: str) -> tuple[str, int]:
+    """Docling's text with every line that differs from a Tesseract line ONLY in spacing (the same
+    letters and digits in the same order, split or run together differently: "PaulDate of Birth")
+    replaced by Tesseract's line (2026-12-06, user; Overview stage 3). Lines that differ in any
+    letter are left alone. Returns (text, lines fixed)."""
+    by_compact: dict[str, str] = {}
+    for line in (tesseract or "").splitlines():
+        key, _ = _compact(line)
+        if key and len(_words(line)) >= 2:
+            by_compact.setdefault(key, line.strip())
+    if not by_compact:
+        return docling, 0
+    fixed = 0
+    out = []
+    for line in (docling or "").splitlines():
+        key, _ = _compact(line)
+        theirs = by_compact.get(key) if key else None
+        if theirs is not None and _words(line) != _words(theirs):
+            lead = line[: len(line) - len(line.lstrip())]
+            out.append(lead + theirs)
+            fixed += 1
+        else:
+            out.append(line)
+    if not fixed:
+        return docling, 0
+    return "\n".join(out) + ("\n" if (docling or "").endswith("\n") else ""), fixed

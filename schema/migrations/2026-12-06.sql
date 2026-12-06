@@ -56,3 +56,7 @@ INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
     ('rotation', 1, 5, 'Rotation', TRUE)
 ON CONFLICT (stage_name, pass_no) DO NOTHING;
 UPDATE pipeline_stage SET label = 'Quality + Page Kind' WHERE stage_name = 'ocr_quality' AND pass_no = 1;
+
+-- Final OCR 1 right after Tesseract, before blank / junk pass 1 (2026-12-06, user; Overview stage 3:
+-- one OCR step, no blank / junk pass between Tesseract and Docling).
+UPDATE pipeline_stage SET seq = 25 WHERE stage_name = 'ocr_final1' AND pass_no = 1;

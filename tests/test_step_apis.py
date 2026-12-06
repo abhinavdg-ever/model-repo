@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-OCR = ["rotation:1", "ocr_quality:1", "ocr_prelim:1", "blank_junk:1", "ocr_final1:1", "ocr_final2:1", "section_headers:1"]
+OCR = ["rotation:1", "ocr_quality:1", "ocr_prelim:1", "ocr_final1:1", "blank_junk:1", "ocr_final2:1", "section_headers:1"]
 DOS = OCR + ["kv_extract:1", "blank_junk:2", "page_subtype:1", "dos_extract:1"]
 
 

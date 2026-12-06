@@ -139,7 +139,8 @@ _ENCOUNTER_DISPLAY = {
     "not_applicable": "",  # 2026-11-02 (user): not a visit document -> blank
 }
 
-_BLANK_JUNK_SKIPS = {"blank_junk_pass1", "blank_junk", "blank_junk_pass2"}
+# "no_ink" (2026-12-06): a page with no ink, not sent to Doc Intel (core-pipeline routing row 0).
+_BLANK_JUNK_SKIPS = {"blank_junk_pass1", "blank_junk", "blank_junk_pass2", "no_ink"}
 
 
 def _fmt_date(value: Any) -> str | None:

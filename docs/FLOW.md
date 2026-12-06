@@ -44,7 +44,7 @@ INTAKE   download pages -> outputs/charts/<chart>/pages/1.jpg ... N.jpg
          chart_list + page_list rows; page_stage_status seeded (pages x stages)
          manifest rows swept earlier are linked to the chart
    ▼
-STAGES   0 rotation ─ 1 ocr_quality ─ 2 ocr_prelim ─ 3 blank_junk (1) ─ 4 ocr_final1 ─ 5 ocr_final2 ($)
+STAGES   0 rotation ─ 1 ocr_quality ─ 2 ocr_prelim ─ 3 ocr_final1 ─ 4 blank_junk (1) ─ 5 ocr_final2 ($)
          ─ 6 section_headers ─ 7 kv_extract ─ 8 blank_junk (2) ─ 9 member_verify
          ─ 10 page_subtype ─ 11 dos_extract ─ 12 llm_assist ($) ─ 13 continuity
          ─ 14 encounter_type ─ 15 page_sequencing ─ 16 imaging_final
@@ -69,10 +69,10 @@ Final OCR 2, else Final OCR 1, else the preliminary text (only on printed pages)
 | 0 | `rotation` (2026-12-06, its own stage) | every page | page image | `ocr_quality_results` turn / tilt / mirrored / `rotation_applied`, `quality_detail.rotation` | `imaging/_rotation.csv`, `staging/rotation.json`; `corrected-pages/` when a page is turned or straightened (a tilt over 5° straightened by 5° only). R1 (OSD and OpenCV disagree and the read is weak: under 20 English words or 40% English): the rotation LLM, its own call, answer final (`LLM_ROTATION`, outside the LLM budget) |
 | 1 | `ocr_quality` | every page | the page as rotation left it | `ocr_quality_results` (quality, page kind; the rotation columns kept) | `_hw_printed.csv`, `_quality.csv` |
 | 2 | `ocr_prelim` | every page | corrected page if any, else the image | `ocr_results` (tesseract) | `ocr/<chart>_prelim.txt` |
-| 3 | `blank_junk` pass 1 | printed pages | prelim text | `blank_junk_classification` | `imaging/_junk.csv` |
-| 4 | `ocr_final1` | every page (pass-1 blank / junk / duplicate stored only) | corrected page or image | `ocr_results` (RapidOCR) | `ocr/<chart>_final1.json` |
-| 5 | `ocr_final2` | routing table (§4); readability on every page | corrected page or image | `ocr_results` (Azure); `is_readable` + `readability_*` (rules R1-R6 and E1, text cut at the page edge) | `ocr/<chart>_final2.json`, `staging/readability.json` |
-| 6 | `section_headers` | pages with Final 1 / 2 JSON | those JSON files | headers inside `ocr_results` | rewrites the JSON files |
+| 3 | `ocr_final1` (right after Tesseract since 2026-12-06: one OCR step) | every page | corrected page or image | `ocr_results` (Docling); first / last line check and the spacing-only fix from Tesseract | `ocr/<chart>_final1.json` |
+| 4 | `blank_junk` pass 1 | printed pages | prelim text | `blank_junk_classification` | `imaging/_junk.csv` |
+| 5 | `ocr_final2` | the Azure rule (§4); readability on every page | corrected page or image | `ocr_results` (Azure); `is_readable` + `readability_*` (rules R1-R6 and E1, text cut at the page edge) | `ocr/<chart>_final2.json`, `staging/readability.json` |
+| 6 | `section_headers` | pages with Final 1 / 2 JSON | those JSON files | headers on BOTH engines' text, each kept with its engine (2026-12-06; no mirroring). One page reads Doc Intel's, else Docling's; two pages compared read the same engine's | rewrites the JSON files |
 | 7 | `kv_extract` | pages with word boxes | Final 2 JSON, else Final 1, + image | provider signature, page details | `staging/extraction.json`, `imaging/_provider_signature.csv` |
 | 8 | `blank_junk` pass 2 | handwritten + survivors | best text | final verdict (`is_final`) | rewrites `_junk.csv` |
 | 9 | `member_verify` | not blank / junk | best text + `manifest_member_list` | `member_extraction_results` (page status), a first `member_verification_summary` from Extracted (Final replaces it) | `imaging/_member_*.csv` |
@@ -107,14 +107,14 @@ the stage carries on.
 ## 4. Why a page drops out
 
 ```
-page ──► routing rows 5-10? ── yes (printed Low, mixed, handwritten, form, visual; uncertain) ──► skips pass 1
+page ──► Tesseract + Docling (one OCR step) ──► printed Low, mixed, handwritten, form, visual? ── yes (printed Low, mixed, handwritten, form, visual; uncertain) ──► skips pass 1
            │ yes
            ▼
       blank / junk pass 1 on the prelim text
-           │ blank or junk ──► no Azure, no DOS; section headers, member + provider still read
+           │ blank or junk ──► no DOS; section headers, member + provider still read (Azure: the rule decides)
            │ (exact duplicate here only with DUPLICATE_CHECK_AT=blank_junk; by default duplicates are found after continuity)
            ▼
-      Final OCR 1 ──► Final OCR 2 (Azure; the routing table decides, rows 1, 3, 9 skip it)
+      Final OCR 2 (Azure; the Azure rule decides, rows 0, 1, 2 skip it)
            ▼
       blank / junk pass 2 on the best text
            │ blank or junk ──► no member, no DOS, no encounter
@@ -130,41 +130,47 @@ page ──► routing rows 5-10? ── yes (printed Low, mixed, handwritten, f
 A skip is recorded as `page_stage_status.status = 'skipped'` with a `skip_reason`.
 A skipped page counts as done, so a chart of blank pages still completes.
 
-**Who goes to Azure (Final OCR 2): the routing table** (2026-11-14, user;
-`core-pipeline/modules/ocr/routing.py`). Type: the model's Form / Visual, else the handwritten
-share (< 10% Printed, 10-25% Mixed, > 25% Handwritten; 2026-12-06, was 40%). Quality: High >= 0.70, Medium >= 0.40;
+**Who goes to Azure (Final OCR 2): the Azure rule** (2026-12-06, user; Overview stage 4;
+`core-pipeline/modules/ocr/routing.py`, thresholds in `resources/canon/ocr_routing_canon.json`;
+replaces the routing table of 2026-11-14). Type: the model's Form / Visual, else the handwritten
+share (< 10% Printed, 10-25% Mixed, > 25% Handwritten). Quality: High >= 0.70, Medium >= 0.40;
 a grade flip (Handwritten graded High shown Medium, a match-rate downgrade, Low raised after Azure) caps
 `quality_score` into the new band (down 0.69 / 0.39, up 0.40 / 0.70), the analyzer's raw score kept in
 `quality_detail.raw_quality_score` (2026-12-06).
-Overlap: Docling (Final OCR 1) vs Tesseract shared words.
+Match: Docling (Final OCR 1) vs Tesseract shared words. Gibberish: the share of Docling's word tokens
+that are not words (not in the dictionary or our canon vocabulary, or a special character inside the
+word; numbers / dates / codes left out; under 20 tokens not judged; `modules/ocr/gibberish.py`, measured
+on Tesseract and Docling, stored in `quality_detail.routing.gibberish_rate`).
 
-| # | Type | Quality | Overlap | Final Quality | Azure |
-|---|---|---|---|---|---|
-| 1 | Printed | High | >= 90% | High | No |
-| 2 | Printed | High | < 90% (< 50%: Low) | Medium (Low) | Yes |
-| 3 | Printed | Medium | >= 95% | High | No |
-| 4 | Printed | Medium | < 95% (< 50%: Low) | Medium (Low) | Yes |
-| 5 | Printed | Low | | Low | Yes |
-| 6 / 7 / 8 | Mixed / Handwritten / Form | any | | 3-engine re-grade | Yes |
-| 9 | Visual (< 10% handwriting) | High / Medium | >= 90%, or < 25 Docling words | High | No |
-| 10 | Visual, any other case | | | Medium | Yes |
-| 11 | anything else (uncertain, no grade, no Docling / Tesseract text) | | | 3-engine re-grade | Yes |
-| 12 | blank / junk / duplicate in pass 1 | | | stage-1 grade, else Low | No |
+| # | Page | Azure | Final Quality |
+|---|---|---|---|
+| 1 | Printed, scan High, match >= 95%, gibberish <= 15%, first / last lines match | No | High |
+| 2 | Printed, scan High, match 90-95%, gibberish <= 15%, first / last lines match | No | Medium |
+| 3 | Printed, scan High, anything else | Yes | Low |
+| 4 | Mixed, Handwritten, Form, Visual, Uncertain; or a scan not High | Yes | the scan's, then the re-grade |
+| 0 | no ink at all (a measured blank page) | No | the scan's |
 
-The 3-engine re-grade runs after Azure: the average overlap of Tesseract, Docling and Azure;
-under 50% one level down, under 10% Low. Rows 5-10 are never decided in pass 1. Each run
-writes `imaging/<chart>_ocr_routing.csv` and logs the count per row and the pages sent.
+Blank / junk pass 1 no longer keeps a page from Azure (the old row 12): a page pass 1 settled is sent
+when the rule sends it (more pages billed). The re-grade runs after Azure on every page but row 0: the
+average overlap of the engines that read it; under 50% one level down, under 10% Low. Each run writes
+`imaging/<chart>_ocr_routing.csv` and logs the count per row and the pages sent.
 
-2026-11-19 (user), on top of the table:
+**The same-engine rule** (2026-12-06, `modules/ocr/same_engine.py`): two pages are compared on one OCR
+engine, the first both read: Doc Intel, Docling, Tesseract. Blank / junk (a short page against its
+neighbours), the duplicate check, continuity's gap clues and text model, and the LLM stage's layout all
+use it. The continuity clue model (`continuity/ml`) scores each page on its own best text.
+
+2026-11-19 (user), on top of the rule:
 
 - **Top / bottom row check** (stage 4, `modules/ocr/edge_check.py`): Docling's first and last row
   against Tesseract's first and last line, on pages whose Tesseract is trusted (printed, not
   Low). Letter for letter the same but split or run together differently ("PaulDate of Birth")
   -> Tesseract's line replaces Docling's span in the stored Docling text (content and markdown;
   the word boxes stay Docling's). Not there at all -> **missing**: the overlap is cut to just
-  under 90%, so a Printed page cannot be row 1 / 3 for it: Medium and Azure. Stored as
+  under 90%, so a Printed page cannot be row 1 / 2 for it: Low and Azure (row 3). Since 2026-12-06
+  the spacing-only fix runs on every Docling line (not only the first and last): a line with the same
+  letters as a Tesseract line, split differently, takes Tesseract's spacing (`spacing_fixed` in the JSON). Stored as
   `edge_check` in the Docling JSON and `edge_top` / `edge_bottom` in the routing CSV.
-- **Under 50%** overlap a Printed High / Medium page is Low (rows 2 / 4), still to Azure.
 - **After Azure**, any Low page it read whose three engines agree on 50% or more is Medium.
 - **Readability** (stage 5, [`specials/READABILITY_V2_LOGIC.md`](specials/READABILITY_V2_LOGIC.md)):
   R1 engines match < 50% -> No; R2 good text -> Yes; R3 visibility model + poor text -> No; R4 poor

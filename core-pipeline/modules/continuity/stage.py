@@ -48,6 +48,7 @@ from common.config import staging_dir
 from common.db.paths import imaging_csv, write_csv
 from apps.worker.stages._support import (
     INVOICE_DECIDED_BY, best_page_text, blank_junk_weights, mark_completed, pass1_ruled_out, pass2_undone_ids, stage_run,
+    unwrap_ocr_content,
 )
 from modules.blank_junk.method import text_is_visual
 from modules.blank_junk.stage import SHORT_MARK
@@ -243,7 +244,10 @@ def _pairs_view(inputs: list[PageInput], rows: list[dict[str, Any]],
         from modules.continuity.ml import text_model
 
         keys = consecutive + back
-        scored = text_model.score([(inputs[a].text or "", inputs[b].text or "") for a, b in keys]) if keys else None
+        from modules.continuity.engine import pair_view
+
+        views = [pair_view(inputs[a], inputs[b]) for a, b in keys]
+        scored = text_model.score([(va.text or "", vb.text or "") for va, vb in views]) if keys else None
         if scored:
             text_probs = dict(zip(keys, scored))
     except Exception as exc:  # noqa: BLE001
@@ -989,6 +993,27 @@ def _rewrite_junk_csv(conn: Any, chart_id: int, chart_name: str) -> None:
     _rewrite_csv(conn, chart_id, chart_name)
 
 
+def _engine_views(json2: Optional[dict[str, Any]], json1: Optional[dict[str, Any]], raw2: Optional[str],
+                  raw1: Optional[str], prelim: Optional[str], quality_row: Optional[dict[str, Any]],
+                  staged_sections: list[dict[str, Any]]) -> dict[str, tuple[str, list[Any], list[dict[str, Any]]]]:
+    """2026-12-06 (user; the same-engine rule): the page as each engine read it -- text, positioned
+    lines and section headers -- for comparing it with another page on one engine
+    (engine.pair_view). Tesseract only where the page may use it (common.db.page_blocks_prelim)."""
+    from common.db import page_blocks_prelim
+    from modules.continuity.layout import lines_from_final1, lines_from_final2, section_headers
+
+    out: dict[str, tuple[str, list[Any], list[dict[str, Any]]]] = {}
+    for engine, raw, doc, read in (("azuredocintel", raw2, json2, lines_from_final2),
+                                   ("docling", raw1, json1, lines_from_final1)):
+        text = unwrap_ocr_content(raw)
+        if text.strip():
+            lines = read(doc) if doc else []
+            out[engine] = (text, lines or text_lines(text), section_headers(doc) + staged_sections)
+    if (prelim or "").strip() and not page_blocks_prelim(quality_row):
+        out["tesseract"] = (prelim.strip(), text_lines(prelim.strip()), list(staged_sections))
+    return out
+
+
 def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
                  post_llm: bool = True) -> dict[str, Any]:
     """Every page as the engine reads it, and what the stage needs beside it. ``post_llm``: the DOS
@@ -1052,6 +1077,11 @@ def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
         )
         lines = lines or text_lines(text)
         sources[page_id] = source or "text"
+        staged_sections = _staged_sections(staged)
+        by_engine = {} if kind in ("blank", "duplicate") else _engine_views(
+            None if pass1_only else json2.get(name), None if pass1_only else json1.get(name),
+            None if pass1_only else final2.get(page_id), None if pass1_only else final1.get(page_id),
+            prelim.get(page_id), quality.get(page_id), staged_sections)
         page_dos = dos.get(page_id) or {}
         dos_from = _iso(page_dos.get("date_of_service_from"))
         kind_row = classification.get(page_id) or {}
@@ -1063,7 +1093,7 @@ def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
                 page_number=page.get("page_number"),
                 text=text,
                 lines=lines,
-                section_headers=headers + _staged_sections(staged),
+                section_headers=headers + staged_sections,
                 # Pages are compared on their family (L1) and full type path.
                 page_type=page_result.family_of(kind_row),
                 page_subtype=kind_row.get("page_subtype") or "",
@@ -1093,6 +1123,8 @@ def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
                     (final or {}).get("duplicate_of_page_id") or _carried_original(final)
                 ) if kind == "duplicate" else None,
                 visual=kind == "main" and text_is_visual(page_type(quality.get(page_id)), text),
+                by_engine=by_engine,
+                engine={"final2": "azuredocintel", "final1": "docling"}.get(source, ""),
             )
         )
 

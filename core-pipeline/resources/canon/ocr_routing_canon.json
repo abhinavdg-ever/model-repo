@@ -1,0 +1,6 @@
+{
+  "about": "Which pages go to Azure Document Intelligence (2026-12-06, user; Imaging Pipeline Overview stage 4; modules/ocr/routing.py). A Printed page graded High by the scan, whose Docling and Tesseract texts match at high_at or more, whose Docling gibberish rate is at most gibberish_max and whose first and last lines match: no Azure, High. The same at medium_at to high_at: no Azure, Medium. Any other Printed High page: Azure, Low. Every page that is not Printed, or whose scan is not High: Azure, its scan grade. A page with no ink (blank): no Azure. Azure is billed per page ($0.60 per 1,000).",
+  "high_at": 0.95,
+  "medium_at": 0.90,
+  "gibberish_max": 0.15
+}

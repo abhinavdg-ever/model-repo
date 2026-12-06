@@ -23,7 +23,7 @@ import json
 import re
 from typing import Any, Optional
 
-ENGINES = ("azuredocintel", "docling", "tesseract")
+from modules.ocr.same_engine import ORDER as ENGINES  # noqa: E402 - the one same-engine rule
 NAMES = {"azuredocintel": "Doc Intel", "docling": "Docling", "tesseract": "Tesseract"}
 
 
@@ -57,8 +57,9 @@ def best_engine(raws: dict[str, Any]) -> Optional[str]:
 
 def shared_engine(pages: list[dict[str, Any]]) -> Optional[str]:
     """The same-engine rule: the first engine every page in ``pages`` (each {engine: raw}) has."""
-    present = [p for p in pages if p]
-    return next((e for e in ENGINES if present and all(has_text(e, p.get(e)) for p in present)), None)
+    from modules.ocr import same_engine
+
+    return same_engine.shared(pages, has=has_text)
 
 
 def _header_texts(doc: dict[str, Any]) -> set[str]:

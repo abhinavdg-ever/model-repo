@@ -86,7 +86,7 @@ The dashed line: a locked pass-1 verdict goes straight to the final verdict. Tod
 
 **Pass 1 decides only what can be measured or is near-certain, and its verdicts are final.** Everything else is Main for now and goes to pass 2. A rule earns a place in pass 1 only if it is at least 99.5% right on reviewed pages; one that drops below that moves to pass 2 by a canon switch (`pass: 2`).
 
-**Pages judged:** printed pages with quality not Low (routing rows 1–4), on Tesseract text. B1 and B2 also run on any page stage 1 typed Blank or found inkless.
+**Pages judged:** printed pages with quality not Low (the old routing rows 1–4), on Tesseract text. B1 and B2 also run on any page stage 1 typed Blank or found inkless.
 
 | ID | Rule | Fires when | Verdict | Confidence | Was |
 | --- | --- | --- | --- | --- | --- |

@@ -608,25 +608,26 @@ def final2_done(raw: Any) -> bool:
     return isinstance(parsed, dict) and bool(parsed.get("sent"))
 
 
-def final2_pages_to_fill(stored: dict[int, Any], page_ids: list[int], settled: set[int]) -> list[int]:
+def final2_pages_to_fill(stored: dict[int, Any], page_ids: list[int],
+                         settled: frozenset[int] | set[int] = frozenset()) -> list[int]:
     """Pages a skip_ocr re-run still owes Final OCR 2: Azure has not read them (final2_done), and
-    not settled by pass 1 now. High-quality printed pages are included -- the stage re-grades
-    them and skips the ones still High (2026-11-06, user)."""
+    not in ``settled``. High-quality printed pages are included -- the stage re-grades them and
+    skips the ones still High (2026-11-06, user). Since 2026-12-06 nothing is passed as settled:
+    pass 1 no longer keeps a page from Azure (the routing rule does)."""
     return [pid for pid in page_ids if pid not in settled and not final2_done(stored.get(pid))]
 
 
 def reopen_final2_missing(chart_id: int) -> list[int]:
     """2026-11-06 (user): a page an earlier run skipped for Azure (high-quality printed, or
     blank / junk in pass 1) that the rules no longer skip got no Final OCR 2 on a skip_ocr
-    re-run. Mark Final2 pending for every page with no Azure text that pass 1 has not settled;
-    the stage then skips the ones still high-quality printed and sends only the rest (billed)."""
+    re-run. Mark Final2 pending for every page with no Azure text; the stage then skips the ones
+    the routing rule keeps from Azure (rows 0-2) and sends only the rest (billed)."""
     from common.db import reset_pages_stage
-    from apps.worker.stages._support import pass1_ruled_out
 
     with connect() as conn:
         page_ids = [p["id"] for p in list_pages(conn, chart_id)]
         stored = get_ocr_texts(conn, chart_id, "azuredocintel")
-        todo = final2_pages_to_fill(stored, page_ids, pass1_ruled_out(conn, chart_id))
+        todo = final2_pages_to_fill(stored, page_ids)
         if todo:
             reset_pages_stage(conn, chart_id, todo, "ocr_final2", pass_no=1)
     if todo:

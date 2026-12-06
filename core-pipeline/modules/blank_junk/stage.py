@@ -680,8 +680,9 @@ SHORT_ORDER = method.SHORT_CHECKS[:-1]  # S15 is the "no rule fired" outcome
 SHORT_V2_TIER = {"S4": 1, "S5": 1, "S6": 1, "S17": 1, "S1": 1, "S2": 1, "S3": 1, "S11": 2, "S12": 2, "S7": 2, "S8": 2,
                  "S9": 2, "S10": 3, "S13": 3, "S18": 3, "S16": 3, "S14": 3}
 
-# 2026-11-28 (user): a page is compared with its neighbour on one OCR engine, in this order.
-SAME_ENGINE_ORDER = ("docling", "azuredocintel", "tesseract")
+# 2026-11-28 (user): a page is compared with its neighbour on one OCR engine, in this order --
+# since 2026-12-06 the one same-engine rule (modules/ocr/same_engine.py): Doc Intel, Docling, Tesseract.
+from modules.ocr.same_engine import ORDER as SAME_ENGINE_ORDER  # noqa: E402
 
 
 def short_verdict(
@@ -744,8 +745,8 @@ def short_verdict(
     neighbours = [n for n in (prev_id, next_id) if n is not None]
 
     def pair(other_id: int) -> tuple[str, str]:
-        """This page's and the neighbour's text from the same OCR engine: Docling vs Docling
-        (2026-11-23, user: Docling first), else Doc Intel vs Doc Intel, else the best text of each."""
+        """This page's and the neighbour's text from the same OCR engine, the first both read in
+        SAME_ENGINE_ORDER (Doc Intel, Docling, Tesseract; 2026-12-06), else the best text of each."""
         mine_by, theirs_by = (engine_texts or {}).get(pid) or {}, (engine_texts or {}).get(other_id) or {}
         for engine in SAME_ENGINE_ORDER:
             if (mine_by.get(engine) or "").strip() and (theirs_by.get(engine) or "").strip():

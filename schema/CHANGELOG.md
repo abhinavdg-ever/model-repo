@@ -4,6 +4,11 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * One OCR step (2026-12-06, migrations/2026-12-06.sql): pipeline_stage ocr_final1 seq 40 -> 25, before
+   blank_junk pass 1. ocr_quality_results.quality_detail.routing: rows are the Azure rule's 0-4 (was the
+   routing table's 1-12), plus gibberish_rate {tesseract, docling}, lines_match and why. The Docling JSON
+   gains spacing_fixed (lines given Tesseract's spacing). Section headers are kept on both engines' JSON
+   (no mirroring). No column change.
  * Rotation its own stage (2026-12-06, migrations/2026-12-06.sql): pipeline_stage gains ('rotation', 1, seq 5,
    'Rotation'), before ocr_quality (label now 'Quality + Page Kind'). Both write ocr_quality_results: rotation
    the turn / tilt / mirrored / rotation_applied columns, quality_detail.confidences (orientation, mirrored, tilt)

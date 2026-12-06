@@ -138,8 +138,6 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 "headers_kept": 0,
             }
 
-        # Prefer Final2 when both exist (richer line geometry); always refresh
-        # both files so Local Mode overlays stay consistent.
         f1_by_name = _pages_by_name(final1_doc)
         f2_by_name = _pages_by_name(final2_doc)
 
@@ -158,76 +156,34 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             for page in todo_pages:
                 name = page["page_name"]
                 try:
+                    # 2026-12-06 (user; Overview stage 5): headers on BOTH engines' text, each
+                    # stored with its own engine (no mirroring of Azure's onto Docling). Readers
+                    # pick: one page -> Doc Intel, else Docling; between two pages -> the same
+                    # engine on both (modules/ocr/same_engine.py).
                     f2_page = f2_by_name.get(name)
                     f1_page = f1_by_name.get(name)
-                    # Prefer Azure when it has lines / candidates; else Final1.
-                    source_page = None
-                    kind = ""
-                    ocr_type = ""
-                    if f2_page is not None and page_has_ocr_payload(f2_page):
-                        # HQ-printed Final2 stubs are empty — fall through.
-                        if not str(f2_page.get("skippedReason") or "").strip() or (
-                            f2_page.get("pagesMeta")
-                            or f2_page.get("section_header_candidates")
-                        ):
-                            source_page = f2_page
-                            kind = "final2"
-                            ocr_type = "azuredocintel"
-                    if source_page is None and f1_page is not None and page_has_ocr_payload(
-                        f1_page
+                    done_any = False
+                    # HQ-printed / no-ink Final2 stubs are empty: nothing to match there.
+                    if f2_page is not None and page_has_ocr_payload(f2_page) and (
+                        not str(f2_page.get("skippedReason") or "").strip()
+                        or f2_page.get("pagesMeta") or f2_page.get("section_header_candidates")
                     ):
-                        source_page = f1_page
-                        kind = "final1"
-                        ocr_type = "docling"
-                    if source_page is None:
+                        refreshed = refresh_page_headers(f2_page, kind="final2", use_minilm=True)
+                        headers_kept += len(refreshed.get("section_headers") or [])
+                        f2_by_name[name] = refreshed
+                        touched_final2 = done_any = True
+                        _sync_db_page(conn, chart_id=chart_id, page_id=page["id"],
+                                      ocr_type="azuredocintel", page_doc=refreshed)
+                    if f1_page is not None and page_has_ocr_payload(f1_page):
+                        refreshed = refresh_page_headers(f1_page, kind="final1", use_minilm=True)
+                        headers_kept += len(refreshed.get("section_headers") or [])
+                        f1_by_name[name] = refreshed
+                        touched_final1 = done_any = True
+                        _sync_db_page(conn, chart_id=chart_id, page_id=page["id"],
+                                      ocr_type="docling", page_doc=refreshed)
+                    if not done_any:
                         mark_skipped(conn, ctx, [page["id"]], "no_ocr_payload")
                         continue
-
-                    refreshed = refresh_page_headers(
-                        source_page, kind=kind, use_minilm=True
-                    )
-                    headers_kept += len(refreshed.get("section_headers") or [])
-
-                    if kind == "final2" and name in f2_by_name:
-                        f2_by_name[name] = refreshed
-                        touched_final2 = True
-                        # Mirror filtered headers onto Final1 page when present
-                        # so Local Mode (often Final1) sees the same overlays.
-                        if name in f1_by_name:
-                            mirrored = dict(f1_by_name[name])
-                            mirrored["section_header_candidates"] = refreshed.get(
-                                "section_header_candidates"
-                            ) or []
-                            mirrored["section_headers"] = refreshed.get(
-                                "section_headers"
-                            ) or []
-                            f1_by_name[name] = mirrored
-                            touched_final1 = True
-                        _sync_db_page(
-                            conn,
-                            chart_id=chart_id,
-                            page_id=page["id"],
-                            ocr_type=ocr_type,
-                            page_doc=refreshed,
-                        )
-                        if name in f1_by_name:
-                            _sync_db_page(
-                                conn,
-                                chart_id=chart_id,
-                                page_id=page["id"],
-                                ocr_type="docling",
-                                page_doc=f1_by_name[name],
-                            )
-                    else:
-                        f1_by_name[name] = refreshed
-                        touched_final1 = True
-                        _sync_db_page(
-                            conn,
-                            chart_id=chart_id,
-                            page_id=page["id"],
-                            ocr_type=ocr_type or "docling",
-                            page_doc=refreshed,
-                        )
 
                     mark_completed(conn, ctx, page["id"])
                 except Exception as exc:

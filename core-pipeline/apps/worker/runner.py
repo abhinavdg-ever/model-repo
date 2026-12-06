@@ -62,8 +62,10 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     ("rotation", 1, rotation_stage.run),
     ("ocr_quality", 1, quality_rotation_hw.run),
     ("ocr_prelim", 1, ocr_prelim_tesseract.run),
-    ("blank_junk", 1, blank_junk_classify.run_pass1),
+    # 2026-12-06 (user; Overview stage 3): one OCR step -- Docling right after Tesseract, no
+    # blank / junk pass between them. Pass 1 then reads both texts; Doc Intel's routing ignores it.
     ("ocr_final1", 1, ocr_final1_docling.run),
+    ("blank_junk", 1, blank_junk_classify.run_pass1),
     ("ocr_final2", 1, ocr_final2_azure.run),
     ("section_headers", 1, section_headers.run),
     ("kv_extract", 1, kv_extract.run),
