@@ -78,9 +78,9 @@ Final OCR 2, else Final OCR 1, else the preliminary text (only on printed pages)
 | 10 | `page_subtype` | every page | best text + blank / junk | `page_classification` | `imaging/_codeable.csv`, `staging/page_classification.json` |
 | 11 | `dos_extract` | not blank / junk | best text + page type | `dos_extraction_results` | `imaging/_dos.csv` |
 | 12 | `llm_assist` | DOS: low confidence, weak continuation, a continue page's date differing from its document's, a first page with none, several dates with a weak pick; member: low confidence or 2+ names; provider signature: credentials outside the header but no signature, an unsigned last page of a Progress Note, a weak signature, an unused handwritten signer (`modules/llm_assist/cases.py`). One Azure OpenAI call per page for every module it was flagged for and that is on (`LLM_ENABLED` master, `LLM_DOS`, `LLM_MEMBER`, `LLM_PROVIDER`, `LLM_ASSIST_INPUT`), billed per call; `llm_usage.json` rows carry a `modules` column | the page (text / image), its Key/Value rows, the neighbours' extractions | `llm_*` columns of `dos_extraction_results` / `member_extraction_results` / `provider_signature_results` (Extracted (LLM assist); every page, a copy of Extracted when not sent) | `staging/llm_assist.json`, `staging/llm_usage.json` |
-| 13 | `continuity` | every page | page types, dates (after LLM assist), signatures at the page end only (after LLM assist); short junk pages judged and rejoined at P(same document) >= 0.90 | `page_continuity_results` | `staging/continuity.json`, `imaging/_continuity.csv` |
-| 14 | `encounter_type` | not blank / junk | best text + documents | `encounter_type_results` | `imaging/_encounter.csv` |
-| 15 | `page_sequencing` | every page (junk set aside) | best text + documents | `page_sequencing_results` | `imaging/_sequencing.csv` |
+| 13 | `continuity` | every page | page types, dates (after LLM assist), signatures at the page end only (after LLM assist); short junk pages judged and rejoined at P(same document) >= 0.90. Then (2026-12-05) the **duplicate check** on the Main pages (`DUPLICATE_CHECK_AT=continuity`, the default: `modules/continuity/dup_check.py`, the dup_rules of blank / junk, the date-of-service block on the documents' Final DOS; duplicates join their original's document) and the **Progress Note sections**: each Progress Note document's pages are Note (through the page the provider signs) or Additional (after it), the signed page is the note end (`modules/continuity/pn_sections.py`) | `page_continuity_results` (+ `pn_section`, `is_note_end`, `note_end_reason`, `note_end_confidence`); duplicates: `blank_junk_classification` pass 3 | `staging/continuity.json` (`progress_notes`, `duplicate_check`), `imaging/_continuity.csv`, `staging/blank_junk.json` |
+| 14 | `encounter_type` | not blank / junk | best text + documents (a Progress Note's Additional pages do not vote) | `encounter_type_results` | `imaging/_encounter.csv` |
+| 15 | `page_sequencing` | every page (junk set aside) | best text + documents (a Progress Note's Note and Additional pages ordered apart) | `page_sequencing_results` | `imaging/_sequencing.csv` |
 | 16 | `imaging_final` | every page | all of the above, DOS / member from Extracted (LLM assist) (in a Progress Note encounter a middle lab / medication page's provider signature is dropped, another middle page's kept at x 0.80; 2026-11-24) | `imaging_final` | `imaging/_final.csv` |
 
 **Learned models (2026-11-22).** Continuity and sequencing each have a learned model beside the
@@ -110,14 +110,20 @@ page ──► routing rows 5-10? ── yes (printed Low, mixed, handwritten, f
            │ yes
            ▼
       blank / junk pass 1 on the prelim text
-           │ blank, junk or exact duplicate ──► no Azure, no DOS; section headers, member + provider still read
+           │ blank or junk ──► no Azure, no DOS; section headers, member + provider still read
+           │ (exact duplicate here only with DUPLICATE_CHECK_AT=blank_junk; by default duplicates are found after continuity)
            ▼
       Final OCR 1 ──► Final OCR 2 (Azure; the routing table decides, rows 1, 3, 9 skip it)
            ▼
       blank / junk pass 2 on the best text
-           │ blank, junk or duplicate ──► no member, no DOS, no encounter
+           │ blank or junk ──► no member, no DOS, no encounter
            ▼
-      member, DOS, encounter on the best text
+      member, page type, DOS, LLM assist on the best text
+           ▼
+      continuity ──► duplicate check (Main pages) ──► duplicate: joins its original's document, no encounter,
+           │                                          no sequencing, Final copies its original's values
+           ▼
+      Progress Note sections (Note / Additional, note end) ──► encounter, sequencing, Final
 ```
 
 A skip is recorded as `page_stage_status.status = 'skipped'` with a `skip_reason`.

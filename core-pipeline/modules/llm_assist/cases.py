@@ -141,7 +141,8 @@ def name_on_page(name: str, text: str) -> bool:
 # --- provider signature (2026-12-05, user) -----------------------------------------------------
 # P1 credentials_no_signature  Key/Value Extract accepted provider credentials outside the page header
 #                              (a signing line, not "Provider: Dr X, MD" at the top) but counted no signature
-# P2 note_end_unsigned          the last page of a Progress Note document has no signature
+# P2 note_end_unsigned          the note-end page of a Progress Note document (continuity.pn_sections:
+#                              the signed page, else its last page) has no signature
 # P3 low_confidence             a signature was found with confidence under 0.50
 # P4 handwritten_unused         the handwritten-signature detector found a signer that was not used
 

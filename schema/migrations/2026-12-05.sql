@@ -150,3 +150,23 @@ LEFT JOIN v_page_blank_junk_final b ON b.page_id = pl.id
 LEFT JOIN page_classification pc ON pc.page_id = pl.id
 LEFT JOIN ocr_quality_results q ON q.page_id = pl.id
 LEFT JOIN imaging_final f ON f.page_id = pl.id;
+
+-- Progress Note sections (2026-12-05, user): Note / Additional pages and the note-end page of a
+-- Progress Note document (modules/continuity/pn_sections.py).
+ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS pn_section VARCHAR(12);
+ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS is_note_end BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS note_end_reason VARCHAR(40);
+ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS note_end_confidence NUMERIC(5,4);
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'page_continuity_results_pn_section_check') THEN
+        ALTER TABLE page_continuity_results ADD CONSTRAINT page_continuity_results_pn_section_check
+            CHECK (pn_section IS NULL OR pn_section IN ('note','additional'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'page_continuity_results_note_end_confidence_check') THEN
+        ALTER TABLE page_continuity_results ADD CONSTRAINT page_continuity_results_note_end_confidence_check
+            CHECK (note_end_confidence IS NULL OR note_end_confidence BETWEEN 0 AND 1);
+    END IF;
+END $$;
+-- The duplicate check after continuity (DUPLICATE_CHECK_AT=continuity) writes its verdicts as
+-- blank_junk_classification rows with pass_no 3: no column change.

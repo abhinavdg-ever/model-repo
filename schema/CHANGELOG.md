@@ -4,6 +4,11 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * Progress Note sections (2026-12-05, migrations/2026-12-05.sql): page_continuity_results.pn_section
+   ('note' | 'additional', NULL outside Progress Notes), is_note_end, note_end_reason, note_end_confidence
+   (modules/continuity/pn_sections.py). Duplicates found after continuity (DUPLICATE_CHECK_AT=continuity,
+   the default) are blank_junk_classification rows with pass_no 3 (no column change; the blank / junk
+   passes and continuity delete a chart's pass-3 rows before they run).
  * LLM assist (2026-12-05, migrations/2026-12-05.sql): dos_extraction_results llm_dos_from / llm_dos_to /
    llm_confidence / llm_method / llm_detail and member_extraction_results llm_name / llm_dob /
    llm_confidence / llm_method / llm_detail and provider_signature_results llm_signature_present /

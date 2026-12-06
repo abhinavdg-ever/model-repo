@@ -318,6 +318,7 @@ def _classify(
     image_paths: Optional[dict[int, Path]] = None,
     find_duplicates: bool = True,
     exact_near: bool = False,
+    duplicates: bool = True,
     headers_by_id: Optional[dict[int, tuple[str, ...]]] = None,
     engine_texts: Optional[dict[int, dict[str, str]]] = None,
     chart_id: Optional[int] = None,
@@ -336,7 +337,9 @@ def _classify(
     filled for every page compared.
 
     ``exact_near`` (pass 1): exact copies within 3 pages only. ``find_duplicates`` (pass 2):
-    every rule. ``headers_by_id``: each page's section headers (stage 6; texts and canon names,
+    every rule. ``duplicates`` (2026-12-05, user): False leaves duplicates to continuity
+    (``DUPLICATE_CHECK_AT=continuity``, modules/continuity/dup_check.py): no page is compared here,
+    the rest of the pass (short page, contents pages) runs as before. ``headers_by_id``: each page's section headers (stage 6; texts and canon names,
     in page order) for the short page.
     """
     prior = set(prior_main_ids or ())
@@ -519,7 +522,7 @@ def _classify(
     partial: set[int] = set()
     best: dict[int, dict[str, Any]] = {}
     page_by_id = {p["id"]: p for p in pages}
-    if find_duplicates or exact_near:
+    if (find_duplicates or exact_near) and duplicates:
         cfg = dup_rules.settings(method.canon().raw.get("duplicate_logic"))
 
         def dup_text(page_id: int) -> str:
@@ -2412,6 +2415,8 @@ def _write_votes(
     key = f"pass_{pass_no}"
     for page in pages.values():
         page.pop(key, None)
+        if (page.get("duplicate") or {}).get("checked"):
+            page.pop("duplicate", None)  # an earlier duplicate check after continuity
     for row in rows:
         page = pages.setdefault(row["page_name"], {})
         page["page_number"] = row.get("page_number")
@@ -2470,6 +2475,50 @@ def _write_votes(
     except OSError:
         pass
     return path
+
+
+def record_duplicate_check(chart_name: str, records: dict[str, dict[str, Any]]) -> Optional[Path]:
+    """2026-12-05 (user): the duplicate check after continuity (modules/continuity/dup_check.py) in
+    ``staging/blank_junk.json``: each compared page's ``duplicate`` record (``checked``: found after
+    continuity) and, for a duplicate, its ``final`` (pass "duplicate check"). Other pages' entries are
+    kept; an earlier run's after-continuity entries are replaced."""
+    path = votes_path(chart_name)
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (OSError, ValueError):
+        existing = {}
+    if existing.get("version") != VOTES_VERSION:
+        return None
+    pages: dict[str, Any] = existing.get("pages") or {}
+    for page in pages.values():
+        if (page.get("duplicate") or {}).get("checked"):
+            page.pop("duplicate", None)
+        if (page.get("final") or {}).get("pass") == "duplicate check":
+            judged = [(n, page[f"pass_{n}"]) for n in (2, 1) if isinstance(page.get(f"pass_{n}"), dict)]
+            if judged:
+                n, entry = judged[0]
+                page["final"] = {"decision": entry["verdict"], "rule": entry["rule"], "why": entry["why"],
+                                 "pass": n, "confidence": entry["confidence"],
+                                 "decision_confidence": entry["decision_confidence"]}
+    for page_name, item in records.items():
+        page = pages.setdefault(page_name, {})
+        view = _duplicate_view({"best_match": {**(item.get("closest") or {}), "record": item["record"]}})
+        view["checked"] = item["record"].get("checked")
+        page["duplicate"] = view
+        if item.get("flag") == "duplicate":
+            page["final"] = {"decision": "Duplicate", "rule": item["record"].get("rule") or "",
+                             "why": item.get("reason") or "", "pass": "duplicate check",
+                             "confidence": item.get("confidence"), "decision_confidence": item.get("confidence")}
+    order = ("page_number", "stats", "pass_1", "pass_2", "duplicate", "final")
+    existing["pages"] = {name: {k: page[k] for k in order if k in page} for name, page in pages.items()}
+    existing["duplicate_check"] = "after continuity (DUPLICATE_CHECK_AT=continuity)"
+    try:
+        summary = _summary_rows(existing["pages"])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("blank_junk.json summary skipped: %s", exc)
+        summary = []
+    body = {k: v for k, v in existing.items() if k not in ("summary", "about")}
+    return write_json(path, with_summary(body, BLANK_JUNK_ABOUT, summary))
 
 
 def _run_pass(
@@ -2614,6 +2663,9 @@ def _run_pass(
             delete_blank_junk(
                 conn, chart_id, pass_no, sorted(todo_before - ctx.todo)
             )
+            # 2026-12-05 (user): the duplicate check after continuity writes pass 3; a blank / junk
+            # run starts the verdicts again, so an earlier run's pass-3 rows must not stay final.
+            delete_blank_junk(conn, chart_id, 3, [page["id"] for page in ctx.pages])
             prior_mains = _prior_main_ids(conn, chart_id)
 
         if pass_no == 2:
@@ -2652,6 +2704,8 @@ def _run_pass(
             needs_image=needs_image, image_paths=image_paths,
             find_duplicates=pass_no == 2,
             exact_near=pass_no == 1,
+            # 2026-12-05 (user): duplicates are found after continuity unless DUPLICATE_CHECK_AT=blank_junk.
+            duplicates=duplicate_check_here(),
             headers_by_id=_headers_by_id(ctx) if pass_no == 2 else None,
             engine_texts=engine_texts,
             chart_id=chart_id,
@@ -2713,6 +2767,14 @@ def _run_pass(
             "skipped": ctx.skipped,
             "counts": counts,
         }
+
+
+def duplicate_check_here() -> bool:
+    """Whether the blank / junk passes look for duplicates (``DUPLICATE_CHECK_AT=blank_junk``); by
+    default continuity does, after the documents exist (modules/continuity/dup_check.py)."""
+    from common import config
+
+    return getattr(config, "DUPLICATE_CHECK_AT", "continuity") == "blank_junk"
 
 
 def run_pass1(chart_id: int, *, force: bool = False) -> dict[str, Any]:

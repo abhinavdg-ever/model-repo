@@ -260,10 +260,15 @@ def provider_answer(found: Optional[dict[str, Any]], text: str, signed: bool, na
 
 
 def _note_end(pid: int, continuity: dict[int, dict[str, Any]], kinds: dict[int, dict[str, Any]]) -> bool:
-    """The page is the last page of a Progress Note document (its own position last / single)."""
+    """The page is the note-end page of a Progress Note document (2026-12-05, user: the page the
+    provider signs; continuity.pn_sections, or the document's last page when none is signed).
+    Without the sections (an older preview): the last page of a Progress Note document."""
     from modules.page_classify.result import names_of
 
     c = continuity.get(pid) or {}
+    if "is_note_end" in c and any(row.get("pn_section") for row in continuity.values()
+                                  if row.get("document_seq") == c.get("document_seq")):
+        return bool(c.get("is_note_end"))
     if c.get("position") not in ("last", "single"):
         return False
     doc = c.get("document_seq")

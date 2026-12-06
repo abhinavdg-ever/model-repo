@@ -712,11 +712,15 @@ def classify_pages(
         first = visit[0]
         family = encounter_family(visit)
         votes = [page_vote(page, canon) for page in visit]
+        # 2026-12-05 (user): a page with votes False (a Progress Note's Additional page, after the
+        # provider's signature) does not vote; it takes the answer of the pages that do.
+        voting = [(p, v) for p, v in zip(visit, votes) if p.get("votes", True)] or list(zip(visit, votes))
+        voters, voter_votes = [p for p, _ in voting], [v for _, v in voting]
         decision = (
-            discharge_decision(visit, canon)
+            discharge_decision(voters, canon)
             or family_decision(family, first, canon)
-            or first_page_decision(votes, canon)
-            or tally(votes, canon)
+            or first_page_decision(voter_votes, canon)
+            or tally(voter_votes, canon)
         )
         if not decision.setting and canon.default_setting:
             # No page voted (no evidence, no family default): the default, a fallback.

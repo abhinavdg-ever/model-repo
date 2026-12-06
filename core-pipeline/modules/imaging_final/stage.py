@@ -181,17 +181,33 @@ MIDDLE_SIGNATURE_FACTOR = 0.90
 
 def progress_note_signatures(signatures: dict[int, dict[str, Any]], documents: dict[int, list[int]],
                              verdicts: dict[int, Any], short: frozenset[int] | set[int] = frozenset(),
+                             sections: Optional[dict[int, dict[str, Any]]] = None,
                              ) -> dict[int, dict[str, Any]]:
     """2026-12-03 (user): in a Progress Note document of three pages or more, the first page, the
     last page and the last page that is not short keep their signature's confidence; every other
     page's reads x MIDDLE_SIGNATURE_FACTOR. Nothing is dropped; other documents are unchanged.
-    provider_signature_results keeps every signature as extracted."""
+    provider_signature_results keeps every signature as extracted.
+
+    2026-12-05 (user): when continuity found the note-end page (``sections``: page id -> its
+    continuity row, ``pn_section`` / ``is_note_end``), the note's signature is the note-end page's:
+    the first page and the note-end page keep theirs, the Note pages between read x the factor, and
+    the Additional pages after it (attachments, signed by their own authors) keep theirs."""
     out = dict(signatures)
+    sections = sections or {}
     for pages in documents.values():
         if len(pages) < 3:
             continue
         first = verdicts.get(pages[0])
         if first is None or path_of(first.page_type, first.page_subtype)[0] != "Progress Note":
+            continue
+        end = next((pid for pid in pages if (sections.get(pid) or {}).get("is_note_end")), None)
+        if end is not None:
+            for page_id in pages[1:pages.index(end)]:
+                row = signatures.get(page_id) or {}
+                if row.get("provider_confidence") is None:
+                    continue
+                out[page_id] = {**row, "provider_confidence": round(
+                    float(row["provider_confidence"]) * MIDDLE_SIGNATURE_FACTOR, 4)}
             continue
         last_full = next((pid for pid in reversed(pages) if pid not in short), None)
         for page_id in pages[1:-1]:
@@ -469,8 +485,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         )
         documents = _documents(ctx.pages, continuity, junk_pages)
         carried: dict[int, dict[str, Any]] = {}
+        # 2026-12-05 (user): a Progress Note document's DOS and encounter type come from its Note pages
+        # (continuity's pn_section); its Additional pages take them.
+        section_of = {pid: (continuity.get(pid) or {}).get("pn_section") for pid in own}
         for document_pages in documents.values():
-            finals = document_finals([own[pid] for pid in document_pages])
+            note_pages = [pid for pid in document_pages if section_of.get(pid) == "note"]
+            finals = document_finals([own[pid] for pid in (note_pages or document_pages)])
             for pid in document_pages:
                 carried[pid] = finals
         specialty_of = encounter_specialties(documents, classification)
@@ -499,7 +519,16 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             signatures, documents,
             {pid: decide_final(final_pages[pid], [final_pages[q] for q in type_document_of.get(pid, [])] or None)
              for pages in documents.values() for pid in pages},
-            short={page["id"] for page in ctx.pages if page["page_name"] in short_names})
+            short={page["id"] for page in ctx.pages if page["page_name"] in short_names},
+            sections=continuity)
+        # 2026-12-05 (user): a Progress Note's Note pages and its Additional pages are read apart for
+        # the document's credentials (an attachment's nurse line does not change the note).
+        section_pages: dict[int, list[int]] = {}
+        for pages in documents.values():
+            for section in ("note", "additional"):
+                part = [pid for pid in pages if section_of.get(pid) == section]
+                for pid in part:
+                    section_pages[pid] = part
         rows: dict[int, dict[str, Any]] = {}
         non_codable_pages = 0
         # Every row first: a duplicate copies its reference page's, which can
@@ -545,7 +574,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # line on a page of a physician's note does not change that page.
             codability = verdict.codability
             downgraded = codability == "Codable" and only_non_codable(
-                _document_signature(document_of.get(page_id) or [page_id], signatures)
+                _document_signature(section_pages.get(page_id) or document_of.get(page_id) or [page_id], signatures)
             ) is not None
             if downgraded:
                 codability = "Non-Codable"
@@ -680,6 +709,15 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             {pid: (to_q or {}).get("document_type") for pid, to_q in quality.items()})
         if any(codability_counts.values()):
             logger.info("chart codability: %s", codability_counts)
+
+        # 2026-12-05 (user): a mid-page signature is dropped; one signature per encounter (the end --
+        # a Progress Note's note-end page -- else the first page, else none); the note-end page is
+        # the Progress Note's Signature page (encounter_signature.py).
+        from modules.imaging_final import encounter_signature
+
+        signature_counts = encounter_signature.apply(rows, documents, continuity)
+        if any(signature_counts.values()):
+            logger.info("encounter signature: %s", signature_counts)
 
         # Duplicates are skipped by every stage after blank/junk, so they have
         # no values of their own: they take the reference page's. Their own

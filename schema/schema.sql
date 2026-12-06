@@ -1013,6 +1013,15 @@ CREATE TABLE page_continuity_results (
     -- The page's continuity as shown ('Continue? (Doc 3)', 'New (Junk 4)'), the engine's
     -- own label (2026-10-25); review-ui rebuilds it from position when NULL.
     label                VARCHAR(60),
+    -- 2026-12-05 (user): a Progress Note document's pages are its Note (first page through the
+    -- page the provider signs it on) or Additional (pages after the signature, same encounter);
+    -- NULL for every other document (shown "Not Applicable"). is_note_end marks the signed page
+    -- (modules/continuity/pn_sections.py): note_end_reason the rule that found it
+    -- (signature_after_plan ... fallback_last_page) and note_end_confidence its 0-1 score.
+    pn_section           VARCHAR(12) CHECK (pn_section IS NULL OR pn_section IN ('note','additional')),
+    is_note_end          BOOLEAN NOT NULL DEFAULT FALSE,
+    note_end_reason      VARCHAR(40),
+    note_end_confidence  NUMERIC(5,4) CHECK (note_end_confidence IS NULL OR note_end_confidence BETWEEN 0 AND 1),
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id)

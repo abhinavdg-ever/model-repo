@@ -23,11 +23,15 @@ def test_position():
     assert signature_in_place({"value": "x"}, 1000) is None
 
 
-def test_middle_signature_reads_95_percent_of_its_value():
+def test_middle_signature_is_marked_for_final_to_drop():
+    """2026-12-05 (user): a signature in the middle of the page is dropped in Final; Extracted keeps it,
+    marked mid_page, at its own confidence (no more x 0.90)."""
     mid = signature_fields([_sig(480, 520)], page_height=1000, text_bounds=(50, 950))
     end = signature_fields([_sig(880, 920)], page_height=1000, text_bounds=(50, 950))
-    assert end["confidence"] > 0.95
-    assert abs(mid["confidence"] - round(end["confidence"] * 0.90, 4)) < 1e-4
+    assert end["confidence"] > 0.95 and not end.get("mid_page")
+    assert mid["signature_present"] and mid["mid_page"] is True
+    assert all(s["mid_page"] for s in mid["signers"])
+    assert mid["confidence"] == end["confidence"]
 
 
 def test_page_never_read_still_has_a_low_confidence():

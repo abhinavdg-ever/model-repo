@@ -1,0 +1,91 @@
+"""One provider signature per encounter, and the Progress Note signature page (2026-12-05, user).
+
+1. **A signature in the middle of the page is dropped** (Final signature No). Key/Value Extract marks it
+   (``mid_page`` on each signer, ``modules/extraction/results.py``); Extracted keeps what was read.
+2. **One signature per encounter** (a continuity document): the end first, else the first page, else
+   none. The end is the note-end page in a Progress Note (continuity ``is_note_end``), else the
+   document's last page. Every other page of the encounter -- middle pages, Additional pages -- reads
+   Signature No (confidence ``conf.not_found()``, 0.90).
+3. **The note-end page is the Progress Note's Signature page**: Final ``Progress Note / Signature``
+   (``continuation_rule`` ``note_end_signature``). It comes from continuity, not from the page
+   classifier: a page the classifier called Signature that is not the note end reads
+   ``Progress Note / Others``.
+
+Runs on the Final rows after chart codability (a Non-Codable page already has no signature).
+provider_signature_results is never changed.
+"""
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from modules import confidence as conf
+
+SET_ASIDE = ("blank", "junk", "duplicate")
+PROGRESS_NOTE = "Progress Note"
+SIGNATURE_SUBTYPE = "Signature"
+NOTE_END_RULE = "note_end_signature"
+NOT_FROM_CLASSIFIER_RULE = "signature_not_note_end"
+
+
+def is_mid_page(row: dict[str, Any]) -> bool:
+    signers = row.get("signers")
+    return isinstance(signers, list) and any(isinstance(s, dict) and s.get("mid_page") for s in signers)
+
+
+def signed(row: Optional[dict[str, Any]]) -> bool:
+    return bool(row and row.get("signature_present"))
+
+
+def _clear(row: dict[str, Any], confidence: Optional[float]) -> None:
+    row.update(signature_present=False, provider_name=None, provider_credentials=None, signers=None)
+    row["provider_confidence"] = confidence
+    confidences = row.get("confidences")
+    if isinstance(confidences, dict) and confidence is not None:
+        confidences["provider"] = confidence
+
+
+def _family(row: dict[str, Any]) -> str:
+    from modules.page_classify.arbitration import path_of
+
+    return str(path_of(row.get("page_type"), row.get("page_subtype"))[0] or row.get("page_type") or "")
+
+
+def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
+          continuity: dict[int, dict[str, Any]]) -> dict[str, int]:
+    """Rules 1-3 on the Final rows, in place. ``documents``: document number -> its content page ids in
+    order (imaging_final._documents); ``continuity``: page id -> its continuity row. Counts per rule."""
+    counts = {"mid_page_dropped": 0, "encounter_dropped": 0, "kept_end": 0, "kept_first": 0,
+              "no_signature": 0, "signature_page": 0, "signature_not_note_end": 0}
+    not_found = conf.not_found()
+    for row in rows.values():
+        if row.get("blank_junk_flag") in SET_ASIDE:
+            continue
+        if signed(row) and is_mid_page(row):
+            _clear(row, not_found)
+            counts["mid_page_dropped"] += 1
+    for pages in documents.values():
+        pages = [pid for pid in pages if pid in rows and rows[pid].get("blank_junk_flag") not in SET_ASIDE]
+        if not pages:
+            continue
+        end = next((pid for pid in pages if (continuity.get(pid) or {}).get("is_note_end")), pages[-1])
+        keep = end if signed(rows[end]) else pages[0] if signed(rows[pages[0]]) else None
+        counts["kept_end" if keep == end and keep is not None else "kept_first" if keep is not None
+               else "no_signature"] += 1
+        for pid in pages:
+            if pid != keep and signed(rows[pid]):
+                _clear(rows[pid], not_found)
+                counts["encounter_dropped"] += 1
+    for pid, row in rows.items():
+        if row.get("blank_junk_flag") in SET_ASIDE or _family(row) != PROGRESS_NOTE:
+            continue
+        note_end = bool((continuity.get(pid) or {}).get("is_note_end"))
+        if note_end:
+            if row.get("page_subtype") != SIGNATURE_SUBTYPE:
+                counts["signature_page"] += 1
+            row["page_subtype"] = SIGNATURE_SUBTYPE
+            row["continuation_rule"] = NOTE_END_RULE
+        elif str(row.get("page_subtype") or "").casefold() == SIGNATURE_SUBTYPE.casefold():
+            row["page_subtype"] = "Others"
+            row["continuation_rule"] = NOT_FROM_CLASSIFIER_RULE
+            counts["signature_not_note_end"] += 1
+    return counts

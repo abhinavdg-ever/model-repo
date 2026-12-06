@@ -262,6 +262,11 @@ LLM_DOS = _flag("LLM_DOS", True)
 LLM_MEMBER = _flag("LLM_MEMBER", True)
 LLM_PROVIDER = _flag("LLM_PROVIDER", True)
 LLM_ASSIST_INPUT = (os.environ.get("LLM_ASSIST_INPUT") or "both").strip().lower()
+# 2026-12-05 (user): where duplicate pages are found. continuity (default): once, after continuity
+# has grouped the documents (modules/continuity/dup_check.py; the date-of-service block uses the
+# documents' Final DOS directly); blank_junk: the old way, in blank / junk pass 1 (exact copies
+# within 3 pages) and pass 2 (every rule), continuity applying the date-of-service block after.
+DUPLICATE_CHECK_AT = (os.environ.get("DUPLICATE_CHECK_AT") or "continuity").strip().lower()
 AZURE_OPENAI_ENDPOINT = (os.environ.get("AZURE_OPENAI_ENDPOINT") or "").strip()
 AZURE_OPENAI_KEY = (os.environ.get("AZURE_OPENAI_KEY") or "").strip()
 AZURE_OPENAI_DEPLOYMENT = (os.environ.get("AZURE_OPENAI_DEPLOYMENT") or "").strip()

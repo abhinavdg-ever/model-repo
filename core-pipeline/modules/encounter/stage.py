@@ -218,6 +218,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             page_input["page_family"] = "" if unsure else page_result.family_of(kind)
             # The continuity stage's document: one visit, one encounter type.
             page_input["document"] = (continuity.get(page_input["page_id"]) or {}).get("document_seq")
+            # 2026-12-05 (user): in a Progress Note document only the Note pages vote; the Additional
+            # pages (after the provider's signature) take the encounter's answer.
+            page_input["votes"] = (continuity.get(page_input["page_id"]) or {}).get("pn_section") != "additional"
 
         # The document's type as Final will agree it (arbitration.agree_document_type, with
         # visit_document: a document most of whose pages are Progress Notes, or that heads a

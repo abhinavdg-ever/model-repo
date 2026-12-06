@@ -208,12 +208,15 @@ ImageMatch = Callable[[Optional[Path], Optional[Path]], bool]
 
 def find(pages: Sequence[Page], *, all_texts: Optional[Sequence[str]] = None,
          cfg: Optional[dict[str, float]] = None, near_only: bool = False,
-         image_match: Optional[ImageMatch] = None) -> dict[int, Outcome]:
+         image_match: Optional[ImageMatch] = None,
+         extra_block: Optional[Callable[[int, int], str]] = None) -> dict[int, Outcome]:
     """Every comparable page's outcome (page id -> Outcome), pages in chart order.
 
     ``all_texts``: every page's text in the chart (for the header / footer lines repeated on 3
     or more pages); the comparable pages' own when not given. ``near_only`` (blank / junk pass
     1): exact matches within ``near_pages`` only, pages under ``short_words`` left for pass 2.
+    ``extra_block`` (original page id, copy page id) -> a block name or "": a hard block the caller
+    knows of (2026-12-05: continuity's date-of-service block, once the documents exist).
     """
     cfg = cfg or settings()
     match_images = image_match or (lambda a, b: images_match(a, b, float(cfg["image_min_match"])))
@@ -236,6 +239,10 @@ def find(pages: Sequence[Page], *, all_texts: Optional[Sequence[str]] = None,
             return BLOCK_SIGNATURE
         if (pa.signed and a.count < short) or (pb.signed and b.count < short):
             return BLOCK_SHORT_SIGNED
+        if extra_block is not None:
+            found = extra_block(orig, copy)
+            if found:
+                return found
         if (small < short or pa.needs_image or pb.needs_image) and not match_images(pa.image, pb.image):
             return BLOCK_IMAGE
         return ""

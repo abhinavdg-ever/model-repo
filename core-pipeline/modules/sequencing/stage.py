@@ -148,7 +148,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     ),
                     "is_classified": False,
                     "page_marker": _printed_marker(details.get(page_id)),
-                    "document": (continuity.get(page_id) or {}).get("document_seq"),
+                    "document": _fence(continuity.get(page_id) or {}),
                 }
             )
 
@@ -216,6 +216,16 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             "pages_done": ctx.done,
             "skipped": ctx.skipped,
         }
+
+
+def _fence(row: dict[str, Any]) -> Any:
+    """The page's ordering fence: its continuity document; in a Progress Note document its Note and
+    its Additional pages are ordered separately (2026-12-05, user), so a page never moves across
+    the provider's signature."""
+    document = row.get("document_seq")
+    if document is None or not row.get("pn_section"):
+        return document
+    return f"{document}:{row['pn_section']}"
 
 
 SHADOW_FILE = "sequencing_shadow.json"

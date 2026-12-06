@@ -56,7 +56,7 @@ from modules.continuity.engine import (
     text_lines,
     trust_points,
 )
-from modules.continuity import duplicates
+from modules.continuity import dup_check, duplicates, pn_sections
 from modules.continuity.layout import load_pages, page_layout
 from modules.extraction.dos.extract import TIER_RANK
 from modules.extraction.member_id.id_types import guess_id_type
@@ -97,6 +97,11 @@ CONTINUITY_COLS = [
     "evidence",
     "score",
     "review_required",
+    # 2026-12-05 (user): a Progress Note document's Note / Additional pages and its note-end page.
+    "note_section",
+    "note_end",
+    "note_end_reason",
+    "note_end_confidence",
 ]
 
 
@@ -419,7 +424,8 @@ def _pair_rows(pairs: list[dict[str, Any]], rows_by_name: dict[str, dict[str, An
 def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str, Any]], rules: Any,
                   model_pairs: Optional[dict[tuple[int, int], dict[str, Any]]] = None,
                   model_check: Optional[dict[str, Any]] = None,
-                  short_checks: Optional[dict[str, dict[str, Any]]] = None) -> str:
+                  short_checks: Optional[dict[str, dict[str, Any]]] = None,
+                  extras: Optional[dict[str, Any]] = None) -> str:
     """``continuity.json``, the one continuity output (2026-12-05, user: "write like the blank junk ..
     just one output"): header, about, one summary row per neighbouring pair (every check as points /
     weight, the break score, the model, the text model, the short-page check, the result), the
@@ -434,6 +440,13 @@ def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str,
             "document": number, "kind": "Junk" if junk else "Document", "page_type": row["final_page_type"],
             "dos": "Skipped" if junk else row["final_dos_from"], "pages": []})
         doc["pages"].append(item.page_name)
+        if row.get("pn_section"):
+            # 2026-12-05 (user): a Progress Note's Note / Additional pages and its note-end page.
+            doc.setdefault("note_pages" if row["pn_section"] == pn_sections.NOTE else "additional_pages",
+                           []).append(item.page_name)
+            if row.get("is_note_end"):
+                doc["note_end"] = {"page": item.page_name, "reason": row.get("note_end_reason"),
+                                   "confidence": row.get("note_end_confidence")}
     pairs = _pairs_view(inputs, rows, model_pairs)
     numbers = {i.page_name: i.page_number for i in inputs}
     for pair in pairs:
@@ -450,6 +463,7 @@ def _write_scores(chart_name: str, inputs: list[PageInput], rows: list[dict[str,
         "chart_name": chart_name,
         "written_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "documents": list(documents.values()),
+        **(extras or {}),
     }
     if model_check is not None:
         body["model"] = {k: model_check.get(k) for k in ("mode", "ran", "reason", "points", "disagreements",
@@ -1092,19 +1106,29 @@ def preview(chart_id: int, chart_name: str, pages: list[dict[str, Any]]) -> dict
     inputs, rules = built["inputs"], built["rules"]
     rows = assign(inputs, rules)
     rows, _summary = _continuity_ml(chart_name, inputs, rows, rules, built["classification"])
-    return {item.page_id: {"document_seq": row.get("document_seq"), "position": row.get("position")}
+    # 2026-12-05 (user): the note-end page of each Progress Note document (LLM assist's P2).
+    pn_sections.apply(rows, inputs, rules.progress_note_families)
+    return {item.page_id: {"document_seq": row.get("document_seq"), "position": row.get("position"),
+                           "pn_section": row.get("pn_section"), "is_note_end": bool(row.get("is_note_end"))}
             for item, row in zip(inputs, rows) if row.get("document_seq") is not None}
 
 
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
+        check_duplicates = dup_check.enabled()
+        if check_duplicates:
+            # 2026-12-05 (user): duplicates are found after continuity; an earlier run's verdicts
+            # (blank_junk_classification pass 3) are dropped first, so every Main page is grouped.
+            with connect() as conn:
+                dup_check.clear(conn, chart_id, [page["id"] for page in ctx.pages])
         built = build_inputs(chart_id, ctx.chart_name, ctx.pages)
         inputs, bj, classification = built["inputs"], built["bj"], built["classification"]
         own_texts, rules, sources = built["own_texts"], built["rules"], built["sources"]
         rows = assign(inputs, rules)
-        # 2026-11-11 (user): two Progress Note pages whose documents' Final DOS differ are never
-        # duplicates (Duplicate_Logic.md block 1).
-        rows = _review_duplicates(chart_id, ctx.chart_name, inputs, rows, own_texts, bj, rules)
+        if not check_duplicates:
+            # DUPLICATE_CHECK_AT=blank_junk (2026-11-11, user): two Progress Note pages whose
+            # documents' Final DOS differ are never duplicates (Duplicate_Logic.md block 1).
+            rows = _review_duplicates(chart_id, ctx.chart_name, inputs, rows, own_texts, bj, rules)
         # The short page contained in a nearby page is junked in blank / junk pass 2 since
         # 2026-11-03 (user); continuity reads it as any junk page.
         # 2026-11-06 (user): a junk page inside a Progress Note that is not a short page is Main.
@@ -1114,9 +1138,24 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                                 classification)
         # The clue model decides every meeting point the rules scored (the hybrid, the one mode since 2026-12-05).
         rows, ml_summary = _continuity_ml(ctx.chart_name, inputs, rows, rules, classification)
+        duplicate_summary: Optional[dict[str, Any]] = None
+        if check_duplicates:
+            # 2026-12-05 (user): the duplicate check, once the documents exist. A duplicate joins its
+            # original's document: the documents are assigned again when any was found.
+            with connect() as conn:
+                bj_now = get_blank_junk_final(conn, chart_id)
+            duplicate_summary = dup_check.run(chart_id, ctx.chart_name, ctx.pages, inputs, rows, bj_now,
+                                              families=rules.progress_note_families)
+            if duplicate_summary["duplicates"]:
+                rows = assign(inputs, rules)
+                rows, ml_summary = _continuity_ml(ctx.chart_name, inputs, rows, rules, classification)
+        # 2026-12-05 (user): Progress Note documents -- Note / Additional pages and the note-end page.
+        pn_summary = pn_sections.apply(rows, inputs, rules.progress_note_families)
         model_pairs = ml_summary.pop("_pairs", None)
         model_check = ml_summary.pop("_model_check", None)
-        scores_file = _write_scores(ctx.chart_name, inputs, rows, rules, model_pairs, model_check, short_checks)
+        scores_file = _write_scores(ctx.chart_name, inputs, rows, rules, model_pairs, model_check, short_checks,
+                                    extras={"progress_notes": pn_summary["documents"],
+                                            **({"duplicate_check": duplicate_summary} if duplicate_summary else {})})
 
         csv_rows: list[dict[str, Any]] = []
         documents = junk_segments = 0
@@ -1171,6 +1210,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         "evidence": row["evidence"],
                         "score": "" if row.get("score") is None else row["score"],
                         "review_required": "y" if row.get("review_required") else ("n" if row["relation"] else ""),
+                        "note_section": {"note": "Note", "additional": "Additional"}.get(row.get("pn_section") or "", ""),
+                        "note_end": "y" if row.get("is_note_end") else "",
+                        "note_end_reason": row.get("note_end_reason") or "",
+                        "note_end_confidence": "" if row.get("note_end_confidence") is None else row["note_end_confidence"],
                     }
                 )
 
@@ -1186,6 +1229,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             "continuity_json": scores_file,
             "documents": documents,
             "junk_segments": junk_segments,
+            "progress_notes": len(pn_summary["documents"]),
+            "duplicate_check": duplicate_summary,
             "pages_done": ctx.done,
             "skipped": ctx.skipped,
         }

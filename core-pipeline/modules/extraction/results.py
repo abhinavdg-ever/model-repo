@@ -271,8 +271,8 @@ def _ignored_credential(value: Optional[str]) -> bool:
 
 # 2026-12-02 (user): a signature towards the middle of the page's text -- its centre between
 # SIGNATURE_MID_FROM and SIGNATURE_MID_UNTIL of the text's extent (the page's extracted rows, top to
-# bottom; the page height when there are none) -- reads 90% of its value (2026-12-03, user; was
-# capped at 95%, then x 0.95).
+# bottom; the page height when there are none). 2026-12-05 (user): it is dropped in Final (marked
+# ``mid_page``); SIGNATURE_MID_FACTOR is no longer applied (was 90% of its value, 2026-12-03).
 SIGNATURE_MID_FROM = 0.25
 SIGNATURE_MID_UNTIL = 0.75
 SIGNATURE_MID_FACTOR = 0.90
@@ -409,11 +409,13 @@ def signature_fields(
     if not signers:
         # A signature with no name and no credentials anywhere is not a provider signature.
         return {**empty, "signature_present": False}
-    if signature_in_place(primary, page_height, text_bounds) is False:
-        # 2026-12-02 (user): towards the middle of the page's text: 90% of its value (2026-12-03).
+    mid_page = signature_in_place(primary, page_height, text_bounds) is False
+    if mid_page:
+        # 2026-12-05 (user): a signature in the middle of the page is dropped in Final (was 90% of its
+        # value, 2026-12-03). Extracted keeps what was read; each signer is marked ``mid_page`` and
+        # imaging_final (encounter_signature.py) clears it.
         for signer in signers:
-            if signer["confidence"] is not None:
-                signer["confidence"] = round(float(signer["confidence"]) * SIGNATURE_MID_FACTOR, 4)
+            signer["mid_page"] = True
     lead = signers[0]
     # One signer: its confidence. Several: the mean of the listed signers (2026-11-19, user;
     # was the lowest).
@@ -432,6 +434,7 @@ def signature_fields(
         "confidence": page_confidence,
         "source": _text(primary, "source"),
         "signers": signers,
+        **({"mid_page": True} if mid_page else {}),
         **({"provider_dropped": "facility"} if dropped_facility else {}),
     }
 

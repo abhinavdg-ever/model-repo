@@ -1851,14 +1851,18 @@ def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, 
     global _continuity_label_ready
     if not _continuity_label_ready:
         conn.execute("ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS label VARCHAR(60)")
+        # 2026-12-05 (user): Progress Note sections (schema/migrations/2026-12-05.sql).
+        for ddl in _CONTINUITY_PN_COLUMNS:
+            conn.execute(ddl)
         _continuity_label_ready = True
     conn.execute(
         """
         INSERT INTO page_continuity_results (
             chart_id, page_id, document_seq, seq, position, relation, decided_by,
             confidence_level, score, confidence, review_required, link_strength,
-            start_confirmed, in_progress_note, evidence, label
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            start_confirmed, in_progress_note, evidence, label,
+            pn_section, is_note_end, note_end_reason, note_end_confidence
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (page_id) DO UPDATE SET
             document_seq       = EXCLUDED.document_seq,
             seq                = EXCLUDED.seq,
@@ -1874,6 +1878,10 @@ def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, 
             in_progress_note   = EXCLUDED.in_progress_note,
             evidence           = EXCLUDED.evidence,
             label              = EXCLUDED.label,
+            pn_section         = EXCLUDED.pn_section,
+            is_note_end        = EXCLUDED.is_note_end,
+            note_end_reason    = EXCLUDED.note_end_reason,
+            note_end_confidence = EXCLUDED.note_end_confidence,
             updated_at         = now()
         """,
         (
@@ -1893,11 +1901,22 @@ def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, 
             bool(row.get("in_progress_note")),
             row.get("evidence") or None,
             (row.get("label") or "")[:60] or None,
+            row.get("pn_section") or None,
+            bool(row.get("is_note_end")),
+            (row.get("note_end_reason") or "")[:40] or None,
+            row.get("note_end_confidence"),
         ),
     )
 
 
 _continuity_label_ready = False
+# A database the 2026-12-05 migration has not reached yet gets the columns on first write.
+_CONTINUITY_PN_COLUMNS = (
+    "ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS pn_section VARCHAR(12)",
+    "ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS is_note_end BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS note_end_reason VARCHAR(40)",
+    "ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS note_end_confidence NUMERIC(5,4)",
+)
 
 # ---------------------------------------------------------------------------
 # Member extraction + verification

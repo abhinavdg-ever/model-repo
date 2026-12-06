@@ -610,6 +610,12 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     fields["continuityRelation"] = k.get("relation")
                     fields["continuityDecidedBy"] = k.get("decided_by")
                     fields["continuityEvidence"] = k.get("evidence")
+                    fields["noteSection"] = k.get("pn_section")
+                    fields["isNoteEnd"] = bool(k.get("is_note_end")) if k.get("pn_section") else None
+                    fields["noteEndReason"] = k.get("note_end_reason")
+                    fields["noteEndConfidence"] = (
+                        float(k["note_end_confidence"]) if k.get("note_end_confidence") is not None else None
+                    )
                     fields["continuityConfidence"] = (
                         float(k["confidence"]) if k.get("confidence") is not None else None
                     )

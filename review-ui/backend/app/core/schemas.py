@@ -362,6 +362,12 @@ class ImagingPageResult(BaseModel):
     continuityRelation: str | None = None  # new_document | continue
     continuityDecidedBy: str | None = None
     continuityEvidence: str | None = None
+    # 2026-12-05: a Progress Note document's Note / Additional page and its note-end page
+    # (page_continuity_results.pn_section / is_note_end); None outside Progress Notes.
+    noteSection: str | None = None  # note | additional
+    isNoteEnd: bool | None = None
+    noteEndReason: str | None = None
+    noteEndConfidence: float | None = None
     # Final values (imaging_final / <chart>_final.csv). On a page inside a
     # document these are its first page's; pageType / isCodeable / dosFrom-To
     # stay the page's own (Extracted).
