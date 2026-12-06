@@ -24,6 +24,9 @@ pages; each page keeps its own names below it.
   under that L1 (``under_l1``), else its own name when that L1 has it, else
   Others. An Others page is placed the same way. Never L1 / L1.
 
+  A Progress Note page never takes a Non-Codable family (2026-12-06, user: never a Consent
+  or the like): it keeps its own type and sub-type (``progress_note_kept``).
+
   Codability comes from the **Final** page type, never from the page's own
   (Extracted) answer (2026-10-25, user): the codeability tag of the Final path in
   ``page_taxonomy.json`` → ``codeability`` (its deepest level's; an L1 alone reads its
@@ -62,6 +65,8 @@ UNKNOWN = "Unknown"
 OTHERS = page_result.OTHERS
 # 2026-11-15 (user): an Invoice page never sets the type of the document it sits in, and keeps its own.
 INVOICE = "Invoice"
+# 2026-12-06 (user): a page the classifier calls Progress Note keeps that family in Final.
+PROGRESS_NOTE = "Progress Note"
 
 
 # --- the Final answer ---------------------------------------------
@@ -375,6 +380,14 @@ def decide_final(
             return _keep(page, "no_agreement", True)
         if agreed is None:
             return _keep(page, "agreed", False)
+        # 2026-12-06 (user): "a Progress Note from the algorithm can't become a Consent or anything
+        # like that" -- a Progress Note page never takes a Non-Codable family (Consent, Administrative,
+        # Demographics, Forms, Lab ...), whatever its document agreed; it keeps its own type and
+        # sub-type. Clinical documents (Discharge Summary, Operative Note, Clinical Summary) still
+        # take it in, as decided before.
+        if (_family(page) == PROGRESS_NOTE and agreed != PROGRESS_NOTE
+                and final_tag(agreed, OTHERS) == "non_codeable"):
+            return _keep(page, "progress_note_kept", False)
         opener = next((p for p in document if _family(p) == agreed), document[0])
         if basis == "last_page":
             opener = document[-1]

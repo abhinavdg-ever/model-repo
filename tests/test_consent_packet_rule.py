@@ -24,3 +24,11 @@ def test_a_notice_and_intake_packet_still_takes_the_consent():
     finals = [decide_final(p, doc) for p in doc]
     assert [f.page_type for f in finals] == [CONSENT] * 3
     assert finals[0].continuation_rule == "agreed_last_page"
+
+
+def test_a_progress_note_page_never_takes_a_non_codable_family():
+    """2026-12-06 (user): under a Consent / Administrative first page a Progress Note page stays one."""
+    doc = [fp(1, CONSENT, "General Consent"), fp(2, PN, "CC/HPI"), fp(3, PN, "Physical Exam")]
+    finals = [decide_final(p, doc) for p in doc]
+    assert [f.page_type for f in finals[1:]] == [PN, PN]
+    assert finals[1].continuation_rule == "progress_note_kept" and finals[1].page_subtype == "CC/HPI"
