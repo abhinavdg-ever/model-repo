@@ -324,7 +324,7 @@ def _classify(
     chart_id: Optional[int] = None,
 ) -> list[dict[str, Any]]:
     """Classify ``todo`` pages, then look for duplicates among Main pages (dup_rules.find).
-    ``chart_id``: for the LLM judge's token usage (BLANK_JUNK_LLM, llm_judge.py).
+    ``chart_id``: unused since 2026-12-06 (the LLM stage asks the flagged pages; kept for callers).
     ``engine_texts``: each page's text per OCR engine, for the short page's comparisons.
 
     ``inputs`` carries each page's method.PageInputs without the model scores, which
@@ -423,40 +423,25 @@ def _classify(
                              repeated=_repeated_signature(pid) is not None, words=_words,
                              engine_texts=engine_texts)
 
-    from modules.blank_junk import llm_judge
+    def _llm_flags(verdict: "method.Verdict", page_inputs: "method.PageInputs") -> list[dict[str, Any]]:
+        """2026-12-06 (user; Overview stage 6): only the very bad cases go to the LLM stage, which
+        asks them once (the short-page judge no longer calls the LLM here). B1: a short page where
+        the rule and DistilBERT point opposite ways and the model is unsure (p(junk) 0.35-0.65);
+        B2: any verdict under 0.50 confidence (llm_canon.json flags)."""
+        from common.llm_flags import flag, threshold
 
-    llm_on = llm_judge.ready()
-
-    def _llm_review(page_id: int, verdict: "method.Verdict", page_inputs: "method.PageInputs") -> "method.Verdict":
-        """2026-11-23 (user, BLANK_JUNK_LLM): a short page with some content of its own after a full
-        page with Progress Note headers -- the LLM judges it from the previous page and this page's
-        positioned lines, over the short rules' soft verdicts and the classifier."""
-        if not llm_on or verdict.rule not in llm_judge.REVIEWABLE:
-            return verdict
-        from modules.blank_junk import pn_headers
-
-        prev_id = around.get(page_id, (None, None))[0]
-        text = texts.get(page_id) or ""
-        if prev_id is None or len(re.findall(r"[A-Za-z]{2,}", text)) < 2:
-            return verdict
-        prev_inputs = (inputs or {}).get(prev_id)
-        prev_text = texts.get(prev_id) or ""
-        if prev_inputs is not None and is_short(prev_inputs):
-            return verdict
-        if not pn_headers.clinical_sections_on(prev_text, (headers_by_id or {}).get(prev_id) or ()):
-            return verdict
-        answer = llm_judge.judge(chart_id, llm_judge.prompt(
-            prev_text, getattr(prev_inputs, "lines", None), text, page_inputs.lines), page_id=page_id)
-        if "error" in answer:
-            verdict.votes["llm"] = {"error": answer["error"], "kept": verdict.rule,
-                                    **{k: answer[k] for k in ("tokens", "model") if k in answer}}
-            return verdict
-        code = CODE_MAIN if answer["verdict"] == "main" else method._junk_code("Others")
-        votes = {**verdict.votes, "llm": {**answer, "rules_rule": verdict.rule, "rules_reason": verdict.reason}}
-        votes["rule"] = method.LLM_ID
-        return method.Verdict(code, float(answer["confidence"]), method.LLM_ID,
-                              f"{method.LLM_ID}: LLM {answer['verdict']}: {answer['reason']} (rules: {verdict.rule})",
-                              votes, strength=float(answer["confidence"]))
+        bert = page_inputs.bert or {}
+        p_keep, p_junk = bert.get("p_keep"), bert.get("p_junk")
+        numbers = {"rule": verdict.rule, "p_junk": None if p_junk is None else float(p_junk),
+                   "short": bool(page_inputs.short_verdict)}
+        found = []
+        if (page_inputs.short_verdict and p_junk is not None
+                and float(threshold("B1", "p_junk_min", 0.35)) <= float(p_junk) <= float(threshold("B1", "p_junk_max", 0.65))
+                and method.rule_flips_model(verdict.code, p_keep, p_junk, bert.get("p_blank"))):
+            found.append(flag("B1", verdict.confidence, **numbers))
+        if verdict.confidence is not None and float(verdict.confidence) < float(threshold("B2", "confidence_below", 0.50)):
+            found.append(flag("B2", verdict.confidence, **numbers))
+        return found
 
     by_id: dict[int, dict[str, Any]] = {}
     for page in pages:
@@ -490,8 +475,6 @@ def _classify(
         # 2026-11-29 (user): the route + four-tier ladder (docs/specials/BLANK_JUNK_V2_LOGIC.md) is
         # the only logic; the old chain and its switch are gone.
         verdict = method.post_process(method.decide(page_inputs), page_inputs)
-        if page_inputs.pass_no == 2 and page_inputs.short_verdict:
-            verdict = _llm_review(page_id, verdict, page_inputs)
         if page_inputs.short_verdict:
             # 2026-12-02 (user): a short page is never High in the page confidence (imaging_final
             # flags it in review_fields from blank_junk.json pass_2.short_page).
@@ -501,6 +484,10 @@ def _classify(
             if verdict.confidence is not None and verdict.confidence > cap:
                 verdict.votes["short_page_confidence_cap"] = f"{verdict.confidence:.4f} -> {cap}"
                 verdict.confidence = cap
+        if page_inputs.pass_no == 2:
+            found_flags = _llm_flags(verdict, page_inputs)
+            if found_flags:
+                verdict.votes["llm_flags"] = found_flags
         if repeated_sig is not None:
             verdict.votes["signature_repeated"] = (
                 f"same signature spot as page {page_by_number.get(repeated_sig, repeated_sig)}")
@@ -2291,20 +2278,6 @@ def _page_features(stats: dict[str, Any]) -> dict[str, Any]:
     })
 
 
-def _record_llm_usage(chart_name: str, rows: list[dict[str, Any]]) -> None:
-    """2026-12-05 (user): the short-page judge's calls (BLANK_JUNK_LLM) in staging/llm_usage.json,
-    one row per page, replacing this step's rows from an earlier run."""
-    from common import llm_usage
-
-    calls = []
-    for row in rows:
-        llm = (row.get("votes") or {}).get("llm")
-        if isinstance(llm, dict) and llm.get("tokens"):
-            calls.append(llm_usage.row(row.get("page_number") or row.get("page_name"), "blank_junk",
-                                       "short_page_judge", str(llm.get("model") or ""), llm["tokens"]))
-    llm_usage.record(chart_name, "blank_junk", "short_page_judge", calls)
-
-
 REVIEW_LLM_STATUS = "review_llm_bj"
 
 
@@ -2748,7 +2721,11 @@ def _run_pass(
             path = _rewrite_csv(conn, chart_id, ctx.chart_name)
         votes_file = _write_votes(ctx.chart_name, pass_no, classified, best_matches, skipped_why)
         if pass_no == 2:
-            _record_llm_usage(ctx.chart_name, classified)
+            from common import llm_flags
+
+            llm_flags.record(ctx.chart_name, "blank_junk", {
+                int(row["page_id"]): (row.get("votes") or {}).get("llm_flags") or []
+                for row in classified if row.get("flag") != "duplicate"})
         # 2026-12-05 (user): no duplicate_similarity_pass<N>.csv any more -- each page's top 3
         # matches are in blank_junk.json; an old file from an earlier run is removed.
         for old in (1, 2):

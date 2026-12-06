@@ -314,6 +314,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         }
         signature_rows: list[dict[str, Any]] = []
         additional_rows: list[dict[str, Any]] = []
+        flagged: dict[int, list[dict[str, Any]]] = {}
         finishing = {item["id"] for item in ctx.pages_todo}
         with connect() as conn:
             _store_headings(conn, chart_id, page_ids, headers_by_page)
@@ -322,6 +323,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 page_no = _chosen(staged_page, "page_no")
                 headers = headers_by_page.get(page["page_name"]) or []
                 sig = page_signature(staged_page)
+                found_flags = provider_llm_flags(sig, staged_page)
+                if found_flags:
+                    flagged[page["id"]] = found_flags
                 extra = additional_fields(page_no, headers, heading_candidates_of(staged_page))
                 extra["extraction_fields"] = extraction_fields_of(
                     staged_page, getattr(staged, "model_version", "") if staged else ""
@@ -343,6 +347,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 )
                 if page["id"] in finishing:
                     mark_completed(conn, ctx, page["id"])
+        # 2026-12-06 (user): P1-P4, the very bad, unsure signature reads, for the LLM stage.
+        from common import llm_flags
+
+        llm_flags.record(ctx.chart_name, "provider", flagged)
         signature_csv = write_csv(
             imaging_csv(ctx.chart_name, "provider_signature"),
             SIGNATURE_CSV_COLS,
@@ -407,6 +415,58 @@ def _text_bounds(staged_page: staging.StagedPage) -> Optional[tuple[float, float
                 except (TypeError, ValueError):
                     continue
     return (min(tops), max(bottoms)) if tops else None
+
+
+def provider_llm_flags(sig: dict[str, Any], staged_page: Optional[staging.StagedPage]) -> list[dict[str, Any]]:
+    """P1-P4 (2026-12-06, user; llm_canon.json flags): the very bad, unsure signature reads for the
+    LLM stage, from the page's own Key/Value rows only.
+
+    P1 provider credentials in the page's last lines (the last 35% of its text), outside the
+       header, but no signature read;
+    P2 a signature key was read ("Electronically signed by" ...) but no signer name after it, or a
+       name that is not a name (under two words of two letters or more);
+    P3 a signature was found but its confidence is under 0.40;
+    P4 the handwritten-signature detector found a signer at 0.80+ that no row used."""
+    import re
+
+    from common.llm_flags import flag, threshold
+    from modules.extraction.results import _ignored_credential
+
+    if staged_page is None:
+        return []
+    signed = bool(sig.get("signature_present"))
+    confidence = sig.get("confidence")
+    confidence = None if confidence is None else float(confidence)
+    top, bottom = _text_bounds(staged_page) or (0.0, float(staged_page.height or 0))
+
+    def low_on_page(row: dict[str, Any]) -> bool:
+        box = row.get("box")
+        if not isinstance(box, (list, tuple)) or len(box) < 4 or not bottom > top:
+            return True  # no box: the region alone decides
+        centre = (float(box[1]) + float(box[3])) / 2
+        return (centre - top) / (bottom - top) >= 1 - float(threshold("P1", "last_lines_share", 0.35))
+
+    def accepted(field: str) -> list[dict[str, Any]]:
+        return [r for r in staged_page.rows(field) if isinstance(r, dict) and r.get("accepted")]
+
+    out: list[dict[str, Any]] = []
+    if not signed and any(r.get("value") and "header" not in str(r.get("region") or "")
+                          and not _ignored_credential(str(r.get("value"))) and low_on_page(r)
+                          for r in accepted("provider_credentials")):
+        out.append(flag("P1", confidence))
+    esigs = [r for r in accepted("electronic_signature") if not str(r.get("source") or "").startswith("handwritten")]
+    names = [str(r.get("provider_name") or r.get("ner_text") or "").strip() for r in esigs if r.get("key")]
+    if names and any(len([w for w in re.findall(r"[A-Za-z]+", n) if len(w) >= 2]) < 2 for n in names):
+        out.append(flag("P2", confidence, keys=len(names)))
+    if signed and confidence is not None and confidence < float(threshold("P3", "confidence_below", 0.40)):
+        out.append(flag("P3", confidence))
+    hand = [r for r in staged_page.rows("electronic_signature") if isinstance(r, dict)
+            and str(r.get("source") or "").startswith("handwritten")]
+    best = max((float(r.get("model_score") if r.get("model_score") is not None else r.get("score") or 0) for r in hand),
+               default=0.0)
+    if not signed and best >= float(threshold("P4", "score_min", 0.80)):
+        out.append(flag("P4", confidence, score=best))
+    return out
 
 
 def page_signature(staged_page: Optional[staging.StagedPage]) -> dict[str, Any]:

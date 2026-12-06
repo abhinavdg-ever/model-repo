@@ -744,6 +744,17 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 row = quality.get(page_id)
                 if row is not None:
                     _store_route(conn, page_id, row, _detail(row), decision)
+            # 2026-12-06 (user): Q1, the very bad, unsure pages, flagged for the LLM stage.
+            from common import llm_flags
+
+            q1: dict[int, list[dict[str, Any]]] = {}
+            for page_id, decision in decisions.items():
+                v2 = decision.get("readability") or {}
+                if "rule" in v2 and v2.get("rule") != "R0":
+                    found = readability_mod.llm_flag(v2.get("profile") or {}, v2)
+                    if found:
+                        q1[page_id] = [found]
+            llm_flags.record(ctx.chart_name, "readability", q1)
             # 2026-11-29 (user): staging/readability.json, one plain-English row per page.
             try:
                 readability_mod.write_staging(ctx.chart_name, ctx.pages, decisions, get_quality_map(conn, chart_id))

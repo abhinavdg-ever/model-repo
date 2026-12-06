@@ -1222,7 +1222,8 @@ def get_blank_junk_final(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
     """Final blank/junk verdict per page: flag, junk_subtype, confidence, reason."""
     rows = conn.execute(
         """
-        SELECT page_id, blank_junk_flag, junk_subtype, confidence, duplicate_of_page_id, reason
+        SELECT page_id, blank_junk_flag, junk_subtype, confidence, duplicate_of_page_id, reason,
+               pass_no, ocr_source, duplicate_confidence
           FROM v_page_blank_junk_final
          WHERE chart_id = %s
         """,
@@ -1341,6 +1342,21 @@ def set_dos_llm_assist(
         """,
         (llm_dos_from, llm_dos_to, llm_confidence, llm_method, json.dumps(llm_detail or {}, default=str),
          chart_id, page_id),
+    )
+
+
+@_dispatch
+def set_readability_llm(conn: Any, *, chart_id: int, page_id: int, value: dict[str, Any]) -> None:
+    """A page's Extracted (LLM) readability (2026-12-06, user; modules/llm_assist): the LLM's
+    answer for a Q1 page, kept apart from the rules' answer as ``quality_detail.readability_llm``
+    ({is_readable, cause, confidence, method, reason, review}). Final reads it where method is llm."""
+    conn.execute(
+        """
+        UPDATE ocr_quality_results
+           SET quality_detail = jsonb_set(COALESCE(quality_detail, '{}'::jsonb), '{readability_llm}', %s::jsonb)
+         WHERE chart_id = %s AND page_id = %s
+        """,
+        (json.dumps(value, default=str), chart_id, page_id),
     )
 
 

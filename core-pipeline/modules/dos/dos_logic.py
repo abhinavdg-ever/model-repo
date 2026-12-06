@@ -373,6 +373,10 @@ class PageDate:
     # The stored confidence (2026-11-14, section 12); None -> confidence.backup(). ``confidence``
     # above is the older value the fallbacks decide with.
     reported: Optional[float] = None
+    # 2026-12-06 (user): the key/value priority group a kv date came from (service, weak,
+    # weak_last, keyless ...) and whether the old-date rule picked it -- for the LLM flags D2 / D3.
+    tier: str = ""
+    old_rule: bool = False
 
     @property
     def stored_confidence(self) -> float:
@@ -554,7 +558,8 @@ def kv_page_date(
     source = next((it for it in dated if it.get("selected") and str(it["iso"]) == iso
                    and str(it.get("iso_to") or "") == iso_to), item)
     found = PageDate(iso, iso_to if is_pair else iso, kv_confidence(item, prof, conflict=bool(rivals)),
-                     str(item.get("keyword") or ""), "kv", is_pair=is_pair, reported=kv_reported(source, dated))
+                     str(item.get("keyword") or ""), "kv", is_pair=is_pair, reported=kv_reported(source, dated),
+                     tier=group)
     if (not relaxed and item.get("tier") == "weak" and score(item) <= prof.weak_min_score
             and prof.weak_edge_max_confidence > 0):
         # 2026-12-02 (user): a weak date kept by weak_edge: its model score (2026-12-04), capped.
@@ -825,7 +830,51 @@ def _row(page: dict, page_date: Optional[PageDate], prof: DosProfile) -> dict:
         "page_source": page_date.source if page_date else "",
         "kv_backed": bool(page_date and (page_date.source == "kv" or page_date.kv_backed)),
         "is_default": page_date is None,
+        "llm_flags": page.get("llm_flags") or [],
     }
+
+
+def llm_flags(page_text: str, found: Optional[PageDate], candidates: list[dict[str, Any]], kind: str,
+              prof: DosProfile, printed: frozenset[str] | set[str] = frozenset()) -> list[dict[str, Any]]:
+    """D1-D5 (2026-12-06, user; llm_canon.json flags): the very bad, unsure DOS picks for the LLM
+    stage. Only what the page itself shows (no continuity):
+
+    D1 a date was read but its confidence is under 0.40;
+    D2 the pick comes only from a weak source (a weak / weak-last / keyless key, an edge label, the
+       dictated date, the keyword pass or the signature date) and its confidence is under 0.30;
+    D3 the pick is a date before 2020 taken by the old-date rule;
+    D4 a DOS label is on the page but no date was read;
+    D5 2+ different dates in the page kind's top key/value priority group and the pick under 0.50.
+    """
+    from common.llm_flags import flag, threshold
+
+    out: list[dict[str, Any]] = []
+    conf_ = round(found.stored_confidence, 4) if found is not None else None
+    source = found.source if found is not None else ""
+    numbers = {"source": source, "tier": found.tier if found is not None else "", "kind": kind}
+    if found is not None and conf_ is not None and conf_ < float(threshold("D1", "confidence_below", 0.40)):
+        out.append(flag("D1", conf_, **numbers))
+    weak = (source in set(threshold("D2", "weak_sources", []))
+            or (source == "kv" and found is not None and found.tier in set(threshold("D2", "weak_tiers", []))))
+    if found is not None and weak and conf_ is not None and conf_ < float(threshold("D2", "confidence_below", 0.30)):
+        out.append(flag("D2", conf_, **numbers))
+    if found is not None and found.old_rule:
+        out.append(flag("D3", conf_, **numbers, year=int(found.dos_from[:4])))
+    if found is None:
+        label = next((m.group(0) for m in prof.label_re.finditer(page_text or "")
+                      if prof.label_class.get(_letters(m.group(0).lower())) == "encounter"), None)
+        if label:
+            out.append(flag("D4", None, **numbers, label=label[:40]))
+    groups = prof.kv_priority.get(kind) or prof.kv_priority.get("other") or []
+    rank = {name: i for i, group in enumerate(groups) for name in group}
+    dated = [it for it in kv_dated(candidates, printed) if _group(it, prof, rank) in rank]
+    if dated and found is not None:
+        top = min(rank[_group(it, prof, rank)] for it in dated)
+        dates = {str(it["iso"]) for it in dated if rank[_group(it, prof, rank)] == top}
+        if (len(dates) >= int(threshold("D5", "min_dates", 2))
+                and (conf_ is None or conf_ < float(threshold("D5", "confidence_below", 0.50)))):
+            out.append(flag("D5", conf_, **numbers, dates=len(dates)))
+    return out
 
 
 def detect_dos_per_page(
@@ -934,6 +983,8 @@ def detect_dos_per_page(
             old_found, old_hits = choose(candidates, hits, allow_old=True)
             if old_found is not None and (found is None or old_found.confidence > found.confidence):
                 found, chosen_hits = old_found, old_hits
+                if is_old(found.dos_from, prof):
+                    found.old_rule = True
         hits = chosen_hits
         if found is not None and found.dos_to in printed:
             # A written range never ends on a print date.
@@ -941,6 +992,7 @@ def detect_dos_per_page(
 
         if candidate_log is not None:
             candidate_log.extend({"page_name": page_name, **asdict(hit)} for hit in hits)
+        page["llm_flags"] = llm_flags(page_text, found, candidates, kind, prof, printed)
         pages.append(page)
         founds.append(found)
     # 2026-12-04 (user): no neighbour step -- a page keeps its own date or none (was: an undated

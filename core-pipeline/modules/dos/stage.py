@@ -306,6 +306,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         hits = invoice_dates(hits, kv_dates, invoice_names)
         csv_rows: list[dict[str, Any]] = []
         written: set[int] = set()
+        flagged: dict[int, list[dict[str, Any]]] = {}
 
         with connect() as conn:
             for hit in hits:
@@ -314,6 +315,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     continue
                 page_id = page["id"]
                 written.add(page_id)
+                if hit.get("llm_flags"):
+                    flagged[page_id] = list(hit["llm_flags"])
                 date_rows = _date_rows(hit)
                 upsert_dos(
                     conn,
@@ -370,6 +373,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 )
                 mark_completed(conn, ctx, page_id)
 
+        # 2026-12-06 (user): D1-D5, the very bad, unsure picks, for the LLM stage.
+        from common import llm_flags
+
+        llm_flags.record(ctx.chart_name, "dos", flagged)
         path = write_csv(imaging_csv(ctx.chart_name, "dos"), DOS_COLS, csv_rows)
         if candidates is not None:
             debug_path = chart_dir(ctx.chart_name) / "debug" / f"{ctx.chart_name}_dos_candidates.csv"

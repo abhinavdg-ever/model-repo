@@ -501,3 +501,26 @@ def write_staging(chart_name: str, pages: list[dict[str, Any]], decisions: dict[
     }, READABILITY_ABOUT, rows)
     path = write_json(staging_dir(chart_name) / STAGING_FILE, body)
     return str(path) if path else None
+
+
+def llm_flag(p: dict[str, Any], decided: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """Q1 (2026-12-06, user; llm_canon.json flags.Q1): a very bad, unsure page for the LLM stage --
+    the match rate across the engines 25-50% AND the best engine's gibberish 30-60% (both bad,
+    neither sure), or a weak edge cut with gibberish over 30%. Gibberish = 1 - word score (the
+    share of real words). None when the page is not flagged; no page text."""
+    from common.llm_flags import flag, threshold
+
+    match, word = p.get("ocr_agreement"), p.get("word_score")
+    if word is None or not int(p.get("tokens") or 0):
+        return None
+    gibberish = 1.0 - float(word)
+    numbers = {"match": None if match is None else float(match), "gibberish": gibberish,
+               "tokens": int(p.get("tokens") or 0), "rule": decided.get("rule")}
+    lo, hi = float(threshold("Q1", "match_min", 0.25)), float(threshold("Q1", "match_max", 0.50))
+    g_lo, g_hi = float(threshold("Q1", "gibberish_min", 0.30)), float(threshold("Q1", "gibberish_max", 0.60))
+    if match is not None and lo <= float(match) < hi and g_lo <= gibberish <= g_hi:
+        return flag("Q1", decided.get("confidence"), **numbers)
+    edge = p.get("edge_cut") or {}
+    if edge.get("strength") == "weak" and gibberish > float(threshold("Q1", "weak_edge_gibberish_above", 0.30)):
+        return flag("Q1", decided.get("confidence"), **numbers, edge_cut="weak")
+    return None

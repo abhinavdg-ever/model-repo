@@ -4,6 +4,9 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * The one LLM stage (2026-12-06, no migration): ocr_quality_results.quality_detail gains the key
+   readability_llm ({is_readable, cause, confidence, method, reason, review}); llm_method on the DOS / member /
+   provider-signature rows also takes 'rejected', 'ambiguous' and 'dropped' (VARCHAR(20), unchanged).
  * page_usage (2026-12-06, migrations/2026-12-06.sql): one row per page that cost something in a run
    (Doc Intel read it, or an LLM call was made for it), under its run_usage row (run_usage_id): docintel_used /
    docintel_cost, llm_used + llm_<module>_used, llm_cases, llm_calls, llm_model, input / cached input / output /

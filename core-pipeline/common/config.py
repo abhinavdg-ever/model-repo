@@ -249,19 +249,22 @@ STAGING_DEBUG = _flag("STAGING_DEBUG", False)
 # modules/member/engine.py.
 MEMBER_NER_ENABLED = _flag("MEMBER_NER_ENABLED", True)
 
-# 2026-11-23 (user): the LLM judge for short pages in blank / junk pass 2 (modules/blank_junk/
-# llm_judge.py). Off by default; Azure OpenAI in the client's tenant only. Tokens go to run_usage.
-BLANK_JUNK_LLM = _flag("BLANK_JUNK_LLM", False)
-# 2026-12-05 (user): LLM modes. LLM_ENABLED is the master switch (false: no module calls the LLM);
-# each module has its own: BLANK_JUNK_LLM (above, the short-page judge in blank / junk pass 2),
-# LLM_DOS, LLM_MEMBER and LLM_PROVIDER (the LLM assist stage, modules/llm_assist: Extracted (LLM assist) before
-# Final). A module calls only when the master and its own switch are on and Azure OpenAI is set.
-# LLM_ASSIST_INPUT: both (OCR text + image) | image | text.
+# 2026-12-06 (user; Imaging Pipeline Overview stage 9): the one LLM stage (modules/llm_assist). Each
+# stage flags only its very bad, unsure pages (staging/llm_flags.json); the LLM stage asks each
+# flagged page once, with every flagged question whose switch is on. LLM_ENABLED is the master;
+# then LLM_READABILITY (Q1), BLANK_JUNK_LLM (B1 / B2), LLM_DOS (D1-D5), LLM_MEMBER (M1-M3) and
+# LLM_PROVIDER (P1-P4). A switched-off flag stays Extracted and is listed for review (data only).
+# LLM_BUDGET_PCT: at most this share of a chart's pages go (worst confidence first); 0 sends none.
 LLM_ENABLED = _flag("LLM_ENABLED", True)
+LLM_READABILITY = _flag("LLM_READABILITY", True)
+BLANK_JUNK_LLM = _flag("BLANK_JUNK_LLM", False)
 LLM_DOS = _flag("LLM_DOS", True)
 LLM_MEMBER = _flag("LLM_MEMBER", True)
 LLM_PROVIDER = _flag("LLM_PROVIDER", True)
-LLM_ASSIST_INPUT = (os.environ.get("LLM_ASSIST_INPUT") or "both").strip().lower()
+try:
+    LLM_BUDGET_PCT = max(0.0, min(100.0, float(os.environ.get("LLM_BUDGET_PCT") or 25)))
+except ValueError:
+    LLM_BUDGET_PCT = 25.0
 # 2026-12-05 (user): where duplicate pages are found. continuity (default): once, after continuity
 # has grouped the documents (modules/continuity/dup_check.py; the date-of-service block uses the
 # documents' Final DOS directly); blank_junk: the old way, in blank / junk pass 1 (exact copies

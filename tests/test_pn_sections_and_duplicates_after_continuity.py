@@ -129,14 +129,6 @@ class TestDownstream:
         old = progress_note_signatures(sigs, {1: [1, 2, 3, 4]}, {1: verdict})
         assert old[4]["provider_confidence"] == 0.9 and old[3]["provider_confidence"] < 0.9
 
-    def test_llm_p2_reads_the_note_end(self):
-        from modules.llm_assist.stage import _note_end
-
-        continuity = {1: {"document_seq": 1, "position": "first", "pn_section": "note", "is_note_end": True},
-                      2: {"document_seq": 1, "position": "last", "pn_section": "additional", "is_note_end": False}}
-        assert _note_end(1, continuity, {}) is True
-        assert _note_end(2, continuity, {}) is False
-
 
 class TestDuplicateCheckPlace:
     def test_default_is_after_continuity(self):

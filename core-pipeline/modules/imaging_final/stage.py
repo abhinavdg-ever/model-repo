@@ -114,6 +114,20 @@ COPIED_FROM_REFERENCE = (
 )
 
 
+def readability_llm(quality_row: dict[str, Any]) -> dict[str, Any]:
+    """The LLM stage's readability answer (``quality_detail.readability_llm``, method llm), else {}."""
+    detail = (quality_row or {}).get("quality_detail")
+    if isinstance(detail, str):
+        try:
+            detail = json.loads(detail)
+        except ValueError:
+            detail = None
+    found = (detail or {}).get("readability_llm") if isinstance(detail, dict) else None
+    if not isinstance(found, dict) or found.get("method") != "llm" or not isinstance(found.get("is_readable"), bool):
+        return {}
+    return {k: found[k] for k in ("is_readable", "confidence") if k in found}
+
+
 def _iso(value: Any) -> Optional[str]:
     if isinstance(value, date):
         return value.isoformat()
@@ -584,6 +598,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             blank_or_junk = flag in ("blank", "junk")
             if blank_or_junk:
                 codability = "Non-Codable"
+            # 2026-12-06 (user; Overview stage 9): the LLM stage's readability answer for a Q1 page.
+            readable = readability_llm(q)
             row = {
                 "member_name": member.get("extracted_name") or None,
                 "member_dob": _iso(member.get("extracted_dob")),
@@ -594,11 +610,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 # 2026-11-28 (user): Yes / No; NULL on a page routed before it (shown as visibility).
                 # R0 -- a Blank page is Not Applicable (NULL, rule R0, the Blank verdict's confidence);
                 # 2026-11-29 (user): every Blank page, whether or not stage 5 measured it.
-                "is_readable": None if flag == "blank" else q.get("is_readable"),
+                "is_readable": None if flag == "blank" else readable.get("is_readable", q.get("is_readable")),
                 "readability_confidence": (
                     _number((blank_junk.get(page_id) or {}).get("confidence"))
-                    if flag == "blank" else _number(q.get("readability_confidence"))),
-                "readability_rule": "R0" if flag == "blank" else q.get("readability_rule"),
+                    if flag == "blank" else _number(readable.get("confidence", q.get("readability_confidence")))),
+                "readability_rule": "R0" if flag == "blank" else ("LLM" if readable else q.get("readability_rule")),
                 "quality_tag": q.get("quality_tag"),
                 "orientation_angle": _number(q.get("orientation_angle")),
                 "tilt_angle": _number(q.get("tilt_angle")),

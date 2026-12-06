@@ -293,6 +293,54 @@ def model_name_conflict(page: Any, staged_page: Any = None) -> Optional[dict[str
                  and " ".join(str(row.get("value") or "").split()).casefold() == others[0].casefold()), None)
 
 
+def llm_flags_for(page: Any, staged_page: Any = None) -> list[dict[str, Any]]:
+    """M1-M3 (2026-12-06, user; llm_canon.json flags): the very bad, unsure member reads for the LLM
+    stage. M1 a name or DOB was read but its confidence is under 0.40; M2 two different people --
+    the extraction model's patient name (model score 0.90+) and the name the manifest search found
+    are both on the page and ``names_conflict`` says two people; M3 2+ names on the page that agree
+    only through an initial ("J Smith" / "Jane Smith"). Numbers only, never a name."""
+    from common.llm_flags import flag, threshold
+    from modules.member.engine import names_conflict
+
+    def get(name: str) -> Any:
+        return page.get(name) if isinstance(page, dict) else getattr(page, name, None)
+
+    name = " ".join(str(get("detected_name") or get("extracted_name") or "").split())
+    dob = get("detected_dob") or get("extracted_dob")
+    confidence = _page_confidence(page, staged_page)
+    out: list[dict[str, Any]] = []
+    if (name or dob) and confidence is not None and confidence < float(threshold("M1", "confidence_below", 0.40)):
+        out.append(flag("M1", confidence))
+    model = model_name_conflict(page, staged_page)
+    score = (model or {}).get("model_score")
+    if (model is not None and score is not None and float(score) >= float(threshold("M2", "model_score_min", 0.90))
+            and names_conflict(str(model.get("value") or ""), name)):
+        out.append(flag("M2", confidence, model_score=float(score)))
+    names = [name] if name else []
+    for row in (staged_page.rows("name") if staged_page is not None else []):
+        value = " ".join(str((row or {}).get("value") or "").split())
+        if isinstance(row, dict) and row.get("accepted") and value and value.casefold() not in {n.casefold() for n in names}:
+            names.append(value)
+    initial_only = sum(1 for i, a in enumerate(names) for b in names[i + 1:]
+                       if not names_conflict(a, b) and _initial_only(a, b))
+    if initial_only:
+        out.append(flag("M3", confidence, pairs=initial_only))
+    return out
+
+
+def _initial_only(a: str, b: str) -> bool:
+    """The two names are one person only through an initial: one has a one-letter word that the
+    other spells out ("J Smith" / "Jane Smith")."""
+    import re
+
+    wa = [w.casefold() for w in re.findall(r"[A-Za-z]+", a)]
+    wb = [w.casefold() for w in re.findall(r"[A-Za-z]+", b)]
+    for short, long_ in ((wa, wb), (wb, wa)):
+        if any(len(w) == 1 and any(len(o) > 1 and o.startswith(w) for o in long_) for w in short):
+            return True
+    return False
+
+
 def member_field_confidences(page: Any, staged_page: Any = None) -> dict[str, Optional[float]]:
     """``{"name", "dob", "member_id"}`` -> each identifier's confidence: its raw value
     (``member_field_raw``) through the member calibration (2026-11-23, ``calibration.apply``; Name
@@ -723,6 +771,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             provided_dob = provided_dob.isoformat()
 
         csv_rows: list[dict[str, Any]] = []
+        flagged: dict[int, list[dict[str, Any]]] = {}
         with connect() as conn:
             for page in result.pages:
                 page_id = by_page_no.get(page.page_no)
@@ -761,6 +810,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         ),
                     )
                     mark_completed(conn, ctx, page_id)
+                    found_flags = llm_flags_for(page, staged.page(page.page_name))
+                    if found_flags:
+                        flagged[page_id] = found_flags
                 except Exception as exc:  # one bad page must not sink the chart
                     logger.exception("member persist failed for %s", page.page_name)
                     mark_failed(conn, ctx, page_id, str(exc), page.page_name)
@@ -818,6 +870,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 decision_reason=reason[:50],
             )
 
+        # 2026-12-06 (user): M1-M3, the very bad, unsure member reads, for the LLM stage.
+        from common import llm_flags
+
+        llm_flags.record(chart_name, "member", flagged)
         write_csv(imaging_csv(chart_name, "member_extraction"), MEMBER_EXTRACT_COLS, csv_rows)
         write_csv(
             imaging_csv(chart_name, "member_verification"),

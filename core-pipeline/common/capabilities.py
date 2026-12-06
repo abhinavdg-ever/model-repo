@@ -462,7 +462,7 @@ def _blank_junk_llm_status() -> dict[str, Any]:
 
 
 def _llm_assist_status() -> dict[str, Any]:
-    """The DOS + member LLM assist stage (2026-12-05): on, and if not, why. Never the key."""
+    """The one LLM stage (2026-12-06; flagged pages, every module): on, and if not, why. Never the key."""
     from modules.llm_assist.stage import status
 
     return status()
@@ -591,7 +591,7 @@ def startup_lines(caps: dict[str, Any]) -> list[tuple[str, str]]:
         ("7 KV extract", _one_line(kv, kv_on)),
         ("9 member NER", _one_line(ner, ner_on)),
         ("10 page leaf", _one_line(page_leaf, leaf_on)),
-        ("12 LLM assist", (f"ON — {assist.get('deployment')} ({assist.get('input')})" if assist.get("ready")
+        ("12 LLM assist", (f"ON — {assist.get('deployment')} (budget {assist.get('budget_pct')}% of pages)" if assist.get("ready")
                            else "off" if not assist.get("enabled") else f"off — {assist.get('reason')}")),
         ("13 continuity", _model_mode_line(continuity, text_part)),
         ("14 encounter", _one_line(encounter, encounter_on)),

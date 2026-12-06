@@ -129,7 +129,7 @@ Any verdict on a short page reads **at most 90%** confidence.
 | O1 | The model (DistilBERT service): JUNK with p(keep) < 99% → Junk / its subtype; BLANK → Junk / Others; else Main. A model "Invoice" on a terms page → Junk / Others; with no invoice wording but a care provider's name → Main | its verdict |
 | O2 | Invoice kept: a dollar table or invoice wording | Main, Page Type **Invoice** |
 | O3 | **Keep-99% veto**: on a page that is not short, a rule filing Junk / Letter/Fax or Junk / Cover Page (R4b, R4e, G8) stands only while the model's p(keep) is under 99%; otherwise Main | Main |
-| O4 | LLM judge (off: `BLANK_JUNK_LLM=false`); would re-judge S7–S15 and O1 verdicts on a short page after a full note | its verdict |
+| O4 | Removed 2026-12-06: pass 2 flags B1 / B2 for the one LLM stage instead (below) | — |
 
 A page over 20 words filed Junk / Cover Page becomes Junk / Others.
 
@@ -277,15 +277,15 @@ The first that matches decides:
 
 **Short page confidence** (2026-11-23, user): any verdict on a short page reads **at most 90%** (`short_page.confidence_cap`).
 
-**LLM judge** (2026-11-23, user; `BLANK_JUNK_LLM=true`, off by default): a short page with some content of its own
-(2+ words), after a **full** page with **Progress Note headers**, whose verdict came from a soft short-page rule
-(S1-S7) or the classifier, is judged by an LLM (Azure OpenAI in the client's tenant: `AZURE_OPENAI_ENDPOINT`,
-`_KEY`, `_DEPLOYMENT`, `_API_VERSION`). It is given the previous page's text and this page's lines, each with
-its position on the page (y = share of the height), and answers Main / Junk / Blank (Blank and Junk are filed
-Junk / Others) with a confidence (capped at 90%) and a reason; the rule is `LLM` and the rules' verdict is kept in
-the votes. The hard rules (RF, RB, SH, SN, R1 ...) decide first and are never sent. A failed call keeps the
-rules' verdict. Every call's tokens are recorded on the run's `run_usage` row and the page's `page_usage` row (price:
-`resources/canon/price_canon.json`). `/health` -> `blank_junk_llm` says whether it is on and why not. A GPT-5 / o-series deployment (e.g. gpt-5-mini) is sent no temperature, `max_completion_tokens` 2000 and `reasoning_effort` (`AZURE_OPENAI_REASONING_EFFORT`, default minimal); API version default `2025-04-01-preview`.
+**LLM flags** (2026-12-06, user; Overview stage 9; replaces the 2026-11-23 short-page LLM judge): pass 2 no
+longer calls an LLM. It flags its very unsure pages for the one LLM stage (`llm_assist`, after DOS):
+**B1** a short page where the rule and DistilBERT point opposite ways and p(junk) is 0.35-0.65; **B2** any verdict
+under 50% confidence (thresholds: `resources/canon/llm_canon.json`). The flag (code, confidence, rule, p(junk),
+short) goes in the verdict's votes and `staging/llm_flags.json`. With `BLANK_JUNK_LLM=true` the LLM stage asks the
+page Main / Junk / Blank with the previous, current and next pages' full layout text on one OCR engine; its answer
+replaces the final `blank_junk_classification` row's verdict (reason `llm: ...`), and a page it makes Blank / Junk
+drops its DOS / member / provider answers. Off, the flag is listed for review in `staging/llm_assist.json`. The
+GPT-5 request settings are unchanged (`AZURE_OPENAI_REASONING_EFFORT`, API version `2025-04-01-preview`).
 
 ### Rule 5: cards (`card_rules.py`)
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 from common.db.backend import StoreBackend
 
 import copy
+import json
 import os
 import threading
 from datetime import datetime, timezone
@@ -976,6 +977,9 @@ class MemoryStore(StoreBackend):
                         "confidence": row.get("confidence"),
                         "duplicate_of_page_id": row.get("duplicate_of_page_id"),
                         "reason": row.get("reason"),
+                        "pass_no": row.get("pass_no"),
+                        "ocr_source": row.get("ocr_source"),
+                        "duplicate_confidence": row.get("duplicate_confidence"),
                     }
             if out:
                 return out
@@ -996,6 +1000,9 @@ class MemoryStore(StoreBackend):
                     "confidence": r.get("confidence"),
                     "duplicate_of_page_id": r.get("duplicate_of_page_id"),
                     "reason": r.get("reason"),
+                    "pass_no": r.get("pass_no"),
+                    "ocr_source": r.get("ocr_source"),
+                    "duplicate_confidence": r.get("duplicate_confidence"),
                 }
                 for pid, r in best.items()
             }
@@ -1112,6 +1119,17 @@ class MemoryStore(StoreBackend):
             row = self.dos.get(page_id)
             if row is not None and row.get("chart_id") == chart_id:
                 row.update(fields, updated_at=_now())
+
+    def set_readability_llm(self, *, chart_id: int, page_id: int, value: dict[str, Any]) -> None:
+        """common.db.set_readability_llm: quality_detail.readability_llm on the page's quality row."""
+        with self._lock:
+            row = self.quality.get(page_id)
+            if row is not None:
+                detail = row.get("quality_detail") or {}
+                if isinstance(detail, str):
+                    detail = json.loads(detail or "{}")
+                row["quality_detail"] = {**detail, "readability_llm": copy.deepcopy(value)}
+                row["updated_at"] = _now()
 
     def set_member_llm_assist(self, *, chart_id: int, page_id: int, **fields: Any) -> None:
         """common.db.set_member_llm_assist: the llm_* fields on the page's member row."""

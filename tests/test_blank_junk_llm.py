@@ -40,24 +40,32 @@ def _run(monkeypatch, texts, answer):
     return {r["page_id"]: r for r in rows}, calls
 
 
-def test_the_judge_decides_a_short_page_after_a_full_note(monkeypatch):
-    rows, calls = _run(monkeypatch, {1: NOTE, 2: SHORT},
-                       {"verdict": "junk", "confidence": 0.97, "reason": "only a repeated footer"})
-    assert len(calls) == 1 and calls[0][0] == 7
-    assert "CURRENT PAGE" in calls[0][1][1]["content"] and "PREVIOUS PAGE" in calls[0][1][1]["content"]
-    assert rows[2]["flag"] == "junk" and rows[2]["reason"].startswith("O4: LLM junk")
-    assert rows[2]["confidence"] <= 0.9  # the short page cap
-
-
-def test_not_asked_without_note_headers_on_the_previous_page(monkeypatch):
-    plain = "\n".join(f"made up line {i}" for i in range(60))
-    _, calls = _run(monkeypatch, {1: plain, 2: SHORT}, {"verdict": "junk", "confidence": 0.9, "reason": "x"})
+def test_pass_two_never_calls_the_llm_it_flags_the_page(monkeypatch):
+    # 2026-12-06 (user; Overview stage 9): the short-page judge no longer calls the LLM in blank_junk;
+    # the page is flagged (B1 / B2) and the one LLM stage asks it.
+    rows, calls = _run(monkeypatch, {1: NOTE, 2: SHORT}, {"verdict": "junk", "confidence": 0.97, "reason": "x"})
     assert calls == []
+    for row in rows.values():
+        for found in (row.get("votes") or {}).get("llm_flags") or []:
+            assert found["code"] in ("B1", "B2") and "text" not in found
 
 
-def test_a_failed_call_keeps_the_rules(monkeypatch):
-    rows, calls = _run(monkeypatch, {1: NOTE, 2: SHORT}, {"error": "HTTP 500"})
-    assert calls and not rows[2]["reason"].startswith("LLM")
+def test_b2_flags_a_verdict_under_half_confidence(monkeypatch):
+    unsure = {"bert": {"p_keep": 0.35, "p_junk": 0.4, "p_blank": 0.25, "top_junk_label": "",
+                       "service": {"flag": "JUNK", "subclass": "", "confidence": 0.4, "decision_reason": "argmax"}}}
+    monkeypatch.setattr(stage, "model_scores", lambda text, docling=None: unsure)
+    monkeypatch.setattr(llm_judge, "judge", lambda *a, **k: (_ for _ in ()).throw(AssertionError("called")))
+    pages = [{"id": i, "page_name": f"{i}.jpg", "page_number": i} for i in (1, 2)]
+    texts = {1: NOTE, 2: SHORT}
+    inputs = {i: method.PageInputs(text="", pass_no=2) for i in texts}
+    for i in texts:
+        inputs[i].content_bottom = 0.9 if len(texts[i]) > 400 else 0.12
+    rows = {r["page_id"]: r for r in stage._classify(pages, texts, set(texts), inputs=inputs, signed_ids=set(),
+                                                      signatures={}, find_duplicates=True, chart_id=7)}
+    assert rows[2]["flag"] == "junk" and float(rows[2]["confidence"]) < 0.5
+    assert [f["code"] for f in rows[2]["votes"]["llm_flags"]] == ["B2"]
+    assert rows[2]["votes"]["llm_flags"][0]["p_junk"] == 0.4  # numbers only
+    assert not (rows[1].get("votes") or {}).get("llm_flags")
 
 
 def test_usage_is_recorded_and_the_answer_parsed(monkeypatch):
