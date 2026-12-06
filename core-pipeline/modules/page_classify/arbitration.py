@@ -25,7 +25,10 @@ pages; each page keeps its own names below it.
   Others. An Others page is placed the same way. Never L1 / L1.
 
   A Progress Note page never takes a Non-Codable family (2026-12-06, user: never a Consent
-  or the like): it keeps its own type and sub-type (``progress_note_kept``).
+  or the like): it keeps its own type and sub-type (``progress_note_kept``); a Discharge
+  Summary / Operative Note / Procedure Note page alike (``clinical_note_kept``). No page
+  becomes Consent and Authorization unless it is a consent packet's kind (``joins``) or has
+  no sure L1 (``not_consent_kind``).
 
   Codability comes from the **Final** page type, never from the page's own
   (Extracted) answer (2026-10-25, user): the codeability tag of the Final path in
@@ -67,6 +70,10 @@ OTHERS = page_result.OTHERS
 INVOICE = "Invoice"
 # 2026-12-06 (user): a page the classifier calls Progress Note keeps that family in Final.
 PROGRESS_NOTE = "Progress Note"
+CONSENT = "Consent and Authorization"
+# 2026-12-06 (user): "applies for discharge or procedure or anything" -- a clinical note page never
+# takes a Non-Codable family in Final.
+CLINICAL_NOTE_FAMILIES = frozenset({PROGRESS_NOTE, "Discharge Summary", "Operative Note", "Procedure Note"})
 
 
 # --- the Final answer ---------------------------------------------
@@ -385,9 +392,18 @@ def decide_final(
         # Demographics, Forms, Lab ...), whatever its document agreed; it keeps its own type and
         # sub-type. Clinical documents (Discharge Summary, Operative Note, Clinical Summary) still
         # take it in, as decided before.
-        if (_family(page) == PROGRESS_NOTE and agreed != PROGRESS_NOTE
+        # Widened the same day: a Discharge Summary / Operative Note / Procedure Note page alike.
+        own = _family(page)
+        if (own in CLINICAL_NOTE_FAMILIES and agreed != own
                 and final_tag(agreed, OTHERS) == "non_codeable"):
-            return _keep(page, "progress_note_kept", False)
+            return _keep(page, "progress_note_kept" if own == PROGRESS_NOTE else "clinical_note_kept", False)
+        # And no page becomes Consent and Authorization unless it is one of a consent packet's
+        # kinds (notice / intake / demographics / forms) or a page with no sure L1 (2026-12-06, user:
+        # "random pages are being grouped as consent in final").
+        if agreed == CONSENT and own != CONSENT and _agreeable(own) and own not in set(
+            (_last_page_rules().get(CONSENT) or {}).get("joins") or ()
+        ):
+            return _keep(page, "not_consent_kind", False)
         opener = next((p for p in document if _family(p) == agreed), document[0])
         if basis == "last_page":
             opener = document[-1]
