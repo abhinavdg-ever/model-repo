@@ -170,7 +170,7 @@ class TestDuplicateCheckPlace:
 class TestSchema:
     def test_continuity_table_and_migration_carry_the_note_columns(self):
         schema = (REPO / "schema/schema.sql").read_text(encoding="utf-8")
-        migration = (REPO / "schema/migrations/2026-12-05.sql").read_text(encoding="utf-8")
+        migration = (REPO / "schema/migrations/2026-12-06.sql").read_text(encoding="utf-8")
         for column in ("pn_section", "is_note_end", "note_end_reason", "note_end_confidence"):
             assert column in schema and f"ADD COLUMN IF NOT EXISTS {column}" in migration
 

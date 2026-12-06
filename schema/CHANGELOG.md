@@ -28,12 +28,12 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
    docintel_cost, llm_used + llm_<module>_used, llm_cases, llm_calls, llm_model, input / cached input / output /
    reasoning tokens, llm_cost, total_cost, currency. run_usage's totals are their sum. Prices move from .env
    (PRICE_*) to core-pipeline resources/canon/price_canon.json; Doc Intel $0.60 per 1,000 pages (client).
- * Progress Note sections (2026-12-05, migrations/2026-12-05.sql): page_continuity_results.pn_section
+ * Progress Note sections (2026-12-05, migrations/2026-12-06.sql): page_continuity_results.pn_section
    ('note' | 'additional', NULL outside Progress Notes), is_note_end, note_end_reason, note_end_confidence
    (modules/continuity/pn_sections.py). Duplicates found after continuity (DUPLICATE_CHECK_AT=continuity,
    the default) are blank_junk_classification rows with pass_no 3 (no column change; the blank / junk
    passes and continuity delete a chart's pass-3 rows before they run).
- * LLM assist (2026-12-05, migrations/2026-12-05.sql): dos_extraction_results llm_dos_from / llm_dos_to /
+ * LLM assist (2026-12-05, migrations/2026-12-06.sql): dos_extraction_results llm_dos_from / llm_dos_to /
    llm_confidence / llm_method / llm_detail and member_extraction_results llm_name / llm_dob /
    llm_confidence / llm_method / llm_detail and provider_signature_results llm_signature_present /
    llm_provider_name / llm_provider_credentials / llm_confidence / llm_method / llm_detail
