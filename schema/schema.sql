@@ -259,6 +259,12 @@ CREATE TABLE chart_list (
     -- 2026-11-15: the chart's segment from chart-clustering (C01, C02 ... or Others);
     -- written by `python -m chart_clustering ... --write-db`, filtered on in review-ui.
     chart_cluster       VARCHAR(100),
+    -- 2026-12-06 (Overview stage 13): chart quality, a share and not a confidence -- readable pages /
+    -- pages with a readability answer (Not Applicable left out; the LLM's Q1 answer counts), written by
+    -- imaging_final. Detail: {readable, answered, not_applicable, not_readable: [{page_number,
+    -- page_name, rule, reason}]}.
+    chart_quality        NUMERIC(5,4),
+    chart_quality_detail JSONB,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
 

@@ -283,6 +283,14 @@ class MemoryStore(StoreBackend):
                 row["output_path"] = output_path
                 row["updated_at"] = _now()
 
+    def set_chart_quality(self, chart_id: int, *, chart_quality: Optional[float],
+                          chart_quality_detail: Optional[dict[str, Any]]) -> None:
+        with self._lock:
+            row = self.charts.get(chart_id)
+            if row:
+                row["chart_quality"] = chart_quality
+                row["chart_quality_detail"] = chart_quality_detail
+
     def set_chart_status(
         self,
         chart_id: int,

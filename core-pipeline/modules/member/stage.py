@@ -848,6 +848,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             ner_model_id, manifest, provided_dob, page_map,
         )
 
+        # A first summary from Extracted; imaging_final replaces it from the Final member values of
+        # Main pages (2026-12-06, user; Overview stage 13, modules/member/chart_decision.py).
         final_status, reason = summary_status(result)
         if not result.ner_enabled and reason not in {"manifest_name_incomplete"}:
             # Make the limitation legible wherever the decision is read.

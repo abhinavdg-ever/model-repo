@@ -1,4 +1,5 @@
--- 2026-12-06: cost per page (page_usage), one row per page that cost something in a run.
+-- 2026-12-06: cost per page (page_usage), one row per page that cost something in a run; chart quality
+-- (chart_list.chart_quality / chart_quality_detail).
 -- Re-runnable.
 
 -- Cost per page (2026-12-06, user): one row per page that cost something in a run -- Azure Doc
@@ -43,3 +44,8 @@ CREATE TRIGGER trg_page_usage_updated_at
 CREATE INDEX IF NOT EXISTS idx_page_usage_run_usage_id ON page_usage(run_usage_id);
 CREATE INDEX IF NOT EXISTS idx_page_usage_chart_id ON page_usage(chart_id);
 CREATE INDEX IF NOT EXISTS idx_page_usage_page_id ON page_usage(page_id);
+
+-- Chart quality (2026-12-06, user; Overview stage 13), written by imaging_final: readable pages / pages
+-- with a readability answer, and every No with its reason.
+ALTER TABLE chart_list ADD COLUMN IF NOT EXISTS chart_quality NUMERIC(5,4);
+ALTER TABLE chart_list ADD COLUMN IF NOT EXISTS chart_quality_detail JSONB;

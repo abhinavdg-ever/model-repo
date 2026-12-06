@@ -345,6 +345,21 @@ def set_chart_status(
 
 
 @_dispatch
+def set_chart_quality(conn: Any, chart_id: int, *, chart_quality: Optional[float],
+                      chart_quality_detail: Optional[dict[str, Any]]) -> None:
+    """Chart quality (2026-12-06, user; Overview stage 13), written by imaging_final: readable pages /
+    pages with a readability answer, and every No with its reason. A database not migrated yet
+    (no column) is left alone."""
+    if not _has_column(conn, "chart_list", "chart_quality"):
+        return
+    conn.execute(
+        "UPDATE chart_list SET chart_quality = %s, chart_quality_detail = %s::jsonb WHERE id = %s",
+        (chart_quality, json.dumps(chart_quality_detail, default=str) if chart_quality_detail is not None else None,
+         chart_id),
+    )
+
+
+@_dispatch
 def get_chart(conn: Any, chart_id: int) -> Optional[dict[str, Any]]:
     return conn.execute(
         "SELECT * FROM chart_list WHERE id = %s", (chart_id,)

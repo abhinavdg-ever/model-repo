@@ -437,6 +437,48 @@ def _final_page(page_id: int, kind: dict[str, Any], link: dict[str, Any], *,
     )
 
 
+def member_and_quality(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: dict[int, dict[str, Any]],
+                       members: dict[int, dict[str, Any]], blank_junk: dict[int, dict[str, Any]],
+                       llm_member_fields: dict[int, set[str]], quality: dict[int, Any]) -> tuple[str, Optional[float]]:
+    """Overview stage 13 (2026-12-06, user): the chart's member decision from the Final member values
+    of its Main pages (replaces the member stage's summary) and the chart quality share
+    (modules/member/chart_decision.py). Returns (member final_status, chart quality)."""
+    from common.db import list_manifest_members, set_chart_quality, upsert_member_summary
+    from modules.member import ner_status
+    from modules.member import chart_decision
+    from modules.member.stage import MEMBER_SUMMARY_COLS, _pick_manifest_row
+
+    with connect() as conn:
+        manifest = _pick_manifest_row(list_manifest_members(conn, chart_id=chart_id))
+    ner_ready = bool(ner_status()["ready"])
+    decision = chart_decision.decide(pages=pages, members=members, blank_junk=blank_junk, manifest=manifest,
+                                     llm_changed=llm_member_fields, ner_ready=ner_ready)
+    reasons = {
+        pid: chart_decision.readability_reason(quality.get(pid) or {}, readability_llm(quality.get(pid) or {}),
+                                               row.get("readability_rule"))
+        for pid, row in rows.items() if row.get("is_readable") is False
+    }
+    share, detail = chart_decision.chart_quality(pages, rows, reasons)
+    with connect() as conn:
+        upsert_member_summary(
+            conn, chart_id=chart_id,
+            matched_member_list_id=(manifest or {}).get("id"), matched_name=(manifest or {}).get("member_name"),
+            **decision.summary_fields(),
+        )
+        set_chart_quality(conn, chart_id, chart_quality=share, chart_quality_detail=detail)
+    write_csv(imaging_csv(chart_name, "member_verification"), MEMBER_SUMMARY_COLS, [{
+        "chart_name": chart_name, **decision.summary_fields(),
+        "confidence": "" if decision.confidence is None else decision.confidence,
+        "decision_reason": decision.decision_reason,
+        "matched_name": (manifest or {}).get("member_name") or "", "ner_enabled": ner_ready,
+    }])
+    logger.info("imaging_final chart=%s member=%s (%s) pages_checked=%d verified=%d wrong_member=%d "
+                "chart_quality=%s (%d of %d readable)", chart_name, decision.final_status, decision.decision_reason,
+                decision.pages_checked, decision.pages_verified, decision.pages_wrong_member, share,
+                detail["readable"], detail["answered"])
+    return decision.final_status, share
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
@@ -810,6 +852,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 )
 
         path = write_csv(imaging_csv(ctx.chart_name, "final"), FINAL_COLS, csv_rows)
+        # 2026-12-06 (user; Overview stage 13): the member decision and chart quality, from Final.
+        member_decision, quality_share = member_and_quality(
+            chart_id, ctx.chart_name, ctx.pages, rows, members, blank_junk, llm_member_fields, quality)
         changed = sum(
             1 for r in csv_rows
             if r["page_type_source"] in ("continuation", "embedded")
@@ -825,4 +870,6 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             "pages_done": ctx.done,
             "page_type_changed": changed,
             "non_codable_by_credentials": non_codable_pages,
+            "member_status": member_decision,
+            "chart_quality": quality_share,
         }
