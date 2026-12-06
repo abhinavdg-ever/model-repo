@@ -238,3 +238,11 @@ UPDATE pipeline_stage SET label = 'Quality + Page Kind' WHERE stage_name = 'ocr_
 -- Final OCR 1 right after Tesseract, before blank / junk pass 1 (2026-12-06, user; Overview stage 3:
 -- one OCR step, no blank / junk pass between Tesseract and Docling).
 UPDATE pipeline_stage SET seq = 25 WHERE stage_name = 'ocr_final1' AND pass_no = 1;
+
+-- Blank / junk in one pass (2026-12-06, user; Overview stage 6): pass 1 is gone. The one pass is
+-- stored as pass 2. Old pass-1 verdicts stay in blank_junk_classification until the chart's next
+-- run (the stage deletes them). The pass-1 row stays registered, not phase 1 (migrations never
+-- delete): no chart waits on it; a fresh schema.sql has no such row.
+UPDATE pipeline_stage SET is_phase1 = FALSE, label = 'Blank/Junk pass 1 (removed 2026-12-06)'
+ WHERE stage_name = 'blank_junk' AND pass_no = 1;
+UPDATE pipeline_stage SET label = 'Blank/Junk (one pass)' WHERE stage_name = 'blank_junk' AND pass_no = 2;

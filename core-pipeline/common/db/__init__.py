@@ -1030,19 +1030,15 @@ def handwritten_page_ids(conn: Any, chart_id: int) -> set[int]:
 
 @_dispatch
 def non_printed_page_ids(conn: Any, chart_id: int) -> set[int]:
-    """Pages blank / junk pass 1 does not decide: the routing table's rows 5-10 (Printed Low,
-    Mixed, Handwritten, Form, Visual; 2026-11-14, user) and Uncertain pages. They go to final
-    OCR whatever pass 1 says. The Type follows modules/ocr/routing.page_kind (the handwritten
-    share decides Printed / Mixed / Handwritten).
-
-    Not a page the HW stage found no ink on (``NO_INK_HW_METHODS``), nor one typed Blank
-    (2026-10-27, user): pass 1 judges it (R1: no text -> Blank) and final OCR then skips it."""
-    from modules.ocr.routing import judged_in_pass2
+    """Pages whose OCR text alone is not trusted (modules/ocr/routing.text_unsure): Printed Low,
+    Mixed, Handwritten, Form, Visual, Uncertain. The duplicate check compares their images too.
+    Not a page the HW stage found no ink on, nor one typed Blank."""
+    from modules.ocr.routing import text_unsure
 
     rows = conn.execute(
         "SELECT * FROM ocr_quality_results WHERE chart_id = %s", (chart_id,)
     ).fetchall()
-    return {r["page_id"] for r in rows if judged_in_pass2(r)}
+    return {r["page_id"] for r in rows if text_unsure(r)}
 
 
 @_dispatch

@@ -54,6 +54,6 @@ SET client_min_messages TO WARNING;
 \echo '2026-11-29  member_verification_summary: split'
 \ir migrations/2026-11-29.sql
 \echo '2026-12-05/06  LLM assist: llm_* columns, llm_assist stage, v_accuracy_page Extracted; Progress Note sections;'
-\echo '              page_usage (cost per page); chart_list.chart_quality; rotation stage; Final OCR 1 before pass 1'
+\echo '              page_usage (cost per page); chart_list.chart_quality; rotation stage; Final OCR 1 first; blank / junk one pass'
 \ir migrations/2026-12-06.sql
 \echo 'Done: the database matches schema/schema.sql.'

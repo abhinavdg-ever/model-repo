@@ -62,13 +62,6 @@ def test_visual_and_non_visual_alike():
         assert v.code == method.CODE_MAIN and v.rule == "R3", (kind, v.rule)
 
 
-def test_pass_1_does_not_check_it():
-    """2026-11-28 (user): pass 1 never checks for a Signature Log; pass 2 does."""
-    for kind in ("printed", "visual"):
-        v = run(40.0, pass_no=1, document_type=kind)
-        assert v.rule != "R3" and "R3" not in str(v.votes.get("checks"))
-
-
 def test_page_classification_row_matches_the_ground_truth_signature_page():
     from modules.page_classify import stage as page_classify
 

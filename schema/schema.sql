@@ -146,11 +146,11 @@ INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
     ('ocr_prelim',       1, 20, 'Preliminary OCR (Tesseract)',   TRUE),
     -- Final OCR 1 right after Tesseract (2026-12-06): one OCR step, no blank / junk pass between.
     ('ocr_final1',       1, 25, 'Final OCR 1 (RapidOCR)',        TRUE),
-    ('blank_junk',       1, 30, 'Blank/Junk/Duplicate — pass 1',  TRUE),
     ('ocr_final2',       1, 50, 'Final OCR 2 (Azure DocIntel)',  TRUE),
     ('section_headers',  1, 55, 'Section Header Match',          TRUE),
     ('kv_extract',       1, 56, 'Key/Value Extraction',          TRUE),
-    ('blank_junk',       2, 60, 'Blank/Junk/Duplicate — pass 2',  TRUE),
+    -- Blank / junk in ONE pass (2026-12-06), on the final text, stored as pass 2 (pass 1 removed).
+    ('blank_junk',       2, 60, 'Blank/Junk (one pass)',          TRUE),
     ('member_verify',    1, 70, 'Member Extraction + Verify',    TRUE),
     -- Page type before DOS: DOS reads the Extracted sub-type.
     ('page_subtype',     1, 75, 'Codable / Non Codable (TF)', TRUE),

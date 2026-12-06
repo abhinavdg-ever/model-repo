@@ -130,8 +130,6 @@ HARD_JUNK_GROUPS = ("record_request", "roi_vendors", "invoice", "id_card")
 # probability for their verdict; R5 is DistilBERT alone.
 RULE_SUPPORT = {"RC": 1.0, "R1": 1.0, "R2": 0.99, "R3": 0.95, "R4": 0.95, "R6": 0.95, "CONTENT": 0.95, "FAX": 0.85, "LAB": 0.95, "INVOICE": 0.95, "INDEX": 0.95, "R1E": 1.0}
 NO_TEXT_RULES = ("R1", "R2")
-# Starts the reason of a pass-1 keep that is final: pass 2 does not judge that page again.
-FINAL_KEEP = "R5 keep (final)"
 MIN_TEXT_CHARS = 15
 BLANK_WORD_MAX_CHARS = 30
 BLANK_WORD = re.compile(r"\bblank\b", re.IGNORECASE)
@@ -507,9 +505,6 @@ class PageInputs:
     patient_signed: Optional[str] = None
     provider: bool = False  # provider details extracted (kv_extract's provider name / credentials); pass 2
     no_ink: bool = False  # the HW stage found no ink (blank_page / faint_marks_only)
-    # 2026-11-19 (user): a handwritten / mixed or bad-quality (Low) page pass 1 never judged:
-    # pass 2 runs pass 1's text rules on it once (form and visual pages: no).
-    pass1_skipped: bool = False
     # The short page's outcome (stage._classify): {"code": CODE_* or None (to the classifier),
     # "rule": "S1".., "why": "..."}; None when the page is not short.
     short_verdict: Optional[dict[str, Any]] = None
@@ -641,11 +636,6 @@ def _thresholds() -> dict[str, float]:
     }
 
 
-def is_final_keep(reason: Optional[str]) -> bool:
-    """A pass-1 verdict pass 2 must not judge again (DistilBERT was sure it is a keep)."""
-    return (reason or "").startswith(FINAL_KEEP)
-
-
 def _short_page(inputs: PageInputs, p_keep: Optional[float], votes: dict[str, Any]) -> Optional[str]:
     """R6's reason when the page is short and empty below, else None; records
     ``votes.short_page`` either way. Not measured (no word boxes, unreadable image) never
@@ -759,7 +749,7 @@ def _cover_mark(text: str) -> Optional[str]:
 def header_only(inputs: PageInputs) -> bool:
     """Pass 2: the page's content ends in the top header band and the band below is measured
     free of ink. Not measured (no word boxes, no image) is never header-only."""
-    if inputs.pass_no != 2 or inputs.content_bottom is None or inputs.body_ink is not False:
+    if inputs.content_bottom is None or inputs.body_ink is not False:
         return False
     return inputs.content_bottom <= float(canon().raw["zones"]["header_band"])
 
@@ -852,8 +842,7 @@ CHECK_NAMES = {
     "R1a": "no ink", "R1b": "stage-1 blank, no text", "R1c": "no text", "R1d": "one line at the top / bottom",
     "R1e": "the word 'blank'", "R1f": "'intentionally left blank'",
     "R2a": "cover mark", "R2b": "End of Report", "R2c": "tiny page (now S16)",
-    "R2v": "visual page with no OCR text (pass 1)",
-    "R0": "no pass-1 rule: pass 2 decides",
+    "R2v": "visual page with no OCR text",
     "R3": "Signature Log",
     "R4a": "Financials heading", "R4b": "retrieval cover sheet", "R4c": "model p(blank) > 98%",
     "R4d": "contents page", "R4e": "fax cover sheet",
@@ -871,11 +860,9 @@ CHECK_NAMES = {
     "G4": "lab result", "G5": "medication list", "G6": "clinical content", "G7": "card", "G8": "fax header, unsigned",
     "O1": "model classifier", "O2": "invoice kept (Page Type Invoice)", "O3": "model p(keep) >= 99% veto",
     "O4": "LLM judge",
-    "U1": "signed page: pass 1's Blank / Junk undone",
 }
-PASS1_CHECKS = ("R1a", "R1b", "R1c", "R2v", "R1d", "R1e", "R1f", "R2a", "R2b", "R0")
-# U1 (2026-11-29, user): the pass-1 undo runs first in pass 2, on pages pass 1 locked.
-PASS2_COMMON = ("U1", "R1a", "R1b", "R1c", "R1d", "R1e", "R1f", "R2a", "R2b", "R3", "R4a", "R4b", "R4c", "R4d", "R4e")
+# 2026-12-06 (user; Overview stage 6): one pass -- pass 1's rules (R1a-R1f, R2v, R2a, R2b) run inside it.
+PASS2_COMMON = ("R1a", "R1b", "R1c", "R2v", "R1d", "R1e", "R1f", "R2a", "R2b", "R3", "R4a", "R4b", "R4c", "R4d", "R4e")
 PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V2"), "general": ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"),
                 "others": ("O1",)}
 PASS2_CHECKS = (PASS2_COMMON + PASS2_ROUTES["short"] + PASS2_ROUTES["visual"] + PASS2_ROUTES["general"]
@@ -918,10 +905,10 @@ def decide(inputs: PageInputs) -> Verdict:
     t = _thresholds()
     text = inputs.text or ""
     words = _word_count(text)
-    pass2 = inputs.pass_no == 2
-    lines = inputs.lines if pass2 else None
+    # 2026-12-06 (user; Overview stage 6): one pass on the final text (stored as pass 2).
+    lines = inputs.lines
     # Read only for the placeholder and card wording; nothing is voted.
-    scores = score_text(text, lines, inputs.prelim_text if pass2 else None, inputs.document_type)
+    scores = score_text(text, lines, inputs.prelim_text, inputs.document_type)
     visual = is_visual(inputs.document_type, words)
     bert = inputs.bert
     p_junk = float(bert["p_junk"]) if bert else None
@@ -933,22 +920,21 @@ def decide(inputs: PageInputs) -> Verdict:
         "bert": (
             {"p_keep": round(p_keep, 4), "p_junk": round(p_junk, 4),
              "p_blank": round(float(bert.get("p_blank") or 0.0), 4), "label": (bert or {}).get("top_junk_label") or ""}
-            if bert else {"note": "unavailable" if pass2 else "not run in pass 1"}
+            if bert else {"note": "unavailable"}
         ),
         "service": service or "none",
         "visual_source": "page_tags" if inputs.page_tags else "none",
-        "signature_source": ("kv_extract" if inputs.signature_known else "kv_extract_missing") if pass2 else "not_in_pass_1",
+        "signature_source": "kv_extract" if inputs.signature_known else "kv_extract_missing",
         "hw_area": inputs.hw_area_pct if inputs.hw_area_pct is not None else "none",
     }
-    # 2026-12-01 (user, card near-miss report): every pass-2 page with any card word gets a card profile
+    # 2026-12-01 (user, card near-miss report): every page with any card word gets a card profile
     # -- the groups, gates and numbers the card rule saw (no page text) and whether the rule runs on
     # this page at all (its page type, not a short page). Measured only: it decides nothing.
-    if pass2:
-        seen = detect_card(text, text_area=inputs.text_area, visual=inputs.document_type == "visual",
-                           name_found=inputs.member_name_found, barcode=inputs.barcode).profile
-        if seen:
-            votes["card_profile"] = {**seen, "document_type": inputs.document_type or "",
-                                     "rule_runs": inputs.document_type in CARD_DOCUMENT_TYPES and not inputs.short_verdict}
+    seen = detect_card(text, text_area=inputs.text_area, visual=inputs.document_type == "visual",
+                       name_found=inputs.member_name_found, barcode=inputs.barcode).profile
+    if seen:
+        votes["card_profile"] = {**seen, "document_type": inputs.document_type or "",
+                                 "rule_runs": inputs.document_type in CARD_DOCUMENT_TYPES and not inputs.short_verdict}
     if inputs.document_type == "visual" and not visual:
         votes["visual"] = f"document_type visual, but {words} words >= {visual_max_words()}: not Visual"
     # 2026-11-28 (user): every check in order -- "no", "fired: ..." -- and the page's numbers, for
@@ -1101,17 +1087,6 @@ def decide(inputs: PageInputs) -> Verdict:
     if dated and not provider:
         provider = f"date '{dated.group(0)}'"
         votes["not_blank_date"] = dated.group(0)
-    # 2026-11-29 (user): pass 1's guard -- R1c, R1d, R1e / R1f, R2a and R2b never fire on a page where
-    # stage 1 found handwriting or the Tesseract text has a sign-off word (a signed page, even when
-    # Tesseract read only its header): pass 2 judges it on the final OCR.
-    signed_guard = None
-    if not pass2:
-        if handwriting_found(inputs.hw_area_pct):
-            signed_guard = f"handwriting {inputs.hw_area_pct:g}%"
-        elif sign_off_word(text):
-            signed_guard = f"sign-off word '{sign_off_word(text).lower()}'"
-        if signed_guard:
-            votes["pass1_signed_guard"] = signed_guard
     step("R1a")
     if inputs.no_ink and not provider:
         return ruled(CODE_BLANK, "R1", "R1 blank: no ink", confidence=conf.measured())
@@ -1124,32 +1099,30 @@ def decide(inputs: PageInputs) -> Verdict:
     if inputs.document_type == "blank":
         votes["stage1_blank_overruled"] = f"{chars} characters of text"
     step("R1c")
-    if not visual and chars == 0 and not provider and not signed_guard:
+    if not visual and chars == 0 and not provider:
         return ruled(CODE_BLANK, "R1", "R1 blank: no text", confidence=conf.measured())
-    # 2026-12-01 (user): a page stage 1 typed Visual with no OCR text (no letter or digit in the
-    # Tesseract text) is Junk / Others -- pass 1 only, final there (stage.VISUAL_NO_TEXT_RULE locks it).
+    # 2026-12-01 (user): a page stage 1 typed Visual with no OCR text (no letter or digit in the final
+    # text) is Junk / Others (pass 1 until 2026-12-06; the one pass since).
     step("R2v")
-    if not pass2 and inputs.document_type == "visual" and not re.search(r"[A-Za-z0-9]", text) and not provider:
+    if inputs.document_type == "visual" and not re.search(r"[A-Za-z0-9]", text) and not provider:
         return ruled(_junk_code("Others"), VISUAL_NO_TEXT_RULE,
                      f"{VISUAL_NO_TEXT_RULE} visual page with no OCR text -> Junk / Others", confidence=conf.measured())
 
     # ---- R1d (2026-11-28, user): a page with only one line at the top and / or one at the bottom
-    # (a running header, a page number) and nothing between -> Blank. Pass 1 (settled there) and
-    # pass 2 (the pages pass 2 judges). Two lines at an edge ("DME Orders / None recorded.") is not.
-    if True:
-        step("R1d")
-        edge = edge_line_blank(inputs, text) if not signed_guard else None
-        if edge:
-            votes["edge_lines"] = inputs.edge_lines
-            return ruled(CODE_BLANK, "EB", f"EB blank: {edge} -> Blank", confidence=conf.measured())
+    # (a running header, a page number) and nothing between -> Blank. Two lines at an edge ("DME
+    # Orders / None recorded.") is not.
+    step("R1d")
+    edge = edge_line_blank(inputs, text)
+    if edge:
+        votes["edge_lines"] = inputs.edge_lines
+        return ruled(CODE_BLANK, "EB", f"EB blank: {edge} -> Blank", confidence=conf.measured())
 
-    # ---- pass 1's text rules (2026-11-19, user: pass 2 does not redo pass 1): in pass 1, and in
-    # pass 2 only on a page pass 1 never judged (handwritten, mixed, form, visual, printed Low).
-    # v2 guards on the text rules (B3, B5, J1, J2): not visual, handwriting under 5%, no provider,
+    # ---- the sure text rules (pass 1's until 2026-12-06; the one pass runs them on every page, on
+    # the final text). v2 guards (B3, B5, J1, J2): not visual, handwriting under 5%, no provider,
     # credential or Electronic Signature.
     v2_guarded = (visual or (inputs.hw_area_pct or 0.0) >= V2_TEXT_RULE_MAX_HW or inputs.provider
                          or inputs.signed or bool(CREDENTIAL.search(text)))
-    if (not pass2 or inputs.pass1_skipped) and not v2_guarded and not signed_guard:
+    if not v2_guarded:
         step("R1e")
         if not visual and chars < BLANK_WORD_MAX_CHARS and BLANK_WORD.search(text):
             return ruled(CODE_BLANK, "R1", f"R1 blank: the word 'blank' in < {BLANK_WORD_MAX_CHARS} characters",
@@ -1159,8 +1132,7 @@ def decide(inputs: PageInputs) -> Verdict:
             return ruled(CODE_BLANK, "R2", "R2 placeholder ('intentionally left blank') -> Blank",
                          confidence=conf.pass1_rule())
         step("R2a")
-        # v2: the cover mark (J2) is pass 1 only.
-        mark = _cover_mark(text) if not pass2 else None
+        mark = _cover_mark(text)
         if mark is not None:
             return ruled(_junk_code("Cover Page"), "R1",
                          f"R1 cover mark '{mark}' on a page of < {COVER_MAX_WORDS} words -> Junk / Cover Page",
@@ -1171,13 +1143,7 @@ def decide(inputs: PageInputs) -> Verdict:
             return ruled(_junk_code("Cover Page"), "R1E",
                          f"R1E '{end.group(0)}' on a page of < {V2_END_OF_REPORT_MAX_WORDS} words -> Junk / Cover Page", 1.0,
                          confidence=conf.pass1_rule())
-        # 2026-11-20 (user): not a page with a date or a provider on it -- pass 2 judges it.
-        # The tiny page (was R2c) is pass 2's Short route S16 (v2, 2026-11-29).
-    step("R0")
-    if not pass2:
-        votes["deferred"] = True
-        return ruled(CODE_MAIN, "P1", "pass 1: no rule fired -> Main for now, judged in pass 2 on the final OCR",
-                     conf.score(0.5, "degraded"), confidence=conf.backup())
+        # The tiny page (was R2c) is the Short route's S16 (v2, 2026-11-29).
 
     # ---- Blank / Junk v2, pass 2 (2026-11-28, user; docs/specials/BLANK_JUNK_V2_LOGIC.md): the route
     # from the layout (Visual, Short, General), then one ladder -- tier 1 strong junk, tier 2 keeps,
@@ -1458,7 +1424,7 @@ def fax_unsigned(inputs: PageInputs) -> Optional[str]:
     """2026-11-02 (user): the fax word the page's header band prints when the page has no
     signature at all (canon ``fax_unsigned``); None otherwise or outside pass 2."""
     cfg = canon().raw.get("fax_unsigned") or {}
-    if inputs.pass_no != 2 or not cfg.get("enabled", True) or signature_keeps(inputs.signed, page_p_junk(inputs), inputs.neighbour_signed, inputs.patient_signed):
+    if not cfg.get("enabled", True) or signature_keeps(inputs.signed, page_p_junk(inputs), inputs.neighbour_signed, inputs.patient_signed):
         return None
     fax = _terms(cfg.get("fax_terms") or [])
     if fax is None:

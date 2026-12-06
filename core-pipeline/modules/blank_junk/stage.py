@@ -46,11 +46,9 @@ from common.db import (
     connect,
     delete_blank_junk,
     get_blank_junk_flags,
-    get_blank_junk_reasons,
     get_ocr_texts,
     get_quality_map,
     list_manifest_members,
-    low_quality_page_ids,
     non_printed_page_ids,
     mark_blank_junk_final,
     page_blocks_prelim,
@@ -65,7 +63,6 @@ from apps.worker.stages._support import (
     mark_completed,
     mark_failed,
     mark_skipped as _mark_skipped,
-    pass1_ruled_out,
     stage_run,
     unwrap_ocr_content,
 )
@@ -1544,93 +1541,6 @@ def patient_signed(texts: Any, names: list[frozenset[str]]) -> Optional[str]:
     return None
 
 
-UNDO_REASON = "pass1_undone_signed"
-UNDO_ENGINES = ("docling", "azuredocintel")  # (a): Final OCR 1, then Final OCR 2
-
-
-def text_neighbours(order: list[int], pid: int, engine_texts: dict[int, dict[str, str]]) -> list[int]:
-    """The previous and the next page (in page order) with any OCR text."""
-    at = order.index(pid)
-    has_text = lambda other: any((t or "").strip() for t in (engine_texts.get(other) or {}).values())  # noqa: E731
-    before = next((o for o in reversed(order[:at]) if has_text(o)), None)
-    after = next((o for o in order[at + 1:] if has_text(o)), None)
-    return [o for o in (before, after) if o is not None]
-
-
-def signed_undo(
-    pid: int,
-    *,
-    engine_texts: dict[int, dict[str, str]],
-    neighbours: list[int],
-    hw_area_pct: Optional[float],
-    kv_signed_blank: bool = False,
-) -> Optional[dict[str, Any]]:
-    """U1 (2026-11-29, user): should pass 2 undo pass 1's Blank / Junk on this page? Fires when
-    (a) a sign-off phrase (canon signed_undo.phrases) is on a line of the page's own in Final OCR 1
-        or Final OCR 2 -- a line not on the previous / next page (_line_on, any of their engines),
-        so a running "Electronically signed by ..." footer does not count; or
-    (b) stage 1 found handwriting on the page and a sign-off phrase is anywhere on it, in any
-        engine's text (Tesseract too).
-    (c) (2026-12-02, user) pass 1 made the page Blank and Key/Value Extract found a signature on it
-        (``kv_signed_blank``): Tesseract read nothing, but the page carries a signature stamp
-        ("<signature> <name> on <date> at <time>") whose sign-off word Final OCR may not read.
-    Returns {"condition": "a" | "b" | "c", "engine", "phrase"[, "handwritten_area_pct"]}, else None.
-    No page text is returned: the phrase is one of the canon's."""
-    mine = engine_texts.get(pid) or {}
-    pattern = method.sign_off_pattern()
-    their_keys: set[str] = set()
-    for other in neighbours:
-        for other_text in (engine_texts.get(other) or {}).values():
-            their_keys.update(k for k in (_line_key(line) for line in (other_text or "").splitlines()) if k)
-    joined = _joined(their_keys)
-    for engine in UNDO_ENGINES:
-        for line in (mine.get(engine) or "").splitlines():
-            found = pattern.search(line)
-            key = _line_key(line)
-            if found and key and not _line_on(key, their_keys, joined):
-                return {"condition": "a", "engine": engine, "phrase": found.group(0).lower()}
-    if method.handwriting_found(hw_area_pct):
-        for engine in (*UNDO_ENGINES, "tesseract"):
-            phrase = method.sign_off_word(mine.get(engine))
-            if phrase:
-                return {"condition": "b", "engine": engine, "phrase": phrase.lower(),
-                        "handwritten_area_pct": float(hw_area_pct or 0.0)}
-    if kv_signed_blank:
-        return {"condition": "c", "engine": "kv_extract", "phrase": "signature present"}
-    return None
-
-
-def undo_row(page: dict[str, Any], hit: dict[str, Any]) -> dict[str, Any]:
-    """The pass-2 row of a page U1 undid: Main, review, canon confidence (0.80)."""
-    confidence = float(method.signed_undo_canon().get("confidence", 0.80))
-    why = (f"'{hit['phrase']}' on a line of its own ({hit['engine']})" if hit["condition"] == "a"
-           else "a blank page Key/Value Extract found signed" if hit["condition"] == "c"
-           else f"handwriting ({hit['handwritten_area_pct']:g}%) and '{hit['phrase']}' ({hit['engine']})")
-    undid = hit.get("undid") or "pass 1"
-    votes = {"rule": "U1", "route": "pass-1 undo", "review_required": True, "signed_undo": hit,
-             "checks": [{"check": "U1", "result": f"fired: {why}"}]}
-    return _row_for(page, code=CODE_MAIN, reason=f"{UNDO_REASON}: {undid} undone, {why} -> Main, review",
-                    confidence=confidence, votes=votes, strength=confidence)
-
-
-def _pass1_rules(chart_name: str, reasons: dict[int, str], names: dict[int, str]) -> dict[int, str]:
-    """page_id -> the rule pass 1 decided by (blank_junk.json pass_1.rule; else the reason's tag)."""
-    try:
-        pages = json.loads(votes_path(chart_name).read_text(encoding="utf-8")).get("pages") or {}
-    except (OSError, ValueError, AttributeError):
-        pages = {}
-    out: dict[int, str] = {}
-    for pid, name in names.items():
-        entry = (pages.get(name) or {}).get("pass_1")
-        rule = entry.get("rule") if isinstance(entry, dict) else None
-        if not rule:
-            tag = re.match(r"[A-Za-z0-9]+", reasons.get(pid) or "")
-            rule = tag.group(0) if tag else None
-        if rule:
-            out[pid] = str(rule)
-    return out
-
-
 def _line_position(page_inputs: Optional["method.PageInputs"], line: str) -> Optional[float]:
     """Where ``line`` sits on its page (its top, a share of the height), from the OCR lines."""
     want = " ".join(re.findall(r"[a-z0-9]+", (line or "").lower()))
@@ -1969,24 +1879,22 @@ def _page_inputs(
     with_name: set[str] = set()
     spots: dict[str, tuple[str, frozenset[str]]] = {}
     signature_known = False
-    if pass_no == 2:
-        from common.db.paths import imaging_csv
-        from modules.continuity.signature import signed_page_names
+    # 2026-12-06: one pass (stored as pass 2)
+    from common.db.paths import imaging_csv
+    from modules.continuity.signature import signed_page_names
 
-        signed = signed_page_names(ctx.chart_name)
-        signature_known = imaging_csv(ctx.chart_name, "provider_signature").is_file()
-        # 2026-11-20 (user): any accepted provider name / credentials row counts.
-        with_provider = extracted_page_names(ctx.chart_name, "provider_name", "provider_credentials", accepted=True)
-        spots = provider_spots(ctx.chart_name)
-        with_name = extracted_page_names(ctx.chart_name, "name")
-    headings = section_heading_texts(ctx.chart_name) if pass_no == 2 else {}
-    header_canon = section_heading_canon(ctx.chart_name) if pass_no == 2 else {}
+    signed = signed_page_names(ctx.chart_name)
+    signature_known = imaging_csv(ctx.chart_name, "provider_signature").is_file()
+    # 2026-11-20 (user): any accepted provider name / credentials row counts.
+    with_provider = extracted_page_names(ctx.chart_name, "provider_name", "provider_credentials", accepted=True)
+    spots = provider_spots(ctx.chart_name)
+    with_name = extracted_page_names(ctx.chart_name, "name")
+    headings = section_heading_texts(ctx.chart_name)
+    header_canon = section_heading_canon(ctx.chart_name)
     top = float(method.canon().raw["zones"]["header_band"])
     # 2026-11-19 (user): the short page reaches 25% of the page (canon contained_page.top_fraction).
     short_top = float((method.canon().raw.get("contained_page") or {}).get("top_fraction", 0.25))
     short_end = float((method.canon().raw.get("contained_page") or {}).get("bottom_fraction", 0.75))
-    from modules.ocr.routing import judged_in_pass2, page_kind
-
     out: dict[int, method.PageInputs] = {}
     for page in ctx.pages:
         pid = page["id"]
@@ -2005,44 +1913,34 @@ def _page_inputs(
             provider=page["page_name"] in with_provider,
             member_name_found=page["page_name"] in with_name,
             no_ink=str(q.get("hw_method") or "") in NO_INK_METHODS,
-            # 2026-11-19 (user): pass 1's rules run again in pass 2 only on a handwritten (or
-            # mixed) page or a bad-quality (Low) one, where Tesseract could not read it.
-            pass1_skipped=pass_no == 2 and judged_in_pass2(q) and (
-                page_kind(q) in {"handwritten", "mixed"} or str(q.get("quality_tag") or "").strip().lower() == "low"),
         )
-        if pass_no == 1 and prelim is not None:
-            # EB (2026-11-28, user): only a page of a few Tesseract lines is measured.
-            lines = [line for line in unwrap_ocr_content(prelim.get(pid)).splitlines() if line.strip()]
-            if len(lines) <= method.EDGE_BLANK_MAX_TEXT_LINES:
-                inputs.edge_lines = edge_text_lines(ctx.chart_name, page["page_name"])
-        if pass_no == 2:
-            # R1d in pass 2 too (2026-11-28, user): a page of a few final-OCR lines is measured.
-            final_text = unwrap_ocr_content((final2 or {}).get(pid)) or unwrap_ocr_content((final1 or {}).get(pid))
-            if 0 < len([line for line in final_text.splitlines() if line.strip()]) <= method.EDGE_BLANK_MAX_TEXT_LINES:
-                inputs.edge_lines = edge_text_lines(ctx.chart_name, page["page_name"])
-            inputs.provider_spot = spots.get(page["page_name"])
-            inputs.headings = headings.get(page["page_name"], ())
-            inputs.header_canon = header_canon.get(page["page_name"], ())
-            inputs.lines, inputs.text_area = _page_lines(
-                (final2 or {}).get(pid), (final1 or {}).get(pid), page=page, chart_name=ctx.chart_name
-            )
-            bottom = method.content_bottom(inputs.lines) if inputs.lines else None
-            inputs.content_bottom = bottom
-            if bottom is not None and bottom <= max(top, short_top):
-                inputs.body_ink, inputs.body_ink_fraction = _body_ink(ctx.chart_name, page["page_name"], start=bottom)
-            elif inputs.lines and not any(line.bottom > short_top and line.top < short_end for line in inputs.lines):
-                # 2026-11-28 (user): text only at the top and bottom (a header AND a footer): the
-                # middle band (short_top..short_end) is measured too, so a page of drawings / a
-                # body map / a photo between them is not short (it was junked as header-only).
-                inputs.body_ink, inputs.body_ink_fraction = _body_ink(
-                    ctx.chart_name, page["page_name"], start=short_top, end=short_end)
-            inputs.ocr_match_rate = _match_rate(q)
-            # Docling markdown, for the invoice rule's dollar table (2026-11-14, user).
-            inputs.final1_text = unwrap_ocr_content((final1 or {}).get(pid))
-            # Tesseract's text for the junk terms the final OCR missed; only where prelim is
-            # trusted (printed, not low quality).
-            if not page_blocks_prelim(q):
-                inputs.prelim_text = unwrap_ocr_content((prelim or {}).get(pid))
+        # R1d (2026-11-28, user): a page of a few final-OCR lines is measured.
+        final_text = unwrap_ocr_content((final2 or {}).get(pid)) or unwrap_ocr_content((final1 or {}).get(pid))
+        if 0 < len([line for line in final_text.splitlines() if line.strip()]) <= method.EDGE_BLANK_MAX_TEXT_LINES:
+            inputs.edge_lines = edge_text_lines(ctx.chart_name, page["page_name"])
+        inputs.provider_spot = spots.get(page["page_name"])
+        inputs.headings = headings.get(page["page_name"], ())
+        inputs.header_canon = header_canon.get(page["page_name"], ())
+        inputs.lines, inputs.text_area = _page_lines(
+            (final2 or {}).get(pid), (final1 or {}).get(pid), page=page, chart_name=ctx.chart_name
+        )
+        bottom = method.content_bottom(inputs.lines) if inputs.lines else None
+        inputs.content_bottom = bottom
+        if bottom is not None and bottom <= max(top, short_top):
+            inputs.body_ink, inputs.body_ink_fraction = _body_ink(ctx.chart_name, page["page_name"], start=bottom)
+        elif inputs.lines and not any(line.bottom > short_top and line.top < short_end for line in inputs.lines):
+            # 2026-11-28 (user): text only at the top and bottom (a header AND a footer): the
+            # middle band (short_top..short_end) is measured too, so a page of drawings / a
+            # body map / a photo between them is not short (it was junked as header-only).
+            inputs.body_ink, inputs.body_ink_fraction = _body_ink(
+                ctx.chart_name, page["page_name"], start=short_top, end=short_end)
+        inputs.ocr_match_rate = _match_rate(q)
+        # Docling markdown, for the invoice rule's dollar table (2026-11-14, user).
+        inputs.final1_text = unwrap_ocr_content((final1 or {}).get(pid))
+        # Tesseract's text for the junk terms the final OCR missed; only where prelim is
+        # trusted (printed, not low quality).
+        if not page_blocks_prelim(q):
+            inputs.prelim_text = unwrap_ocr_content((prelim or {}).get(pid))
         out[pid] = inputs
     return out
 
@@ -2186,7 +2084,7 @@ def _pass_entry(row: dict[str, Any], pass_no: int) -> dict[str, Any]:
         "why": row["reason"],
         "confidence": round(float(row["confidence"]), 4),
         "decision_confidence": round(float(row.get("strength", row["confidence"])), 4),
-        "checks": _checks_view(votes.get("checks") or [], method.PASS1_CHECKS if pass_no == 1 else method.PASS2_CHECKS),
+        "checks": _checks_view(votes.get("checks") or [], method.PASS2_CHECKS),
     }
     if pass_no == 2:
         # 2026-11-28 (user): the route the page took after the common checks (short / visual / general),
@@ -2386,10 +2284,11 @@ def _write_votes(
     if existing.get("version") != VOTES_VERSION:
         existing = {}
     pages: dict[str, Any] = existing.get("pages") or {}
-    passes_run = sorted({*existing.get("passes_run", []), pass_no})
+    passes_run = [pass_no]
     key = f"pass_{pass_no}"
     for page in pages.values():
         page.pop(key, None)
+        page.pop("pass_1", None)  # 2026-12-06: no pass 1 any more (an earlier run's entry goes)
         if (page.get("duplicate") or {}).get("checked"):
             page.pop("duplicate", None)  # an earlier duplicate check after continuity
     for row in rows:
@@ -2428,7 +2327,6 @@ def _write_votes(
         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "passes_run": passes_run,
         "check_order": {
-            "pass_1": [method.check_label(c) for c in method.PASS1_CHECKS],
             "pass_2_common": [method.check_label(c) for c in method.PASS2_COMMON],
             "pass_2_short": [method.check_label(c) for c in method.SHORT_CHECKS],
             "pass_2_visual": [method.check_label(c) for c in method.PASS2_ROUTES["visual"]],
@@ -2515,123 +2413,61 @@ def _run_pass(
         with connect() as conn:
             todo_before = set(ctx.todo)
             non_printed = non_printed_page_ids(conn, chart_id)
-            low_ids = low_quality_page_ids(conn, chart_id)
             quality = get_quality_map(conn, chart_id)
-            manifest_rows = list_manifest_members(conn, chart_id=chart_id) if pass_no == 2 else []
+            manifest_rows = list_manifest_members(conn, chart_id=chart_id)
             # Final OCR 1 page objects, so the model reads them as b_jnk v3 does.
             docling_pages: dict[int, dict[str, Any]] = {}
             engine_texts: dict[int, dict[str, str]] = {}
-            undone: dict[int, dict[str, Any]] = {}  # U1: page_id -> what fired (pass 2)
 
-            if pass_no == 1:
-                ocr_source = "tesseract"
-                texts = get_ocr_texts(conn, chart_id, "tesseract")
-                sources: dict[int, str] = {}
-                # Handwritten/uncertain/mixed + low-quality pages are judged
-                # in pass 2 on final OCR text — prelim is not trusted.
-                # 2026-12-01 (user): except a page typed Visual with no OCR text (no letter or
-                # digit): pass 1 judges it (R2v -> Junk / Others, final).
-                visual_no_text = {
-                    pid for pid in non_printed & ctx.todo
-                    if page_type(quality.get(pid)) == "visual"
-                    and not re.search(r"[A-Za-z0-9]", unwrap_ocr_content(texts.get(pid)))
+            # 2026-12-06 (user; Overview stage 6): one pass, on the final text
+            # Prefer final2; if Azure was skipped or failed, use final1.
+            final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
+            final1 = get_ocr_texts(conn, chart_id, "docling")
+            # Read for junk terms only (method.score_text also_junk).
+            prelim_texts = get_ocr_texts(conn, chart_id, "tesseract")
+            texts = {}
+            sources = {}
+            for page in ctx.pages:
+                pid = page["id"]
+                body = best_page_text(
+                    final2=final2.get(pid),
+                    final1=final1.get(pid),
+                    prelim=None,
+                    quality_row=quality.get(pid),
+                )
+                texts[pid] = body
+                # 2026-11-20 (user): each engine's own text, so the short page compares a
+                # page with its neighbour engine for engine (Doc Intel vs Doc Intel, Docling
+                # vs Docling).
+                engine_texts[pid] = {
+                    engine: text for engine, text in (
+                        ("azuredocintel", unwrap_ocr_content(final2.get(pid))),
+                        ("docling", unwrap_ocr_content(final1.get(pid))),
+                        # 2026-11-28 (user): every page has Tesseract -- the same-engine
+                        # fallback when two pages share no final OCR engine.
+                        ("tesseract", unwrap_ocr_content(prelim_texts.get(pid))),
+                    ) if text.strip()
                 }
-                mark_skipped(
-                    conn, ctx, sorted((non_printed - visual_no_text) & ctx.todo), "handwritten"
-                )
-                mark_skipped(
-                    conn,
-                    ctx,
-                    sorted((low_ids - non_printed) & ctx.todo),
-                    "low_quality",
-                )
-            else:
-                # Prefer final2; if Azure was skipped or failed, use final1.
-                final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
-                final1 = get_ocr_texts(conn, chart_id, "docling")
-                # Read for junk terms only (method.score_text also_junk).
-                prelim_texts = get_ocr_texts(conn, chart_id, "tesseract")
-                texts = {}
-                sources = {}
-                for page in ctx.pages:
-                    pid = page["id"]
-                    body = best_page_text(
-                        final2=final2.get(pid),
-                        final1=final1.get(pid),
-                        prelim=None,
-                        quality_row=quality.get(pid),
-                    )
-                    texts[pid] = body
-                    # 2026-11-20 (user): each engine's own text, so the short page compares a
-                    # page with its neighbour engine for engine (Doc Intel vs Doc Intel, Docling
-                    # vs Docling).
-                    engine_texts[pid] = {
-                        engine: text for engine, text in (
-                            ("azuredocintel", unwrap_ocr_content(final2.get(pid))),
-                            ("docling", unwrap_ocr_content(final1.get(pid))),
-                            # 2026-11-28 (user): every page has Tesseract -- the same-engine
-                            # fallback when two pages share no final OCR engine.
-                            ("tesseract", unwrap_ocr_content(prelim_texts.get(pid))),
-                        ) if text.strip()
-                    }
-                    if unwrap_ocr_content(final2.get(pid)).strip():
-                        sources[pid] = "azuredocintel"
-                    elif unwrap_ocr_content(final1.get(pid)).strip():
-                        sources[pid] = "docling"
-                        page_obj = _docling_page(final1.get(pid))
-                        if page_obj is not None:
-                            docling_pages[pid] = page_obj
-                    else:
-                        sources[pid] = "azuredocintel"
-                ocr_source = "azuredocintel"  # default; per-row override below
-                pass1 = get_blank_junk_flags(conn, chart_id, pass_no=1)
-                # Eligible: non-printed + low-quality (never judged in pass 1),
-                # plus printed pages pass 1 did not already rule out.
-                not_eligible = sorted(pass1_ruled_out(conn, chart_id) & ctx.todo)
-                reasons = get_blank_junk_reasons(conn, chart_id, pass_no=1)
-                # U1 (2026-11-29, user): the one exception to the pass-1 lock -- a page pass 1 made
-                # Blank / Junk (never Duplicate) that is signed is undone: Main, review.
-                order = [page["id"] for page in ctx.pages]
-                rules_p1 = _pass1_rules(ctx.chart_name, reasons, {pid: names_by_id[pid] for pid in not_eligible})
-                from modules.continuity.signature import signed_page_names as _signed_names
-
-                kv_signed = _signed_names(ctx.chart_name)
-                for pid in not_eligible:
-                    if pass1.get(pid) == "duplicate":
-                        continue
-                    area = (quality.get(pid) or {}).get("handwritten_area_pct")
-                    hit = signed_undo(pid, engine_texts=engine_texts, neighbours=text_neighbours(order, pid, engine_texts),
-                                      hw_area_pct=float(area) if area is not None else None,
-                                      kv_signed_blank=pass1.get(pid) == "blank" and names_by_id.get(pid) in kv_signed)
-                    if hit:
-                        undone[pid] = {**hit, "undid": rules_p1.get(pid) or "pass 1"}
-                not_eligible = [pid for pid in not_eligible if pid not in undone]
-                mark_skipped(conn, ctx, not_eligible, "blank_junk_pass1")
-                # DistilBERT was sure in pass 1 that the page is a keep (R5 keep, final):
-                # pass 2 does not judge it again.
-                kept = [pid for pid in ctx.todo if method.is_final_keep(reasons.get(pid))]
-                # 2026-11-02 (user): a final keep with Fax in its header and no signature is
-                # judged again, so the fax rule (method.fax_unsigned) can junk it.
-                from modules.continuity.signature import signed_page_names
-
-                signed_now = signed_page_names(ctx.chart_name)
-                names = {page["id"]: page["page_name"] for page in ctx.pages}
-                headings_now = section_heading_texts(ctx.chart_name)
-                kept = [
-                    pid for pid in kept
-                    if not method.fax_unsigned(method.PageInputs(
-                        text=texts.get(pid) or "", pass_no=2, signed=names.get(pid) in signed_now,
-                        prelim_text=prelim_texts.get(pid) or "" if isinstance(prelim_texts, dict) else "",
-                        headings=headings_now.get(names.get(pid) or "", ())))
-                ]
-                mark_skipped(conn, ctx, kept, "final_keep_pass1")
-                # A page typed Blank with no text is judged (R1: Blank, 2026-10-27, user);
-                # any other page without final OCR text waits for it.
-                no_text = [
-                    pid for pid in ctx.todo
-                    if not (texts.get(pid) or "").strip() and page_type(quality.get(pid)) != "blank"
-                ]
-                mark_skipped(conn, ctx, no_text, "no_final_ocr_text")
+                if unwrap_ocr_content(final2.get(pid)).strip():
+                    sources[pid] = "azuredocintel"
+                elif unwrap_ocr_content(final1.get(pid)).strip():
+                    sources[pid] = "docling"
+                    page_obj = _docling_page(final1.get(pid))
+                    if page_obj is not None:
+                        docling_pages[pid] = page_obj
+                else:
+                    sources[pid] = "azuredocintel"
+            ocr_source = "azuredocintel"  # default; per-row override below
+            # 2026-12-06 (user): no pass 1 any more -- an earlier run's pass-1 verdicts go.
+            delete_blank_junk(conn, chart_id, 1, [page["id"] for page in ctx.pages])
+            # A page with no text at all is judged (R1c Blank, R2v a Visual page -> Junk /
+            # Others); a page Tesseract read but no final OCR did waits for the final OCR.
+            no_text = [
+                pid for pid in ctx.todo
+                if not (texts.get(pid) or "").strip() and page_type(quality.get(pid)) != "blank"
+                and unwrap_ocr_content(prelim_texts.get(pid)).strip()
+            ]
+            mark_skipped(conn, ctx, no_text, "no_final_ocr_text")
 
             # A page this pass skips must not keep this pass's verdict from an
             # earlier run — as the highest pass it would override the real one.
@@ -2643,59 +2479,48 @@ def _run_pass(
             delete_blank_junk(conn, chart_id, 3, [page["id"] for page in ctx.pages])
             prior_mains = _prior_main_ids(conn, chart_id)
 
-        if pass_no == 2:
-            inputs = _page_inputs(
-                ctx, pass_no, quality, final2=final2, final1=final1,
-                prelim=prelim_texts,
-            )
-        else:
-            inputs = _page_inputs(ctx, pass_no, quality, prelim=texts)
+        inputs = _page_inputs(ctx, pass_no, quality, final2=final2, final1=final1, prelim=prelim_texts)
         best_matches: dict[str, dict[str, Any]] = {}
         signed_ids: set[int] = set()
         signatures: dict[int, dict[str, str]] = {}
         needs_image = set(non_printed)  # form / handwritten pages: their images must match (block 6)
         image_paths = {page["id"]: page_image_path(ctx.chart_name, page["page_name"]) for page in ctx.pages}
-        if pass_no == 2:
-            from modules.continuity.signature import signed_page_names
+        from modules.continuity.signature import signed_page_names
 
-            signed_names = signed_page_names(ctx.chart_name)
-            signed_ids = {page["id"] for page in ctx.pages if page["page_name"] in signed_names}
-            # 2026-11-29 (user): a page the patient signed is a signed page too.
-            names = member_name_words(manifest_rows)
-            for pid, page_inputs in inputs.items():
-                # Also on a page kv_extract found signed: the patient's signature keeps it whatever
-                # the model says (2026-12-01, user).
-                phrase = patient_signed((engine_texts.get(pid) or {}).values(), names)
-                if phrase:
-                    signed_ids.add(pid)
-                    page_inputs.signed = True
-                    page_inputs.patient_signed = phrase
-            details = signature_details(ctx.chart_name)
-            signatures = {page["id"]: details[page["page_name"]] for page in ctx.pages if page["page_name"] in details}
+        signed_names = signed_page_names(ctx.chart_name)
+        signed_ids = {page["id"] for page in ctx.pages if page["page_name"] in signed_names}
+        # 2026-11-29 (user): a page the patient signed is a signed page too.
+        names = member_name_words(manifest_rows)
+        for pid, page_inputs in inputs.items():
+            # Also on a page kv_extract found signed: the patient's signature keeps it whatever
+            # the model says (2026-12-01, user).
+            phrase = patient_signed((engine_texts.get(pid) or {}).values(), names)
+            if phrase:
+                signed_ids.add(pid)
+                page_inputs.signed = True
+                page_inputs.patient_signed = phrase
+        details = signature_details(ctx.chart_name)
+        signatures = {page["id"]: details[page["page_name"]] for page in ctx.pages if page["page_name"] in details}
         classified = _classify(
-            ctx.pages, texts, ctx.todo - set(undone), prior_main_ids=prior_mains,
+            ctx.pages, texts, ctx.todo, prior_main_ids=prior_mains,
             inputs=inputs, docling_pages=docling_pages, best_matches=best_matches,
             signed_ids=signed_ids, signatures=signatures,
             needs_image=needs_image, image_paths=image_paths,
-            find_duplicates=pass_no == 2,
-            exact_near=pass_no == 1,
+            find_duplicates=True,
+            exact_near=False,
             # 2026-12-05 (user): duplicates are found after continuity unless DUPLICATE_CHECK_AT=blank_junk.
             duplicates=duplicate_check_here(),
-            headers_by_id=_headers_by_id(ctx) if pass_no == 2 else None,
+            headers_by_id=_headers_by_id(ctx),
             engine_texts=engine_texts,
             chart_id=chart_id,
         )
         pages_by_id = {page["id"]: page for page in ctx.pages}
-        classified.extend(undo_row(pages_by_id[pid], hit) for pid, hit in undone.items())
-        if pass_no == 2:
-            # 2026-12-01 (user, card step 3): card shape on the pages with a card word -- numbers only.
-            _add_card_shape(classified, pages_by_id, image_paths, final2, final1, ctx.chart_name)
+        # 2026-12-01 (user, card step 3): card shape on the pages with a card word -- numbers only.
+        _add_card_shape(classified, pages_by_id, image_paths, final2, final1, ctx.chart_name)
 
         with connect() as conn:
             for row in classified:
-                row_source = ocr_source
-                if pass_no == 2:
-                    row_source = sources.get(row["page_id"], ocr_source)
+                row_source = sources.get(row["page_id"], ocr_source)
                 try:
                     upsert_blank_junk(
                         conn,
@@ -2722,12 +2547,11 @@ def _run_pass(
             mark_blank_junk_final(conn, chart_id)
             path = _rewrite_csv(conn, chart_id, ctx.chart_name)
         votes_file = _write_votes(ctx.chart_name, pass_no, classified, best_matches, skipped_why)
-        if pass_no == 2:
-            from common import llm_flags
+        from common import llm_flags
 
-            llm_flags.record(ctx.chart_name, "blank_junk", {
-                int(row["page_id"]): (row.get("votes") or {}).get("llm_flags") or []
-                for row in classified if row.get("flag") != "duplicate"})
+        llm_flags.record(ctx.chart_name, "blank_junk", {
+            int(row["page_id"]): (row.get("votes") or {}).get("llm_flags") or []
+            for row in classified if row.get("flag") != "duplicate"})
         # 2026-12-05 (user): no duplicate_similarity_pass<N>.csv any more -- each page's top 3
         # matches are in blank_junk.json; an old file from an earlier run is removed.
         for old in (1, 2):
@@ -2756,12 +2580,8 @@ def duplicate_check_here() -> bool:
     return getattr(config, "DUPLICATE_CHECK_AT", "continuity") == "blank_junk"
 
 
-def run_pass1(chart_id: int, *, force: bool = False) -> dict[str, Any]:
-    """Blank/junk on printed, non-low-quality pages using preliminary text."""
-    return _run_pass(chart_id, 1, force=force)
-
-
 def run_pass2(chart_id: int, *, force: bool = False) -> dict[str, Any]:
-    """Blank/junk on final2→final1 text for HW + low-quality + surviving printed."""
+    """Blank / junk, the one pass (2026-12-06, user; Overview stage 6): every page, on the final
+    text (Doc Intel, else Docling), pass 1's sure rules inside it. Stored as pass 2."""
     return _run_pass(chart_id, 2, force=force)
 

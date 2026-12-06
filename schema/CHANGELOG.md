@@ -4,6 +4,10 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * Blank / junk in one pass (2026-12-06, migrations/2026-12-06.sql): pipeline_stage ('blank_junk', 1) is no
+   longer phase 1 (label 'Blank/Junk pass 1 (removed 2026-12-06)'; the row is kept); ('blank_junk', 2) is
+   'Blank/Junk (one pass)'. A run deletes the chart's earlier pass-1 blank_junk_classification rows.
+   staging/blank_junk.json: passes_run [2], no pass_1 entries. No column change.
  * One OCR step (2026-12-06, migrations/2026-12-06.sql): pipeline_stage ocr_final1 seq 40 -> 25, before
    blank_junk pass 1. ocr_quality_results.quality_detail.routing: rows are the Azure rule's 0-4 (was the
    routing table's 1-12), plus gibberish_rate {tesseract, docling}, lines_match and why. The Docling JSON

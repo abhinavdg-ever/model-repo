@@ -834,14 +834,17 @@ class TestStageSelection:
         assert at("blank_junk:2") == ("blank_junk", 2)
         assert at("dos_extract") == ("dos_extract", 1)
 
-    def test_a_bare_name_means_pass_1_not_whichever_pass_exists(self):
-        """blank_junk runs twice. A bare `blank_junk` must be the pass-1 one,
-        deterministically, or `--only blank_junk` means different things on
-        different days."""
+    def test_a_bare_name_means_the_one_stage_of_that_name(self):
+        """2026-12-06: blank_junk runs once (stored as pass 2). A bare `blank_junk` names it;
+        `blank_junk:1` no longer exists and is an error."""
+        import pytest
+
         from apps.worker.runner import STAGE_CHAIN, resolve_stage
 
         name, pass_no, _ = STAGE_CHAIN[resolve_stage("blank_junk")]
-        assert (name, pass_no) == ("blank_junk", 1)
+        assert (name, pass_no) == ("blank_junk", 2)
+        with pytest.raises(ValueError):
+            resolve_stage("blank_junk:1")
 
     def test_an_unknown_stage_raises_naming_the_known_ones(self):
         from apps.worker.runner import resolve_stage

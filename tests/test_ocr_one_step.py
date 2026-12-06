@@ -81,10 +81,10 @@ def test_final_ocr_1_runs_right_after_tesseract():
     from common.db.memory_store import DEFAULT_PIPELINE_STAGES
 
     names = [f"{n}:{p}" for n, p, _ in STAGE_CHAIN]
-    assert names[2:4] == ["ocr_prelim:1", "ocr_final1:1"] and names[4] == "blank_junk:1"
+    assert names[2:5] == ["ocr_prelim:1", "ocr_final1:1", "ocr_final2:1"] and "blank_junk:1" not in names
     assert list(CHAIN) == names
     seqs = {(r["stage_name"], r["pass_no"]): r["seq"] for r in DEFAULT_PIPELINE_STAGES}
-    assert seqs[("ocr_prelim", 1)] < seqs[("ocr_final1", 1)] < seqs[("blank_junk", 1)]
+    assert seqs[("ocr_prelim", 1)] < seqs[("ocr_final1", 1)] < seqs[("ocr_final2", 1)]
     schema = (REPO / "schema" / "schema.sql").read_text(encoding="utf-8")
     assert "('ocr_final1',       1, 25," in schema
 

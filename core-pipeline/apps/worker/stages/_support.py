@@ -81,39 +81,8 @@ def is_invoice_page(reason: Optional[str]) -> bool:
 def is_signature_log_page(reason: Optional[str]) -> bool:
     """True when the blank / junk reason says the SIGLOG rule kept the page."""
     return SIGNATURE_LOG_MARK in (reason or "")
-# A signature on the page, as Final OCR 1 reads it (pass1_ruled_out).
+# A signature on the page, as Final OCR 1 reads it.
 SIGNATURE_WORD = re.compile(r"(?<![A-Za-z])(?:signed|signature|e-?signed|co-?signed|attested)(?![A-Za-z])", re.IGNORECASE)
-
-
-def pass1_ruled_out(conn: Any, chart_id: int) -> set[int]:
-    """Pages pass 1 settled as blank / junk / duplicate (2026-10-22, user). Final OCR 1
-    still reads them, but its text changes nothing: Final OCR 2's quality re-grade and
-    Azure call skip them, and so do section headers, kv_extract, pass 2 and every stage
-    after (continuity reads them from Tesseract only). Handwritten and low-quality pages
-    are never settled in pass 1."""
-    from common.db import get_blank_junk_flags, low_quality_page_ids, non_printed_page_ids
-
-    from common.db import get_blank_junk_reasons
-
-    judged_in_pass2 = non_printed_page_ids(conn, chart_id) | low_quality_page_ids(conn, chart_id)
-    reasons = get_blank_junk_reasons(conn, chart_id, pass_no=1)
-    settled = {
-        page_id
-        for page_id, flag in get_blank_junk_flags(conn, chart_id, pass_no=1).items()
-        # 2026-12-01 (user): a Visual page pass 1 made Junk for having no OCR text (R2v) is settled
-        # too, though Visual pages are otherwise judged in pass 2.
-        if flag in BJ_EXCLUDE and (page_id not in judged_in_pass2 or (reasons.get(page_id) or "").startswith("R2v"))
-    }
-    return settled
-
-
-def pass2_undone_ids(conn: Any, chart_id: int) -> set[int]:
-    """Pages pass 2 undid (U1, 2026-11-29, user: a signed page pass 1 made Blank / Junk is Main):
-    later stages read them like any other page. Final OCR 2 keeps the pass-1 lock (Azure unpaid)."""
-    from common.db import get_blank_junk_reasons
-
-    return {page_id for page_id, reason in get_blank_junk_reasons(conn, chart_id, pass_no=2).items()
-            if (reason or "").startswith("pass1_undone_signed")}
 
 
 @dataclass

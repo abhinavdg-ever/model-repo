@@ -180,17 +180,14 @@ def test_a_missing_top_row_caps_the_match_rate():
     assert d["row"] == 1
 
 
-def test_pass_1_skips_rows_5_to_10():
-    from modules.ocr.routing import judged_in_pass2
+def test_text_unsure_pages():
+    from modules.ocr.routing import text_unsure
 
-    assert not judged_in_pass2(_row(hw=2, tag="high"))
-    assert judged_in_pass2(_row(hw=2, tag="low"))
-    assert judged_in_pass2(_row(hw=20))
-    assert judged_in_pass2(_row(doc="visual"))
-    assert judged_in_pass2(_row(doc="form"))
-    assert judged_in_pass2(_row(doc="uncertain"))
-    assert not judged_in_pass2(_row(doc="blank"))
-    assert not judged_in_pass2(_row(doc="handwritten", hw_method="blank_page"))
+    assert not text_unsure(_row(hw=2, tag="high"))
+    assert text_unsure(_row(hw=2, tag="low")) and text_unsure(_row(hw=20))
+    assert text_unsure(_row(doc="visual")) and text_unsure(_row(doc="form")) and text_unsure(_row(doc="uncertain"))
+    assert not text_unsure(_row(doc="blank"))
+    assert not text_unsure(_row(doc="handwritten", hw_method="blank_page"))
 
 
 def test_route_pages_stores_the_row_and_never_regrades_twice():

@@ -21,8 +21,7 @@ NON_PRINTED = frozenset({"handwritten", "form", "blank", "uncertain"})
 STAGE_PRELIM = ("ocr_prelim", 1)
 STAGE_FINAL1 = ("ocr_final1", 1)
 STAGE_FINAL2 = ("ocr_final2", 1)
-STAGE_BJ1 = ("blank_junk", 1)
-STAGE_BJ2 = ("blank_junk", 2)
+STAGE_BJ2 = ("blank_junk", 2)  # the one blank / junk pass (2026-12-06)
 STAGE_HEADERS = ("section_headers", 1)
 STAGE_MEMBER = ("member_verify", 1)
 STAGE_DOS = ("dos_extract", 1)
@@ -35,10 +34,6 @@ class GateSignature:
     rotation_applied: bool
     orientation_bucket: int  # 0/90/180/270
     visual: bool = False  # document_type 'visual': printed, but Final2 still runs
-
-    @property
-    def skips_bj_pass1(self) -> bool:
-        return self.hw_class == "non_printed" or self.quality_tag == "low"
 
     @property
     def is_high_quality_printed(self) -> bool:
@@ -213,7 +208,6 @@ def plan_page_delta(
         stages = [
             STAGE_PRELIM,
             STAGE_FINAL1,
-            STAGE_BJ1,
             STAGE_BJ2,
             STAGE_HEADERS,
             STAGE_MEMBER,
@@ -227,8 +221,7 @@ def plan_page_delta(
         return actions
 
     path_changed = (
-        old.skips_bj_pass1 != new.skips_bj_pass1
-        or old.hw_class != new.hw_class
+        old.hw_class != new.hw_class
         or old.visual != new.visual
         or old.quality_tag != new.quality_tag
     )
@@ -236,7 +229,6 @@ def plan_page_delta(
         return actions
 
     bj_stages = [
-        STAGE_BJ1,
         STAGE_BJ2,
         STAGE_HEADERS,
         STAGE_MEMBER,

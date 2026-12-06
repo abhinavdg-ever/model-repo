@@ -74,20 +74,18 @@ class TestRules:
         assert (verdict.code, verdict.rule) == (classify.CODE_BLANK, "R1a")
 
     def test_r1_does_not_blank_a_visual_page_with_no_text(self):
-        assert run("", document_type="visual").code == classify.CODE_MAIN
+        # R2v (one pass since 2026-12-06): a Visual page with no text is Junk / Others, not Blank.
+        verdict = run("", document_type="visual")
+        assert verdict.code != classify.CODE_BLANK and verdict.rule == "R2v"
 
     def test_r1_the_word_blank_under_30_characters_is_blank(self):
-        # 2026-11-19 (user): pass 2 does not redo pass 1's text rules, except on a page pass 1
-        # never judged (pass1_skipped).
-        verdict = run("Intentionally left blank", pass_no=1)
-        assert (verdict.code, verdict.rule) == (classify.CODE_BLANK, "R1e")
-        verdict = run("Intentionally left blank", pass1_skipped=True)
+        # 2026-12-06 (user): one pass -- pass 1's text rules run on every page.
+        verdict = run("Intentionally left blank")
         assert (verdict.code, verdict.rule) == (classify.CODE_BLANK, "R1e")
 
     def test_r1_under_15_characters_is_junk_others(self):
-        assert run("Page 3 of 7").rule != "R1"  # pass 2: pass 1 already judged it
         # 2026-11-29 (v2 only): the tiny page is the Short route's S16 now, not a text rule.
-        assert run("Page 3 of 7", pass1_skipped=True).rule != "R2c"
+        assert run("Page 3 of 7").rule != "R2c"
 
 
 
@@ -187,7 +185,7 @@ class TestDistilBertLadder:
     """2026-10-20: R1-R4, then DistilBERT alone; junk only in pass 2 except R1-R3."""
 
     def test_r2_placeholder_is_blank_not_junk(self):
-        verdict = run("This page intentionally left blank", bert=bert(0.99), pass1_skipped=True)
+        verdict = run("This page intentionally left blank", bert=bert(0.99))
         assert (verdict.code, verdict.rule) == (classify.CODE_BLANK, "R1f")
 
 
@@ -353,25 +351,22 @@ class TestProblemListIsNotAnIndex:
 class TestSimplifiedLadder:
     """2026-11-04 (user): the simplified blank / junk ladder."""
 
-    def test_pass_1_is_rules_only(self):
-        assert run("", pass_no=1).code == method.CODE_BLANK
-        assert run("This page intentionally left blank", pass_no=1).code == method.CODE_BLANK
-        assert run("ACCEPT", pass_no=1).code == classify.CODE_COVER_PAGE
-        assert run("UNACCEPT  COVER", pass_no=1).code == classify.CODE_COVER_PAGE
-        # The tiny page (under 15 characters) is pass 2's Short route S16 since 2026-11-29 (v2 only).
-        assert run("x.7 :", pass_no=1).rule == "R0"
-        v = run(JUNK_TEXT, pass_no=1, bert=bert(0.99))  # the model is not read in pass 1
-        assert (v.code, v.rule) == (method.CODE_MAIN, "R0")
-        # 2026-11-08: a cover mark (or End of Report) with fewer than 10 words on the page; 10 or
-        # more is not (was 5).
-        assert run("Accept this invoice please", pass_no=1).code == classify.CODE_COVER_PAGE
-        assert run("Fax cover 2 pages", pass_no=1).code == classify.CODE_COVER_PAGE
-        assert run("Accept this invoice please today, thank you very much", pass_no=1).code == classify.CODE_COVER_PAGE
-        assert run("Accept this invoice please today, thank you very much indeed", pass_no=1).rule == "R0"
-        v = run("*** End of Report *** printed 01/02/2024 by lab", pass_no=1)
+    def test_the_sure_text_rules_run_in_the_one_pass(self):
+        """2026-12-06 (user): pass 1's rules (no text, placeholder, cover mark, End of Report) run
+        inside the one blank / junk pass, before the model."""
+        assert run("").code == method.CODE_BLANK
+        assert run("This page intentionally left blank").code == method.CODE_BLANK
+        assert run("ACCEPT").code == classify.CODE_COVER_PAGE
+        assert run("UNACCEPT  COVER").code == classify.CODE_COVER_PAGE
+        # 2026-11-08: a cover mark (or End of Report) with fewer than 10 words on the page.
+        assert run("Accept this invoice please").code == classify.CODE_COVER_PAGE
+        assert run("Fax cover 2 pages").code == classify.CODE_COVER_PAGE
+        assert run("Accept this invoice please today, thank you very much").code == classify.CODE_COVER_PAGE
+        assert run("Accept this invoice please today, thank you very much indeed").rule != "R2a"
+        v = run("*** End of Report *** printed 01/02/2024 by lab")
         assert (v.code, v.rule) == (classify.CODE_COVER_PAGE, "R2b")
         # v2 (2026-11-29): End of Report counts on a page under 25 words (was 10).
-        assert run("End of Report for the patient seen in clinic today with notes", pass_no=1).rule == "R2b"
+        assert run("End of Report for the patient seen in clinic today with notes").rule == "R2b"
 
     def test_a_card_comes_before_the_visual_keep(self):
         v = run(CARD_TEXT, document_type="visual", bert=bert(0.5))
@@ -583,13 +578,9 @@ class TestVerdictConfidence2026_11_14:
     1.0; pass-1 text-pattern rules 0.95. The older value stays as ``strength``."""
 
     def test_measured_facts_and_pass1_rules(self):
-        assert run("", pass_no=1, no_ink=True).confidence == 1.0
-        assert run("", pass_no=1).confidence == 1.0  # no text
-        assert run("blank", pass_no=1).confidence == 0.95
-        tiny = run("abc 12", pass_no=1)  # the tiny page waits for pass 2's Short route (S16)
-        assert (tiny.code, tiny.rule) == (method.CODE_MAIN, "R0")
-        deferred = run(FILLER, pass_no=1)
-        assert (deferred.code, deferred.rule, deferred.confidence) == (method.CODE_MAIN, "R0", 0.4)
+        assert run("", no_ink=True).confidence == 1.0
+        assert run("").confidence == 1.0  # no text
+        assert run("blank").confidence == 0.95
 
     def test_the_service_verdict_is_the_models_own_probability(self):
         keep = run(FILLER, bert=bert(0.2))

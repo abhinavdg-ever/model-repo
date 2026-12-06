@@ -16,7 +16,6 @@ CHAIN: tuple[str, ...] = (
     "ocr_quality:1",
     "ocr_prelim:1",
     "ocr_final1:1",
-    "blank_junk:1",
     "ocr_final2:1",
     "section_headers:1",
     "kv_extract:1",
@@ -35,7 +34,7 @@ CHAIN: tuple[str, ...] = (
 TARGETS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "ocr": ((), (
         "rotation:1", "ocr_quality:1", "ocr_prelim:1", "ocr_final1:1",
-        "blank_junk:1", "ocr_final2:1", "section_headers:1",
+        "ocr_final2:1", "section_headers:1",
     )),
     "page-type": (("ocr",), ("kv_extract:1", "blank_junk:2", "page_subtype:1")),
     "member-verify": (("ocr",), ("kv_extract:1", "blank_junk:2", "member_verify:1")),

@@ -70,11 +70,11 @@ Final OCR 2, else Final OCR 1, else the preliminary text (only on printed pages)
 | 1 | `ocr_quality` | every page | the page as rotation left it | `ocr_quality_results` (quality, page kind; the rotation columns kept) | `_hw_printed.csv`, `_quality.csv` |
 | 2 | `ocr_prelim` | every page | corrected page if any, else the image | `ocr_results` (tesseract) | `ocr/<chart>_prelim.txt` |
 | 3 | `ocr_final1` (right after Tesseract since 2026-12-06: one OCR step) | every page | corrected page or image | `ocr_results` (Docling); first / last line check and the spacing-only fix from Tesseract | `ocr/<chart>_final1.json` |
-| 4 | `blank_junk` pass 1 | printed pages | prelim text | `blank_junk_classification` | `imaging/_junk.csv` |
+| 4 | — | blank / junk pass 1 removed 2026-12-06 (Overview step 9): its sure rules (no text, placeholder, cover mark, End of Report, visual with no text) run inside the one pass, stage 8 | — | — | — |
 | 5 | `ocr_final2` | the Azure rule (§4); readability on every page | corrected page or image | `ocr_results` (Azure); `is_readable` + `readability_*` (rules R1-R6 and E1, text cut at the page edge) | `ocr/<chart>_final2.json`, `staging/readability.json` |
 | 6 | `section_headers` | pages with Final 1 / 2 JSON | those JSON files | headers on BOTH engines' text, each kept with its engine (2026-12-06; no mirroring). One page reads Doc Intel's, else Docling's; two pages compared read the same engine's | rewrites the JSON files |
 | 7 | `kv_extract` | pages with word boxes | Final 2 JSON, else Final 1, + image | provider signature, page details | `staging/extraction.json`, `imaging/_provider_signature.csv` |
-| 8 | `blank_junk` pass 2 | handwritten + survivors | best text | final verdict (`is_final`) | rewrites `_junk.csv` |
+| 8 | `blank_junk` (one pass, stored as pass 2; a bare `blank_junk` means it) | every page | best text | final verdict (`is_final`); pages very unsure flag B1 / B2 for the LLM stage; earlier pass-1 rows are deleted | `imaging/_junk.csv`, `staging/blank_junk.json` |
 | 9 | `member_verify` | not blank / junk | best text + `manifest_member_list` | `member_extraction_results` (page status), a first `member_verification_summary` from Extracted (Final replaces it) | `imaging/_member_*.csv` |
 | 10 | `page_subtype` | every page | best text + blank / junk; the encounter model per page (2026-12-06), stored as `axes.encounter_model` (class + probabilities) | `page_classification` | `imaging/_codeable.csv`, `staging/page_classification.json` |
 | 11 | `dos_extract` | not blank / junk | best text + page type | `dos_extraction_results` | `imaging/_dos.csv` |
@@ -107,16 +107,11 @@ the stage carries on.
 ## 4. Why a page drops out
 
 ```
-page ──► Tesseract + Docling (one OCR step) ──► printed Low, mixed, handwritten, form, visual? ── yes (printed Low, mixed, handwritten, form, visual; uncertain) ──► skips pass 1
-           │ yes
-           ▼
-      blank / junk pass 1 on the prelim text
-           │ blank or junk ──► no DOS; section headers, member + provider still read (Azure: the rule decides)
-           │ (exact duplicate here only with DUPLICATE_CHECK_AT=blank_junk; by default duplicates are found after continuity)
+page ──► Tesseract + Docling (one OCR step)
            ▼
       Final OCR 2 (Azure; the Azure rule decides, rows 0, 1, 2 skip it)
            ▼
-      blank / junk pass 2 on the best text
+      blank / junk, one pass on the best text (2026-12-06: pass 1 removed, its sure rules run here)
            │ blank or junk ──► no member, no DOS, no encounter
            ▼
       member, page type, DOS, LLM assist on the best text
@@ -150,8 +145,8 @@ on Tesseract and Docling, stored in `quality_detail.routing.gibberish_rate`).
 | 4 | Mixed, Handwritten, Form, Visual, Uncertain; or a scan not High | Yes | the scan's, then the re-grade |
 | 0 | no ink at all (a measured blank page) | No | the scan's |
 
-Blank / junk pass 1 no longer keeps a page from Azure (the old row 12): a page pass 1 settled is sent
-when the rule sends it (more pages billed). The re-grade runs after Azure on every page but row 0: the
+Blank / junk no longer keeps a page from Azure (the old row 12; pass 1 itself removed 2026-12-06):
+every page goes where the rule sends it (more pages billed). The re-grade runs after Azure on every page but row 0: the
 average overlap of the engines that read it; under 50% one level down, under 10% Low. Each run writes
 `imaging/<chart>_ocr_routing.csv` and logs the count per row and the pages sent.
 
@@ -254,8 +249,7 @@ reject is on `member_verification_summary`, not on the chart status.
 ## 8. Where the time goes
 
 Most of a chart's wall-clock is OCR: Tesseract on every page, RapidOCR, then Azure for
-the survivors. Blank / junk pass 1 pays for itself, because every page it rules out is
-a page the two final OCR stages never read, and stage 5 is the billed one.
+the pages the Azure rule sends; stage 5 is the billed one.
 `python cli.py usage --days 7` shows the real numbers per day: runs, pages, time and
 Azure cost (`run_usage`); `page_usage` has the cost of each page (Doc Intel, LLM calls), priced
 from `resources/canon/price_canon.json` (Doc Intel $0.60 per 1,000 pages).

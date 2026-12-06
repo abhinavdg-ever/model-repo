@@ -12,7 +12,6 @@ if str(CORE) not in sys.path:
 from apps.worker.stages.utilities.gate_delta import (
     GateSignature,
     PageOcrPresence,
-    STAGE_BJ1,
     STAGE_BJ2,
     STAGE_FINAL1,
     STAGE_FINAL2,
@@ -66,7 +65,6 @@ def test_signature_from_row():
     assert sig.quality_tag == "low"
     assert sig.rotation_applied is True
     assert sig.orientation_bucket == 90
-    assert sig.skips_bj_pass1 is True
     assert sig.needs_final2 is True
 
 
@@ -93,7 +91,7 @@ def test_high_to_medium_forces_final2_when_missing():
     presence = PageOcrPresence(has_prelim=True, has_final1=True, has_final2=False)
     stages = _stages(plan_page_delta(old, new, presence))
     assert STAGE_FINAL2 in stages
-    assert STAGE_BJ1 in stages
+    assert STAGE_BJ2 in stages
     assert STAGE_BJ2 in stages
 
 
@@ -130,7 +128,7 @@ def test_printed_to_handwritten():
     new = _sig(hw_class="non_printed", quality_tag="low")
     presence = PageOcrPresence(has_prelim=True, has_final1=True, has_final2=False)
     stages = _stages(plan_page_delta(old, new, presence))
-    assert STAGE_BJ1 in stages
+    assert STAGE_BJ2 in stages
     assert STAGE_FINAL2 in stages
 
 
@@ -141,7 +139,7 @@ def test_rotation_change_reopens_ocr():
     stages = _stages(plan_page_delta(old, new, presence))
     assert STAGE_PRELIM in stages
     assert STAGE_FINAL1 in stages
-    assert STAGE_BJ1 in stages
+    assert STAGE_BJ2 in stages
 
 
 def test_first_quality_only_fills_missing_artifacts():

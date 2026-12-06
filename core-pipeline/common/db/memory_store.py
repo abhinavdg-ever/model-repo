@@ -57,8 +57,6 @@ DEFAULT_PIPELINE_STAGES: list[dict[str, Any]] = [
      "label": "Preliminary OCR (Tesseract)", "is_phase1": True},
     {"stage_name": "ocr_final1", "pass_no": 1, "seq": 25,
      "label": "Final OCR 1 (RapidOCR)", "is_phase1": True},
-    {"stage_name": "blank_junk", "pass_no": 1, "seq": 30,
-     "label": "Blank/Junk/Duplicate — pass 1", "is_phase1": True},
     {"stage_name": "ocr_final2", "pass_no": 1, "seq": 50,
      "label": "Final OCR 2 (Azure DocIntel)", "is_phase1": True},
     {"stage_name": "section_headers", "pass_no": 1, "seq": 55,
@@ -66,7 +64,7 @@ DEFAULT_PIPELINE_STAGES: list[dict[str, Any]] = [
     {"stage_name": "kv_extract", "pass_no": 1, "seq": 56,
      "label": "Key/Value Extraction", "is_phase1": True},
     {"stage_name": "blank_junk", "pass_no": 2, "seq": 60,
-     "label": "Blank/Junk/Duplicate — pass 2", "is_phase1": True},
+     "label": "Blank/Junk (one pass)", "is_phase1": True},
     {"stage_name": "member_verify", "pass_no": 1, "seq": 70,
      "label": "Member Extraction + Verify", "is_phase1": True},
     {"stage_name": "page_subtype", "pass_no": 1, "seq": 75,
@@ -824,9 +822,9 @@ class MemoryStore(StoreBackend):
         }
 
     def non_printed_page_ids(self, chart_id: int) -> set[int]:
-        from modules.ocr.routing import judged_in_pass2
+        from modules.ocr.routing import text_unsure
 
-        return {pid for pid, row in self.get_quality_map(chart_id).items() if judged_in_pass2(row)}
+        return {pid for pid, row in self.get_quality_map(chart_id).items() if text_unsure(row)}
 
     def low_quality_page_ids(self, chart_id: int) -> set[int]:
         return {

@@ -30,10 +30,9 @@ def test_only_an_electronic_signature_keeps_a_fax_page():
     assert _verdict(TEXT + "Electronically signed by Dr X\n").code != m.CODE_MAIN
 
 
-def test_fax_not_in_a_section_header_or_in_pass_1_does_nothing():
+def test_fax_not_in_a_section_header_does_nothing():
     assert _verdict(TEXT, headings=("Progress Note", "Plan")).code == m.CODE_MAIN  # fax only in the text
     assert _verdict(TEXT, headings=()).code == m.CODE_MAIN  # no section headers
-    assert _verdict(TEXT, pass_no=1).code == m.CODE_MAIN
 
 
 LETTER = "Fax to: Records Dept\nPlease find the requested records enclosed.\nSincerely,\nMary Jones"

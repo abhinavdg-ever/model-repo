@@ -261,23 +261,6 @@ def test_s3_compares_the_provider_boxes_when_kv_extract_gives_them():
     assert stage.same_spot(("footer", name), ("footer", name, (0.5, 0.95)))  # one box missing: the region
 
 
-def test_pass_1_rules_rerun_only_on_handwritten_or_low_quality_pages():
-    """2026-11-19 (user): pass 2 reruns pass 1's text rules only on a handwritten / mixed or Low
-    page pass 1 never judged; a form or visual page is not."""
-
-    from modules.ocr.routing import judged_in_pass2, page_kind
-
-    def rerun(q):
-        return judged_in_pass2(q) and (page_kind(q) in {"handwritten", "mixed"}
-                                       or str(q.get("quality_tag") or "").lower() == "low")
-
-    assert rerun({"document_type": "handwritten", "handwritten_area_pct": 60})
-    assert rerun({"document_type": "printed", "handwritten_area_pct": 2, "quality_tag": "low"})
-    assert not rerun({"document_type": "form", "handwritten_area_pct": 2})
-    assert not rerun({"document_type": "visual", "handwritten_area_pct": 1})
-    assert not rerun({"document_type": "printed", "handwritten_area_pct": 2, "quality_tag": "high"})
-
-
 def test_sf_a_short_fax_routing_page_is_junk_even_with_a_provider(monkeypatch):
     """2026-11-19 (user): "To: Dr ... Fax: (555) ..." on a short page is Junk / Letter/Fax, even
     though it names a provider (S3 would keep it); note content still keeps it."""

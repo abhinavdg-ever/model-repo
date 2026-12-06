@@ -532,44 +532,6 @@ class TestDuplicatePageType:
             disable_skip_db_write()
 
 
-class TestPass1SureJunk:
-    """2026-10-22 (user): pages pass 1 settles (DistilBERT's sure junk among them) get
-    Final OCR 1, but it re-grades nothing and no later stage reads them."""
-
-    def test_pass1_ruled_out_lists_what_later_stages_skip(self):
-        from common.db import (
-            connect,
-            disable_skip_db_write,
-            enable_skip_db_write,
-            list_pages,
-            set_quality_tag,
-            upsert_blank_junk,
-            upsert_chart,
-            upsert_pages,
-            upsert_quality,
-        )
-        from apps.worker.stages._support import FINAL_JUNK, pass1_ruled_out
-
-        enable_skip_db_write(reset=True)
-        try:
-            with connect() as conn:
-                cid = int(upsert_chart(conn, chart_name="chart_p1", source="local")["id"])
-                upsert_pages(conn, cid, [{"page_name": f"{n}.jpg", "page_number": n} for n in (1, 2, 3)])
-                ids = [p["id"] for p in list_pages(conn, cid)]
-                for pid, flag, reason in zip(ids, ("junk", "not_blank_junk", "blank"),
-                                             (f"{FINAL_JUNK}: sure", "P1 deferred", "R1 blank")):
-                    upsert_blank_junk(conn, chart_id=cid, page_id=pid, pass_no=1,
-                                      blank_junk_flag=flag, ocr_source="tesseract", reason=reason)
-                assert pass1_ruled_out(conn, cid) == {ids[0], ids[2]}
-                # A low-quality page is pass 2's, whatever a pass-1 row says.
-                upsert_quality(conn, chart_id=cid, page_id=ids[2], printed_or_handwritten="printed")
-                set_quality_tag(conn, page_id=ids[2], quality_tag="low", quality_detail={},
-                                review_required=True)
-                assert pass1_ruled_out(conn, cid) == {ids[0]}
-        finally:
-            disable_skip_db_write()
-
-
 class TestOnlyMainPagesAreCompared:
     """2026-10-22 (user): only Main pages take part in the duplicate check."""
 

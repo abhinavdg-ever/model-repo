@@ -2,6 +2,8 @@
 
 Nov 28, 2026 · @Algodel
 
+> **2026-12-06 (Overview step 9): one pass.** Pass 1 is removed from the chain. Its sure rules (R1c no text, R1e / R1f placeholder, R2a cover mark, R2b End of Report, R2v visual with no text) run inside the one pass on every page, before the route ladder (guarded only on visual / handwritten / provider pages). The verdict is stored as pass 2; the U1 signed undo, the signed guard and the R0 deferral are gone. Very unsure pages flag B1 / B2 for the LLM stage.
+
 > **Status 2026-11-29:** built, and it is the only blank / junk logic. There is no `BLANK_JUNK_LOGIC` switch and no shadow run (user: v2 replaces the old chain). The steps below that mention `v1 | v2 | shadow` describe the plan as written.
 
 ## At a glance

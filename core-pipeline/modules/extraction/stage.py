@@ -38,7 +38,6 @@ from apps.worker.stages._support import (
     mark_completed,
     mark_processing,
     mark_skipped,
-    pass1_ruled_out,
     stage_run,
 )
 
@@ -246,22 +245,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         with connect() as conn:
             final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
             final1 = get_ocr_texts(conn, chart_id, "docling")
-            # 2026-11-04 (user): pass-1 blank / junk pages are read too (Final OCR 1 word boxes),
-            # so member name, ID and DOB are extracted on them; only a pass-1 duplicate (it
-            # takes its original's values) is skipped.
-            from common.db import get_blank_junk_flags
-
-            pass1_flags = get_blank_junk_flags(conn, chart_id, pass_no=1)
-            ruled_out = {pid for pid in pass1_ruled_out(conn, chart_id) if pass1_flags.get(pid) == "duplicate"}
-            mark_skipped(conn, ctx, sorted(ruled_out & ctx.todo), "duplicate_pass1")
+            # 2026-12-06 (user): no blank / junk pass 1 any more -- every page is extracted.
 
         # The whole chart is extracted together, whichever pages are still to do.
         pages: list[dict[str, Any]] = []
         no_boxes: list[int] = []
         from_final1 = 0
         for page in ctx.pages:
-            if page["id"] in ruled_out:
-                continue
             image = page_image_path(ctx.chart_name, page["page_name"])
             extractable = page_for_extraction(
                 _page_json(final2.get(page["id"])),

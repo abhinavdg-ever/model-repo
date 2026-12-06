@@ -47,7 +47,7 @@ from common.db import (
 from common.config import staging_dir
 from common.db.paths import imaging_csv, write_csv
 from apps.worker.stages._support import (
-    INVOICE_DECIDED_BY, best_page_text, blank_junk_weights, mark_completed, pass1_ruled_out, pass2_undone_ids, stage_run,
+    INVOICE_DECIDED_BY, best_page_text, blank_junk_weights, mark_completed, stage_run,
     unwrap_ocr_content,
 )
 from modules.blank_junk.method import text_is_visual
@@ -1029,10 +1029,6 @@ def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
         dos = get_dos_map(conn, chart_id)
         signatures = get_provider_signature_map(conn, chart_id) if post_llm else {}
         details = get_additional_page_details_map(conn, chart_id)
-        # Pages pass 1 settled are read as before Final OCR 1 ran on them (2026-10-22):
-        # their Tesseract text, no Final layout -- that OCR changes nothing downstream.
-        # U1 (2026-11-29, user): a signed page pass 2 undid is read like any other page.
-        settled = pass1_ruled_out(conn, chart_id) - pass2_undone_ids(conn, chart_id)
 
     # 2026-12-05 (user): "continuity to take post llm inputs only" -- the date of service and the
     # provider signature as LLM assist left them (Extracted (LLM assist)), when it ran on the page.
@@ -1064,23 +1060,21 @@ def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
         final = bj.get(page_id)
         kind = _kind(final)
         staged = staging.page(name) if staging else None
-        pass1_only = page_id in settled
         own_texts[page_id] = "" if kind == "blank" else best_page_text(
-            final2=None if pass1_only else final2.get(page_id),
-            final1=None if pass1_only else final1.get(page_id),
+            final2=final2.get(page_id),
+            final1=final1.get(page_id),
             prelim=prelim.get(page_id),
             quality_row=quality.get(page_id),
         )
         text = "" if kind in ("blank", "duplicate") else own_texts[page_id]
         lines, headers, source = (
-            ([], [], "") if pass1_only else page_layout(json2.get(name), json1.get(name))
+            page_layout(json2.get(name), json1.get(name))
         )
         lines = lines or text_lines(text)
         sources[page_id] = source or "text"
         staged_sections = _staged_sections(staged)
         by_engine = {} if kind in ("blank", "duplicate") else _engine_views(
-            None if pass1_only else json2.get(name), None if pass1_only else json1.get(name),
-            None if pass1_only else final2.get(page_id), None if pass1_only else final1.get(page_id),
+            json2.get(name), json1.get(name), final2.get(page_id), final1.get(page_id),
             prelim.get(page_id), quality.get(page_id), staged_sections)
         page_dos = dos.get(page_id) or {}
         dos_from = _iso(page_dos.get("date_of_service_from"))

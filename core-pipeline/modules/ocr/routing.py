@@ -79,9 +79,11 @@ def kind_label(kind: str) -> str:
     return {"other": "Other"}.get(kind, kind.capitalize())
 
 
-def judged_in_pass2(row: Optional[dict[str, Any]]) -> bool:
-    """Printed Low, Mixed, Handwritten, Form, Visual (the old routing rows 5-10): blank / junk pass 1 does not
-    decide them. Not a page the HW stage found no ink on, nor one typed Blank (2026-10-27)."""
+def text_unsure(row: Optional[dict[str, Any]]) -> bool:
+    """Printed Low, Mixed, Handwritten, Form, Visual or Uncertain: a page whose OCR text alone is
+    not trusted (the duplicate check also compares its image; common.db.non_printed_page_ids).
+    Not a page the HW stage found no ink on, nor one typed Blank (2026-10-27). Was
+    ``judged_in_pass2`` (blank / junk pass 1, removed 2026-12-06)."""
     from common.db import NO_INK_HW_METHODS
 
     if not row or str(row.get("hw_method") or "").lower() in NO_INK_HW_METHODS:
@@ -91,7 +93,6 @@ def judged_in_pass2(row: Optional[dict[str, Any]]) -> bool:
         return True
     if kind == "printed":
         return str(row.get("quality_tag") or "").strip().lower() == "low"
-    # Uncertain pages stay out of pass 1 as before; Blank is judged there.
     doc = str(row.get("document_type") or row.get("printed_or_handwritten") or "").strip().lower()
     return doc == "uncertain"
 

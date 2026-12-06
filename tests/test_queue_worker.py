@@ -633,4 +633,4 @@ def test_ready_works_on_cosmos_only(monkeypatch):
     monkeypatch.setattr(main, "DB_BACKEND_ACTIVE", "cosmos")
     monkeypatch.setattr(config, "DB_BACKEND_ACTIVE", "cosmos")
     monkeypatch.setattr(cosmos_store, "get_cosmos_store", lambda: store)
-    assert main.ready() == {"status": "ready", "stages": 17}
+    assert main.ready() == {"status": "ready", "stages": 16}

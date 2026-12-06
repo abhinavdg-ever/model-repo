@@ -63,9 +63,8 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     ("ocr_quality", 1, quality_rotation_hw.run),
     ("ocr_prelim", 1, ocr_prelim_tesseract.run),
     # 2026-12-06 (user; Overview stage 3): one OCR step -- Docling right after Tesseract, no
-    # blank / junk pass between them. Pass 1 then reads both texts; Doc Intel's routing ignores it.
+    # blank / junk pass between them (blank / junk is one pass on the final text since 2026-12-06).
     ("ocr_final1", 1, ocr_final1_docling.run),
-    ("blank_junk", 1, blank_junk_classify.run_pass1),
     ("ocr_final2", 1, ocr_final2_azure.run),
     ("section_headers", 1, section_headers.run),
     ("kv_extract", 1, kv_extract.run),
@@ -95,9 +94,9 @@ def resolve_stage(token: str) -> int:
 
     Accepts "blank_junk:2" for an explicit pass and "dos_extract" for pass 1 —
     the same spelling `only` takes, so callers learn one vocabulary, not two.
-    A bare name that exists only at pass 2 is NOT silently promoted: naming a
-    stage that does not exist should be an error the caller sees immediately,
-    not a run that quietly does something else.
+    A bare name of a stage the chain runs once names that stage ("blank_junk",
+    one pass stored as pass 2 since 2026-12-06); a pass that does not exist
+    ("blank_junk:1") is an error the caller sees immediately.
     """
     token = (token or "").strip()
     if not token:
@@ -112,6 +111,11 @@ def resolve_stage(token: str) -> int:
             ) from None
     else:
         name, pass_no = token, 1
+        # 2026-12-06: a bare name of a stage the chain has once (blank_junk, one pass since then)
+        # names that stage, whatever its pass.
+        only = [chain_pass for chain_name, chain_pass, _ in STAGE_CHAIN if chain_name == name]
+        if len(only) == 1:
+            pass_no = only[0]
     for index, (chain_name, chain_pass, _) in enumerate(STAGE_CHAIN):
         if chain_name == name and chain_pass == pass_no:
             return index
