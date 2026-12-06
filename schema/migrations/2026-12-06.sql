@@ -1,5 +1,5 @@
 -- 2026-12-06: cost per page (page_usage), one row per page that cost something in a run; chart quality
--- (chart_list.chart_quality / chart_quality_detail).
+-- (chart_list.chart_quality / chart_quality_detail); rotation its own stage (pipeline_stage).
 -- Re-runnable.
 
 -- Cost per page (2026-12-06, user): one row per page that cost something in a run -- Azure Doc
@@ -49,3 +49,10 @@ CREATE INDEX IF NOT EXISTS idx_page_usage_page_id ON page_usage(page_id);
 -- with a readability answer, and every No with its reason.
 ALTER TABLE chart_list ADD COLUMN IF NOT EXISTS chart_quality NUMERIC(5,4);
 ALTER TABLE chart_list ADD COLUMN IF NOT EXISTS chart_quality_detail JSONB;
+
+-- Rotation its own stage (2026-12-06, user; Overview stage 2), before the quality stage (seq 5); the
+-- quality stage keeps ocr_quality. Both write ocr_quality_results (no column change).
+INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
+    ('rotation', 1, 5, 'Rotation', TRUE)
+ON CONFLICT (stage_name, pass_no) DO NOTHING;
+UPDATE pipeline_stage SET label = 'Quality + Page Kind' WHERE stage_name = 'ocr_quality' AND pass_no = 1;

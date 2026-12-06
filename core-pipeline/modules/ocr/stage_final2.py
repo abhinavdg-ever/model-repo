@@ -542,8 +542,16 @@ def _store_route(conn: Any, page_id: int, row: dict[str, Any], detail: dict[str,
         extra = {"readability_score": v2.get("score"), "readability_confidence": v2.get("confidence"),
                  "readability_rule": v2.get("rule"), "readability_review_required": v2.get("review")}
     detail["routing"] = {**{k: v for k, v in decision.items()}, "review_required_before": before}
+    # 2026-12-06 (user; Overview stage 1): a grade flip (a match-rate downgrade, a Low page raised
+    # after Azure) caps the score into the new band; the analyzer's raw score stays in the detail.
+    from modules.image_preprocess.quality_label_postprocess import score_in_band
+
+    raw = detail.get("raw_quality_score", row.get("quality_score"))
+    detail.setdefault("raw_quality_score", raw)
+    score = score_in_band(None if raw is None else float(raw), final)
     set_quality_tag(conn, page_id=page_id, quality_tag=final, quality_detail=detail,
-                    review_required=new_review, is_readable=decision.get("is_readable"), readability=extra)
+                    review_required=new_review, is_readable=decision.get("is_readable"), readability=extra,
+                    quality_score=None if score is None else round(score, 4))
 
 
 def _routing_csv(chart_name: str, pages: list[dict[str, Any]], decisions: dict[int, dict[str, Any]],

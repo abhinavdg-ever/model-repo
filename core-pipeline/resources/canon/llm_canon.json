@@ -1,6 +1,7 @@
 {
-  "about": "The one LLM stage (2026-12-06, user; Imaging Pipeline Overview stage 9). Each stage flags only its very bad, unsure pages with a case code; these are the thresholds. Budget: LLM_BUDGET_PCT in core-pipeline .env. Confidence after the LLM: agree = the higher of the LLM's and the module's, at most agreed_max; change = the LLM's own, at most changed_max; a missing LLM confidence reads missing_confidence. Prompts: llm_prompts.json.",
+  "about": "The one LLM stage (2026-12-06, user; Imaging Pipeline Overview stage 9). Each stage flags only its very bad, unsure pages with a case code; these are the thresholds. R1 (rotation) is asked in the rotation stage on its own call (LLM_ROTATION, outside the budget): Tesseract OSD and OpenCV disagree and the reading check is weak. Budget: LLM_BUDGET_PCT in core-pipeline .env. Confidence after the LLM: agree = the higher of the LLM's and the module's, at most agreed_max; change = the LLM's own, at most changed_max; a missing LLM confidence reads missing_confidence. Prompts: llm_prompts.json.",
   "flags": {
+    "R1": {"english_words_below": 20, "english_share_below": 0.40},
     "Q1": {"match_min": 0.25, "match_max": 0.50, "gibberish_min": 0.30, "gibberish_max": 0.60, "weak_edge_gibberish_above": 0.30},
     "B1": {"p_junk_min": 0.35, "p_junk_max": 0.65},
     "B2": {"confidence_below": 0.50},

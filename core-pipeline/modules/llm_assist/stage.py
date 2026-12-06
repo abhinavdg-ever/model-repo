@@ -65,7 +65,9 @@ MODULE = "llm"  # one call per page; the row's modules column names what it answ
 OUTPUT_FILE = "llm_assist.json"
 MODULES = llm_flags.MODULES  # readability, blank_junk, dos, member, provider (the prompt's order)
 SWITCHES = {"readability": "LLM_READABILITY", "blank_junk": "BLANK_JUNK_LLM", "dos": "LLM_DOS",
-            "member": "LLM_MEMBER", "provider": "LLM_PROVIDER"}
+            "member": "LLM_MEMBER", "provider": "LLM_PROVIDER",
+            # Asked in the rotation stage, not here (modules/llm_assist/rotation.py); listed for /health.
+            "rotation": "LLM_ROTATION"}
 IMAGE_MODULES = ("readability", "provider")
 IMAGE_KINDS = ("handwritten", "mixed")
 NOT_SENT_FLAGS = ("duplicate",)

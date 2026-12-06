@@ -54,6 +54,7 @@ _CHART_STATUS_TO_OCR: dict[str, str] = {
     "needs_review": "IMAGING_COMPLETED",
     "rejected": "IMAGING_COMPLETED",
     "ocr_prelim": "IN_PROGRESS",
+    "rotation": "IN_PROGRESS",
     "ocr_quality": "IN_PROGRESS",
     "blank_junk": "IMAGING_IN_PROGRESS",
     "ocr_final1": "IN_PROGRESS",

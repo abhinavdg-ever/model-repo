@@ -183,8 +183,8 @@ class PageType:
 
 def label_for_document_type(document_type: str, handwritten_area_pct: float | None) -> str:
     """printed_or_handwritten. 2026-11-14 (user): with the handwritten share measured, over 10%
-    is never Printed and under 10% never Handwritten: < 10% Printed, 10-40% Mixed, > 40%
-    Handwritten (modules/ocr/routing.py). A form is Mixed from FILLED_FORM_AREA_PCT."""
+    is never Printed and under 10% never Handwritten: < 10% Printed, 10-25% Mixed, > 25%
+    Handwritten (2026-12-06, user: was 40%) (modules/ocr/routing.py). A form is Mixed from FILLED_FORM_AREA_PCT."""
     from modules.ocr.routing import HW_HANDWRITTEN_ABOVE, HW_PRINTED_BELOW
 
     if document_type == "FORM":

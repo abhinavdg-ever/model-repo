@@ -918,13 +918,21 @@ def tilt_that_reads(
 ) -> float:
     """Tilt to keep for a page already turned and flipped as decided.
 
-    Only a tilt that would be applied is checked. Zero needs no read, and one
-    over ``max_tilt`` is recorded but never applied to the image.
+    Zero needs no read. A tilt over ``max_tilt`` is recorded as measured and straightened by
+    ``max_tilt`` only (2026-12-06, user: capped, not skipped), so the capped straightening is
+    the one checked by reading.
     """
-    if tilt == 0 or abs(tilt) > max_tilt:
+    if tilt == 0:
         return float(tilt)
-    tilted = read_page(small, rotation_deg, mirrored=mirrored, tilt=tilt)
+    tilted = read_page(small, rotation_deg, mirrored=mirrored, tilt=capped_tilt(tilt, max_tilt))
     return choose_tilt(tilt, untilted, tilted)
+
+
+def capped_tilt(tilt: float, max_tilt: float | None) -> float:
+    """The tilt applied to the page: the measured one, at most ``max_tilt`` either way."""
+    if max_tilt is None:
+        return float(tilt)
+    return max(-float(max_tilt), min(float(max_tilt), float(tilt)))
 
 
 def tilt_on_upright(
@@ -1390,11 +1398,9 @@ def correct_image(
     if mirror:
         out = flip_horizontal(out)
 
-    if apply_tilt:
-        if max_tilt_abs is not None and abs(tilt) > max_tilt_abs:
-            pass
-        else:
-            out = rotate_fine(out, tilt, expand=expand)
+    if apply_tilt and tilt:
+        # 2026-12-06 (user): a tilt over the limit is straightened by the limit, not skipped.
+        out = rotate_fine(out, capped_tilt(tilt, max_tilt_abs), expand=expand)
     return out
 
 class PageOrientationDetector:

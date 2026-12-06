@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Iterable, Optional
 
 CHAIN: tuple[str, ...] = (
+    "rotation:1",
     "ocr_quality:1",
     "ocr_prelim:1",
     "blank_junk:1",
@@ -33,7 +34,7 @@ CHAIN: tuple[str, ...] = (
 # target -> (targets it builds on, stages of its own)
 TARGETS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "ocr": ((), (
-        "ocr_quality:1", "ocr_prelim:1", "blank_junk:1",
+        "rotation:1", "ocr_quality:1", "ocr_prelim:1", "blank_junk:1",
         "ocr_final1:1", "ocr_final2:1", "section_headers:1",
     )),
     "page-type": (("ocr",), ("kv_extract:1", "blank_junk:2", "page_subtype:1")),

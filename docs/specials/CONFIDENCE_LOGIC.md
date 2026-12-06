@@ -75,7 +75,7 @@ All numbers are in `core-pipeline/resources/canon/confidence_canon.json` and rel
 | **Specialty** | the page-leaf model's specialty probability (>= 0.50, not Unknown / Others); else a specialty title, specialty keywords or General: 0.40. Final: the encounter's first page; other pages x 0.90 |
 | **Encounter type** | decided per document in continuity (2026-12-06): the first page's model probability (0.60+); a vote: the winner's share of the counted weight x the mean probability behind it; the discharge rule or the family default: 0.40; Not Applicable 0.90; carried x 0.90 |
 | **Handwritten / printed / form / visual** | the page-tag model's probability; the handwritten-share rule changed the type: 0.30; no ink: 1.0; faint marks / ink upgrade: 0.40 |
-| **Orientation** | stage 1's OSD score, squashed `1 - exp(-c / 3)` (a score, not a probability) |
+| **Orientation** | the rotation stage's OSD score, squashed `1 - exp(-c / 3)` (a score, not a probability); an R1 page the rotation LLM turned: the LLM's stated confidence (missing 0.50; 2026-12-06) |
 | **Image quality** | a measurement (score / 100), shown outside the confidence colours |
 | **Continuity** (document break) | rules engine (live): a points score through `1 / (1 + exp(-score / 2))`, `abs(2P - 1)`; a decisive rule at least 0.90. Continuity clue model (shadow until switched on): its **calibrated** P(break): confidence `max(p, 1 - p)` |
 | **Page sequence** | printed "page x of y" 1.0, "page x" 0.85; a held page 0.48; other pages: the share of numbered pages that kept their place (>= 3), else 0.60. Not part of the Final confidences |

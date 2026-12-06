@@ -139,9 +139,10 @@ CREATE TRIGGER trg_pipeline_stage_updated_at
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
-    -- Rotation is first: it corrects the page image, and every OCR pass below
-    -- reads the corrected copy when one exists. It needs no OCR of its own.
-    ('ocr_quality',      1, 10, 'Rotation + Quality + Handwriting', TRUE),
+    -- Rotation is first (its own stage since 2026-12-06): it corrects the page image, and the
+    -- quality stage and every OCR pass below read the corrected copy when one exists.
+    ('rotation',         1,  5, 'Rotation',                      TRUE),
+    ('ocr_quality',      1, 10, 'Quality + Page Kind',           TRUE),
     ('ocr_prelim',       1, 20, 'Preliminary OCR (Tesseract)',   TRUE),
     ('blank_junk',       1, 30, 'Blank/Junk/Duplicate — pass 1',  TRUE),
     ('ocr_final1',       1, 40, 'Final OCR 1 (RapidOCR)',        TRUE),

@@ -49,8 +49,10 @@ def source_record_id(chart_name: str) -> str:
 
 # Seeded to match schema/schema.sql pipeline_stage (phase-1 rows).
 DEFAULT_PIPELINE_STAGES: list[dict[str, Any]] = [
+    {"stage_name": "rotation", "pass_no": 1, "seq": 5,
+     "label": "Rotation", "is_phase1": True},
     {"stage_name": "ocr_quality", "pass_no": 1, "seq": 10,
-     "label": "Rotation + Quality + Handwriting", "is_phase1": True},
+     "label": "Quality + Page Kind", "is_phase1": True},
     {"stage_name": "ocr_prelim", "pass_no": 1, "seq": 20,
      "label": "Preliminary OCR (Tesseract)", "is_phase1": True},
     {"stage_name": "blank_junk", "pass_no": 1, "seq": 30,
@@ -758,6 +760,25 @@ class MemoryStore(StoreBackend):
                 "updated_at": _now(),
             }
 
+    def set_rotation(self, *, chart_id: int, page_id: int, orientation_angle: float, tilt_angle: float,
+                     mirrored: bool, rotation_applied: bool, confidences: dict[str, float],
+                     detail: dict[str, Any]) -> None:
+        with self._lock:
+            row = self.quality.get(page_id)
+            if row is None:
+                row = self.quality[page_id] = {
+                    "chart_id": chart_id, "page_id": page_id, "printed_or_handwritten": None,
+                    "quality_tag": None, "quality_score": None, "quality_detail": {}, "input_dpi": None,
+                    "hw_method": None, "hw_confidence": None, "document_type": None,
+                    "handwritten_probability": None, "is_visible": None, "handwritten_area_pct": None,
+                    "review_required": None,
+                }
+            old = dict(row.get("quality_detail") or {})
+            old["confidences"] = {**(old.get("confidences") or {}), **confidences}
+            old["rotation"] = detail
+            row.update(orientation_angle=orientation_angle, tilt_angle=tilt_angle, mirrored=mirrored,
+                       rotation_applied=rotation_applied, quality_detail=old, updated_at=_now())
+
     def get_quality_map(self, chart_id: int) -> dict[int, dict[str, Any]]:
         with self._lock:
             return {
@@ -775,11 +796,14 @@ class MemoryStore(StoreBackend):
         review_required: Optional[bool],
         is_readable: Optional[bool] = None,
         readability: Optional[dict[str, Any]] = None,
+        quality_score: Optional[float] = None,
     ) -> None:
         with self._lock:
             row = self.quality.get(page_id)
             if row is None:
                 return
+            if quality_score is not None:
+                row["quality_score"] = quality_score
             row.update(
                 quality_tag=quality_tag,
                 quality_detail=quality_detail,

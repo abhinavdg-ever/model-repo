@@ -42,7 +42,7 @@ psql "$DATABASE_URL" -f schema/schema.sql
 psql "$DATABASE_URL" -c "SELECT stage_name, pass_no, seq FROM pipeline_stage ORDER BY seq;"
 ```
 
-Expect 16 phase-1 rows (ocr_quality … llm_assist, imaging_final). An empty `pipeline_stage` makes `/ready` return 503.
+Expect 17 phase-1 rows (rotation, ocr_quality … llm_assist, imaging_final). An empty `pipeline_stage` makes `/ready` return 503.
 
 ### Optional Azure services
 
@@ -400,7 +400,7 @@ call runs only the target's stages that are not yet done, then stops.
 | Endpoint | Target | Stages (in chain order) | `result` |
 |---|---|---|---|
 | `POST /v1/charts/run` | `full` | all 15 | chart status, page types, member verdict, dates |
-| `POST /v1/charts/{chart_name}/ocr` | `ocr` | ocr_quality, ocr_prelim, blank_junk:1, ocr_final1, ocr_final2, section_headers | per page: `engine` (best of azuredocintel / docling / tesseract), `chars`, `chars_by_engine`, `quality` |
+| `POST /v1/charts/{chart_name}/ocr` | `ocr` | rotation, ocr_quality, ocr_prelim, blank_junk:1, ocr_final1, ocr_final2, section_headers | per page: `engine` (best of azuredocintel / docling / tesseract), `chars`, `chars_by_engine`, `quality` |
 | `POST /v1/charts/{chart_name}/page-type` | `page-type` | ocr + kv_extract, blank_junk:2, page_subtype | per page: `page_type`, `page_subtype`, `blank_junk` |
 | `POST /v1/charts/{chart_name}/member-verify` | `member-verify` | ocr + kv_extract, blank_junk:2, member_verify | `summary` (member_verification_summary) + `wrong_member_pages` |
 | `POST /v1/charts/{chart_name}/dos` | `dos` | page-type + dos_extract | per page dates + `documents` (consecutive pages sharing document-level dates) |

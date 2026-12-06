@@ -46,7 +46,7 @@ import re
 from typing import Any, Optional
 
 HW_PRINTED_BELOW = 10.0  # handwritten share (%) under which a page is Printed
-HW_HANDWRITTEN_ABOVE = 40.0  # over which it is Handwritten; between: Mixed
+HW_HANDWRITTEN_ABOVE = 25.0  # over which it is Handwritten; between: Mixed (2026-12-06, user: was 40)
 KEEP_HIGH_AT = 0.90  # row 1: High stays High (else row 2, Medium, Doc Intel)
 MEDIUM_TO_HIGH_AT = 0.95  # row 3: Medium becomes High (else row 4)
 VISUAL_KEEP_AT = 0.90  # row 9

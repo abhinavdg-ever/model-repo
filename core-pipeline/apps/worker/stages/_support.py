@@ -249,7 +249,8 @@ def mark_skipped(
 # identically instead of each inventing its own wording.
 STAGE_LABELS = {
     "ocr_prelim": "Prelim OCR",
-    "ocr_quality": "Rotation + Handwriting",
+    "rotation": "Rotation",
+    "ocr_quality": "Quality + Page Kind",
     "blank_junk": "Blank/Junk",
     "ocr_final1": "Final OCR 1",
     "ocr_final2": "Final OCR 2",

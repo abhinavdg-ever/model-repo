@@ -132,10 +132,9 @@ ROTATION_CORRECTION_ENABLED = (
     os.environ.get("ROTATION_CORRECTION_ENABLED") or "true"
 ).strip().casefold() in {"1", "true", "yes", "on"}
 
-# Largest measured tilt, in degrees either way, that is applied to the saved
-# page. A larger reading is still stored in tilt_angle but not applied: real
-# scans are rarely more than a few degrees off, so a bigger number is far more
-# likely a misread (a stamp, a diagonal rule) than a crooked page.
+# Largest tilt, in degrees either way, applied to the saved page. A larger reading is
+# stored in tilt_angle as measured and the page is straightened by this much only
+# (2026-12-06, user: capped, not skipped; was: recorded, not applied).
 MAX_TILT_TO_APPLY = float(os.environ.get("MAX_TILT_TO_APPLY") or "5.0")
 
 
@@ -261,6 +260,9 @@ BLANK_JUNK_LLM = _flag("BLANK_JUNK_LLM", False)
 LLM_DOS = _flag("LLM_DOS", True)
 LLM_MEMBER = _flag("LLM_MEMBER", True)
 LLM_PROVIDER = _flag("LLM_PROVIDER", True)
+# 2026-12-06 (user; Overview stage 2): the rotation LLM, asked in the rotation stage for R1 pages
+# (the readers disagree and the reading check is weak); its turn is final. Not in LLM_BUDGET_PCT.
+LLM_ROTATION = _flag("LLM_ROTATION", True)
 try:
     LLM_BUDGET_PCT = max(0.0, min(100.0, float(os.environ.get("LLM_BUDGET_PCT") or 25)))
 except ValueError:

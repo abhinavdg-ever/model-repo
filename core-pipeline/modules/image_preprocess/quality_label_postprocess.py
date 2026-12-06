@@ -1,6 +1,7 @@
 """End-of-stage quality label post-processing (from image_preprocessing).
 
-Does not change ``quality_score`` — only the discrete ``quality_tag``.
+A grade flip caps ``quality_score`` into the new band (2026-12-06, user; Overview stage 1,
+``score_in_band``); the analyzer's raw score is kept in ``quality_detail.raw_quality_score``.
 """
 from __future__ import annotations
 
@@ -24,6 +25,28 @@ def base_quality_label(score_01: float | None) -> str | None:
     if s >= QUALITY_MEDIUM_AT:
         return "medium"
     return "low"
+
+
+# The score a flipped grade is capped to (2026-12-06, user): down to the band's top, up to its bottom.
+BAND_TOP = {"medium": 0.69, "low": 0.39}
+BAND_BOTTOM = {"medium": QUALITY_MEDIUM_AT, "high": QUALITY_HIGH_AT}
+
+
+def score_in_band(score_01: float | None, quality_tag: str | None) -> float | None:
+    """The score shown with ``quality_tag``: the raw score when it already sits in that band, else
+    capped into it -- a page graded down takes the new band's top (Medium 0.69, Low 0.39), a page
+    graded up its bottom (Medium 0.40, High 0.70)."""
+    tag = (quality_tag or "").strip().lower()
+    if score_01 is None or not tag:
+        return score_01
+    s = float(score_01)
+    if tag == "high":
+        return max(s, BAND_BOTTOM["high"])
+    if tag == "medium":
+        return min(max(s, BAND_BOTTOM["medium"]), BAND_TOP["medium"])
+    if tag == "low":
+        return min(s, BAND_TOP["low"])
+    return s
 
 
 def apply_quality_label_postprocess(

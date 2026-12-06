@@ -1569,7 +1569,7 @@ class TestCorrectedPages:
         assert "image_path" in body
 
         import inspect
-        from modules.image_preprocess import stage as quality_rotation_hw
+        from modules.image_preprocess import rotation_stage as quality_rotation_hw
 
         src = inspect.getsource(quality_rotation_hw)
         assert "set_page_image_source" in src
@@ -1651,7 +1651,7 @@ class TestCorrectedPages:
         the wrong way again — it scored 0 of 6 with confidence 1.000."""
         import inspect
 
-        from modules.image_preprocess import stage as quality_rotation_hw
+        from modules.image_preprocess import rotation_stage as quality_rotation_hw
 
         source = inspect.getsource(quality_rotation_hw._detect_rotation)
         assert "osd_rotation" in source
@@ -1779,7 +1779,7 @@ class TestCorrectedPages:
         import numpy as np
 
         from common import config
-        from modules.image_preprocess import stage as quality_rotation_hw
+        from modules.image_preprocess import rotation_stage as quality_rotation_hw
 
         monkeypatch.setattr(config, "DATA_ROOT", tmp_path)
         monkeypatch.setattr(quality_rotation_hw, "ROTATION_CORRECTION_ENABLED", True)
@@ -1806,36 +1806,34 @@ class TestCorrectedPages:
     def test_stored_orientation_is_the_texts_not_the_correction(self):
         """Client ground truth records how far the text sits counter-clockwise.
         An ECG printed bottom-to-top is turned 90° clockwise and stored as 90."""
-        from modules.image_preprocess.stage import text_orientation
+        from modules.image_preprocess.rotation_stage import text_orientation
 
         assert [text_orientation(c) for c in (0, 90, 180, 270)] == [0, 90, 180, 270]
         assert text_orientation(None) == 0
 
-    def test_a_tilt_over_the_limit_is_recorded_not_applied(self):
-        """A 12° reading is far likelier a misread than a crooked scan, so the
-        saved page must not be turned by it; within the limit it is."""
+    def test_a_tilt_over_the_limit_is_straightened_by_the_limit(self):
+        """2026-12-06 (user): a tilt over 5 degrees is straightened by 5 only (capped, not
+        skipped); the measured tilt is still what tilt_angle records."""
         import inspect
 
         import numpy as np
 
-        from modules.image_preprocess import stage as quality_rotation_hw
-        from modules.image_preprocess.rotation import correct_image
+        from modules.image_preprocess import rotation_stage as quality_rotation_hw
+        from modules.image_preprocess.rotation import capped_tilt, correct_image
 
         page = np.full((200, 300, 3), 255, dtype=np.uint8)
         page[90:110, 40:260] = 0
-        over = correct_image(
-            page, {"rotation": 0, "tilt": 12.0, "mirror": False}, max_tilt_abs=5.0
-        )
-        assert np.array_equal(over, page)
-        within = correct_image(
-            page, {"rotation": 0, "tilt": 3.0, "mirror": False}, max_tilt_abs=5.0
-        )
-        assert within.shape != page.shape
+        over = correct_image(page, {"rotation": 0, "tilt": 12.0, "mirror": False}, max_tilt_abs=5.0)
+        at_limit = correct_image(page, {"rotation": 0, "tilt": 5.0, "mirror": False}, max_tilt_abs=5.0)
+        assert np.array_equal(over, at_limit)
+        assert not np.array_equal(over, page)
+        assert np.array_equal(correct_image(page, {"rotation": 0, "tilt": 0.0, "mirror": False}, max_tilt_abs=5.0), page)
+        assert [capped_tilt(t, 5.0) for t in (12.0, -9.0, 3.0)] == [5.0, -5.0, 3.0]
 
         correct_src = inspect.getsource(quality_rotation_hw._write_corrected)
         assert "max_tilt_abs=MAX_TILT_TO_APPLY" in correct_src
         detect_src = inspect.getsource(quality_rotation_hw._detect_rotation)
-        assert "abs(tilt) <= MAX_TILT_TO_APPLY" in detect_src
+        assert "abs(tilt) > 0" in detect_src
 
     def test_a_reimport_clears_stale_corrections(self):
         """A left-behind corrected-pages/1.jpg would be preferred by

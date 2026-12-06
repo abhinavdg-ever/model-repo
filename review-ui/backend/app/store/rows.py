@@ -65,6 +65,7 @@ CHART_STATUS_TO_OCR: dict[str, str] = {
     # v6 packed the stage name into status. Kept so a database that has not run
     # migration 002 yet still renders sensibly.
     "ocr_prelim": "IN_PROGRESS",
+    "rotation": "IN_PROGRESS",
     "ocr_quality": "IN_PROGRESS",
     "blank_junk": "IMAGING_IN_PROGRESS",
     "ocr_final1": "IN_PROGRESS",

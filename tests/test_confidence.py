@@ -198,7 +198,7 @@ def test_staging_gives_each_field_without_an_accepted_row_its_absence():
 def test_orientation_and_tilt_confidence_from_osd_and_the_read():
     from types import SimpleNamespace
 
-    from modules.image_preprocess.stage import _rotation_confidences
+    from modules.image_preprocess.rotation_stage import _rotation_confidences
 
     read = SimpleNamespace(share=0.9, tokens=120)
     turn, tilt = _rotation_confidences("osd", 6.0, read, 1.0)

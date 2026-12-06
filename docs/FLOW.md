@@ -44,7 +44,7 @@ INTAKE   download pages -> outputs/charts/<chart>/pages/1.jpg ... N.jpg
          chart_list + page_list rows; page_stage_status seeded (pages x stages)
          manifest rows swept earlier are linked to the chart
    ▼
-STAGES   1 ocr_quality ─ 2 ocr_prelim ─ 3 blank_junk (1) ─ 4 ocr_final1 ─ 5 ocr_final2 ($)
+STAGES   0 rotation ─ 1 ocr_quality ─ 2 ocr_prelim ─ 3 blank_junk (1) ─ 4 ocr_final1 ─ 5 ocr_final2 ($)
          ─ 6 section_headers ─ 7 kv_extract ─ 8 blank_junk (2) ─ 9 member_verify
          ─ 10 page_subtype ─ 11 dos_extract ─ 12 llm_assist ($) ─ 13 continuity
          ─ 14 encounter_type ─ 15 page_sequencing ─ 16 imaging_final
@@ -66,7 +66,8 @@ Final OCR 2, else Final OCR 1, else the preliminary text (only on printed pages)
 
 | # | Stage | Runs on | Reads | Writes (database) | Writes (chart folder) |
 |---|---|---|---|---|---|
-| 1 | `ocr_quality` | every page | page image | `ocr_quality_results` | `imaging/_rotation.csv`, `_hw_printed.csv`, `_quality.csv`; `corrected-pages/` when a page is turned or straightened |
+| 0 | `rotation` (2026-12-06, its own stage) | every page | page image | `ocr_quality_results` turn / tilt / mirrored / `rotation_applied`, `quality_detail.rotation` | `imaging/_rotation.csv`, `staging/rotation.json`; `corrected-pages/` when a page is turned or straightened (a tilt over 5° straightened by 5° only). R1 (OSD and OpenCV disagree and the read is weak: under 20 English words or 40% English): the rotation LLM, its own call, answer final (`LLM_ROTATION`, outside the LLM budget) |
+| 1 | `ocr_quality` | every page | the page as rotation left it | `ocr_quality_results` (quality, page kind; the rotation columns kept) | `_hw_printed.csv`, `_quality.csv` |
 | 2 | `ocr_prelim` | every page | corrected page if any, else the image | `ocr_results` (tesseract) | `ocr/<chart>_prelim.txt` |
 | 3 | `blank_junk` pass 1 | printed pages | prelim text | `blank_junk_classification` | `imaging/_junk.csv` |
 | 4 | `ocr_final1` | every page (pass-1 blank / junk / duplicate stored only) | corrected page or image | `ocr_results` (RapidOCR) | `ocr/<chart>_final1.json` |
@@ -131,7 +132,10 @@ A skipped page counts as done, so a chart of blank pages still completes.
 
 **Who goes to Azure (Final OCR 2): the routing table** (2026-11-14, user;
 `core-pipeline/modules/ocr/routing.py`). Type: the model's Form / Visual, else the handwritten
-share (< 10% Printed, 10-40% Mixed, > 40% Handwritten). Quality: High >= 0.70, Medium >= 0.40.
+share (< 10% Printed, 10-25% Mixed, > 25% Handwritten; 2026-12-06, was 40%). Quality: High >= 0.70, Medium >= 0.40;
+a grade flip (Handwritten graded High shown Medium, a match-rate downgrade, Low raised after Azure) caps
+`quality_score` into the new band (down 0.69 / 0.39, up 0.40 / 0.70), the analyzer's raw score kept in
+`quality_detail.raw_quality_score` (2026-12-06).
 Overlap: Docling (Final OCR 1) vs Tesseract shared words.
 
 | # | Type | Quality | Overlap | Final Quality | Azure |

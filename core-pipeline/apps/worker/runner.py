@@ -32,6 +32,7 @@ import modules.image_preprocess._cv2  # noqa: E402,F401
 from modules.blank_junk import stage as blank_junk_classify
 from modules.dos import stage as dos_extract
 from modules.encounter import stage as encounter_type
+from modules.image_preprocess import rotation_stage
 from modules.image_preprocess import stage as quality_rotation_hw
 from modules.member import stage as member_extract_verify
 from modules.ocr import stage_final1 as ocr_final1_docling
@@ -56,7 +57,9 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     # Rotation runs FIRST so every OCR pass reads an upright page. It needs no
     # OCR output of its own — it works from pixels — and a 90-degree page OCRs
     # badly in all three engines, so measuring before correcting was costing
-    # accuracy on every rotated scan.
+    # accuracy on every rotated scan. Its own stage since 2026-12-06 (with the
+    # rotation LLM for R1 pages); the quality stage then reads the upright page.
+    ("rotation", 1, rotation_stage.run),
     ("ocr_quality", 1, quality_rotation_hw.run),
     ("ocr_prelim", 1, ocr_prelim_tesseract.run),
     ("blank_junk", 1, blank_junk_classify.run_pass1),

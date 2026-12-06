@@ -882,6 +882,47 @@ def upsert_quality(
 
 
 @_dispatch
+def set_rotation(
+    conn: Any,
+    *,
+    chart_id: int,
+    page_id: int,
+    orientation_angle: float,
+    tilt_angle: float,
+    mirrored: bool,
+    rotation_applied: bool,
+    confidences: dict[str, float],
+    detail: dict[str, Any],
+) -> None:
+    """The rotation stage's row (2026-12-06, user; Overview stage 2): the turn, flip and tilt, their
+    confidences merged into ``quality_detail.confidences`` and the decision into
+    ``quality_detail.rotation``. Every other column (the quality stage's) is left alone."""
+    import json
+
+    conn.execute(
+        """
+        INSERT INTO ocr_quality_results (
+            chart_id, page_id, orientation_angle, tilt_angle, mirrored, rotation_applied, quality_detail
+        ) VALUES (%s, %s, %s, %s, %s, %s, jsonb_build_object('confidences', %s::jsonb, 'rotation', %s::jsonb))
+        ON CONFLICT (page_id) DO UPDATE SET
+            orientation_angle = EXCLUDED.orientation_angle,
+            tilt_angle        = EXCLUDED.tilt_angle,
+            mirrored          = EXCLUDED.mirrored,
+            rotation_applied  = EXCLUDED.rotation_applied,
+            quality_detail    = ocr_quality_results.quality_detail
+                                || jsonb_build_object(
+                                    'confidences',
+                                    coalesce(ocr_quality_results.quality_detail -> 'confidences', '{}'::jsonb)
+                                    || (EXCLUDED.quality_detail -> 'confidences'),
+                                    'rotation', EXCLUDED.quality_detail -> 'rotation'),
+            updated_at        = now()
+        """,
+        (chart_id, page_id, orientation_angle, tilt_angle, mirrored, rotation_applied,
+         json.dumps(confidences, default=str), json.dumps(detail, default=str)),
+    )
+
+
+@_dispatch
 def get_quality_map(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
     rows = conn.execute(
         "SELECT * FROM ocr_quality_results WHERE chart_id = %s", (chart_id,)
@@ -899,8 +940,10 @@ def set_quality_tag(
     review_required: Optional[bool],
     is_readable: Optional[bool] = None,
     readability: Optional[dict[str, Any]] = None,
+    quality_score: Optional[float] = None,
 ) -> None:
-    """Re-grade one page after stage 1 (the Docling / Tesseract overlap check). ``is_readable``
+    """Re-grade one page after stage 1 (the Docling / Tesseract overlap check). ``quality_score``
+    (2026-12-06, user): the score capped into the new grade's band, when given. ``is_readable``
     (2026-11-28, user): written when the column exists (migrations/2026-11-28.sql); ``readability``
     (Readability v2): readability_score / _confidence / _rule / _review_required, each when its
     column exists."""
@@ -915,6 +958,8 @@ def set_quality_tag(
         """,
         (quality_tag, json.dumps(quality_detail, default=str), review_required, page_id),
     )
+    if quality_score is not None:
+        conn.execute("UPDATE ocr_quality_results SET quality_score = %s WHERE page_id = %s", (quality_score, page_id))
     if is_readable is not None and _has_column(conn, "ocr_quality_results", "is_readable"):
         conn.execute("UPDATE ocr_quality_results SET is_readable = %s WHERE page_id = %s", (is_readable, page_id))
     for column, value in (readability or {}).items():

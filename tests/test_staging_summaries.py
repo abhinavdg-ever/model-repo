@@ -116,7 +116,7 @@ def test_staging_debug_sends_staging(monkeypatch):
 
 
 def test_rotation_summary():
-    from modules.image_preprocess import stage as ip
+    from modules.image_preprocess import rotation_stage as ip
 
     page = {"page_number": 1, "osd": {"rotation": 180, "confidence": 4.2}, "opencv": {"rotation": 180, "letters": 300, "lines": 20},
             "agree": True, "read": {"english_share": 0.82, "reads": True},

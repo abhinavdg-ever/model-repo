@@ -4,6 +4,12 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * Rotation its own stage (2026-12-06, migrations/2026-12-06.sql): pipeline_stage gains ('rotation', 1, seq 5,
+   'Rotation'), before ocr_quality (label now 'Quality + Page Kind'). Both write ocr_quality_results: rotation
+   the turn / tilt / mirrored / rotation_applied columns, quality_detail.confidences (orientation, mirrored, tilt)
+   and quality_detail.rotation ({method, osd_confidence, cv_rotation, tilt_applied, r1: the rotation LLM's
+   candidates and answer}); the quality stage keeps them. quality_detail.raw_quality_score: the analyzer's
+   score when a grade flip capped quality_score into the new band. No column change.
  * Member verification and chart quality at the end (2026-12-06, migrations/2026-12-06.sql): chart_list gains
    chart_quality NUMERIC(5,4) (readable pages / pages with a readability answer) and chart_quality_detail JSONB
    (every No with its rule and reason), written by imaging_final. imaging_final also rewrites
