@@ -1,46 +1,42 @@
-"""Monitoring: what each chart run took and cost (2026-11-07, user).
+"""Monitoring: what each chart run took and cost (2026-11-07, user), per page since 2026-12-06.
 
 One ``run_usage`` row per chart run, written when the run ends (``run_stats.record`` calls
-:func:`write`):
+:func:`write`), and one ``page_usage`` row per page that cost something in that run:
 
 * time: the run's seconds and each stage's (``stage_seconds``), pages, whether OCR ran;
-* Azure Document Intelligence: pages sent (Final OCR 2) and their cost;
-* LLM: prompt / completion tokens and cost per deployment, from :func:`add_llm_tokens`
-  (the blank / junk short-page judge, modules/blank_junk/llm_judge.py, since 2026-11-23; every
-  LLM call must).
+* Azure Document Intelligence: the pages Azure analysed in this run (``ocr_final2`` returns their
+  ids; a routed page Azure did not read, or a ``skip_ocr`` run, is not billed) and their cost;
+* LLM: every call's tokens (input, cached input, output, reasoning) and cost, from
+  :func:`add_llm_call`, with the page, the modules it answered and the case codes that sent it.
 
-Prices come from ``.env`` and are stored with the row:
-
-    PRICE_CURRENCY=USD
-    PRICE_DOCINTEL_PER_1000_PAGES=1.50            # prebuilt-read, Azure list price
-    PRICE_LLM_<DEPLOYMENT>_IN_PER_1000=0.0025     # per 1,000 prompt tokens
-    PRICE_LLM_<DEPLOYMENT>_OUT_PER_1000=0.01      # per 1,000 completion tokens
-
-``<DEPLOYMENT>`` is the deployment name upper-cased, non-alphanumerics as ``_``. A deployment
-without a price records its tokens with cost 0 and logs a warning once.
+The run's Doc Intel and LLM totals are the sum of its pages (plus any LLM call made for no
+page). Prices come from ``resources/canon/price_canon.json``, the one price source, and are
+stored with the rows, so a later price change never rewrites history.
 
 Read it back with ``python cli.py usage`` or the views ``v_run_usage_daily`` /
-``v_run_usage_hourly``. Writing never fails a run. A database without the table
+``v_run_usage_hourly``. Writing never fails a run. A database without the tables
 (``schema/migrate.sql`` not run yet) is logged once and skipped; run_stats.jsonl still has
 the run.
 """
 from __future__ import annotations
 
-import json
 import logging
-import os
-import re
 import threading
 from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
+
+from modules.canon_store import CANON_DIR, CanonFile
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_DOCINTEL_PRICE = "1.50"  # USD per 1,000 pages, prebuilt-read (0-1M pages tier)
+# The modules an LLM call can answer; each has its own llm_<module>_used flag on page_usage.
+LLM_MODULES = ("rotation", "readability", "blank_junk", "dos", "member", "provider")
+DEFAULT_PRICES: dict[str, Any] = {"currency": "USD", "docintel_per_1000_pages": 0.60, "llm_per_1000_tokens": {}}
 
+_CANON: CanonFile[dict[str, Any]] = CanonFile(CANON_DIR / "price_canon.json")
 _LOCK = threading.Lock()
-_LLM: dict[int, dict[str, dict[str, int]]] = defaultdict(dict)
+_CALLS: dict[int, list[dict[str, Any]]] = defaultdict(list)
 _WARNED: set[str] = set()
 
 
@@ -50,78 +46,174 @@ def _warn_once(key: str, message: str, *args: Any) -> None:
         logger.warning(message, *args)
 
 
-def _price(name: str, default: Optional[str] = None) -> Optional[Decimal]:
-    raw = (os.environ.get(name) or default or "").strip()
-    if not raw:
-        return None
+def prices() -> dict[str, Any]:
     try:
-        return Decimal(raw)
-    except Exception:  # noqa: BLE001
-        _warn_once(name, "%s=%r is not a number: no cost recorded for it", name, raw)
-        return None
+        found = _CANON.get()
+    except FileNotFoundError:
+        found = {}
+    return {**DEFAULT_PRICES, **{k: v for k, v in (found or {}).items() if k in DEFAULT_PRICES}}
 
 
 def currency() -> str:
-    return (os.environ.get("PRICE_CURRENCY") or "USD").strip().upper()[:3] or "USD"
+    return str(prices().get("currency") or "USD").strip().upper()[:3] or "USD"
+
+
+def _decimal(value: Any) -> Optional[Decimal]:
+    if value is None or value == "":
+        return None
+    try:
+        return Decimal(str(value))
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def docintel_price_per_1000() -> Optional[Decimal]:
-    return _price("PRICE_DOCINTEL_PER_1000_PAGES", DEFAULT_DOCINTEL_PRICE)
+    return _decimal(prices().get("docintel_per_1000_pages"))
 
 
-def _deployment_key(deployment: str) -> str:
-    return re.sub(r"[^A-Z0-9]+", "_", (deployment or "default").upper()).strip("_") or "DEFAULT"
+def llm_prices(deployment: str) -> Optional[dict[str, Decimal]]:
+    """{"input", "cached_input", "output"} per 1,000 tokens for a deployment; None when not in
+    the canon (its tokens are recorded at cost 0, logged once)."""
+    table = {str(k).lower(): v for k, v in (prices().get("llm_per_1000_tokens") or {}).items()}
+    found = table.get((deployment or "").strip().lower())
+    if not isinstance(found, dict):
+        return None
+    price_in, price_out = _decimal(found.get("input")), _decimal(found.get("output"))
+    if price_in is None or price_out is None:
+        return None
+    cached = _decimal(found.get("cached_input"))
+    return {"input": price_in, "cached_input": price_in if cached is None else cached, "output": price_out}
 
 
-def llm_prices(deployment: str) -> tuple[Optional[Decimal], Optional[Decimal]]:
-    key = _deployment_key(deployment)
-    return (_price(f"PRICE_LLM_{key}_IN_PER_1000"), _price(f"PRICE_LLM_{key}_OUT_PER_1000"))
+def llm_cost(tokens: dict[str, int], deployment: str) -> Decimal:
+    """One call's cost: fresh input + cached input + output (reasoning is part of output)."""
+    price = llm_prices(deployment)
+    if price is None:
+        _warn_once(f"llm:{deployment}", "no price for LLM deployment %r in price_canon.json: its tokens "
+                   "are recorded with cost 0", deployment)
+        return Decimal(0)
+    cached = int(tokens.get("cached_in") or 0)
+    fresh = max(0, int(tokens.get("in") or 0) - cached)
+    return (Decimal(fresh) * price["input"] + Decimal(cached) * price["cached_input"]
+            + Decimal(int(tokens.get("out") or 0)) * price["output"]) / 1000
 
 
-def _money(value: Decimal) -> Decimal:
-    return value.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+def _money(value: Decimal, places: str = "0.0001") -> Decimal:
+    return value.quantize(Decimal(places), rounding=ROUND_HALF_UP)
 
 
-def add_llm_tokens(chart_id: int, deployment: str, prompt_tokens: int, completion_tokens: int,
-                   cached_tokens: int = 0) -> None:
-    """Count one LLM call against the chart's current run. Safe from any thread."""
-    with _LOCK:
-        entry = _LLM[int(chart_id)].setdefault(
-            deployment or "default", {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0}
-        )
-        entry["calls"] += 1
-        entry["prompt_tokens"] += int(prompt_tokens or 0)
-        entry["completion_tokens"] += int(completion_tokens or 0)
-        entry["cached_tokens"] += int(cached_tokens or 0)
-
-
-def take_llm(chart_id: Optional[int]) -> dict[str, dict[str, int]]:
-    """The chart's LLM counts since its last run ended, and reset them."""
+def add_llm_call(chart_id: Optional[int], deployment: str, tokens: dict[str, int], *,
+                 page_id: Optional[int] = None, modules: Iterable[str] = (),
+                 cases: Iterable[str] = ()) -> None:
+    """Count one LLM call against the chart's current run. ``tokens`` is
+    ``common.llm_usage.tokens_of(usage)``: {in, cached_in, out, reasoning}. ``modules``: what the
+    call answered (LLM_MODULES); ``cases``: the case codes that sent the page (D1, M2 ...).
+    Safe from any thread."""
     if chart_id is None:
-        return {}
+        return
+    call = {"deployment": deployment or "default", "page_id": page_id,
+            "modules": [m for m in modules if m in LLM_MODULES],
+            "cases": [str(c).split()[0] for c in cases if str(c).strip()],
+            **{k: int((tokens or {}).get(k) or 0) for k in ("in", "cached_in", "out", "reasoning")}}
     with _LOCK:
-        return _LLM.pop(int(chart_id), {})
+        _CALLS[int(chart_id)].append(call)
 
 
-def build(run: dict[str, Any], results: dict[str, Any], llm: dict[str, dict[str, int]]) -> dict[str, Any]:
-    """The run_usage row for one run. ``run`` is run_stats' line for it."""
-    docintel_pages = int(run.get("docintel_pages") or 0)
+def take_llm(chart_id: Optional[int]) -> list[dict[str, Any]]:
+    """The chart's LLM calls since its last run ended, and reset them."""
+    if chart_id is None:
+        return []
+    with _LOCK:
+        return _CALLS.pop(int(chart_id), [])
+
+
+def docintel_page_ids(results: dict[str, Any]) -> list[int]:
+    """The pages Azure analysed (billed) in this run, from the ocr_final2 stage's result."""
+    final2 = (results.get("stages") or {}).get("ocr_final2:1")
+    if not isinstance(final2, dict) or final2.get("skipped") is True or not final2.get("used_azure"):
+        return []
+    return [int(p) for p in final2.get("azure_page_ids") or []]
+
+
+PAGE_COLUMNS = (
+    "chart_id", "page_id", "docintel_used", "docintel_cost", "llm_used",
+    *(f"llm_{m}_used" for m in LLM_MODULES),
+    "llm_cases", "llm_calls", "llm_model", "llm_input_tokens", "llm_cached_input_tokens",
+    "llm_output_tokens", "llm_reasoning_tokens", "llm_cost", "total_cost", "currency",
+)
+
+
+def _page_rows(chart_id: Any, docintel_ids: list[int], calls: list[dict[str, Any]],
+               di_price: Optional[Decimal], cur: str) -> list[dict[str, Any]]:
+    per_page = (di_price or Decimal(0)) / 1000
+    pages: dict[int, dict[str, Any]] = {}
+
+    def page(pid: int) -> dict[str, Any]:
+        if pid not in pages:
+            pages[pid] = {"chart_id": chart_id, "page_id": pid, "docintel_used": False, "docintel_cost": Decimal(0),
+                          "llm_used": False, **{f"llm_{m}_used": False for m in LLM_MODULES},
+                          "llm_cases": [], "llm_calls": 0, "llm_model": None, "llm_input_tokens": 0,
+                          "llm_cached_input_tokens": 0, "llm_output_tokens": 0, "llm_reasoning_tokens": 0,
+                          "llm_cost": Decimal(0), "currency": cur}
+        return pages[pid]
+
+    for pid in docintel_ids:
+        row = page(pid)
+        row["docintel_used"], row["docintel_cost"] = True, per_page
+    for call in calls:
+        if call.get("page_id") is None:
+            continue
+        row = page(int(call["page_id"]))
+        row["llm_used"] = True
+        for module in call["modules"]:
+            row[f"llm_{module}_used"] = True
+        row["llm_cases"] = sorted(set(row["llm_cases"]) | set(call["cases"]))
+        row["llm_calls"] += 1
+        models = {m for m in (row["llm_model"] or "").split(", ") if m} | {call["deployment"]}
+        row["llm_model"] = ", ".join(sorted(models))
+        row["llm_input_tokens"] += call["in"]
+        row["llm_cached_input_tokens"] += call["cached_in"]
+        row["llm_output_tokens"] += call["out"]
+        row["llm_reasoning_tokens"] += call["reasoning"]
+        row["llm_cost"] += llm_cost(call, call["deployment"])
+    out = []
+    for pid in sorted(pages):
+        row = pages[pid]
+        row["docintel_cost"] = _money(row["docintel_cost"], "0.000001")
+        row["llm_cost"] = _money(row["llm_cost"], "0.000001")
+        row["total_cost"] = row["docintel_cost"] + row["llm_cost"]
+        out.append(row)
+    return out
+
+
+def build(run: dict[str, Any], results: dict[str, Any], calls: list[dict[str, Any]]) -> dict[str, Any]:
+    """The run_usage row for one run, with its page_usage rows under ``page_usage``. ``run`` is
+    run_stats' line for it."""
+    cur = currency()
     di_price = docintel_price_per_1000()
+    di_ids = docintel_page_ids(results)
+    # Older stage results carry only the count: the run row still bills it.
+    docintel_pages = len(di_ids) if di_ids else int(run.get("docintel_pages") or 0)
     docintel_cost = _money(Decimal(docintel_pages) * di_price / 1000) if di_price is not None else Decimal(0)
 
-    llm_cost = Decimal(0)
     usage: dict[str, dict[str, Any]] = {}
-    for deployment, counts in sorted(llm.items()):
-        price_in, price_out = llm_prices(deployment)
-        if price_in is None or price_out is None:
-            _warn_once(f"llm:{deployment}", "no PRICE_LLM_%s_IN/OUT_PER_1000: its tokens are recorded "
-                       "with cost 0", _deployment_key(deployment))
-        cost = _money(Decimal(counts["prompt_tokens"]) * (price_in or 0) / 1000
-                      + Decimal(counts["completion_tokens"]) * (price_out or 0) / 1000)
-        llm_cost += cost
-        usage[deployment] = {**counts, "price_in_per_1000": str(price_in) if price_in is not None else None,
-                             "price_out_per_1000": str(price_out) if price_out is not None else None,
-                             "cost": str(cost)}
+    total_llm = Decimal(0)
+    for call in calls:
+        deployment = call["deployment"]
+        cost = llm_cost(call, deployment)
+        total_llm += cost
+        entry = usage.setdefault(deployment, {"calls": 0, "prompt_tokens": 0, "cached_tokens": 0,
+                                              "completion_tokens": 0, "reasoning_tokens": 0, "cost": Decimal(0)})
+        entry["calls"] += 1
+        entry["prompt_tokens"] += call["in"]
+        entry["cached_tokens"] += call["cached_in"]
+        entry["completion_tokens"] += call["out"]
+        entry["reasoning_tokens"] += call["reasoning"]
+        entry["cost"] += cost
+    for deployment, entry in usage.items():
+        price = llm_prices(deployment)
+        entry["prices_per_1000"] = {k: str(v) for k, v in price.items()} if price else None
+        entry["cost"] = str(_money(entry["cost"]))
 
     stage_seconds = {k: round(float(v), 1) for k, v in (results.get("stage_seconds") or {}).items()}
     return {
@@ -140,12 +232,13 @@ def build(run: dict[str, Any], results: dict[str, Any], llm: dict[str, dict[str,
         "docintel_pages": docintel_pages,
         "docintel_price_per_1000": di_price,
         "docintel_cost": docintel_cost,
-        "llm_prompt_tokens": sum(c["prompt_tokens"] for c in llm.values()),
-        "llm_completion_tokens": sum(c["completion_tokens"] for c in llm.values()),
-        "llm_cost": _money(llm_cost),
+        "llm_prompt_tokens": sum(c["in"] for c in calls),
+        "llm_completion_tokens": sum(c["out"] for c in calls),
+        "llm_cost": _money(total_llm),
         "llm_usage": usage,
-        "currency": currency(),
+        "currency": cur,
         "error_message": run.get("error") or None,
+        "page_usage": _page_rows(run.get("chart_id"), di_ids, calls, di_price, cur),
     }
 
 
@@ -158,7 +251,7 @@ COLUMNS = (
 
 
 def write(run: dict[str, Any], results: dict[str, Any]) -> Optional[dict[str, Any]]:
-    """Build and insert this run's row. Never raises; returns the row (None on failure)."""
+    """Build and insert this run's rows. Never raises; returns the run row (None on failure)."""
     try:
         row = build(run, results, take_llm(run.get("chart_id")))
     except Exception as exc:  # noqa: BLE001
@@ -170,17 +263,18 @@ def write(run: dict[str, Any], results: dict[str, Any]) -> Optional[dict[str, An
         if is_skip_db_write():
             return row
         with connect() as conn:
-            insert_run_usage(conn, row, COLUMNS)
+            insert_run_usage(conn, row, COLUMNS, page_columns=PAGE_COLUMNS)
     except Exception as exc:  # noqa: BLE001 - monitoring never fails a run
-        if "run_usage" in str(exc) and "does not exist" in str(exc):
-            _warn_once("table", "run_usage table missing: run schema/migrate.sql to record usage")
+        if "usage" in str(exc) and "does not exist" in str(exc):
+            _warn_once("table", "run_usage / page_usage table missing: run schema/migrate.sql to record usage")
         else:
             logger.warning("run usage not written: %s", exc)
         return row
     logger.info(
-        "usage — %ss, Doc Intel %d page(s) = %s %s, LLM %d token(s) = %s %s",
+        "usage — %ss, Doc Intel %d page(s) = %s %s, LLM %d call(s) on %d page(s) = %s %s",
         row["seconds"], row["docintel_pages"], row["docintel_cost"], row["currency"],
-        row["llm_prompt_tokens"] + row["llm_completion_tokens"], row["llm_cost"], row["currency"],
+        sum(e["calls"] for e in row["llm_usage"].values()),
+        sum(1 for p in row["page_usage"] if p["llm_used"]), row["llm_cost"], row["currency"],
     )
     return row
 

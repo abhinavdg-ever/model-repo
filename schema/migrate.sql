@@ -55,4 +55,6 @@ SET client_min_messages TO WARNING;
 \ir migrations/2026-11-29.sql
 \echo '2026-12-05  LLM assist: llm_* columns, llm_assist stage, v_accuracy_page Extracted; continuity Progress Note sections'
 \ir migrations/2026-12-05.sql
+\echo '2026-12-06  page_usage: Doc Intel and LLM cost per page'
+\ir migrations/2026-12-06.sql
 \echo 'Done: the database matches schema/schema.sql.'

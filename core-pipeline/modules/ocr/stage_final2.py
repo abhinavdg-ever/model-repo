@@ -696,7 +696,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             out_pages.append(entry)
         out = write_final2_json(ctx.chart_name, out_pages)
 
-        azure_pages = sum(1 for item in results if item.get("sent"))
+        azure_page_ids = sorted(int(item["page_id"]) for item in results if item.get("sent"))
+        azure_pages = len(azure_page_ids)
         azure_failed = sum(1 for item in results if item.get("error"))
 
         # Rows 6, 7, 8, 11: Final Quality from the three engines' overlap, now that Doc Intel ran.
@@ -769,6 +770,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             "pages_done": ctx.done,
             # Pages Azure analysed (billed): what run_stats / run_usage count.
             "azure_pages": azure_pages,
+            # 2026-12-06 (user): which pages, for page_usage (apps/worker/usage.py).
+            "azure_page_ids": azure_page_ids,
             "azure_failed": azure_failed,
             "routing_rows": {str(r): n for r, n in sorted(by_row.items())},
             "routing_csv": routing_csv,

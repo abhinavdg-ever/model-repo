@@ -1,0 +1,8 @@
+{
+  "about": "Every price the pipeline charges against a run (2026-12-06, user): the one source for run_usage, page_usage and staging/llm_usage.json. Doc Intel: the client's price per 1,000 pages (a big account, $0.60). LLM: per 1,000 tokens per deployment (cached input is part of input; reasoning is part of output). A deployment not listed records its tokens at cost 0 and is logged once.",
+  "currency": "USD",
+  "docintel_per_1000_pages": 0.60,
+  "llm_per_1000_tokens": {
+    "gpt-5-mini": {"input": 0.00028, "cached_input": 0.00003, "output": 0.0022}
+  }
+}

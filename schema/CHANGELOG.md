@@ -4,6 +4,11 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * page_usage (2026-12-06, migrations/2026-12-06.sql): one row per page that cost something in a run
+   (Doc Intel read it, or an LLM call was made for it), under its run_usage row (run_usage_id): docintel_used /
+   docintel_cost, llm_used + llm_<module>_used, llm_cases, llm_calls, llm_model, input / cached input / output /
+   reasoning tokens, llm_cost, total_cost, currency. run_usage's totals are their sum. Prices move from .env
+   (PRICE_*) to core-pipeline resources/canon/price_canon.json; Doc Intel $0.60 per 1,000 pages (client).
  * Progress Note sections (2026-12-05, migrations/2026-12-05.sql): page_continuity_results.pn_section
    ('note' | 'additional', NULL outside Progress Notes), is_note_end, note_end_reason, note_end_confidence
    (modules/continuity/pn_sections.py). Duplicates found after continuity (DUPLICATE_CHECK_AT=continuity,

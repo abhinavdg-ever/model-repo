@@ -349,8 +349,8 @@ The orchestrator API takes an **API key** in the `X-API-Key` header, from `ORCHE
 **Where it is written:**
 - **Per run:** a `usage` block on the `runs` document (Cosmos), written as the run goes, so a crash still leaves what was spent.
 - **Totals:** a `metrics` container holding one document per day and per hour, with charts, pages, seconds, Doc Intel pages and cost, and LLM tokens and cost, split by trigger, stage and model. It's updated by the worker when a run ends and rebuilt by a nightly job, so a missed update fixes itself.
-- **While Postgres is still in use (built):** the same rows go to the `run_usage` table (Part 1 of `schema.sql`), with `v_run_usage_daily` and `v_run_usage_hourly`. Prices: `.env` section 5.
-- **Costs come from a price table, not code:** `PRICE_DOCINTEL_PER_1000_PAGES` and `PRICE_LLM_<deployment>_IN` / `_OUT` per 1,000 tokens in `.env`. The price used is stored with each row, so a later price change never rewrites history.
+- **While Postgres is still in use (built):** the same rows go to the `run_usage` table (Part 1 of `schema.sql`), with `v_run_usage_daily` and `v_run_usage_hourly`, and one `page_usage` row per page that cost something (2026-12-06: Doc Intel, LLM calls with their modules and case codes; the run row is their sum).
+- **Costs come from a price table, not code:** `core-pipeline/resources/canon/price_canon.json` (since 2026-12-06; was `.env` `PRICE_*`): Doc Intel per 1,000 pages ($0.60, the client's price) and each LLM deployment's input / cached input / output per 1,000 tokens. The price used is stored with each row, so a later price change never rewrites history.
 
 **Reading it:**
 - `GET /v1/metrics?from=&to=&group=day|hour|trigger|stage` on the orchestrator API.

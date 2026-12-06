@@ -5,8 +5,8 @@ short_page_judge = BLANK_JUNK_LLM in the pipeline), model (the deployment), inpu
 among them), output tokens (reasoning among them), cost (USD). The last row is the overall total.
 
 Each writer replaces its own rows (same module and step), so a re-run does not double count; the
-overall row is recomputed on every write. Prices: ``PRICE_LLM_<DEPLOYMENT>_IN/OUT_PER_1000``
-(apps.worker.usage) when set, else LIST_PRICES. No page text.
+overall row is recomputed on every write. Prices: ``resources/canon/price_canon.json`` (the same
+source as run_usage and page_usage). No page text.
 """
 from __future__ import annotations
 
@@ -19,25 +19,18 @@ from typing import Any, Iterable, Optional
 logger = logging.getLogger(__name__)
 
 FILE = "llm_usage.json"
-# Per-1,000-token prices (USD) when no PRICE_LLM_* is set. gpt-5-mini on the client's Azure
-# (2026-12-05, user): $0.28 input, $0.03 cached input, $2.20 output per million tokens.
-LIST_PRICES = {"gpt-5-mini": {"in": 0.00028, "cached_in": 0.00003, "out": 0.0022}}
-
-
 def prices(model: str) -> tuple[Optional[float], Optional[float], Optional[float], str]:
-    """(input, cached input, output) per 1,000 tokens and where they came from."""
+    """(input, cached input, output) per 1,000 tokens and where they came from: the one price
+    source, resources/canon/price_canon.json (2026-12-06, user)."""
     try:
         from apps.worker.usage import llm_prices
 
-        price_in, price_out = llm_prices(model)
+        found = llm_prices(model)
     except Exception:  # noqa: BLE001 - pricing never stops a caller
-        price_in = price_out = None
-    if price_in is not None and price_out is not None:
-        return float(price_in), float(price_in), float(price_out), "PRICE_LLM_* settings"
-    listed = LIST_PRICES.get((model or "").lower())
-    if listed:
-        return listed["in"], listed["cached_in"], listed["out"], f"{model} Azure price (common.llm_usage.LIST_PRICES)"
-    return None, None, None, "no price known: set PRICE_LLM_<DEPLOYMENT>_IN/OUT_PER_1000"
+        found = None
+    if found:
+        return float(found["input"]), float(found["cached_input"]), float(found["output"]), "price_canon.json"
+    return None, None, None, f"no price for {model!r} in resources/canon/price_canon.json"
 
 
 def tokens_of(usage: Optional[dict[str, Any]]) -> dict[str, int]:

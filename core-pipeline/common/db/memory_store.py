@@ -555,9 +555,14 @@ class MemoryStore(StoreBackend):
             rows = [j for j in self.jobs.values() if chart_id is None or j.get("chart_id") == chart_id]
             return [self._copy(j) for j in sorted(rows, key=lambda j: j["id"], reverse=True)[:limit]]
 
-    def insert_run_usage(self, row: dict[str, Any], columns: Sequence[str]) -> None:
+    def insert_run_usage(self, row: dict[str, Any], columns: Sequence[str],
+                         page_columns: Sequence[str] = ()) -> None:
         with self._lock:
-            self.run_usage.append({c: copy.deepcopy(row.get(c)) for c in columns})
+            kept = {c: copy.deepcopy(row.get(c)) for c in columns}
+            if page_columns:
+                kept["page_usage"] = [{c: copy.deepcopy(p.get(c)) for c in page_columns}
+                                      for p in row.get("page_usage") or []]
+            self.run_usage.append(kept)
 
     def list_run_usage_daily(self, days: int = 14) -> list[dict[str, Any]]:
         """No daily view in memory: the rows are in ``self.run_usage``."""

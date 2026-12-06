@@ -162,7 +162,6 @@ def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             last = type(exc).__name__
         else:
-            llm_judge.record_usage(chart_id, s["deployment"], data.get("usage") or {})
             content = (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
             out: dict[str, Any] = {"tokens": llm_usage.tokens_of(data.get("usage")), "model": s["deployment"]}
             try:
@@ -476,6 +475,16 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             with ThreadPoolExecutor(max_workers=WORKERS) as pool:
                 futures = {pid: pool.submit(call, messages, chart_id, len(modules_of[pid])) for pid, messages in batch.items()}
             results = {pid: f.result() for pid, f in futures.items()}
+            # 2026-12-06 (user): each call's tokens on its page's page_usage row, with the modules it
+            # answered and the case codes that sent it.
+            from modules.blank_junk.llm_judge import record_usage
+
+            for pid, got in results.items():
+                if got.get("tokens"):
+                    record_usage(chart_id, got.get("model") or "", {}, page_id=pid,
+                                 modules=tuple(modules_of[pid]),
+                                 cases=tuple(r for m in modules_of[pid] for r in reasons_of.get((m, pid), [])),
+                                 tokens=got["tokens"])
         answers: dict[tuple[str, int], dict[str, Any]] = {
             (m, pid): one for pid, got in results.items() for m, one in split_answer(got, modules_of[pid]).items()}
 

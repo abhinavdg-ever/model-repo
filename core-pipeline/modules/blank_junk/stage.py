@@ -446,7 +446,7 @@ def _classify(
         if not pn_headers.clinical_sections_on(prev_text, (headers_by_id or {}).get(prev_id) or ()):
             return verdict
         answer = llm_judge.judge(chart_id, llm_judge.prompt(
-            prev_text, getattr(prev_inputs, "lines", None), text, page_inputs.lines))
+            prev_text, getattr(prev_inputs, "lines", None), text, page_inputs.lines), page_id=page_id)
         if "error" in answer:
             verdict.votes["llm"] = {"error": answer["error"], "kept": verdict.rule,
                                     **{k: answer[k] for k in ("tokens", "model") if k in answer}}

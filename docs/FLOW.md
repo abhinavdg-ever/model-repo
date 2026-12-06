@@ -240,7 +240,8 @@ Most of a chart's wall-clock is OCR: Tesseract on every page, RapidOCR, then Azu
 the survivors. Blank / junk pass 1 pays for itself, because every page it rules out is
 a page the two final OCR stages never read, and stage 5 is the billed one.
 `python cli.py usage --days 7` shows the real numbers per day: runs, pages, time and
-Azure cost (`run_usage`).
+Azure cost (`run_usage`); `page_usage` has the cost of each page (Doc Intel, LLM calls), priced
+from `resources/canon/price_canon.json` (Doc Intel $0.60 per 1,000 pages).
 
 ---
 

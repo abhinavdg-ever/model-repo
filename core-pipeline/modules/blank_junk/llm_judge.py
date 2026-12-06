@@ -11,8 +11,8 @@ answers Main / Junk / Blank with a confidence and a reason.
   decide, and ``status()`` says why.
 * It overrules only the short page's soft verdicts and the classifier (``REVIEWABLE``); the hard
   junk rules (RF, RB, SH, SN, R1 ...) decide before it is asked.
-* Every call's tokens go to ``run_usage`` (``apps.worker.usage.add_llm_tokens``), priced by
-  ``PRICE_LLM_<DEPLOYMENT>_IN/OUT_PER_1000``.
+* Every call's tokens go to ``run_usage`` and the page's ``page_usage`` row
+  (``apps.worker.usage.add_llm_call``), priced by ``resources/canon/price_canon.json``.
 * A failed call keeps the rules' verdict and records the error in the page's votes.
 * Its confidence is capped by ``short_page.confidence_cap`` (90%).
 """
@@ -146,7 +146,7 @@ def _post(url: str, key: str, body: dict[str, Any]) -> dict[str, Any]:
         return json.loads(response.read().decode("utf-8"))
 
 
-def judge(chart_id: Optional[int], messages: list[dict[str, str]]) -> dict[str, Any]:
+def judge(chart_id: Optional[int], messages: list[dict[str, str]], page_id: Optional[int] = None) -> dict[str, Any]:
     """One call. Returns {"verdict", "confidence", "reason"} or {"error"}; the tokens are counted
     against the chart's run either way."""
     s = settings()
@@ -165,7 +165,8 @@ def judge(chart_id: Optional[int], messages: list[dict[str, str]]) -> dict[str, 
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             last = type(exc).__name__
         else:
-            record_usage(chart_id, s["deployment"], data.get("usage") or {})
+            record_usage(chart_id, s["deployment"], data.get("usage") or {}, page_id=page_id,
+                         modules=("blank_junk",))
             content = (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
             from common.llm_usage import tokens_of
 
@@ -179,15 +180,18 @@ def judge(chart_id: Optional[int], messages: list[dict[str, str]]) -> dict[str, 
     return {"error": last or "failed"}
 
 
-def record_usage(chart_id: Optional[int], deployment: str, used: dict[str, Any]) -> None:
-    """The call's tokens on the chart's run_usage row (2026-11-23, user: record the usage)."""
+def record_usage(chart_id: Optional[int], deployment: str, used: dict[str, Any], *,
+                 page_id: Optional[int] = None, modules: tuple[str, ...] = (), cases: tuple[str, ...] = (),
+                 tokens: Optional[dict[str, int]] = None) -> None:
+    """The call's tokens on the chart's run_usage row and the page's page_usage row (2026-11-23,
+    user: record the usage; per page 2026-12-06). ``tokens``: already read with
+    ``common.llm_usage.tokens_of`` (then ``used`` is ignored)."""
     if chart_id is None:
         return
     try:
         from apps.worker import usage
+        from common.llm_usage import tokens_of
 
-        cached = int(((used.get("prompt_tokens_details") or {}).get("cached_tokens")) or 0)
-        usage.add_llm_tokens(int(chart_id), deployment, int(used.get("prompt_tokens") or 0),
-                             int(used.get("completion_tokens") or 0), cached)
+        usage.add_llm_call(int(chart_id), deployment, tokens or tokens_of(used), page_id=page_id, modules=modules, cases=cases)
     except Exception as exc:  # noqa: BLE001 - monitoring never fails a page
         logger.warning("could not record LLM usage: %s", exc)

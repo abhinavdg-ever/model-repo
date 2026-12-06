@@ -26,7 +26,7 @@ def _run(monkeypatch, texts, answer):
     monkeypatch.setattr(stage, "model_scores", lambda text, docling=None: KEEP)
     monkeypatch.setattr(llm_judge, "ready", lambda: True)
 
-    def fake(chart_id, messages):
+    def fake(chart_id, messages, page_id=None):
         calls.append((chart_id, messages))
         return answer
 
@@ -69,12 +69,13 @@ def test_usage_is_recorded_and_the_answer_parsed(monkeypatch):
         "choices": [{"message": {"content": '{"verdict": "main", "confidence": 0.8, "reason": "plan continued"}'}}],
         "usage": {"prompt_tokens": 900, "completion_tokens": 30, "prompt_tokens_details": {"cached_tokens": 100}}})
     usage.take_llm(99)
-    out = llm_judge.judge(99, llm_judge.prompt(NOTE, None, SHORT, [method.Line(SHORT, 0.05, 0.07)]))
+    out = llm_judge.judge(99, llm_judge.prompt(NOTE, None, SHORT, [method.Line(SHORT, 0.05, 0.07)]), page_id=5)
     assert out == {"verdict": "main", "confidence": 0.8, "reason": "plan continued",
                    # 2026-12-05 (user): the tokens go with the answer, for staging/llm_usage.json.
                    "model": "gpt-made-up", "tokens": {"in": 900, "cached_in": 100, "out": 30, "reasoning": 0}}
-    assert usage.take_llm(99) == {"gpt-made-up": {"calls": 1, "prompt_tokens": 900, "completion_tokens": 30,
-                                                  "cached_tokens": 100}}
+    # 2026-12-06 (user): on the page's page_usage row too.
+    assert usage.take_llm(99) == [{"deployment": "gpt-made-up", "page_id": 5, "modules": ["blank_junk"], "cases": [],
+                                   "in": 900, "cached_in": 100, "out": 30, "reasoning": 0}]
 
 
 def test_off_or_unconfigured_is_reported_without_the_key(monkeypatch):

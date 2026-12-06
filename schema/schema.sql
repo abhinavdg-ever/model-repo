@@ -26,6 +26,7 @@
 --   page_stage_status            per-page per-stage per-pass progress
 --   pipeline_jobs                run log
 --   run_usage                    monitoring: time, Doc Intel and LLM cost per run
+--   page_usage                   Doc Intel and LLM cost per page per run
 --   manifest_member_list         the client roster and chart metadata
 --   ocr_quality_results          rotation, quality, handwriting (stage 1)
 --   ocr_results                  prelim / final1 / final2 OCR
@@ -1255,7 +1256,7 @@ CREATE INDEX idx_pipeline_jobs_claim ON pipeline_jobs(status, queue_name, queued
 
 -- Monitoring (2026-11-07): one row per chart run: time, pages, Doc Intel pages and cost, LLM
 -- tokens and cost. Written by core-pipeline when a run ends (core-pipeline/apps/worker/usage.py). Prices
--- come from .env (PRICE_*) and are stored with the row, so a later price change never
+-- come from core-pipeline resources/canon/price_canon.json (.env PRICE_* before 2026-12-06) and are stored with the row, so a later price change never
 -- rewrites history. v_run_usage_daily / v_run_usage_hourly add them up.
 -- Page Type / Codability confidence calibration (2026-11-24): one increasing curve per feature,
 -- knots [[raw, measured accuracy], ...] fitted by review-ui's Confidence Analysis on the ground
@@ -1343,6 +1344,49 @@ CREATE TRIGGER trg_run_usage_updated_at
 CREATE INDEX idx_run_usage_started_at ON run_usage(started_at);
 CREATE INDEX idx_run_usage_chart_id ON run_usage(chart_id);
 CREATE INDEX idx_run_usage_trigger_id ON run_usage(trigger_id);
+
+
+-- Cost per page (2026-12-06, user): one row per page that cost something in a run -- Azure Doc
+-- Intel read it, or an LLM call was made for it -- under its run_usage row. run_usage's Doc Intel
+-- and LLM totals are the sum of these (plus an LLM call made for no page). Prices from
+-- core-pipeline resources/canon/price_canon.json, stored with the row. llm_cases: the case codes
+-- that sent the page (D1, M2, P3 ...). Cached input tokens are part of input, reasoning part of
+-- output. Written by core-pipeline/apps/worker/usage.py.
+CREATE TABLE page_usage (
+    id                       BIGSERIAL PRIMARY KEY,
+    run_usage_id             BIGINT NOT NULL REFERENCES run_usage(id) ON DELETE CASCADE,
+    chart_id                 BIGINT REFERENCES chart_list(id) ON DELETE SET NULL,
+    page_id                  BIGINT REFERENCES page_list(id) ON DELETE SET NULL,
+    docintel_used            BOOLEAN NOT NULL DEFAULT FALSE,
+    docintel_cost            NUMERIC(12,6) NOT NULL DEFAULT 0,
+    llm_used                 BOOLEAN NOT NULL DEFAULT FALSE,
+    llm_rotation_used        BOOLEAN NOT NULL DEFAULT FALSE,
+    llm_readability_used     BOOLEAN NOT NULL DEFAULT FALSE,
+    llm_blank_junk_used      BOOLEAN NOT NULL DEFAULT FALSE,
+    llm_dos_used             BOOLEAN NOT NULL DEFAULT FALSE,
+    llm_member_used          BOOLEAN NOT NULL DEFAULT FALSE,
+    llm_provider_used        BOOLEAN NOT NULL DEFAULT FALSE,
+    llm_cases                JSONB NOT NULL DEFAULT '[]'::jsonb,
+    llm_calls                INT NOT NULL DEFAULT 0,
+    llm_model                VARCHAR(255),
+    llm_input_tokens         BIGINT NOT NULL DEFAULT 0,
+    llm_cached_input_tokens  BIGINT NOT NULL DEFAULT 0,
+    llm_output_tokens        BIGINT NOT NULL DEFAULT 0,
+    llm_reasoning_tokens     BIGINT NOT NULL DEFAULT 0,
+    llm_cost                 NUMERIC(12,6) NOT NULL DEFAULT 0,
+    total_cost               NUMERIC(12,6) NOT NULL DEFAULT 0,
+    currency                 VARCHAR(3) NOT NULL DEFAULT 'USD',
+    created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at               TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TRIGGER trg_page_usage_updated_at
+    BEFORE UPDATE ON page_usage
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE INDEX idx_page_usage_run_usage_id ON page_usage(run_usage_id);
+CREATE INDEX idx_page_usage_chart_id ON page_usage(chart_id);
+CREATE INDEX idx_page_usage_page_id ON page_usage(page_id);
 
 
 -- Daily and hourly totals of run_usage (by the hour a run started).

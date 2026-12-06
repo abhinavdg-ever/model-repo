@@ -72,9 +72,7 @@ def test_image_only_input_skips_the_ocr_text_where_an_image_is_sent(monkeypatch)
     assert "second" in " ".join(p["text"] for p in both if p["type"] == "text")
 
 
-def test_cost_uses_the_list_price_without_price_settings(monkeypatch):
-    monkeypatch.delenv("PRICE_LLM_GPT_5_MINI_IN_PER_1000", raising=False)
-    monkeypatch.delenv("PRICE_LLM_GPT_5_MINI_OUT_PER_1000", raising=False)
+def test_cost_uses_the_canon_price():
     assert llm_review.cost({"in": 4000, "cached_in": 0, "out": 50}, "gpt-5-mini") == round((4000 * 0.00028 + 50 * 0.0022) / 1000, 6)
 
 
@@ -83,8 +81,6 @@ def test_llm_usage_json_rows_per_call_and_one_overall_row(tmp_path, monkeypatch)
     re-run replaces its own step's rows; the last row is the overall total."""
     from common import llm_usage
 
-    monkeypatch.delenv("PRICE_LLM_GPT_5_MINI_IN_PER_1000", raising=False)
-    monkeypatch.delenv("PRICE_LLM_GPT_5_MINI_OUT_PER_1000", raising=False)
     monkeypatch.setattr(llm_usage, "path_for", lambda chart: tmp_path / "llm_usage.json")
     t = {"in": 4000, "cached_in": 1000, "out": 50, "reasoning": 0}
     llm_usage.record("c", "blank_junk", "llm_review", [llm_usage.row(28, "blank_junk", "llm_review", "gpt-5-mini", t)])

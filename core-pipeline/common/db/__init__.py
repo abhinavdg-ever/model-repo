@@ -2358,13 +2358,25 @@ def list_jobs(conn: Any, *, chart_id: Optional[int] = None, limit: int = 50) -> 
 
 
 @_dispatch
-def insert_run_usage(conn: Any, row: dict[str, Any], columns: Sequence[str]) -> None:
-    """One run_usage row (apps/worker/usage.py builds it). JSON columns arrive as dicts."""
+def insert_run_usage(conn: Any, row: dict[str, Any], columns: Sequence[str],
+                     page_columns: Sequence[str] = ()) -> None:
+    """One run_usage row and its page_usage rows (``row["page_usage"]``, 2026-12-06), as
+    apps/worker/usage.py builds them. JSON columns arrive as dicts / lists."""
     values = [json.dumps(row[c]) if c in ("stage_seconds", "llm_usage") else row[c] for c in columns]
-    conn.execute(
-        f"INSERT INTO run_usage ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))})",
+    found = conn.execute(
+        f"INSERT INTO run_usage ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))}) RETURNING id",
         values,
-    )
+    ).fetchone()
+    pages = row.get("page_usage") or []
+    if not page_columns or not pages or not found:
+        return
+    run_usage_id = found["id"] if isinstance(found, dict) else found[0]
+    names = ("run_usage_id", *page_columns)
+    with conn.cursor() as cur:
+        cur.executemany(
+            f"INSERT INTO page_usage ({', '.join(names)}) VALUES ({', '.join(['%s'] * len(names))})",
+            [[run_usage_id, *(json.dumps(p[c]) if c == "llm_cases" else p[c] for c in page_columns)] for p in pages],
+        )
 
 
 @_dispatch
