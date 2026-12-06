@@ -135,6 +135,23 @@ A page over 20 words filed Junk / Cover Page becomes Junk / Others.
 
 ## 9. Duplicates (after the verdict, Main pages only)
 
+**Since 2026-12-06 (user; Overview stage 10), with `DUPLICATE_CHECK_AT=continuity` (the default): encounter
+against encounter, after continuity** (`modules/continuity/dup_check.py`, canon
+`duplicate_after_continuity`). Main pages only, compared on one engine (Doc Intel, else Docling, else
+Tesseract: the first engine both pages have), body text, the hard blocks below except the length block.
+Limits first: more than 100 body words (a standalone page; an encounter in total) and the shorter at
+least 90% of the longer. A standalone page (a one-Main-page document) vs the standalone pages within 5
+Main pages: exact or 98%+ (the earlier is the original), or containment (98%+ of the shorter page's
+words in the longer, in order, every date / number of the shorter on the longer: the longer is the
+original). An encounter (2+ Main pages) vs every earlier encounter with the same Final DOS: page k
+matches page k (the earlier is the original), or every page of the shorter matches or is contained in a
+page of the longer, in order (the longer is the original); some pages only: review "partial copy of
+document N". One-to-one only: a unit matching 2+, or a group of 3+, is no duplicate (review "repeated
+content, N pages"). Confidence: max(0.30, 1 - 10 x (1 - match)); an encounter, its weakest page pair.
+A single page is never compared with a page inside a multi-page encounter. Top-3-anywhere, Rule A,
+Rule B and the partial-match conflict are gone in this mode; the steps below are the blank / junk mode
+(`DUPLICATE_CHECK_AT=blank_junk`).
+
 1. **Compared on body text**: header / footer lines (print stamps, "Page x of y", lines repeated on 3+ pages) are left out.
 2. **Candidates**: each page against its 3 most similar earlier pages. The earlier one is the original.
 3. **Hard blocks — never a duplicate when:**

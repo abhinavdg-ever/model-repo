@@ -246,6 +246,32 @@ def flipped() -> float:
     return round(float(settings()["flipped_low"]), 4)
 
 
+FINAL_PAGE_TYPE = {"same_family_factor": 0.90, "replaced_cap": 0.85, "others_own_cap": 0.50, "floor": 0.30,
+                   "missing_join": 0.90}
+
+
+def final_page_type(*, own: Optional[float], anchor: Optional[float], placement: str,
+                    join: Optional[float] = None) -> Optional[float]:
+    """The Final page type's confidence (2026-12-06, user; canon ``modules.final_page_type``).
+    ``placement``: 'anchor' (the page whose type the document took: its own), 'same_family'
+    (min(anchor x 0.90, own)), 'mapped' (re-placed with a named sub-type: join x own, at most 0.85)
+    or 'others' (re-placed into Others: join x min(own, 0.50)); re-placed pages at least 0.30."""
+    cfg = settings_for("final_page_type", FINAL_PAGE_TYPE)
+    if placement == "anchor":
+        return None if own is None else round(float(own), 4)
+    if placement == "same_family":
+        carried_anchor = None if anchor is None else float(anchor) * float(cfg["same_family_factor"])
+        found = [v for v in (carried_anchor, own) if v is not None]
+        return round(min(found), 4) if found else None
+    j = float(cfg["missing_join"]) if join is None else _clip(float(join))
+    mine = float(anchor if own is None else own) if (own is not None or anchor is not None) else float(cfg["others_own_cap"])
+    if placement == "others":
+        value = j * min(mine, float(cfg["others_own_cap"]))
+    else:
+        value = min(float(cfg["replaced_cap"]), j * mine)
+    return round(max(float(cfg["floor"]), value), 4)
+
+
 def carried(anchor: Optional[float]) -> Optional[float]:
     """A value a page took from its document's anchor page (continuity): the anchor's
     confidence x ``carried_factor`` (0.90). None when the anchor has none."""

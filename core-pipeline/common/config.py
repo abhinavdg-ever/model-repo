@@ -392,9 +392,9 @@ SEQUENCING_MODEL_DIR = _path_under_core(
     "models/sequencing/pair_model",
 )
 # Encounter model (folder written by training/bert-training-encounter/train_encounter.py:
-# encoder/, head.pt, label_space.json). One more vote per page in the encounter stage,
-# where the rules found no evidence (encounter_canon.json -> model_vote). Missing folder,
-# or no transformers / torch, means the rules decide alone.
+# encoder/, head.pt, label_space.json). Run per page in the page-type stage; continuity decides
+# each document from the answers (2026-12-06). Missing folder, or no transformers / torch: the
+# family default (Progress Note: Outpatient F2F at 0.40).
 ENCOUNTER_MODEL_DIR = _path_under_core(
     os.environ.get("ENCOUNTER_MODEL_DIR"),
     "models/encounter",

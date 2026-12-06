@@ -90,21 +90,13 @@ class TestNoteEnd:
 
 class TestDownstream:
     def test_encounter_additional_pages_do_not_vote(self):
-        from modules.encounter import encounter_classify as ec
+        from modules.continuity import encounter
 
-        canon = ec.load_canon()
-        base = {"dos_from": "2024-03-14", "dos_to": "2024-03-14", "document": 1, "page_family": "Progress Note",
-                "page_type_id": "Progress Note", "page_type_name": "Progress Note", "page_names": ["Progress Note"]}
-        visit = [
-            {**base, "page_id": 1, "page_name": "1.jpg", "page_number": 1, "text": "Progress note office visit"},
-            {**base, "page_id": 2, "page_name": "2.jpg", "page_number": 2, "text": "Discharge Instructions",
-             "page_family": "Discharge Summary", "page_names": ["Discharge Instructions"], "votes": False},
-        ]
-        rows = ec.classify_pages(visit, entries=canon)
-        assert rows[0]["decided_by"] != "discharge_page"
-        assert rows[0]["encounter_type"] == rows[1]["encounter_type"]
-        visit[1]["votes"] = True
-        assert ec.classify_pages(visit, entries=canon)[0]["decided_by"] == "discharge_page"
+        pages = [{"page_id": 1, "names": ["Progress Note"], "votes": True, "model": {"class": "Outpatient (F2F)", "p": 0.45}},
+                 {"page_id": 2, "names": ["Progress Note"], "votes": False, "model": {"class": "Inpatient", "p": 0.99}}]
+        assert encounter.decide(pages, "Progress Note")["encounter_type"] == "outpatient_f2f"
+        pages[1]["votes"] = True
+        assert encounter.decide(pages, "Progress Note")["encounter_type"] == "inpatient"
 
     def test_sequencing_fences_note_and_additional_apart(self):
         from modules.sequencing.stage import _fence
@@ -189,8 +181,8 @@ class TestSchema:
 
 
 def test_end_to_end_note_sections_and_a_duplicate_found_after_continuity(tmp_path, monkeypatch):
-    """Continuity on the in-memory store: page 1 a signed note, page 2 its lab results (Additional),
-    page 3 an exact copy of page 1 -- a duplicate written as pass 3, joined to page 1's document."""
+    """Continuity on the in-memory store: page 1 a signed note, page 2 another visit, page 3 an exact
+    copy of page 1 (each a one-page document) -- a duplicate written as pass 3, joined to page 1's document."""
     from common import config
     from common.db import (
         connect, disable_skip_db_write, enable_skip_db_write, get_blank_junk_final, init_page_stages, list_pages,
@@ -206,9 +198,11 @@ def test_end_to_end_note_sections_and_a_duplicate_found_after_continuity(tmp_pat
     monkeypatch.setattr(extraction_stage, "ensure_staging",
                         lambda *_: staging.Staged({"version": staging.SCHEMA_VERSION, "pages": {}}))
     store = enable_skip_db_write(reset=True)
-    body = "\n".join(" ".join(f"finding{i}{j}" for j in range(6)) for i in range(8))
+    # 2026-12-06: over 100 body words (the new duplicate limit); page 2 another visit (its own DOS).
+    body = "\n".join(" ".join(f"finding{i}{j}" for j in range(6)) for i in range(20))
+    other = "\n".join(" ".join(f"other{i}{j}" for j in range(6)) for i in range(20))
     note = f"Progress Note\nChief Complaint: cough\n{body}\nAssessment and Plan:\nBronchitis, rest\n{SIGNED}"
-    texts = {1: note, 2: "Lab Results\nCBC within normal limits\nComprehensive metabolic panel normal", 3: note}
+    texts = {1: note, 2: f"Progress Note\nChief Complaint: knee\n{other}\nAssessment and Plan:\nSprain\n{SIGNED}", 3: note}
     try:
         with connect() as conn:
             cid = int(upsert_chart(conn, chart_name="chart_pn", source="local")["id"])
@@ -219,16 +213,16 @@ def test_end_to_end_note_sections_and_a_duplicate_found_after_continuity(tmp_pat
             for n, pid in ids.items():
                 upsert_ocr_result(conn, chart_id=cid, page_id=pid, ocr_type="azuredocintel", raw_text=texts[n])
                 upsert_ocr_result(conn, chart_id=cid, page_id=pid, ocr_type="docling", raw_text=texts[n])
-                family = "Lab Report" if n == 2 else "Progress Note"
+                family = "Progress Note"
                 upsert_page_classification(conn, chart_id=cid, page_id=pid, page_type=family, page_subtype=family,
-                                           classification_category="codeable", keyword_title_hit=n != 2,
+                                           classification_category="codeable", keyword_title_hit=True,
                                            axes={"l1": family})
                 upsert_blank_junk(conn, chart_id=cid, page_id=pid, blank_junk_flag="not_blank_junk", pass_no=2,
                                   ocr_source="azuredocintel", confidence=0.9, reason="R5 keep")
-                if n != 2:
-                    upsert_dos(conn, chart_id=cid, page_id=pid, date_of_service_from="2024-03-14",
-                               date_of_service_to="2024-03-14", date_of_service_from_doclevel=None,
-                               date_of_service_to_doclevel=None, confidence=0.9)
+                day = "2024-05-02" if n == 2 else "2024-03-14"
+                upsert_dos(conn, chart_id=cid, page_id=pid, date_of_service_from=day,
+                           date_of_service_to=day, date_of_service_from_doclevel=None,
+                           date_of_service_to_doclevel=None, confidence=0.9)
             db.mark_blank_junk_final(conn, cid)
 
         result = continuity_stage.run(cid, force=True)
@@ -242,8 +236,7 @@ def test_end_to_end_note_sections_and_a_duplicate_found_after_continuity(tmp_pat
         assert ids[3] not in grouping  # a duplicate has no continuity row
         assert grouping[ids[1]]["pn_section"] == "note" and grouping[ids[1]]["is_note_end"] is True
         assert grouping[ids[1]]["note_end_reason"] == "signature_after_plan"
-        if grouping[ids[2]]["document_seq"] == grouping[ids[1]]["document_seq"]:
-            assert grouping[ids[2]]["pn_section"] == "additional"
+        assert grouping[ids[2]]["document_seq"] != grouping[ids[1]]["document_seq"]
         scores = json.loads(Path(result["continuity_json"]).read_text(encoding="utf-8"))
         assert scores["progress_notes"][0]["note_end_reason"] == "signature_after_plan"
         assert scores["duplicate_check"]["compared"] >= 2

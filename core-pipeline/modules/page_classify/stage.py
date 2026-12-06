@@ -368,6 +368,28 @@ def _page_row(page_axes: Optional[page_result.PageResult], reasons: tuple[str, .
     }
 
 
+def _encounter_answers(built: dict[int, tuple[dict[str, Any], Any, str]], texts: dict[int, str]) -> int:
+    """The encounter model's answer for every classified page, as ``axes.encounter_model`` ({class,
+    p, probs}; the class and numbers only). Without the model no page gets one (continuity then
+    falls back to the family default). Returns the pages answered."""
+    from modules.encounter import model_vote
+
+    ids = [pid for pid in texts if (built[pid][0].get("axes") is not None)]
+    try:
+        answers = model_vote.predict([texts[pid] for pid in ids])
+    except Exception as exc:  # noqa: BLE001 - one model failure must not sink the chart
+        logger.warning("encounter model: no answers (%s)", str(exc)[:200])
+        return 0
+    done = 0
+    for pid, answer in zip(ids, answers):
+        if answer is None:
+            continue
+        top, p, probs = answer
+        built[pid][0]["axes"]["encounter_model"] = {"class": top, "p": p, "probs": probs}
+        done += 1
+    return done
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
@@ -381,6 +403,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # Every page's row first: a duplicate takes its original's page type, and the
         # original can come later in the chart.
         built: dict[int, tuple[dict[str, Any], Any, str]] = {}
+        encounter_texts: dict[int, str] = {}
         for page in ctx.pages:
             page_id = page["id"]
             bj = bj_rows.get(page_id) or {}
@@ -407,6 +430,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 # One leaf from the page-leaf model and the keyword canon (leaf.py; the
                 # page-axes cascade was removed 2026-11-22, user).
                 page_axes = leaf.predict(text, headings)
+                encounter_texts[page_id] = text
                 row = _page_row(page_axes, conf.page_reasons(
                     text, (quality.get(page_id) or {}).get("printed_or_handwritten")))
                 if page_axes is not None:
@@ -418,6 +442,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 counts["review"] += int(row["needs_review"])
                 source = _ocr_source_label(final2=f2, final1=f1, prelim=pr)
             built[page_id] = (row, page_axes, source)
+
+        # 2026-12-06 (user; Overview stage 8): the encounter model per page, stored with the page's
+        # axes; continuity decides each document's encounter type from these answers.
+        counts["encounter_model"] = _encounter_answers(built, encounter_texts)
 
         for page_id, (row, _, _) in built.items():
             if not row["duplicate_flag"]:

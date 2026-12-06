@@ -297,7 +297,8 @@ def duplicate_decision(out: "dup_rules.Outcome", number: Any) -> str:
     if out.label == "copy":
         return f"Not a duplicate: Copy of page {number} (100% match, blocked by {out.blocked_by})"
     if out.review:
-        return f"Not a duplicate: {out.review} (partial matches to one original)"
+        why = " (partial matches to one original)" if out.review == dup_rules.CONFLICT else ""
+        return f"Not a duplicate: {out.review}{why}"
     if not out.compared:
         return "Not compared (no earlier Main page with body text)"
     return "Not a duplicate"

@@ -1,1 +1,2 @@
-"""Encounter type per visit from tiered evidence (resources/canon/encounter_canon.json)."""
+"""The encounter model (model_vote.py, encounter_model.py). Each document's encounter type is decided in
+continuity (modules/continuity/encounter.py) since 2026-12-06."""

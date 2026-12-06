@@ -65,6 +65,14 @@
         "unmeasured_margin": 0.5,
         "note": "2026-11-21 (user): a blank / junk rule's confidence from its evidence, not a flat number (modules/blank_junk/evidence.py). rule = 0.5 + rule_span x margin x support; logit(c) = rule_weight x ocr_factor x logit(rule) + model_weight x logit(model p for the verdict); ocr_factor = ocr_min_factor + (1 - ocr_min_factor) x OCR match rate. margin: how far past the rule's own cut (0 on it, 1 far past); support: neighbours compared, same OCR engine, share of lines the neighbours' (Junk) or its own (Main). Used for the short-page rules, contents pages, cards and any rule that goes against the model (was 0.60 / 0.40). Then calibration.blank_junk (fit on labelled pages) and the floor."
       }
+    },
+    "final_page_type": {
+      "note": "2026-12-06 (user; Imaging Pipeline Overview stage 12): the Final page type's confidence. The anchor page (whose type the document took) keeps its own; a page of the same family: min(anchor x same_family_factor, own); a page re-placed under the document's family with a mapped sub-type: join x own, at most replaced_cap, at least floor; re-placed into Others: join x min(own, others_own_cap), at least floor. join = continuity's confidence for the page (missing: missing_join). Codability follows the page type. Replaces the flat flipped_low (0.30) for re-placed pages.",
+      "same_family_factor": 0.9,
+      "replaced_cap": 0.85,
+      "others_own_cap": 0.5,
+      "floor": 0.3,
+      "missing_join": 0.9
     }
   },
   "member_not_found": 0.9,

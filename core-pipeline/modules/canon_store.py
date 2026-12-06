@@ -11,7 +11,7 @@ page processed — no pipeline restart, no re-OCR:
     page_keywords.json           the page keyword canon (one per taxonomy node; priority rules, specialty titles)
     page_arbitration.json        page axes gates and rules + Final (per document) rules
     continuity_canon.json        document continuity signals
-    encounter_canon.json         encounter-type keywords
+    encounter_canon.json         encounter type per document (continuity)
     provider_credentials_reference.json  provider credentials: codable / non_codable (MD, RN, PA-C, …)
 
 A ``CanonFile`` pairs a path with a ``build`` function that turns the parsed

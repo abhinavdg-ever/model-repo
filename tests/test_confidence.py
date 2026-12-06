@@ -150,8 +150,18 @@ def test_final_values_take_the_anchor_pages_confidence_and_carry_it():
     # The anchor page keeps its own values.
     anchor = final_confidences(1, members={}, **common)
     assert anchor["page_type"] == 0.9 and anchor["dos"] == 0.91 and anchor["encounter_type"] == 0.68
-    # A page rules 7 / 8 re-placed under the document's L1 is flipped.
-    assert final_confidences(2, members={}, replaced=True, **common)["page_type"] == 0.3
+    # 2026-12-06 (user): a re-placed page reads join x own, at most 0.85 (no join: 0.90); into
+    # Others join x min(own, 0.50); never under 0.30. Codability follows the page type.
+    mapped = final_confidences(2, members={}, replaced=True, **common)
+    assert mapped["page_type"] == 0.85 and mapped["codability"] == 0.85
+    assert final_confidences(2, members={}, replaced=True, join=0.5, **common)["page_type"] == 0.475
+    assert final_confidences(2, members={}, replaced=True, replaced_into_others=True, join=0.8,
+                             **common)["page_type"] == 0.4
+    assert final_confidences(2, members={}, replaced=True, replaced_into_others=True, join=0.2,
+                             **common)["page_type"] == 0.3
+    # A same-family page whose own confidence is lower keeps its own.
+    low = {**classification, 2: {**classification[2], "confidence": 0.6}}
+    assert final_confidences(2, members={}, **{**common, "classification": low})["page_type"] == 0.6
     # Rows written before the split: the page's one member confidence for each value it has.
     old = final_confidences(2, members={2: {"confidence": 0.84, "extracted_name": "A B"}}, **common)
     # 2026-11-23 (user): a member field not found reads 0.80; 0.90 since 2026-12-01.

@@ -160,18 +160,6 @@ class TestDownstreamNames:
     def test_a_row_without_axes_falls_back_to_its_columns(self):
         assert page_result.names_of({"page_type": "A", "page_subtype": "B"}) == ("B", "A")
 
-    def test_encounter_tier_one_finds_the_telephone_encounter(self):
-        from modules.encounter.encounter_classify import load_canon
-
-        tier1 = load_canon().tier1
-        assert next(n for n in page_result.names_of(self.ROW) if n in tier1) == "Telephone Encounter"
-        assert tier1["Telephone Encounter"] == "outpatient_tele"
-
-    def test_every_encounter_tier_one_name_is_a_taxonomy_name(self):
-        from modules.encounter.encounter_classify import load_canon
-
-        assert set(load_canon().tier1) <= page_result.names()
-
     def test_default_dos_types_match_page_names(self):
         from modules.continuity.engine import uses_default_final_dos
 

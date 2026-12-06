@@ -948,5 +948,13 @@
       "B4",
       "duplicate"
     ]
+  },
+  "duplicate_after_continuity": {
+    "note": "2026-12-06 (user; Imaging Pipeline Overview stage 10; modules/continuity/dup_check.py): duplicates after continuity, encounter against encounter. Main pages only, same-engine body text (Doc Intel, else Docling, else Tesseract: the first engine both pages have), the hard blocks of duplicate_logic (dates / numbers, signature, short signed page, image, Final DOS) except its length block. Limits first: more than min_words body words (a standalone page; an encounter in total) and the shorter at least length_min of the longer, for matches and containment alike. A standalone page vs standalone pages within vicinity Main pages: match = exact or >= match_min with no block (the earlier is the original); containment = >= contain_min of the shorter page's words in the longer, in order, every date / number of the shorter on the longer (the longer is the original). An encounter (2+ Main pages) vs every earlier encounter with the same Final DOS: page k matches page k (match), or every page of the shorter matches or is contained in a page of the longer in order (containment, the longer is the original); some pages only: review 'partial copy of document N'. One-to-one only: a unit matching 2+, or a group of 3+, is no duplicate, review 'repeated content'.",
+    "match_min": 0.98,
+    "contain_min": 0.98,
+    "vicinity": 5,
+    "min_words": 100,
+    "length_min": 0.9
   }
 }

@@ -402,7 +402,6 @@ class TestStage:
             upsert_pages,
         )
         from modules.continuity import stage as continuity_stage
-        from modules.encounter import stage as encounter_stage
         from modules.extraction import stage as extraction_stage
         from modules.extraction import staging
         from modules.imaging_final import stage as final_stage
@@ -413,7 +412,6 @@ class TestStage:
         # Another test may have imported the stage while db.connect was faked.
         monkeypatch.setattr(continuity_stage, "connect", db.connect)
         monkeypatch.setattr(final_stage, "connect", db.connect)
-        monkeypatch.setattr(encounter_stage, "connect", db.connect)
         monkeypatch.setattr(
             extraction_stage, "ensure_staging",
             lambda *_: staging.Staged({"version": staging.SCHEMA_VERSION, "pages": {}}),
@@ -499,8 +497,8 @@ class TestStage:
 
             # The encounter grouping is staged at the end of continuity.json: one
             # encounter (the document), one decision for both pages.
-            encounter = encounter_stage.run(cid, force=True)
-            assert encounter["encounters_json"] == result["continuity_json"]
+            # 2026-12-06 (user): continuity decides the encounter type (no encounter stage).
+            assert result["encounters"] == 1 and result["encounter_csv"]
             staged = json.loads(Path(result["continuity_json"]).read_text(encoding="utf-8"))
             assert staged["summary"] and staged["documents"]
             tc = staged["summary"][0]["text_flow"]  # closing paragraph -> opening paragraph, every pair
@@ -508,7 +506,7 @@ class TestStage:
             (only,) = staged["encounters"]
             assert only["pages"] == ["1.jpg", "2.jpg"] and only["document"] == 1
             assert only["page_family"] == "Discharge Summary"
-            # 2026-11-28 (user): a discharge-related document is Inpatient (was no encounter type).
+            # A discharge-related document is Inpatient (2026-11-28; continuity since 2026-12-06).
             assert only["encounter_type"] == "inpatient" and only["decided_by"] == "discharge_page"
 
             final = final_stage.run(cid, force=True)

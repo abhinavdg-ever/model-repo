@@ -2,7 +2,7 @@
 ``training/bert-training-encounter/train_encounter.py`` trains it.
 
 Everything below the imports is copied from ``train_encounter.py`` unchanged, so the
-pipeline reads pages exactly as the trainer scored them. ``tests/test_encounter_classify.py``
+pipeline reads pages exactly as the trainer scored them. ``tests/test_encounter_continuity.py``
 fails when a copy drifts: change the trainer, then copy the definition here. The
 pipeline does not import ``training/`` (the trainer must also run alone on Colab).
 

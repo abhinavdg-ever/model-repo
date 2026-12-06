@@ -2548,19 +2548,15 @@ def test_encounter_grouping_is_written_for_production_mode():
     encounter's decision, so review-ui's Production Mode groups pages without the workspace."""
     from common.db import upsert_encounter
     from common.db.memory_store import MemoryStore
-    from modules.encounter.encounter_classify import classify_pages
+    from modules.continuity import encounter
 
-    rows = classify_pages([
-        {"page_id": 1, "page_name": "1.jpg", "page_number": 1, "text": "", "document": 1, "page_family": "Lab Report"},
-        {"page_id": 2, "page_name": "2.jpg", "page_number": 2, "text": "", "document": 2, "page_family": "Operative Note"},
-    ])
-    assert [(r["encounter_seq"], r["decided_by"]) for r in rows] == [(1, "not_applicable"), (2, "family")]
+    row = encounter.decide([{"page_id": 2, "names": ["Operative Note"], "model": None}], "Operative Note")
+    assert (row["encounter_type"], row["decided_by"]) == ("not_applicable", "not_applicable")
     store = MemoryStore()
-    row = rows[1]
     upsert_encounter(store, chart_id=3, page_id=2, encounter_type=row["encounter_type"], confidence=row["confidence"],
-                     encounter_seq=row["encounter_seq"], decided_by=row["decided_by"], reason=row["reason"],
-                     conflict=row["conflict"], contenders=row["contenders"])
-    assert store.encounters[2]["encounter_seq"] == 2 and store.encounters[2]["decided_by"] == "family"
+                     encounter_seq=2, decided_by=row["decided_by"], reason=row["reason"],
+                     conflict=False, contenders=row["contenders"])
+    assert store.encounters[2]["encounter_seq"] == 2 and store.encounters[2]["decided_by"] == "not_applicable"
 
 
 def test_extraction_fields_carry_the_whole_staged_page():

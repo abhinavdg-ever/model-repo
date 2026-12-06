@@ -1,0 +1,105 @@
+"""Duplicates after continuity, encounter against encounter (2026-12-06, user; Overview stage 10).
+Made-up text only; no database, no images."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+CORE = REPO / "core-pipeline"
+if str(CORE) not in sys.path:
+    sys.path.insert(0, str(CORE))
+
+from modules.continuity import dup_check  # noqa: E402
+from modules.continuity.dup_check import UnitPage, find_units  # noqa: E402
+
+WORDS = [f"word{i}" for i in range(400)]
+
+
+def body(start, n=120, extra=()):
+    # Lines of 30 words (over 150 characters): never read as a header / footer line.
+    return "\n".join(" ".join(WORDS[start + k: min(start + n, start + k + 30)]) for k in range(0, n, 30)) + (
+        "\n" + " ".join(extra) if extra else "")
+
+
+def page(pid, position, document, text, engine="docling", dos=("2024-03-01",), **kw):
+    return UnitPage(page_id=pid, position=position, document=document, texts={engine: text},
+                    dos=frozenset(dos), **kw)
+
+
+def run(pages, extra=None):
+    texts = {e: [p.texts.get(e, "") for p in pages] for e in dup_check.ENGINES}
+    return find_units(pages, texts, image_match=lambda a, b: True, extra_block=extra)
+
+
+def test_a_standalone_exact_copy_nearby_is_a_duplicate_of_the_earlier():
+    out = run([page(1, 0, 1, body(0)), page(2, 1, 2, body(200)), page(3, 2, 3, body(0))])
+    assert out[3].is_duplicate and out[3].original == 1 and out[3].rule == dup_check.MATCH
+    assert not out[1].is_duplicate and not out[2].is_duplicate
+
+
+def test_beyond_the_vicinity_a_standalone_page_is_not_compared():
+    pages = [page(1, 0, 1, body(0))] + [page(10 + k, 1 + k, 10 + k, body(130 + k * 2)) for k in range(5)]
+    pages.append(page(2, 6, 2, body(0)))
+    assert not run(pages)[2].is_duplicate
+
+
+def test_short_pages_and_unequal_lengths_are_never_compared():
+    out = run([page(1, 0, 1, body(0, n=90)), page(2, 1, 2, body(0, n=90))])
+    assert not out[2].is_duplicate  # 90 words: under the 100-word limit
+    out = run([page(1, 0, 1, body(0, n=200)), page(2, 1, 2, body(0, n=120))])
+    assert not out[2].is_duplicate  # 120 / 200 under 90%
+
+
+def test_containment_makes_the_longer_page_the_original_whatever_the_order():
+    out = run([page(1, 0, 1, body(0, n=120)), page(2, 1, 2, body(0, n=130))])
+    assert out[1].is_duplicate and out[1].original == 2 and out[1].rule == dup_check.CONTAINMENT
+    assert not out[2].is_duplicate
+
+
+def test_a_differing_number_blocks_and_an_exact_blocked_copy_is_copy_of():
+    blocked = run([page(1, 0, 1, body(0), signed=True, signature=("a", "")),
+                   page(2, 1, 2, body(0), signed=True, signature=("b", ""))])
+    assert not blocked[2].is_duplicate and blocked[2].label == "copy" and blocked[2].original == 1
+    numbers = run([page(1, 0, 1, body(0, extra=["12"])), page(2, 1, 2, body(0, extra=["13"]))])
+    assert not numbers[2].is_duplicate
+
+
+def test_an_encounter_copied_page_for_page_is_a_duplicate_of_the_earlier():
+    pages = [page(1, 0, 1, body(0)), page(2, 1, 1, body(150)), page(3, 2, 2, body(300 - 20)),
+             page(4, 3, 3, body(0)), page(5, 4, 3, body(150))]
+    out = run(pages)
+    assert out[4].original == 1 and out[5].original == 2 and out[4].rule == dup_check.ENCOUNTER_MATCH
+    assert not out[1].is_duplicate and not out[3].is_duplicate
+
+
+def test_an_encounter_with_another_date_of_service_is_not_a_duplicate():
+    pages = [page(1, 0, 1, body(0)), page(2, 1, 1, body(150)),
+             page(4, 2, 3, body(0), dos=("2024-05-05",)), page(5, 3, 3, body(150), dos=("2024-05-05",))]
+    assert not any(o.is_duplicate for o in run(pages).values())
+
+
+def test_some_pages_matching_is_a_partial_copy_for_review():
+    pages = [page(1, 0, 1, body(0)), page(2, 1, 1, body(150)),
+             page(4, 2, 3, body(0)), page(5, 3, 3, body(270))]
+    out = run(pages)
+    assert not any(o.is_duplicate for o in out.values())
+    assert out[4].review.startswith(dup_check.PARTIAL) and out[5].review.startswith(dup_check.PARTIAL)
+
+
+def test_three_copies_of_one_page_are_repeated_content_not_duplicates():
+    out = run([page(1, 0, 1, body(0)), page(2, 1, 2, body(0)), page(3, 2, 3, body(0))])
+    assert not any(o.is_duplicate for o in out.values())
+    assert all(o.review == f"{dup_check.REPEATED}, 3 pages" for o in out.values())
+
+
+def test_pages_are_compared_on_one_engine():
+    a = UnitPage(page_id=1, position=0, document=1, texts={"azuredocintel": body(0), "docling": body(0)})
+    b = UnitPage(page_id=2, position=1, document=2, texts={"docling": body(0)})
+    assert dup_check.shared_engine(a, b) == "docling"
+    assert dup_check.shared_engine(a, a) == "azuredocintel"
+
+
+def test_in_order_share():
+    assert dup_check.in_order_share(["a", "b", "c"], ["a", "x", "b", "c"]) == 1.0
+    assert dup_check.in_order_share(["c", "b", "a"], ["a", "b", "c"]) < 0.5

@@ -1,14 +1,12 @@
-"""The encounter model's per-page answer, for the vote (``encounter_classify.page_vote``).
+"""The encounter model's per-page answer (2026-12-06: run in the page-type stage, stored as
+``axes.encounter_model``; continuity decides each document from them, modules/continuity/encounter.py).
 
 The model is the folder ``train_encounter.py`` writes (``encoder/``, ``head.pt``,
-``label_space.json``) in ``ENCOUNTER_MODEL_DIR`` (default ``models/encounter/``). Its
-answer counts only where the rules found no evidence on the page, and only for the
-classes and confidences ``encounter_canon.json`` → ``model_vote`` lists. A model trained
-on the page target (2026-10-25) can answer "No evidence on page": that never votes.
+``label_space.json``) in ``ENCOUNTER_MODEL_DIR`` (default ``models/encounter/``).
 
-* No folder, or no transformers / torch: no page gets a model answer and the rules
-  decide alone (``/health`` → ``encounter_model.ready`` false). A degraded run shows in
-  the data: no vote says ``model``.
+* No folder, or no transformers / torch: no page gets a model answer and each Progress Note /
+  Discharge Summary document takes its family default (``/health`` -> ``encounter_model.ready``
+  false; ``decided_by`` 'default' in the data).
 """
 from __future__ import annotations
 

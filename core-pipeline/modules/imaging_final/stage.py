@@ -297,15 +297,18 @@ def final_confidences(
     blank_junk: dict[int, dict[str, Any]],
     quality: dict[int, dict[str, Any]],
     replaced: bool = False,
+    replaced_into_others: bool = False,
+    join: Optional[float] = None,
     member_fields: Optional[dict[str, Optional[float]]] = None,
     member_raw: Optional[dict[str, tuple[Optional[float], str]]] = None,
 ) -> dict[str, Any]:
     """Each Final value's confidence (2026-11-14, user; CONFIDENCE_LOGIC.md section 12),
     from the page that decided it (the anchor): the anchor keeps its own; every other page
     of the document carries the anchor's x ``carried_factor`` (0.90). Page type and
-    codability from the page whose type the document took (``decider``); a page rules 7 / 8
-    re-placed under the document's L1 (``replaced``: a lab page inside a Progress Note) reads
-    ``confidence.flipped``. Specialty and encounter type from the encounter's first page; DOS
+    codability from the page whose type the document took (``decider``); 2026-12-06: a page of the
+    same family reads min(anchor x 0.90, own), a page re-placed under the document's L1
+    (``replaced``: a lab page inside a Progress Note) join x own (into Others: join x min(own,
+    0.50)), ``confidence.final_page_type``. Specialty and encounter type from the encounter's first page; DOS
     from the document's dated page (none for a default date). Member name, DOB and member ID
     each their own (``member_fields``; a row without them: the page's single member
     confidence for each value it has). Provider, blank / junk and handwriting from the page
@@ -313,17 +316,15 @@ def final_confidences(
     left out."""
     out: dict[str, Optional[float]] = {}
     if page_type:
-        if replaced:
-            out["page_type"] = conf.flipped()
-        else:
-            out["page_type"] = _own_or_carried(
-                page_id, decider, _number((classification.get(decider) or {}).get("confidence")))
-        # 2026-11-24 (user): codability's own confidence (page_classify/agreement.py: the model's
-        # probability over every type with that codability, checked against the keywords), carried
-        # like the page type's; rows written before it: the page type's.
-        own_cod = _number(page_result.stored(classification.get(decider) or {}).get("codeability_confidence"))
-        out["codability"] = (out["page_type"] if replaced or own_cod is None
-                             else _own_or_carried(page_id, decider, own_cod))
+        # 2026-12-06 (user; Overview stage 12): anchor its own; same family min(anchor x 0.90, own);
+        # re-placed with a mapped sub-type join x own (<= 0.85, >= 0.30); re-placed into Others
+        # join x min(own, 0.50) (>= 0.30). Codability follows the page type.
+        anchor = _number((classification.get(decider) or {}).get("confidence"))
+        own = _number((classification.get(page_id) or {}).get("confidence"))
+        placement = ("others" if replaced and replaced_into_others else "mapped" if replaced
+                     else "anchor" if decider == page_id else "same_family")
+        out["page_type"] = conf.final_page_type(own=own, anchor=anchor, placement=placement, join=join)
+        out["codability"] = out["page_type"]
     if specialty_page is not None:
         out["specialty"] = _own_or_carried(
             page_id, specialty_page,
@@ -669,6 +670,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 decider=page_id if verdict.continuation_rule != "agreed" else _anchor(
                     type_pages, verdict.page_type, verdict.page_subtype, classification),
                 replaced=verdict.source in ("continuation", "embedded"),
+                replaced_into_others=verdict.page_subtype == page_result.OTHERS,
+                join=_number((continuity.get(page_id) or {}).get("confidence")),
                 member_fields=_with_llm_member(
                     member_field_confidences(_raw_member(member), staged.page(page["page_name"]))
                     if staged is not None and member else None,
