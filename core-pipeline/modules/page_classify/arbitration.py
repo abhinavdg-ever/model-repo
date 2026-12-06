@@ -36,7 +36,8 @@ pages; each page keeps its own names below it.
   Short packets decided by their last page (``last_page_documents``, 2026-10-25, user):
   a document of at most ``max_pages`` pages whose last page is a listed L1 (Consent and
   Authorization: notice / intake pages, then the signed consent) takes that L1 on every
-  page; before that, ``packets`` joins such a document with the short documents right
+  page, only when its other pages are all of the ``joins`` L1s (2026-12-06, user: a Progress
+  Note page never becomes Consent); before that, ``packets`` joins such a document with the short documents right
   before it whose pages are all of the listed ``joins`` L1s.
 
   A page in no document (or a one-page document) keeps its own answer, except
@@ -253,7 +254,12 @@ def agree_document_type(document: Sequence[FinalPage]) -> tuple[Optional[str], s
         return None, ""
     last = _family(document[-1])
     rule = _last_page_rules().get(last or "")
-    if rule and len(document) <= int(rule["max_pages"]):
+    # 2026-12-06 (user): only when every other page is one of the packet's kinds (notice / intake /
+    # demographics / forms, or a page with no sure L1). A Progress Note -- or any other clinical page --
+    # never becomes Consent because the document ends in a consent page.
+    if rule and len(document) <= int(rule["max_pages"]) and all(
+        _family(p) in rule.get("joins", ()) or not _agreeable(_family(p)) for p in document[:-1]
+    ):
         return last, "last_page"
     # A signature-only first page (it joined the note after it) does not set the family.
     opener = next((p for p in document if not _signature_only(p)), document[0])
