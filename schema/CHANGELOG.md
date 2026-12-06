@@ -4,6 +4,8 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * Note section ground truth (2026-12-06, migrations/2026-12-06.sql): page_ground_truth gains note_section TEXT
+   (Note / Additional / Signature = the note-end page), entered in review-ui's Page Classification.
  * The 14-stage chain (2026-12-06, migrations/2026-12-06.sql): pipeline_stage ('encounter_type', 1) is no longer
    phase 1 (row kept; continuity decides the encounter type). Phase-1 labels follow the 14-stage flow (OCR:
    Tesseract / OCR: Docling, Azure DocIntel + Readability, Member Extraction, Page Type + Encounter Model,

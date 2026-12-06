@@ -50,6 +50,8 @@ export type PageGroundTruth = {
   isDuplicate?: string | null;
   /** The Handwritten % band, as picked (page_ground_truth.handwritten_pct). */
   handwrittenPct?: string | null;
+  /** Progress Note section: Note / Additional / Signature (the note-end page); 2026-12-06. */
+  noteSection?: string | null;
 };
 
 export type GtBit = { label: string; mark: MatchMark };

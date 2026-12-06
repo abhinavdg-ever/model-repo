@@ -132,7 +132,7 @@ def test_subtype_and_specialty_are_saved_and_read():
         _ground_truth_from_row,
     )
 
-    assert _MANUAL_COLUMNS[-9:-7] == ("page_subtype", "provider_specialty")
+    assert _MANUAL_COLUMNS[-10:-8] == ("page_subtype", "provider_specialty")
     assert {"page_subtype", "provider_specialty"} <= set(LABEL_COLUMNS)
     assert "'page_subtype'" in _COLUMNS and "'provider_specialty'" in _COLUMNS
     assert "page_subtype = EXCLUDED.page_subtype" in _UPSERT
@@ -156,7 +156,7 @@ def test_encounter_tilt_and_quality_are_saved_and_read():
         _ground_truth_from_row,
     )
 
-    assert _MANUAL_COLUMNS[-7:-4] == ("encounter_label", "tilt", "quality")
+    assert _MANUAL_COLUMNS[-8:-5] == ("encounter_label", "tilt", "quality")
     assert {"encounter_label", "tilt", "quality"} <= set(LABEL_COLUMNS)
     for column in ("encounter_label", "tilt", "quality"):
         assert f"'{column}'" in _COLUMNS
@@ -185,7 +185,7 @@ def test_mirrored_type_and_duplicate_are_saved_and_read():
     )
 
     columns = ("mirrored", "printed_or_handwritten", "is_duplicate")
-    assert _MANUAL_COLUMNS[-4:-1] == columns
+    assert _MANUAL_COLUMNS[-5:-2] == columns
     assert set(columns) <= set(LABEL_COLUMNS)
     for column in columns:
         assert f"'{column}'" in _COLUMNS
@@ -208,7 +208,7 @@ def test_every_page_details_cell_is_saved():
 
     from app.services.ground_truth import _MANUAL_COLUMNS, _ground_truth_from_row
 
-    assert _MANUAL_COLUMNS[-1] == "handwritten_pct" and "is_visible" in _MANUAL_COLUMNS
+    assert _MANUAL_COLUMNS[-2:] == ("handwritten_pct", "note_section") and "is_visible" in _MANUAL_COLUMNS
     assert _ground_truth_from_row((4, "4.jpg", *([None] * 25), "Low (<10%)")).handwrittenPct == "Low (<10%)"
     panel = (Path(__file__).resolve().parents[1] / "review-ui/frontend/src/ImagingPanel.tsx").read_text(encoding="utf-8")
     persisted = set(re.findall(r'^  "(\w+)",$', panel.split("const PERSISTED_GT = new Set([")[1].split("]);")[0], re.M))
@@ -279,3 +279,13 @@ def test_the_review_ui_reader_takes_a_cp1252_csv():
 
     frame = read_csv_any_encoding("Name,Sequence\nRenée,1\n".encode("cp1252"))
     assert frame.iloc[0]["Name"] == "Renée"
+
+
+def test_the_note_section_is_saved_and_read():
+    """2026-12-06 (Overview step 11): the reviewer's Progress Note section (Note / Additional /
+    Signature = the note-end page) is page_ground_truth.note_section."""
+    from app.services.ground_truth import _COLUMNS, _UPSERT, _ground_truth_from_row
+
+    assert "note_section" in LABEL_COLUMNS and "'note_section'" in _COLUMNS
+    assert "note_section = EXCLUDED.note_section" in _UPSERT
+    assert _ground_truth_from_row((4, "4.jpg", *([None] * 26), "Signature")).noteSection == "Signature"

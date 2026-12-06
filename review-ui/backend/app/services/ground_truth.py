@@ -35,7 +35,8 @@ _COLUMNS = """
     to_jsonb(page_ground_truth) ->> 'mirrored',
     to_jsonb(page_ground_truth) ->> 'printed_or_handwritten',
     to_jsonb(page_ground_truth) ->> 'is_duplicate',
-    to_jsonb(page_ground_truth) ->> 'handwritten_pct'
+    to_jsonb(page_ground_truth) ->> 'handwritten_pct',
+    to_jsonb(page_ground_truth) ->> 'note_section'
 """
 
 # "skipped": no Skipped answer any more (2026-11-14, user); an old one is an empty cell.
@@ -71,6 +72,7 @@ ALTER TABLE page_ground_truth ADD COLUMN IF NOT EXISTS mirrored TEXT;
 ALTER TABLE page_ground_truth ADD COLUMN IF NOT EXISTS printed_or_handwritten TEXT;
 ALTER TABLE page_ground_truth ADD COLUMN IF NOT EXISTS is_duplicate TEXT;
 ALTER TABLE page_ground_truth ADD COLUMN IF NOT EXISTS handwritten_pct TEXT;
+ALTER TABLE page_ground_truth ADD COLUMN IF NOT EXISTS note_section TEXT;
 """
 
 # A page written before the entry table existed gets one entry holding its
@@ -227,7 +229,7 @@ LABEL_COLUMNS = (
     "blank_page", "junk_page", "is_invoice", "page_sequence", "rotation",
     "is_visible", "rendering_provider", "provider_signature", "provider_credentials",
     "page_subtype", "provider_specialty", "encounter_label", "tilt", "quality",
-    "mirrored", "printed_or_handwritten", "is_duplicate", "handwritten_pct",
+    "mirrored", "printed_or_handwritten", "is_duplicate", "handwritten_pct", "note_section",
 )
 
 
@@ -360,6 +362,7 @@ def _ground_truth_from_row(row: tuple) -> PageGroundTruth:
         printedOrHandwritten=row[25] if len(row) > 25 else None,
         isDuplicate=row[26] if len(row) > 26 else None,
         handwrittenPct=row[27] if len(row) > 27 else None,
+        noteSection=row[28] if len(row) > 28 else None,
     )
 
 
@@ -381,7 +384,7 @@ INSERT INTO page_ground_truth (
     rendering_provider, provider_signature, provider_credentials,
     page_subtype, provider_specialty,
     encounter_label, tilt, quality,
-    mirrored, printed_or_handwritten, is_duplicate, handwritten_pct,
+    mirrored, printed_or_handwritten, is_duplicate, handwritten_pct, note_section,
     user_id
 ) VALUES (
     %s, %s, %s,
@@ -392,7 +395,7 @@ INSERT INTO page_ground_truth (
     %s, %s, %s,
     %s, %s,
     %s, %s, %s,
-    %s, %s, %s, %s,
+    %s, %s, %s, %s, %s,
     %s
 )
 ON CONFLICT (chart_name, page_number) DO UPDATE SET
@@ -422,6 +425,7 @@ ON CONFLICT (chart_name, page_number) DO UPDATE SET
     printed_or_handwritten = EXCLUDED.printed_or_handwritten,
     is_duplicate = EXCLUDED.is_duplicate,
     handwritten_pct = EXCLUDED.handwritten_pct,
+    note_section = EXCLUDED.note_section,
     user_id = EXCLUDED.user_id,
     updated_at = now()
 RETURNING
@@ -432,7 +436,7 @@ RETURNING
     is_visible, rendering_provider, provider_signature,
     member_id, provider_credentials, page_subtype, provider_specialty,
     encounter_label, tilt, quality,
-    mirrored, printed_or_handwritten, is_duplicate, handwritten_pct
+    mirrored, printed_or_handwritten, is_duplicate, handwritten_pct, note_section
 ), e AS (
 INSERT INTO page_ground_truth_entry (page_ground_truth_id, entry_mode, labels, user_id)
 SELECT id, 'manual_entry', %s::jsonb, %s FROM g
@@ -445,7 +449,7 @@ SELECT
     is_visible, rendering_provider, provider_signature,
     member_id, provider_credentials, page_subtype, provider_specialty,
     encounter_label, tilt, quality,
-    mirrored, printed_or_handwritten, is_duplicate, handwritten_pct
+    mirrored, printed_or_handwritten, is_duplicate, handwritten_pct, note_section
   FROM g
 """
 
@@ -458,7 +462,7 @@ _MANUAL_COLUMNS = (
     "rendering_provider", "provider_signature", "provider_credentials",
     "page_subtype", "provider_specialty",
     "encounter_label", "tilt", "quality",
-    "mirrored", "printed_or_handwritten", "is_duplicate", "handwritten_pct",
+    "mirrored", "printed_or_handwritten", "is_duplicate", "handwritten_pct", "note_section",
 )
 
 
@@ -510,6 +514,7 @@ def upsert_page_ground_truth(
         clean_label(body.printedOrHandwritten),
         clean_label(body.isDuplicate),
         clean_label(body.handwrittenPct),
+        clean_label(body.noteSection),
     )
     values = dict(zip(_MANUAL_COLUMNS, params[3:]))
     if backend.reads_cosmos():
@@ -625,6 +630,7 @@ def _ground_truth_from_labels(
         printedOrHandwritten=get("printed_or_handwritten"),
         isDuplicate=get("is_duplicate"),
         handwrittenPct=get("handwritten_pct"),
+        noteSection=get("note_section"),
     )
 
 

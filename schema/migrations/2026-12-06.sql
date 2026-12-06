@@ -266,3 +266,7 @@ UPDATE pipeline_stage SET label = 'LLM (flagged pages)', seq = 85 WHERE stage_na
 UPDATE pipeline_stage SET label = 'Continuity + Duplicates + Encounter Type', seq = 87 WHERE stage_name = 'continuity' AND pass_no = 1;
 UPDATE pipeline_stage SET label = 'Page Sequencing', seq = 95 WHERE stage_name = 'page_sequencing' AND pass_no = 1;
 UPDATE pipeline_stage SET label = 'Final + Member Decision + Chart Quality', seq = 100 WHERE stage_name = 'imaging_final' AND pass_no = 1;
+
+-- The reviewer's Progress Note section (2026-12-06, user; Overview step 11): Note / Additional / Signature
+-- (Signature = the note-end page), entered in review-ui's Page Classification.
+ALTER TABLE page_ground_truth ADD COLUMN IF NOT EXISTS note_section TEXT;

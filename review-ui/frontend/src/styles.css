@@ -1750,6 +1750,7 @@ input {
 }
 
 .filmstrip-thumb {
+  position: relative;
   flex: 0 0 auto;
   width: 56px;
   height: 72px;
@@ -7390,3 +7391,19 @@ input {
   margin-left: 0.9rem;
   align-self: center;
 }
+
+/* A Progress Note page's section on its thumbnail (2026-12-06): Note / Add(itional) / Sig(nature). */
+.thumb-pn-tag {
+  position: absolute;
+  left: 2px;
+  bottom: 2px;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 0.55rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #fff;
+  background: var(--brand-600);
+}
+.thumb-pn-additional { background: var(--neutral-500, #6b7280); }
+.thumb-pn-signature { background: #15803d; }

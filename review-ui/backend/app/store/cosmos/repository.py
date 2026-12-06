@@ -71,7 +71,7 @@ _TRUTH_COLUMNS = (
     "codeable", "blank_page", "junk_page", "is_invoice", "page_sequence", "rotation",
     "is_visible", "rendering_provider", "provider_signature", "member_id",
     "provider_credentials", "page_subtype", "provider_specialty", "encounter_label", "tilt",
-    "quality", "mirrored", "printed_or_handwritten", "is_duplicate", "handwritten_pct",
+    "quality", "mirrored", "printed_or_handwritten", "is_duplicate", "handwritten_pct", "note_section",
 )
 
 CONTAINERS = ("charts", "pages", "manifest", "ground_truth", "runs", "users", "metrics")
@@ -455,8 +455,9 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                 detail.get("confidences") if isinstance(detail, dict) else None,
                 detail.get("routing") if isinstance(detail, dict) else None,
                 q.get("is_readable"),
-                {k: q.get(k) for k in ("readability_rule", "readability_score", "readability_confidence",
-                                       "readability_review_required")},
+                {**{k: q.get(k) for k in ("readability_rule", "readability_score", "readability_confidence",
+                                          "readability_review_required")},
+                 "readability_llm": detail.get("readability_llm") if isinstance(detail, dict) else None},
             ))
         for d in chart.pages:
             name = chart.names[int(d["page_id"])]

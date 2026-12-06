@@ -39,6 +39,7 @@ import {
   type OutputMode,
 } from "./api";
 import ImagingPanel, {
+  noteSectionLabel,
   additionalSectionHeaders,
   fillDocDosForDownload,
   headerTier,
@@ -1777,6 +1778,16 @@ export default function FolderViewer({
                       decoding="async"
                       onError={(e) => imageFailed(e.currentTarget.src)}
                     />
+                    {(() => {
+                      // 2026-12-06 (Overview step 11): a Progress Note page's tag, with Show Encounters.
+                      const pnPage = showEncounters ? findImagingPage(displayImagingDoc, p) : null;
+                      const tag = pnPage ? noteSectionLabel(pnPage) : "Not Applicable";
+                      return tag === "Not Applicable" ? null : (
+                        <span className={`thumb-pn-tag thumb-pn-${tag.toLowerCase()}`} title={`Progress Note: ${tag}`}>
+                          {tag === "Signature" ? "Sig" : tag === "Additional" ? "Add" : "Note"}
+                        </span>
+                      );
+                    })()}
                   </button>
                   </Fragment>
                   );

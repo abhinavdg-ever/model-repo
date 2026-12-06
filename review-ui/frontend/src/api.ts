@@ -208,6 +208,8 @@ export type ImagingPageResult = {
   readabilityConfidence?: number | null;
   readabilityReview?: boolean | null;
   readabilityWhy?: string | null;
+  /** 2026-12-06: isReadable is the LLM stage's answer (Extracted (LLM)). */
+  readabilityLlm?: boolean | null;
   pageQualityConfidence: number | null;
   /** Encounter classification — logic TBD; UI shows Yet to Process when absent. */
   encounterType?: string | null;
@@ -224,6 +226,12 @@ export type ImagingPageResult = {
   documentSeq?: number | null;
   /** single | first | continue | last */
   documentPosition?: string | null;
+  /** 2026-12-05: a Progress Note document's section (note | additional) and its note-end page
+   * (the Signature page); null outside Progress Notes. */
+  noteSection?: string | null;
+  isNoteEnd?: boolean | null;
+  noteEndReason?: string | null;
+  noteEndConfidence?: number | null;
   /** "First (Doc 3)", "Continue (Doc 3)", "Last (Doc 3)", "Single (Doc 3)" */
   documentLabel?: string | null;
   /** new_document | continue | unknown */
@@ -322,6 +330,8 @@ export type PageGroundTruth = {
   isDuplicate?: string | null;
   /** The Handwritten % band, as picked (page_ground_truth.handwritten_pct). */
   handwrittenPct?: string | null;
+  /** Progress Note section: Note / Additional / Signature (the note-end page); 2026-12-06. */
+  noteSection?: string | null;
   /** The page's last manual save: who, and when (GMT ISO; shown in IST). Read only. */
   reviewedBy?: string | null;
   reviewedAt?: string | null;

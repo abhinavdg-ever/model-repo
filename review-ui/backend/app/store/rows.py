@@ -29,6 +29,7 @@ from app.core.schemas import (
     PageSummary,
     with_service_window,
 )
+from app.services import extracted_mode
 from app.services.chart_run_batch import with_run_batch_default
 from app.services.imaging_overlays import (
     compose_page_type,
@@ -464,6 +465,22 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                         if isinstance(v2.get(key), (int, float, str)) and str(v2.get(key)).strip():
                             fields[name] = float(v2[key])
                     fields["readabilityReview"] = bool(v2.get("readability_review_required"))
+                # 2026-12-06 (user; Overview step 11): the LLM stage's readability answer is the page's
+                # Extracted (LLM), shown as Extracted unless the browser picked No LLM. Its review mark
+                # is stored only, never shown.
+                answer = v2.get("readability_llm") if isinstance(v2, dict) else None
+                if isinstance(answer, str):
+                    try:
+                        answer = json.loads(answer)
+                    except ValueError:
+                        answer = None
+                if (extracted_mode.llm() and isinstance(answer, dict) and answer.get("method") == "llm"
+                        and isinstance(answer.get("is_readable"), bool)):
+                    fields["isReadable"] = answer["is_readable"]
+                    fields["readabilityWhy"] = str(answer.get("cause") or answer.get("reason") or "")
+                    if isinstance(answer.get("confidence"), (int, float)):
+                        fields["readabilityConfidence"] = float(answer["confidence"])
+                    fields["readabilityLlm"] = True
                 if isinstance(measured, dict) and measured:
                     fields["measuredConfidences"] = {
                         k: float(v) for k, v in measured.items() if isinstance(v, (int, float))

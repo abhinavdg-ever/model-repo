@@ -815,6 +815,7 @@ function storedGroundTruth(gt: PageGroundTruth | null | undefined): Record<strin
     mirrored: (gt?.mirrored ?? "").trim(),
     handwriting: (gt?.printedOrHandwritten ?? "").trim(),
     duplicate: (gt?.isDuplicate ?? "").trim(),
+    note_section: (gt?.noteSection ?? "").trim(),
     dos_from: (gt?.dosFrom ?? "").trim(),
     dos_to: (gt?.dosTo ?? "").trim(),
     blank_junk: blankJunkLabel(gt),
@@ -855,6 +856,7 @@ function groundTruthBody(
     mirrored: cleanGt(values.mirrored),
     printedOrHandwritten: cleanGt(values.handwriting),
     isDuplicate: cleanGt(values.duplicate),
+    noteSection: cleanGt(values.note_section),
     rotation: cleanGt((values.orientation ?? "").replace(/°$/, "")),
     // Page type ground truth is stored in Encounter Type (what accuracy reads).
     encounterType: pageType,
@@ -916,6 +918,7 @@ const PERSISTED_GT = new Set([
   "duplicate",
   "visibility",
   "handwritten_area",
+  "note_section",
 ]);
 
 const UNCOMPARED = new Set(["", "na", "n/a", "not found", "not available", "yet to process", "skipped"]);
@@ -2051,6 +2054,18 @@ function duplicateShown(value: string): string {
   return duplicateSide(value) === "no" ? NOT_FOUND : value;
 }
 
+/** Progress Note section choices (2026-12-06, Overview step 11): Signature = the note-end page. */
+const NOTE_SECTION_CHOICES = ["Note", "Additional", "Signature"];
+
+/** The page's Progress Note section tag: Note / Additional, Signature for the note-end page; Not
+ * Applicable outside a Progress Note document. */
+export function noteSectionLabel(page: Pick<ImagingPageResult, "noteSection" | "isNoteEnd">): string {
+  const section = (page.noteSection ?? "").trim().toLowerCase();
+  if (!section) return "Not Applicable";
+  if (page.isNoteEnd) return "Signature";
+  return section === "additional" ? "Additional" : "Note";
+}
+
 function sameValue(
   value: string,
   confidence: string,
@@ -2718,6 +2733,18 @@ function PageDetails({
             processed: pipelineDup ? NOT_FOUND : fmtPageType(finalParts.subtype, pageTypeKnown),
             l2Of: "page_type",
           },
+          // 2026-12-06 (Overview step 11): Note / Additional / Signature (the note-end page) in a
+          // Progress Note document; the reviewer's answer is the note-end ground truth.
+          sameValue(noteSectionLabel(page), page.isNoteEnd ? fmtConfidence(page.noteEndConfidence, true) : "", {
+            id: "note_section",
+            label: "Note Section",
+            choices: NOTE_SECTION_CHOICES,
+            compare: (truth: string) => {
+              const expected = truth.trim().toLowerCase();
+              if (!expected || !page.noteSection) return null;
+              return expected === noteSectionLabel(page).toLowerCase() ? "match" : "mismatch";
+            },
+          }),
           {
             ...sameValue(fmtSpecialty(page.specialty, pageParts.family, pageTypeKnown), fmtConfidence(finalOr(page, "specialty", page.specialtyConfidence), pageTypeKnown && SPECIALTY_FAMILIES.has((finalParts.family ?? "").trim().toLowerCase())), {
               id: "specialty",

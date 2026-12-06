@@ -454,6 +454,9 @@ CREATE TABLE page_ground_truth (
     quality                 TEXT,
     printed_or_handwritten  TEXT,
     handwritten_pct         TEXT,
+    -- 2026-12-06 (user; Overview step 11): the reviewer's Progress Note section: Note / Additional /
+    -- Signature (the note-end page).
+    note_section            TEXT,
     rendering_provider      TEXT,
     provider_specialty      TEXT,
     provider_credentials    TEXT,
