@@ -24,6 +24,9 @@ pages; each page keeps its own names below it.
   under that L1 (``under_l1``), else its own name when that L1 has it, else
   Others. An Others page is placed the same way. Never L1 / L1.
 
+  A special study (Holter, ECG, Audiology ...: ``page_final_rules.json`` keep_own_type) keeps its
+  own type in any document (``special_study_kept``, 2026-12-07, user); radiology does not.
+
   A Progress Note page never takes a Non-Codable family (2026-12-06, user: never a Consent
   or the like): it keeps its own type and sub-type (``progress_note_kept``); a Discharge
   Summary / Operative Note / Procedure Note page alike (``clinical_note_kept``). No page
@@ -62,6 +65,8 @@ from modules.page_classify import result as page_result
 from modules.page_classify import taxonomy as tax
 
 _ARBITRATION: CanonFile[dict[str, Any]] = CanonFile(CANON_DIR / "page_arbitration.json")
+# 2026-12-07 (user): keep_own_type -- the special studies continuity cannot re-place.
+_FINAL_RULES: CanonFile[dict[str, Any]] = CanonFile(CANON_DIR / "page_final_rules.json")
 
 
 UNKNOWN = "Unknown"
@@ -121,6 +126,14 @@ class FinalResult:
 
 def _family(page: FinalPage) -> Optional[str]:
     return page.family or page.page_type
+
+
+def _special_study(page: FinalPage) -> bool:
+    """A special study (Holter, ECG, Audiology, Echo ... : ``page_final_rules.json`` keep_own_type),
+    which keeps its own type in any document (2026-12-07, user: "the continue can't undo" them;
+    CT, X-ray, MRI still can)."""
+    listed = set((_FINAL_RULES.get().get("keep_own_type") or {}).get("names") or ())
+    return bool(listed) and any(n in listed for n in (page.l2, page.page_subtype, page.page_type, *page.names) if n)
 
 
 def _signature_only(page: FinalPage) -> bool:
@@ -381,6 +394,8 @@ def decide_final(
     if document and len(document) > 1 and _family(page) == INVOICE:
         # An Invoice page keeps its own type in any document (2026-11-15, user).
         return _keep(page, "invoice_page", False)
+    if document and len(document) > 1 and _special_study(page):
+        return _keep(page, "special_study_kept", False)
     if document and len(document) > 1:
         agreed, basis = agree_document_type(document)
         if basis == "no_agreement":

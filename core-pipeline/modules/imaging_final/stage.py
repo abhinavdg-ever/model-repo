@@ -780,6 +780,16 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         if any(signature_counts.values()):
             logger.info("encounter signature: %s", signature_counts)
 
+        # 2026-12-07 (user): a Progress Note page's sub-type needs its header on the page, else the
+        # previous page's (same document), else Progress Note / Summary (pn_subtype.py).
+        from modules.imaging_final import pn_subtype
+
+        subtype_counts = pn_subtype.apply(
+            rows, documents, texts,
+            {pid: page_result.family_of(classification.get(pid) or {}) or None for pid in rows})
+        if subtype_counts["carried"] or subtype_counts["fallback"]:
+            logger.info("progress note sub-type: %s", subtype_counts)
+
         # Duplicates are skipped by every stage after blank/junk, so they have
         # no values of their own: they take the reference page's. Their own
         # quality / orientation and their blank-junk / duplicate status stay.

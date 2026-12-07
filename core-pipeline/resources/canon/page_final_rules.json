@@ -1,0 +1,35 @@
+{
+  "version": "2026-12-07",
+  "comment": "Final page-type rules (2026-12-07, user). Read by modules/page_classify/arbitration.py (keep_own_type) and modules/imaging_final/pn_subtype.py (progress_note_subtype_headers).",
+  "keep_own_type": {
+    "comment": "Special studies keep their own page type in Final whatever document continuity puts them in: the continue cannot undo them (Holter, ECG, Audiology ...). Radiology (CT, X-ray, MRI ...) is not listed: it is still re-placed (inside a Progress Note: Lab and Imaging Results). A page matches when its L2 or leaf is listed.",
+    "names": [
+      "Diagnostic Study",
+      "Audiogram and Hearing Loss Report",
+      "Echocardiogram Report",
+      "Electrocardiogram (EKG/ECG) Report",
+      "Holter Monitor Report",
+      "Stress Test",
+      "Pulmonary Function Test",
+      "Sleep Study Report"
+    ]
+  },
+  "progress_note_subtype_headers": {
+    "comment": "A Progress Note page (the classifier's L1) keeps its Final sub-type only when the page heads it: a line that starts with one of its headers followed by ':' or nothing else (arbitration.heading_regex). Else the previous page's sub-type in the same document is carried (a section running over the page break), else the fallback. exempt sub-types need no header (Signature is the note-end page's, set by continuity).",
+    "fallback": "Summary",
+    "exempt": ["Summary", "Others", "Signature"],
+    "headers": {
+      "CC/HPI": ["Chief Complaint", "CC", "History of Present Illness", "HPI", "Reason for Visit", "Reason for Appointment", "Presenting Complaint", "Subjective", "Interval History"],
+      "Visit Diagnosis": ["Visit Diagnosis", "Visit Diagnoses", "Encounter Diagnosis", "Encounter Diagnoses", "Diagnosis", "Diagnoses", "Diagnoses this Visit", "ICD-10", "ICD Codes"],
+      "Assessment and Plan": ["Assessment", "Assessment and Plan", "Assessment & Plan", "Assessment/Plan", "A/P", "A&P", "Impression", "Impression and Plan", "Plan", "Plan of Care", "Treatment Plan"],
+      "Problem List": ["Problem List", "Problems", "Active Problems", "Active Problem List", "Past Medical History", "PMH", "Medical History"],
+      "Medication List": ["Medications", "Medication List", "Current Medications", "Active Medications", "Medication Reconciliation", "Meds", "Current Outpatient Medications", "Prescriptions"],
+      "Lab and Imaging Results": ["Results", "Lab Results", "Labs", "Laboratory", "Laboratory Data", "Laboratory Results", "Imaging", "Imaging Results", "Radiology", "Diagnostic Results", "Data Reviewed"],
+      "Procedure List": ["Procedures", "Procedure", "Procedures Performed", "Procedure Note", "Procedure Performed", "Orders"],
+      "Vitals": ["Vitals", "Vital Signs", "VS"],
+      "Physical Exam": ["Physical Exam", "Physical Examination", "Exam", "Examination", "Objective", "Review of Systems", "ROS"],
+      "Questionnaire": ["Questionnaire", "Screening", "Screenings", "PHQ-9", "PHQ-2", "GAD-7", "Health Risk Assessment", "Depression Screening"],
+      "Patient Instructions": ["Patient Instructions", "Instructions", "Patient Education", "Care Instructions", "Discharge Instructions", "Follow Up", "Follow-up", "Follow Up Instructions"]
+    }
+  }
+}
