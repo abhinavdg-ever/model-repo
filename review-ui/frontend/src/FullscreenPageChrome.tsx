@@ -85,9 +85,10 @@ export default function FullscreenPageChrome({
 
   function onPointerDown(e: ReactPointerEvent) {
     if (!pos) return;
-    // Only drag from the handle / bar chrome, not from buttons
+    // Only drag from the handle / bar chrome, not from buttons or the page-number box: a drag
+    // there called preventDefault, so the box never took focus (2026-12-07, user).
     const target = e.target as HTMLElement;
-    if (target.closest("button")) return;
+    if (target.closest("button, input, select, textarea, [contenteditable]")) return;
 
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
