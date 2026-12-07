@@ -1,0 +1,9 @@
+{
+  "scored_on": "test",
+  "best_epoch": 16,
+  "pages": 557,
+  "leaf_macro_f1": 0.5085,
+  "leaf_accuracy": 0.4973,
+  "top5_recall": 0.6786,
+  "l1_accuracy": 0.7594
+}

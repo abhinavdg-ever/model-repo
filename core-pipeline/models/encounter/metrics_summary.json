@@ -1,0 +1,40 @@
+{
+  "scored_on": "test",
+  "pages": {
+    "n": 399,
+    "accuracy": 0.8395989974937343,
+    "macro_f1": 0.7014184440191507
+  },
+  "page_recall": {
+    "Inpatient": 0.803,
+    "Outpatient (F2F)": 0.7143,
+    "Outpatient (Evisit)": 0.4,
+    "Outpatient (Home Visit)": 0.5,
+    "Not Available": 0.9083,
+    "No evidence on page": 0.0
+  },
+  "visits": {
+    "n": 64,
+    "accuracy": 0.84375,
+    "macro_f1": 0.38545454545454544
+  },
+  "visit_recall": {
+    "Inpatient": 0.6667,
+    "Outpatient (F2F)": 0.8947,
+    "Outpatient (Evisit)": 0.3333,
+    "Outpatient (Home Visit)": 0.0,
+    "Not Available": 0.0,
+    "No evidence on page": 0.0
+  },
+  "page_accuracy_by_basis": {
+    "stated": 0.7358,
+    "field": 0.7619,
+    "prior": 0.9083,
+    "inferred": 0.7143,
+    "hand-labelled": 0.0
+  },
+  "default_rows_predicted": {
+    "Not Available": 1
+  },
+  "best_epoch": 12
+}

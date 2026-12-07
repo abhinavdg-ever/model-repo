@@ -1,0 +1,122 @@
+leaf,train_pages,support,correct,predicted,f1
+Administrative > Appointment Record,11,1,0,1,0.0
+Administrative > Billing & Invoices,24,2,2,2,1.0
+Administrative > Others,3,0,0,0,0.0
+Administrative > Patient Registration,8,0,0,0,0.0
+Administrative > Policy,10,1,1,1,1.0
+Administrative > Superbill,16,2,1,1,0.6667
+Clinical Summary > After-Visit Summary,33,6,1,1,0.2857
+Clinical Summary > Index Page,3,0,0,0,0.0
+Clinical Summary > Summary,76,12,5,8,0.5
+Clinical Summary > Summary of Care (C-CDA),43,7,3,8,0.4
+Consent and Authorization > Assignment of Benefits,4,0,0,0,0.0
+Consent and Authorization > Consent for Treatment,22,3,1,2,0.4
+Consent and Authorization > General Consent,45,4,3,5,0.6667
+Consent and Authorization > HIPAA Notice & Consent,34,5,4,4,0.8889
+Consent and Authorization > Immunization Consent,4,0,0,0,0.0
+Consent and Authorization > Others,4,0,0,0,0.0
+Consent and Authorization > Referral Authorization,11,1,1,2,0.6667
+Consent and Authorization > Release of Information,7,0,0,0,0.0
+Consent and Authorization > Surgical Consent,15,0,0,0,0.0
+Demographics,1,0,0,0,0.0
+Demographics > Face Sheet,63,10,9,12,0.8182
+Demographics > Patient Information,45,7,3,3,0.6
+Discharge Summary,3,0,0,1,0.0
+Discharge Summary > Consultation Note,36,0,0,1,0.0
+Discharge Summary > Depart/Discharge Note,60,8,5,10,0.5556
+Discharge Summary > Discharge Diagnosis,3,0,0,0,0.0
+Discharge Summary > Discharge Instruction,55,7,2,4,0.3636
+Discharge Summary > Discharge Medication,17,2,2,2,1.0
+Discharge Summary > History and Physical,32,4,2,3,0.5714
+Discharge Summary > Short Stay Summary,4,0,0,0,0.0
+Discharge Summary > Transfer of Care,6,0,0,0,0.0
+Forms and Questionnaires,1,0,0,0,0.0
+Forms and Questionnaires > Assessment,56,8,2,5,0.3077
+Forms and Questionnaires > Checklist,7,1,0,0,0.0
+Forms and Questionnaires > Questionnaire,26,4,0,2,0.0
+Growth Chart > Growth Chart,10,2,2,2,1.0
+Immunization > Immunization Record,17,3,2,2,0.8
+Lab Report > Diagnostic Study > Audiogram and Hearing Loss Report,13,2,2,2,1.0
+Lab Report > Diagnostic Study > Cardiac Catheterization Report,24,3,2,5,0.5
+Lab Report > Diagnostic Study > Carotid Duplex Report,5,0,0,1,0.0
+Lab Report > Diagnostic Study > Echocardiogram Report,48,7,5,5,0.8333
+Lab Report > Diagnostic Study > Electrocardiogram (EKG/ECG) Report,17,2,2,3,0.8
+Lab Report > Diagnostic Study > Extremity Doppler Report,7,0,0,0,0.0
+Lab Report > Diagnostic Study > Holter Monitor Report,15,2,1,1,0.6667
+Lab Report > Diagnostic Study > Optical Biometry (IOL Calculation),5,0,0,0,0.0
+Lab Report > Diagnostic Study > Optical Coherence Tomography Report,4,0,0,0,0.0
+Lab Report > Diagnostic Study > Others,17,3,2,3,0.6667
+Lab Report > Diagnostic Study > Oximetry Report,3,0,0,0,0.0
+Lab Report > Diagnostic Study > Pulmonary Function Test,6,1,1,1,1.0
+Lab Report > Diagnostic Study > Sleep Study Report,10,2,2,2,1.0
+Lab Report > Diagnostic Study > Stress Test,13,1,1,1,1.0
+Lab Report > Diagnostic Study > Telemetry Report,8,0,0,1,0.0
+Lab Report > Lab Result > Allergy Testing Report,6,0,0,0,0.0
+Lab Report > Lab Result > Chemistry Report,94,14,7,10,0.5833
+Lab Report > Lab Result > Genetic Test Report,8,0,0,0,0.0
+Lab Report > Lab Result > Glucose Report,5,0,0,0,0.0
+Lab Report > Lab Result > Hematology Report,41,6,3,6,0.5
+Lab Report > Lab Result > Laboratory Flow Sheet,17,2,0,1,0.0
+Lab Report > Lab Result > Microbiology Report,19,2,1,1,0.6667
+Lab Report > Lab Result > Others,94,9,5,18,0.3704
+Lab Report > Lab Result > Urinalysis Report,12,1,1,3,0.5
+Lab Report > Pathology Report > Biopsy Report,17,3,2,2,0.8
+Lab Report > Pathology Report > Cytology Report,9,2,1,1,0.6667
+Lab Report > Pathology Report > Molecular Diagnostics Report,6,0,0,0,0.0
+Lab Report > Pathology Report > Others,11,2,0,1,0.0
+Lab Report > Radiology Report > Bone Mineral Density Report,12,1,1,2,0.6667
+Lab Report > Radiology Report > Brain MRI Report,4,0,0,0,0.0
+Lab Report > Radiology Report > CT Angiography Report,18,3,3,3,1.0
+Lab Report > Radiology Report > CT Scan Report,73,14,10,11,0.8
+Lab Report > Radiology Report > MRI Report,20,2,2,2,1.0
+Lab Report > Radiology Report > Mammogram Report,26,4,2,3,0.5714
+Lab Report > Radiology Report > Nuclear Medicine Report,18,4,4,4,1.0
+Lab Report > Radiology Report > Others,7,1,0,1,0.0
+Lab Report > Radiology Report > Ultrasound Report,21,4,4,6,0.8
+Lab Report > Radiology Report > X-Ray Report,31,5,5,9,0.7143
+Medication Record > Medication List,117,18,4,11,0.2759
+Medication Record > Others,19,3,0,1,0.0
+Medication Record > Prescription Page,3,0,0,0,0.0
+Medication Record > Refill Record,3,0,0,0,0.0
+Operative Note > Anesthesia Record,27,5,4,6,0.7273
+Operative Note > Implant Record,8,1,0,0,0.0
+Operative Note > Intra-operative Record,47,5,2,2,0.5714
+Operative Note > Post-operative,33,4,0,1,0.0
+Operative Note > Pre-operative,100,16,11,24,0.55
+Operative Note > Surgery Report,43,7,2,2,0.4444
+Operative Note > Triage Report,19,4,0,0,0.0
+Order and Requisition > Laboratory Requisition,9,0,0,0,0.0
+Order and Requisition > Medication Order,17,3,0,0,0.0
+Order and Requisition > Others,4,0,0,1,0.0
+Order and Requisition > Physician Order,87,11,3,11,0.2727
+Order and Requisition > Referral Order,15,2,1,2,0.5
+Others,1,0,0,0,0.0
+Patient Communication,1,0,0,0,0.0
+Patient Communication > Notice,3,0,0,0,0.0
+Patient Communication > Patient Education Material,64,7,3,3,0.6
+Patient Communication > Patient Message,15,1,0,1,0.0
+Patient Communication > Telephone Encounter,38,6,6,10,0.75
+Problem List > Diagnosis List/Coding Summary,9,1,0,1,0.0
+Problem List > Problem List,68,10,3,4,0.4286
+Procedure Note > Cardiac Procedure,19,2,0,1,0.0
+Procedure Note > Colonoscopy,31,6,3,7,0.4615
+Procedure Note > Endoscopy (EGD),16,3,1,2,0.4
+Procedure Note > Injection Visit,5,0,0,0,0.0
+Procedure Note > Knee Procedure,13,0,0,1,0.0
+Procedure Note > Lumbar Procedure,12,0,0,0,0.0
+Procedure Note > Office Procedure,9,0,0,0,0.0
+Procedure Note > Others,14,2,0,1,0.0
+Procedure Note > Therapy Session,4,0,0,0,0.0
+Progress Note > Assessment and Plan,206,32,10,25,0.3509
+Progress Note > CC/HPI,170,27,8,21,0.3333
+Progress Note > Others,825,125,79,174,0.5284
+Progress Note > Patient Instructions,8,1,0,0,0.0
+Progress Note > Physical Exam,88,12,2,11,0.1739
+Progress Note > Procedure List,3,0,0,1,0.0
+Progress Note > Summary,196,29,7,26,0.2545
+Progress Note > Visit Diagnosis,26,4,1,6,0.2
+Progress Note > Vitals,13,0,0,1,0.0
+Provider Letter > Consultation Letter,35,4,3,4,0.75
+Provider Letter > Others,4,0,0,0,0.0
+Provider Letter > Records Request,14,4,4,4,1.0
+Provider Letter > Referral Letter,5,0,0,1,0.0

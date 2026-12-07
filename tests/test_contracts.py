@@ -2504,8 +2504,11 @@ class TestNoModelWeightsInGit:
                "core-pipeline/models/rapidocr/PP-OCRv6_rec_small.pth",
                "core-pipeline/models/rapidocr/ch_ptocr_mobile_v2.0_cls_mobile.pth"}
     # The three encoders were in git LFS 2026-11-02 to 2026-11-04 (user); the int8 page-pair text
-    # model 2026-11-22 to 2026-11-24 (user: out again, copied onto each host). Nothing is now.
-    LFS: set[str] = set()
+    # model 2026-11-22 to 2026-11-24 (user: out again, copied onto each host). 2026-12-07 (user): a
+    # one-time push of the new page-leaf and encounter encoders and the int8 text model.
+    LFS: set[str] = {"core-pipeline/models/page-family/page-leaf/encoder/model.safetensors",
+                     "core-pipeline/models/encounter/encoder/model.safetensors",
+                     "core-pipeline/models/continuity/text_model/model.int8.onnx"}
     MAX_TRACKED_BYTES = 50 * 1024 * 1024  # 2026-11-10 (user): was 20 MB
 
     @staticmethod
