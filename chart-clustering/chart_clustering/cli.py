@@ -174,7 +174,11 @@ def image_vectors(args, d: Described, out: Path) -> list:
 
 def main(argv=None) -> int:
     args = parse(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    # Log times in IST on any host (2026-12-07, user).
+    import time as _time
+
+    logging.Formatter.converter = staticmethod(lambda secs=None: _time.gmtime((_time.time() if secs is None else secs) + 19800))
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s IST %(levelname)s %(message)s")
     _load_env(Path(args.env_file))
     cfg = cluster.Settings(track=args.track, visual_weight=args.visual_weight, anchors=args.anchors,
                            min_charts=args.min_charts, min_cluster_size=args.min_cluster_size,

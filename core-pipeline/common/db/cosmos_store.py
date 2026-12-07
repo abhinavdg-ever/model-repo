@@ -586,14 +586,14 @@ def _failed_chart_name(conn: Any, args: tuple, kwargs: dict) -> str:
 
 
 def record_mirror_failure(name: str, conn: Any, args: tuple, kwargs: dict) -> None:
-    """Append one failed copy to the failed list. Never raises."""
-    from datetime import datetime, timezone
+    """Append one failed copy to the failed list (IST time). Never raises."""
+    from common.ist import now_ist
 
     try:
         chart = _failed_chart_name(conn, args, kwargs)
         path = mirror_failed_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        line = f"{datetime.now(timezone.utc).isoformat(timespec='seconds')}\t{chart}\t{name}\n"
+        line = f"{now_ist().isoformat(timespec='seconds')}\t{chart}\t{name}\n"
         with _FAILED_LOCK, open(path, "a", encoding="utf-8") as fh:
             fh.write(line)
     except Exception as exc:  # noqa: BLE001

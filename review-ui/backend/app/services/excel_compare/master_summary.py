@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from xml.sax.saxutils import escape
 
@@ -61,6 +61,11 @@ MAX_PATTERNS = 60
 
 NOT_APPLICABLE = "N/A"
 BLANK = "<i>(blank)</i>"
+
+
+def _now_ist() -> datetime:
+    """The report's "Generated" time in IST (2026-12-07, user), whatever the host's timezone."""
+    return datetime.now(timezone(timedelta(hours=5, minutes=30)))
 
 
 def _styles():
@@ -489,7 +494,7 @@ def build_master_summary_pdf_sections(sections, overview=None):
     if overview:
         elements.append(Paragraph(REPORT_TITLE, styles["ReportTitle"]))
         elements.append(Paragraph(
-            f"Generated {datetime.now().strftime('%Y-%m-%d %H:%M')} &nbsp;|&nbsp; "
+            f"Generated {_now_ist().strftime('%Y-%m-%d %H:%M IST')} &nbsp;|&nbsp; "
             f"{len(sections)} comparisons",
             styles["ReportSubtitle"],
         ))
@@ -528,7 +533,7 @@ def _summary_elements(comparison_result, styles, ground_label, system_label, hea
         REPORT_TITLE + (f" — {escape(heading)}" if heading else ""), styles["ReportTitle"]
     ))
 
-    generated_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+    generated_at = _now_ist().strftime("%Y-%m-%d %H:%M IST")
     elements.append(Paragraph(
         f"Generated {generated_at} &nbsp;|&nbsp; <b>{escape(ground_label)}</b> "
         f"vs <b>{escape(system_label)}</b>",

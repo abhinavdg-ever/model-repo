@@ -40,7 +40,9 @@ _TRIGGER: contextvars.ContextVar[tuple[str, str]] = contextvars.ContextVar("run_
 def new_trigger(kind: str) -> str:
     """A fresh trigger id, bound to the current context (and to threads started with
     ``in_trigger``). One per run / batch-run call."""
-    trigger_id = datetime.now().strftime("T%Y%m%d-%H%M%S-") + secrets.token_hex(2)
+    from common.ist import now_ist
+
+    trigger_id = now_ist().strftime("T%Y%m%d-%H%M%S-") + secrets.token_hex(2)  # IST
     _TRIGGER.set((trigger_id, kind))
     try:  # 2026-11-07 (user): the day's first trigger deletes logs older than 7 days
         from common.logging_setup import purge_old_logs

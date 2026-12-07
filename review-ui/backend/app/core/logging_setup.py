@@ -23,6 +23,14 @@ _SKIP_PATHS = frozenset({
 
 NOISY_LOGGERS = ("azure", "urllib3", "msal", "httpx", "httpcore")
 
+# Log times are IST on every host (2026-12-07, user: "all logs - please ensure in IST"); the
+# containers run in UTC, so the converter shifts the clock rather than relying on the host TZ.
+IST_OFFSET_SECONDS = 5 * 3600 + 30 * 60
+
+
+def ist_struct_time(seconds: float | None = None) -> time.struct_time:
+    return time.gmtime((time.time() if seconds is None else seconds) + IST_OFFSET_SECONDS)
+
 
 def configure_logging(level: int | None = None) -> None:
     """Root logger + review_ui. Call once at process start."""
@@ -31,10 +39,12 @@ def configure_logging(level: int | None = None) -> None:
         parsed = logging.getLevelName(raw)
         level = parsed if isinstance(parsed, int) else logging.INFO
 
+    # Every formatter in the process (uvicorn's too) writes IST times.
+    logging.Formatter.converter = staticmethod(ist_struct_time)
     logging.basicConfig(
         level=level,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        datefmt="%H:%M:%S",
+        format="%(asctime)s IST %(levelname)s %(name)s: %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
     )
     # basicConfig is a no-op when handlers already exist (uvicorn); set level
     # directly so LOG_LEVEL still takes effect.

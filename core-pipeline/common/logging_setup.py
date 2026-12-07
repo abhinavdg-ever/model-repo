@@ -33,10 +33,13 @@ import os
 import re
 import sys
 import threading
-from datetime import date, timedelta
+import time
+from datetime import date, datetime, timedelta
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 from typing import Optional
+
+from common.ist import IST, ist_struct_time, next_ist_midnight, today_ist
 
 # Parent loggers: one setLevel covers every child. Azure HTTP dumps, Docling
 # convert chatter, RapidOCR model-path INFO, and Hugging Face httpx GETs
@@ -62,8 +65,9 @@ NOISY_LOGGERS = (
 ALWAYS_QUIET = ("azure.identity._credentials.chained",)
 
 DEFAULT_AZURE_LOG_LEVEL = "WARNING"
+# Times are IST on every host (2026-12-07, user; common/ist.py), marked so a reader never guesses.
 LOG_FORMAT = (
-    "%(asctime)s %(levelname)s [%(proc)s] [%(chart)s][%(page)s] [%(stage)s] %(message)s"
+    "%(asctime)s IST %(levelname)s [%(proc)s] [%(chart)s][%(page)s] [%(stage)s] %(message)s"
 )
 # Which process wrote the line (2026-11-10, user): "api", or "worker-<container id>" in a queue
 # worker, so lines from several workers in the one log file can be told apart.
@@ -223,7 +227,7 @@ def purge_old_logs(days: int | None = None, *, today: date | None = None, force:
     later calls that day return at once (``force`` skips the check). Never raises.
     """
     days = LOG_BACKUP_COUNT if days is None else days
-    today = today or date.today()
+    today = today or today_ist()
     cutoff = today - timedelta(days=max(1, days))
     log_dir = resolve_log_dir()
     removed: list[Path] = []
@@ -250,7 +254,7 @@ def purge_old_logs(days: int | None = None, *, today: date | None = None, force:
                 elif path.name in active:
                     continue
                 else:
-                    day = date.fromtimestamp(path.stat().st_mtime)
+                    day = datetime.fromtimestamp(path.stat().st_mtime, IST).date()
                 if day < cutoff:
                     path.unlink()
                     removed.append(path)
@@ -314,6 +318,8 @@ def _worker_color(name: str) -> str:
 class _WorkerColorFormatter(logging.Formatter):
     """Colour only the worker/thread tag; rest of the line stays normal."""
 
+    converter = staticmethod(ist_struct_time)
+
     def format(self, record: logging.LogRecord) -> str:
         _bind_record(record)
         record.worker_colored = _worker_color(getattr(record, "threadName", "") or "-")
@@ -322,6 +328,20 @@ class _WorkerColorFormatter(logging.Formatter):
 
 class _ChartAwareFormatter(logging.Formatter):
     """Plain formatter that never KeyErrors on missing ``chart``."""
+
+    converter = staticmethod(ist_struct_time)
+
+
+class _IstDailyFileHandler(TimedRotatingFileHandler):
+    """Rotates at IST midnight and names each backup by its IST day (``core-pipeline.log.2026-12-07``),
+    whatever the host's timezone (the containers run in UTC)."""
+
+    def computeRollover(self, currentTime: int) -> int:  # noqa: N802 - logging's name
+        return next_ist_midnight(currentTime)
+
+    def rotation_filename(self, default_name: str) -> str:
+        day = time.strftime(self.suffix, ist_struct_time(self.rolloverAt - self.interval))
+        return super().rotation_filename(f"{self.baseFilename}.{day}")
 
     def format(self, record: logging.LogRecord) -> str:
         _bind_record(record)
@@ -355,13 +375,13 @@ def _attach_daily_file_handler(level: int) -> Path | None:
         ) == absolute:
             return path
 
-    handler = TimedRotatingFileHandler(
+    handler = _IstDailyFileHandler(
         absolute,
         when="midnight",
         interval=1,
         backupCount=max(1, LOG_BACKUP_COUNT),
         encoding="utf-8",
-        utc=False,
+        utc=True,  # no local-DST adjustment: the rollover is IST midnight (computeRollover)
     )
     handler.suffix = "%Y-%m-%d"
     handler.setLevel(level)
@@ -401,6 +421,8 @@ def configure_logging(level: int = logging.INFO) -> None:
 
     Call once, at process start, before anything logs.
     """
+    # Every formatter in the process (uvicorn's access lines too) writes IST times.
+    logging.Formatter.converter = staticmethod(ist_struct_time)
     logging.basicConfig(
         level=level,
         format=LOG_FORMAT,

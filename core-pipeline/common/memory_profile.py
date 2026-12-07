@@ -328,8 +328,10 @@ def _append(stem: str, columns: tuple[str, ...], row: dict[str, Any]) -> None:
 
         folder = resolve_log_dir()
         folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{stem}.{date.today().isoformat()}.csv"
-        full = {"time": datetime.now().astimezone().isoformat(timespec="milliseconds"),
+        from common.ist import now_ist
+
+        path = folder / f"{stem}.{now_ist().date().isoformat()}.csv"
+        full = {"time": now_ist().isoformat(timespec="milliseconds"),
                 "host": os.environ.get("HOSTNAME") or "", "pid": os.getpid(), **row}
         with _FILE_LOCK:
             new = not path.exists()

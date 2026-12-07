@@ -505,11 +505,10 @@ def _append_rotation_log(chart_name: str, measured: list[dict[str, Any]]) -> Non
     """2026-11-04 (user): ``<LOG_DIR>/rotation.log``, appended on every run: one line per page
     where Tesseract OSD or the OpenCV detector gives a turn other than 0, with both angles
     and the decision."""
-    from datetime import datetime, timezone
-
+    from common.ist import now_ist
     from common.logging_setup import resolve_log_dir
 
-    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    stamp = now_ist().isoformat(timespec="seconds")  # IST, like every log (2026-12-07)
     lines = [line for item in measured if not item.get("error")
              if (line := _rotation_log_line(chart_name, item, stamp))]
     if not lines:

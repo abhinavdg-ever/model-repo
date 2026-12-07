@@ -188,11 +188,11 @@ def run_pipeline_for_chart(
     re-download when local pages already exist unless ``redownload_pages``.
     """
     stop_at = resolve_stage(through) if through else None
-    from datetime import datetime
+    from common.ist import now_ist
 
     from apps.worker import run_stats
 
-    run_started = datetime.now().astimezone()
+    run_started = now_ist()
     with connect() as conn:
         chart = get_chart(conn, chart_id)
         if not chart:
@@ -252,7 +252,7 @@ def run_pipeline_for_chart(
                 error_message=str(exc),
                 completed=True,
             )
-        run_stats.record(chart, {}, started=run_started, ended=datetime.now().astimezone(),
+        run_stats.record(chart, {}, started=run_started, ended=now_ist(),
                          status="failed", only=only, through=through, error=str(exc))
         reset_current_chart(chart_token)
         raise
@@ -540,7 +540,7 @@ def run_pipeline_for_chart(
 
         results["progress"] = progress
         results["status"] = progress.get("status")
-        run_stats.record(chart, results, started=run_started, ended=datetime.now().astimezone(),
+        run_stats.record(chart, results, started=run_started, ended=now_ist(),
                          status=str(results["status"] or "completed"), only=only, through=through)
         return results
 
@@ -565,7 +565,7 @@ def run_pipeline_for_chart(
         results["status"] = "failed"
         results["progress"] = progress
         results["error"] = str(exc)
-        run_stats.record(chart, results, started=run_started, ended=datetime.now().astimezone(),
+        run_stats.record(chart, results, started=run_started, ended=now_ist(),
                          status="failed", only=only, through=through, error=str(exc))
         raise
     finally:
