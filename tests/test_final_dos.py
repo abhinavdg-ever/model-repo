@@ -54,3 +54,19 @@ def test_imaging_final_raises_the_dos_confidence_to_the_floor():
     from modules import confidence as conf
 
     assert conf.floor() == 0.3 and conf.at_least_floor(0.017) == 0.3
+
+
+def test_a_middle_page_far_from_the_first_pages_date_is_not_found():
+    """2026-12-07 (user): a middle page's date more than 30 days from the document's first page's DOS
+    is Not Found; 30 days or less, first / last pages, and no first-page date keep it."""
+    def at(position, first):
+        return final_dos(*OWN, carried_from=None, carried_to=None, position=position, kv=None, not_found=0.9,
+                         first_from=first)
+
+    assert at("continue", "2026-01-12") == (None, None, 0.9, "far_from_first_page")
+    assert at("continue", "2026-03-15")[:2] == (None, None)
+    assert at("continue", "2026-01-13")[:2] == ("2026-02-12", "2026-02-12")
+    for position in ("first", "last", "single", None):  # None: an Additional page
+        assert at(position, "2025-01-01")[:2] == ("2026-02-12", "2026-02-12")
+    # No first-page DOS (or flagged for LLM, an Additional page): the caller passes none.
+    assert at("continue", None)[:2] == ("2026-02-12", "2026-02-12")

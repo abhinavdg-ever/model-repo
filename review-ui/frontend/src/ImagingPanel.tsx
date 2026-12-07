@@ -486,6 +486,19 @@ function fmtDocument(page: ImagingPageResult): string {
   return page.documentLabel || `${position} (Doc ${page.documentSeq})`;
 }
 
+/** Additional Details' Continuation (2026-12-07, user): the page's place in its document, the
+ * Final type, and inside a Progress Note its section -- "First (Doc 3) · Progress Note (CC/HPI) ·
+ * Note". */
+function fmtContinuation(page: ImagingPageResult): string {
+  const doc = fmtDocument(page);
+  if (page.documentSeq == null && !page.documentLabel) return doc;
+  const parts = [doc];
+  const type = (page.finalPageType || page.pageType || "").trim();
+  if (type) parts.push(type);
+  if ((page.noteSection ?? "").trim()) parts.push(noteSectionLabel(page));
+  return parts.join(" · ");
+}
+
 function fmtPageType(value: string | null | undefined, processed = true): string {
   if (!processed) return YET_TO_PROCESS;
   if (value === null || value === undefined || value === "") return NOT_FOUND;
@@ -4409,7 +4422,7 @@ function ExtractedList({
           </div>
           <div className="section-coords-row">
             <span className="section-coords-text">Continuation</span>
-            <span>{page ? fmtDocument(page) : "—"}</span>
+            <span>{page ? fmtContinuation(page) : "—"}</span>
           </div>
           <div className="section-coords-row section-headers-row">
             <div className="section-headers-label">

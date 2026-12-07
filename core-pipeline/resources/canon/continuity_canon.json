@@ -417,6 +417,10 @@
     },
     "progress_note_families": [
       "Progress Note"
+    ],
+    "note_section_families": [
+      "Progress Note",
+      "Operative Note"
     ]
   },
   "review_triggers": {

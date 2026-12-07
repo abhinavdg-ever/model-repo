@@ -379,6 +379,12 @@ CONTINUITY_MODEL_DIR = _path_under_core(
     os.environ.get("CONTINUITY_MODEL_DIR"),
     "models/continuity/clue_model",
 )
+# Main / Additional by the main sign (2026-12-07): the note-end model pn_sections asks when its
+# rules are not sure (modules/continuity/ml/note_end.py). No model on disk = rules only.
+NOTE_END_MODEL_DIR = _path_under_core(
+    os.environ.get("NOTE_END_MODEL_DIR"),
+    "models/continuity/note_end_model",
+)
 # Sequencing (Brief 2, 2026-11-22): "rules" = today's stage; "ml" = the +-5 local repair with the pair
 # model (repair groups across soft boundaries, mismatches, window fix); "shadow" (default) = both
 # run, the rules order is written and the repair's moves go to staging/sequencing_shadow.json.

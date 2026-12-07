@@ -223,6 +223,9 @@ class Rules:
     consent_families: frozenset[str] = frozenset()
     consent_headers: frozenset[str] = frozenset()
     consent_apart_from: frozenset[str] = frozenset()
+    # Documents split into Note / Additional by their note-end page (pn_sections): Progress Note,
+    # and Operative Note since 2026-12-07 (user).
+    note_section_families: tuple[str, ...] = ("Progress Note", "Operative Note")
 
     def pts(self, name: str) -> float:
         return float(self.points[name]["points"])
@@ -287,6 +290,7 @@ def _build(data: dict[str, Any]) -> Rules:
         max_passes=int(final.get("max_passes", 3)),
         final_rules={k: bool(v) for k, v in (final.get("rules") or {}).items()},
         progress_note_families=tuple(final.get("progress_note_families") or ("Progress Note",)),
+        note_section_families=tuple(final.get("note_section_families") or ("Progress Note", "Operative Note")),
         review_long_run=int((data.get("review_triggers") or {}).get("long_run_without_pagination", 25)),
         visit_headings=tuple(
             # At the start of a line; a heading of two or more words also at its end, where a

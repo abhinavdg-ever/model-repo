@@ -11,6 +11,11 @@
    classifier: a page the classifier called Signature that is not the note end reads
    ``Progress Note / Others``.
 
+4. **Duplicates and copies carry no signature of their own** (2026-12-07, user: "first take the
+   signature from the last note page, if not found then first, never from the intermediate pages; keep
+   in Extracted but remove in Final"): a duplicate takes its original's values but not its signature,
+   and a "Copy of N" page is never filled with its original's (``SIGNATURE_KEYS``, imaging_final).
+
 Runs on the Final rows after chart codability (a Non-Codable page already has no signature).
 provider_signature_results is never changed.
 """
@@ -25,6 +30,9 @@ PROGRESS_NOTE = "Progress Note"
 SIGNATURE_SUBTYPE = "Signature"
 NOTE_END_RULE = "note_end_signature"
 NOT_FROM_CLASSIFIER_RULE = "signature_not_note_end"
+# The Final values that make up a page's provider signature.
+SIGNATURE_KEYS = frozenset(("provider_name", "provider_credentials", "signers", "provider_version",
+                            "provider_confidence", "signature_present"))
 
 
 def is_mid_page(row: dict[str, Any]) -> bool:
@@ -36,7 +44,7 @@ def signed(row: Optional[dict[str, Any]]) -> bool:
     return bool(row and row.get("signature_present"))
 
 
-def _clear(row: dict[str, Any], confidence: Optional[float]) -> None:
+def clear(row: dict[str, Any], confidence: Optional[float]) -> None:
     row.update(signature_present=False, provider_name=None, provider_credentials=None, signers=None)
     row["provider_confidence"] = confidence
     confidences = row.get("confidences")
@@ -61,7 +69,7 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
         if row.get("blank_junk_flag") in SET_ASIDE:
             continue
         if signed(row) and is_mid_page(row):
-            _clear(row, not_found)
+            clear(row, not_found)
             counts["mid_page_dropped"] += 1
     for pages in documents.values():
         pages = [pid for pid in pages if pid in rows and rows[pid].get("blank_junk_flag") not in SET_ASIDE]
@@ -73,7 +81,7 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
                else "no_signature"] += 1
         for pid in pages:
             if pid != keep and signed(rows[pid]):
-                _clear(rows[pid], not_found)
+                clear(rows[pid], not_found)
                 counts["encounter_dropped"] += 1
     for pid, row in rows.items():
         if row.get("blank_junk_flag") in SET_ASIDE or _family(row) != PROGRESS_NOTE:

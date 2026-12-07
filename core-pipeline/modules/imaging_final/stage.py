@@ -114,6 +114,36 @@ COPIED_FROM_REFERENCE = (
 )
 
 
+def take_original(row: dict[str, Any], reference: dict[str, Any], original: int) -> None:
+    """A duplicate page's Final values: its original's content values and their confidences; its own
+    blank / junk verdict and image values stay. 2026-12-07 (user): one signature per encounter, never
+    on a middle page -- a duplicate does not carry its original's signature (Extracted keeps it)."""
+    from modules.imaging_final import encounter_signature
+
+    row.update({key: reference[key] for key in COPIED_FROM_REFERENCE if key not in encounter_signature.SIGNATURE_KEYS})
+    row["page_type_source"] = "duplicate" if reference["page_type"] else None
+    row["dos_source"] = "duplicate" if reference["dos_from"] else None
+    row["duplicate_of_page_id"] = original
+    own_values = {k: v for k, v in (row.get("confidences") or {}).items() if k in ("blank_junk", "handwriting")}
+    row["confidences"] = {**(reference.get("confidences") or {}), **own_values}
+    encounter_signature.clear(row, conf.not_found())
+
+
+def fill_from_original(row: dict[str, Any], reference: dict[str, Any], dos_blocked: bool) -> None:
+    """A "Copy of N" page (a Main page): the values it has none of are its original's. A copy the
+    date-of-service block stopped keeps its own document's DOS; its signature is always its own
+    (encounter_signature kept or cleared it, 2026-12-07)."""
+    from modules.imaging_final import encounter_signature
+
+    for key in COPIED_FROM_REFERENCE:
+        if dos_blocked and key in ("dos_from", "dos_to"):
+            continue
+        if key in encounter_signature.SIGNATURE_KEYS or key == "document_seq":
+            continue
+        if row.get(key) in (None, "", []):
+            row[key] = reference[key]
+
+
 def readability_llm(quality_row: dict[str, Any]) -> dict[str, Any]:
     """The LLM stage's readability answer (``quality_detail.readability_llm``, method llm), else {}."""
     detail = (quality_row or {}).get("quality_detail")
@@ -569,6 +599,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         for packet in packets([[final_pages[pid] for pid in pages] for _, pages in sorted(documents.items())]):
             for p in packet:
                 type_document_of[p.page_id] = [q.page_id for q in packet]
+        # 2026-12-07 (user): continuity's page type and DOS do not reach past a Progress Note's
+        # main section -- an Additional page (after the note end) is decided on its own, and the
+        # Note pages agree without it.
+        additional = {pid for pid in own if section_of.get(pid) == "additional"}
+        for pid in list(type_document_of):
+            type_document_of[pid] = ([] if pid in additional
+                                     else [q for q in type_document_of[pid] if q not in additional])
 
         document_of = {pid: pages for pages in documents.values() for pid in pages}
         short_names = short_pages(ctx.chart_name)
@@ -742,13 +779,24 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # document's date: Final keeps it and its confidence (no weak-continuation or
             # carried-date cut on top).
             by_llm = page_id in llm_dos_pages
+            # 2026-12-07 (user): a middle page's date more than 30 days from the document's first
+            # page's DOS (when the first page has one) is Not Found -- unless its DOS was flagged for
+            # LLM assist (answered, rejected or dropped; not "extracted"). An Additional page (after a
+            # Progress Note's note end) takes none of the document's DOS rules: its own Extracted DOS.
+            flagged_llm = by_llm or (dos.get(page_id) or {}).get("llm_method") not in (None, "", "extracted")
+            is_additional = page_id in additional
+            in_doc = document_of.get(page_id) or []
+            first_from = (own[in_doc[0]]["dos_from"] if in_doc and in_doc[0] != page_id
+                          and not flagged_llm and not is_additional else None)
             dos_from, dos_to, dos_confidence, dos_rule = final_dos(
                 own[page_id]["dos_from"], own[page_id]["dos_to"],
                 _number((dos.get(page_id) or {}).get("confidence")),
-                carried_from=None if by_llm else dates["dos_from"], carried_to=None if by_llm else dates["dos_to"],
-                position=(continuity.get(page_id) or {}).get("position"),
+                carried_from=None if by_llm or is_additional else dates["dos_from"],
+                carried_to=None if by_llm or is_additional else dates["dos_to"],
+                position=None if is_additional else (continuity.get(page_id) or {}).get("position"),
                 kv=selected_kv_dos(staged_page.rows("dos")) if staged_page is not None and not by_llm else None,
                 not_found=conf.not_found(),
+                first_from=first_from,
             )
             row["dos_from"], row["dos_to"] = dos_from, dos_to
             row["dos_source"] = "page" if dos_from else None
@@ -784,8 +832,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # previous page's (same document), else Progress Note / Summary (pn_subtype.py).
         from modules.imaging_final import pn_subtype
 
+        # An Additional page carries no sub-type from the page before it (2026-12-07): alone.
+        subtype_documents = {**{doc: [pid for pid in pages if pid not in additional] for doc, pages in documents.items()},
+                             **{("additional", pid): [pid] for pid in additional}}
         subtype_counts = pn_subtype.apply(
-            rows, documents, texts,
+            rows, subtype_documents, texts,
             {pid: page_result.family_of(classification.get(pid) or {}) or None for pid in rows})
         if subtype_counts["carried"] or subtype_counts["fallback"]:
             logger.info("progress note sub-type: %s", subtype_counts)
@@ -797,15 +848,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             original = (blank_junk.get(page_id) or {}).get("duplicate_of_page_id")
             if row["blank_junk_flag"] != "duplicate" or original not in rows:
                 continue
-            reference = rows[original]
-            row.update({key: reference[key] for key in COPIED_FROM_REFERENCE})
-            row["page_type_source"] = "duplicate" if reference["page_type"] else None
-            row["dos_source"] = "duplicate" if reference["dos_from"] else None
-            row["duplicate_of_page_id"] = original
-            # The content values' confidences are the original's; its own verdict and
-            # image values stay its own.
-            own_values = {k: v for k, v in (row.get("confidences") or {}).items() if k in ("blank_junk", "handwriting")}
-            row["confidences"] = {**(reference.get("confidences") or {}), **own_values}
+            take_original(row, rows[original], original)
 
         # A "Copy of N" page (2026-11-11): a Main page; the values it has none of (a copy the
         # date-of-service block stopped was skipped by the stages after blank / junk) are its
@@ -817,15 +860,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 continue
             if CONTENT_MARK not in str(final.get("reason") or ""):
                 continue
-            reference = rows[original]
-            # A copy the date-of-service block stopped (continuity, 2026-11-11) keeps its own
-            # document's DOS, never its original's.
-            dos_blocked = DOS_NOTE in str(final.get("reason") or "")
-            for key in COPIED_FROM_REFERENCE:
-                if dos_blocked and key in ("dos_from", "dos_to"):
-                    continue
-                if row.get(key) in (None, "", []) and key != "document_seq":
-                    row[key] = reference[key]
+            fill_from_original(row, rows[original], DOS_NOTE in str(final.get("reason") or ""))
             row["duplicate_of_page_id"] = original
             # Not a duplicate: the page-type row's duplicate_flag was written before the check.
             row["is_duplicate"] = False

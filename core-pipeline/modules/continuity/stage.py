@@ -1135,7 +1135,7 @@ def preview(chart_id: int, chart_name: str, pages: list[dict[str, Any]]) -> dict
     rows = assign(inputs, rules)
     rows, _summary = _continuity_ml(chart_name, inputs, rows, rules, built["classification"])
     # 2026-12-05 (user): the note-end page of each Progress Note document (LLM assist's P2).
-    pn_sections.apply(rows, inputs, rules.progress_note_families)
+    pn_sections.apply(rows, inputs, rules.note_section_families)
     return {item.page_id: {"document_seq": row.get("document_seq"), "position": row.get("position"),
                            "pn_section": row.get("pn_section"), "is_note_end": bool(row.get("is_note_end"))}
             for item, row in zip(inputs, rows) if row.get("document_seq") is not None}
@@ -1239,7 +1239,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 rows = assign(inputs, rules)
                 rows, ml_summary = _continuity_ml(ctx.chart_name, inputs, rows, rules, classification)
         # 2026-12-05 (user): Progress Note documents -- Note / Additional pages and the note-end page.
-        pn_summary = pn_sections.apply(rows, inputs, rules.progress_note_families)
+        pn_summary = pn_sections.apply(rows, inputs, rules.note_section_families)
         # 2026-12-06 (user): each document's encounter type, from the page-type stage's model answers.
         with connect() as conn:
             signed = {pid: bool(r.get("signature_present")) for pid, r in get_provider_signature_map(conn, chart_id).items()}

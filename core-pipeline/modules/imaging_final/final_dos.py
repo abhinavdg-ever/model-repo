@@ -8,6 +8,10 @@
 3. The accepted + selected date kept: its model score.
 4. Where the document's carried date differs from the Extracted DOS: that confidence x 0.90, at
    most 0.90 (not on rule 2's Not Found).
+5. (2026-12-07, user) On a middle page of a document (continue; not the last page), a date more than
+   30 days from the document's first page's DOS, when the first page has one: none (Not Found), the
+   Not Found confidence -- unless the page's DOS was flagged for LLM assist, or it is an Additional
+   page after a Progress Note's note end (the caller then passes no first-page date).
 """
 from __future__ import annotations
 
@@ -18,6 +22,18 @@ WEAK_NOT_FOUND_CAP = 0.80
 CARRIED_DIFFERS_FACTOR = 0.90
 CARRIED_DIFFERS_MAX = 0.90
 CONTINUATION_POSITIONS = ("continue", "last")
+MIDDLE_POSITIONS = ("continue",)
+FAR_FROM_PREVIOUS_DAYS = 30
+
+
+def days_apart(a: Optional[str], b: Optional[str]) -> Optional[int]:
+    """Whole days between two ISO dates, None when either is missing or not a date."""
+    from datetime import date
+
+    try:
+        return abs((date.fromisoformat(str(a)[:10]) - date.fromisoformat(str(b)[:10])).days)
+    except (TypeError, ValueError):
+        return None
 
 
 def _number(value: Any) -> Optional[float]:
@@ -51,15 +67,20 @@ def final_dos(
     position: Optional[str],
     kv: Optional[dict[str, Any]],
     not_found: float,
+    first_from: Optional[str] = None,
 ) -> tuple[Optional[str], Optional[str], Optional[float], str]:
     """(dos_from, dos_to, confidence, rule): ``own_*`` the page's Extracted DOS (ISO or None),
     ``carried_*`` the document's date continuity carries to the page, ``kv`` selected_kv_dos,
-    ``not_found`` the Not Found confidence. ``rule`` names what decided it (for the log)."""
+    ``not_found`` the Not Found confidence, ``first_from`` the document's first page's DOS (rule 5). ``rule`` names what decided it (for the log)."""
     own_to = own_to or own_from
     carried_to = carried_to or carried_from
     rule = "extracted"
     final_from, final_to = own_from, own_to
     if own_from:
+        apart = days_apart(own_from, first_from)
+        if (str(position or "").strip().lower() in MIDDLE_POSITIONS
+                and apart is not None and apart > FAR_FROM_PREVIOUS_DAYS):
+            return None, None, not_found, "far_from_first_page"
         confidence = own_confidence
         if kv and kv.get("iso") == own_from:
             score, model = kv.get("score"), kv.get("model_score")

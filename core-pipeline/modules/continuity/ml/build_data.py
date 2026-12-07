@@ -2,7 +2,8 @@
 with its label and the clues ``clues.py`` computes -- the same code the pipeline runs -- written
 for ``training/continuity/clue-model`` to train on. Labels are never edited here: the meeting
 points, ``doc_breaks``, ``unsure`` and ``split`` come from the reviewed documents
-(``Training/segmentation_training_data/continuity/document_pairs.csv``, split by chart, frozen),
+(``Training/segmentation_training_data/continuity/document_pairs.csv``, split by chart, frozen, and since
+2026-12-07 every ``document_pairs_*.csv`` beside it: the photographed charts, ``document_pairs_photo.csv``),
 plus ``label_corrections.csv`` and the reviewer-added pairs of ``added_pairs.jsonl`` (2026-11-29).
 
     python -m modules.continuity.ml.build_data \\
@@ -112,6 +113,11 @@ def text_scores(path: Optional[Path]) -> dict[str, float]:
 def build(labels: Path, text: Path, types_file: Optional[Path],
           scores_file: Optional[Path] = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     pairs = _read_csv(labels / "document_pairs.csv")
+    # 2026-12-07 (user): the photographed charts' labels sit beside the reviewed ones
+    # (document_pairs_photo.csv, written by training/continuity/photo_charts.py); same columns.
+    extra = sorted(p for p in labels.glob("document_pairs_*.csv"))
+    for path in extra:
+        pairs.extend(_read_csv(path))
     corrected = apply_corrections(pairs, labels)
     scores = text_scores(scores_file)
     wanted = {p["image_n"] for p in pairs} | {p["image_n1"] for p in pairs}
@@ -153,7 +159,8 @@ def build(labels: Path, text: Path, types_file: Optional[Path],
             chain = [p] if p is not None else []
     added = added_rows(labels, scores)
     rows.extend(added)
-    return rows, {"pairs_in": len(pairs), "rows_out": len(rows), "pages_without_text": len(missing),
+    return rows, {"pairs_in": len(pairs), "label_files": ["document_pairs.csv"] + [p.name for p in extra],
+                  "rows_out": len(rows), "pages_without_text": len(missing),
                   "reviewer_corrections_applied": corrected, "reviewer_added_pairs": len(added),
                   "text_scores": len(scores),
                   "page_types": "predicted" if predicted else "reviewed"}

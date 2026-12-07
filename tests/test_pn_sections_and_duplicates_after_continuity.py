@@ -13,6 +13,17 @@ REPO = Path(__file__).resolve().parents[1]
 SIGNED = "Electronically signed by Jane Roe, MD on 03/14/2024 10:02"
 
 
+@pytest.fixture(autouse=True)
+def _rules_only(tmp_path, monkeypatch):
+    """These tests pin the rules: no note-end model (the trained one is not in git)."""
+    from common import config
+    from modules.continuity.ml import note_end
+
+    monkeypatch.setattr(config, "NOTE_END_MODEL_DIR", str(tmp_path / "no_note_end_model"))
+    monkeypatch.setattr(note_end, "_loaded", None)
+    monkeypatch.setattr(note_end, "_failed", None)
+
+
 def page(n, text="", *, signed=False, kind="main", dos="", page_type="Progress Note", printed=None, headers=()):
     from modules.continuity.engine import PageInput
 
@@ -44,6 +55,29 @@ class TestNoteEnd:
         assert {r["final_dos_from"] for r in rows} == {"2024-03-14"}
         (doc,) = summary["documents"]
         assert doc["note_pages"] == 2 and doc["additional_pages"] == 2
+
+    def test_an_operative_note_ends_on_the_surgeons_signature_after_the_operative_body(self):
+        """2026-12-07 (user): Main / Additional for Operative Notes too; the operative body is its plan."""
+        from modules.continuity import pn_sections
+
+        pages = [page(1, "OPERATIVE REPORT\nPre-operative diagnosis: cholelithiasis", page_type="Operative Note"),
+                 page(2, "Procedure performed: laparoscopic cholecystectomy\nFindings: inflamed gallbladder\n"
+                         "Estimated blood loss: 10 mL\n" + SIGNED, signed=True, page_type="Operative Note"),
+                 page(3, "Pathology Report\nGallbladder, chronic cholecystitis", page_type="Operative Note")]
+        rows = rows_for(pages, final_type="Operative Note")
+        pn_sections.apply(rows, pages)
+        assert [r["pn_section"] for r in rows] == ["note", "note", "additional"]
+        assert rows[1]["is_note_end"] and rows[1]["note_end_reason"] == "signature_after_plan"
+        # Without the operative body the same signature is only tier 2.
+        assert pn_sections.note_end(pages)[1] == "signature"
+        assert pn_sections.note_end(pages, "Operative Note")[1] == "signature_after_plan"
+
+    def test_the_canon_adds_operative_notes_to_the_sections_not_to_the_run_on_rule(self):
+        from modules.continuity.engine import load_rules
+
+        rules = load_rules()
+        assert set(rules.note_section_families) == {"Progress Note", "Operative Note"}
+        assert rules.progress_note_families == ("Progress Note",)
 
     def test_no_signature_falls_back_to_the_last_page_and_flags_review(self):
         from modules.continuity import pn_sections
@@ -280,6 +314,41 @@ class TestEncounterSignature:
         rows = {1: self.row(), 2: self.row(signed=True), 3: self.row()}
         counts = es.apply(rows, {1: [1, 2, 3]}, {})
         assert not any(r["signature_present"] for r in rows.values()) and counts["no_signature"] == 1
+
+    def test_a_duplicate_does_not_carry_its_originals_signature(self):
+        """2026-12-07 (user): never from an intermediate page -- a duplicate takes its original's
+        values but not its signature (Final only)."""
+        from modules.imaging_final.stage import take_original
+
+        original = {**self.row(signed=True), "dos_from": "2024-01-02", "dos_to": "2024-01-02", "member_name": "X",
+                    "member_dob": None, "member_id": None, "document_seq": 1, "specialty": None, "model_type": None,
+                    "codability": "Codable", "classification_category": None, "continuation_rule": None,
+                    "needs_review": False, "encounter_type": None, "provider_version": "v1"}
+        dup = {"blank_junk_flag": "duplicate", "confidences": {"blank_junk": 0.99}}
+        take_original(dup, original, 7)
+        assert dup["page_subtype"] == "Assessment and Plan" and dup["dos_from"] == "2024-01-02"
+        assert dup["signature_present"] is False and dup["provider_name"] is None and dup["signers"] is None
+        assert dup["confidences"]["provider"] == 0.9 and dup["confidences"]["blank_junk"] == 0.99
+        assert original["signature_present"] is True
+
+    def test_a_copy_page_is_never_filled_with_its_originals_signature(self):
+        from modules.imaging_final.stage import fill_from_original
+
+        original = {**self.row(signed=True), "dos_from": "2024-01-02", "dos_to": "2024-01-02", "member_name": "X",
+                    "member_dob": None, "member_id": None, "document_seq": 1, "specialty": None, "model_type": None,
+                    "codability": None, "classification_category": None, "continuation_rule": None,
+                    "needs_review": False, "encounter_type": None, "provider_version": "v1"}
+        copy = {**self.row(), "dos_from": None, "dos_to": None, "member_name": None}
+        fill_from_original(copy, original, dos_blocked=False)
+        assert copy["dos_from"] == "2024-01-02" and copy["member_name"] == "X"
+        assert copy["signature_present"] is False and copy["provider_name"] is None
+        assert copy["provider_confidence"] is None and copy.get("provider_version") is None
+
+    def test_signature_keys_are_all_copied_values(self):
+        from modules.imaging_final import encounter_signature as es
+        from modules.imaging_final.stage import COPIED_FROM_REFERENCE
+
+        assert es.SIGNATURE_KEYS <= set(COPIED_FROM_REFERENCE)
 
     def test_a_mid_page_signature_is_dropped(self):
         from modules.imaging_final import encounter_signature as es
