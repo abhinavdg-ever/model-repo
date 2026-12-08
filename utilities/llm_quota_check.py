@@ -1,0 +1,133 @@
+"""Check the Azure OpenAI deployment the LLM assist stage uses: does a call work, what quota is left,
+and when do 429s start (2026-12-08, user: every LLM assist call got HTTP 429 / 400).
+
+Reads core-pipeline/.env exactly as the pipeline does (AZURE_OPENAI_ENDPOINT / _KEY / _DEPLOYMENT /
+_API_VERSION). Never prints the key.
+
+    cd core-pipeline                       (activate its venv first)
+    python ../utilities/llm_quota_check.py                          # 1 tiny call + the limit headers
+    python ../utilities/llm_quota_check.py --image ../path/19.png   # 1 call with a page image (the 400 test)
+    python ../utilities/llm_quota_check.py --burst 12 --workers 2   # 12 calls, 2 at a time, like a chart run
+    python ../utilities/llm_quota_check.py --burst 12 --workers 2 --image ../path/19.png
+
+Windows (cmd):  cd core-pipeline  &  .venv\\Scripts\\activate.bat  &  python ..\\utilities\\llm_quota_check.py
+
+Each call prints: HTTP status, seconds taken, tokens used, Azure's remaining requests / tokens for this
+minute, and Retry-After on a 429. A 400 prints Azure's own error code (content_filter etc.).
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import io
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core-pipeline"))
+
+from modules.blank_junk import llm_judge  # noqa: E402  (loads core-pipeline/.env through config)
+
+HEADERS = ("x-ratelimit-limit-requests", "x-ratelimit-remaining-requests",
+           "x-ratelimit-limit-tokens", "x-ratelimit-remaining-tokens", "retry-after", "retry-after-ms")
+
+
+def image_part(path: str, side: int) -> dict:
+    raw = Path(path).read_bytes()
+    mime = "image/png"
+    try:
+        from PIL import Image
+
+        img = Image.open(io.BytesIO(raw)).convert("RGB")
+        img.thumbnail((side, side))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=85)
+        raw, mime = buf.getvalue(), "image/jpeg"
+        print(f"image: {path} -> {img.size[0]}x{img.size[1]} JPEG, {len(raw) // 1024} KB")
+    except ImportError:
+        print(f"image: {path} sent as is ({len(raw) // 1024} KB; Pillow not installed)")
+    return {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{base64.b64encode(raw).decode()}"}}
+
+
+def one_call(n: int, url: str, key: str, body: dict) -> dict:
+    data = json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(url, data=data, method="POST", headers={"Content-Type": "application/json", "api-key": key})
+    start = time.time()
+    out: dict = {"n": n}
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310 - our endpoint
+            payload = json.loads(resp.read().decode("utf-8"))
+            out.update(status=resp.status, headers={h: resp.headers.get(h) for h in HEADERS if resp.headers.get(h)})
+            usage = payload.get("usage") or {}
+            out["tokens"] = f"in {usage.get('prompt_tokens')} / out {usage.get('completion_tokens')}"
+    except urllib.error.HTTPError as exc:
+        out.update(status=exc.code, headers={h: exc.headers.get(h) for h in HEADERS if exc.headers and exc.headers.get(h)})
+        try:
+            err = (json.loads(exc.read().decode("utf-8", "replace")) or {}).get("error") or {}
+            inner = err.get("innererror") or {}
+            out["error"] = f"{inner.get('code') or err.get('code')}: {' '.join(str(err.get('message') or '').split())[:200]}"
+        except Exception:  # noqa: BLE001
+            out["error"] = "(no JSON body)"
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        out.update(status=type(exc).__name__, error=str(exc)[:200])
+    out["seconds"] = round(time.time() - start, 1)
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--burst", type=int, default=1, help="number of calls (default 1)")
+    ap.add_argument("--workers", type=int, default=1, help="calls at the same time (the pipeline uses 2)")
+    ap.add_argument("--image", help="a page image to send, as the LLM assist stage does")
+    ap.add_argument("--side", type=int, default=2048, help="longest image side (llm_canon.json image_side)")
+    args = ap.parse_args()
+
+    s = llm_judge.settings()
+    missing = [k for k in ("endpoint", "key", "deployment") if not s.get(k)]
+    if missing:
+        print("missing in core-pipeline/.env: " + ", ".join(f"AZURE_OPENAI_{k.upper()}" for k in missing))
+        return 1
+    url = f"{s['endpoint']}/openai/deployments/{s['deployment']}/chat/completions?api-version={s['api_version']}"
+    print(f"endpoint: {s['endpoint']}\ndeployment: {s['deployment']}   api-version: {s['api_version']}")
+
+    content: list = [{"type": "text", "text": 'Reply with the JSON {"ok": true}.'}]
+    if args.image:
+        content.append(image_part(args.image, args.side))
+    body = llm_judge.request_body([{"role": "user", "content": content}], s["deployment"],
+                                  s.get("reasoning_effort") or "minimal")
+
+    print(f"\n{args.burst} call(s), {args.workers} at a time\n")
+    started = time.time()
+    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+        results = list(pool.map(lambda n: one_call(n, url, s["key"], body), range(1, args.burst + 1)))
+    for r in results:
+        line = f"#{r['n']:>3}  {r['status']}  {r['seconds']:>5}s"
+        if r.get("tokens"):
+            line += f"  tokens {r['tokens']}"
+        h = r.get("headers") or {}
+        if h.get("x-ratelimit-remaining-requests") or h.get("x-ratelimit-remaining-tokens"):
+            line += f"  left: {h.get('x-ratelimit-remaining-requests', '?')} req, {h.get('x-ratelimit-remaining-tokens', '?')} tokens"
+        if h.get("retry-after") or h.get("retry-after-ms"):
+            line += f"  retry-after {h.get('retry-after') or ''}{' (' + h['retry-after-ms'] + ' ms)' if h.get('retry-after-ms') else ''}"
+        if r.get("error"):
+            line += f"  ERROR {r['error']}"
+        print(line)
+
+    codes: dict = {}
+    for r in results:
+        codes[r["status"]] = codes.get(r["status"], 0) + 1
+    print(f"\nsummary: {codes}  in {round(time.time() - started, 1)}s")
+    if any(r["status"] == 429 for r in results):
+        print("429 = the deployment's per-minute quota is used up: raise its tokens-per-minute in Azure AI Foundry "
+              "(Deployments -> the deployment -> Edit), or lower llm_canon.json workers.")
+    if any(r["status"] == 400 for r in results):
+        print("400 = Azure refused the request; the ERROR above names why (content_filter, image, api-version, ...).")
+    return 0 if all(r["status"] == 200 for r in results) else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
