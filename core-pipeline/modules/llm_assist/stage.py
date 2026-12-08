@@ -757,7 +757,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     entry["blank_junk"] = note
                 if pid in results:
                     got = results[pid]
-                    entry["call"] = {"error": got.get("error"), "tokens": got.get("tokens"), "model": got.get("model")}
+                    entry["call"] = {"error": got.get("error"), "failed": bool(got.get("failed")), "tokens": got.get("tokens"),
+                                     "model": got.get("model")}
                 log.append(entry)
             by_page = {e["page"]: e for e in log}
 
@@ -911,6 +912,20 @@ def _pairs(values: Any, skip: tuple[str, ...] = ()) -> str:
     return "; ".join(f"{k}={v}" for k, v in values.items() if k not in skip and v not in (None, "", [], {}))
 
 
+def agrees_text(entry: dict[str, Any], note: dict[str, Any], kept: dict[str, Any]) -> str:
+    """2026-12-08 (user): yes / no / rejected / failed; blank for a page not sent. failed: the call
+    failed; rejected: an answer came back that could not be used (wrong format, not on the page, a
+    card kept); yes / no: the LLM's usable answer agrees with Extracted or changed it."""
+    if not entry.get("sent"):
+        return ""
+    if (entry.get("call") or {}).get("failed") or note.get("failed") or "call failed" in str(note.get("review") or ""):
+        return "failed"
+    agrees = note.get("agrees", kept.get("agrees"))
+    if (kept.get("llm_method") or kept.get("method")) == "rejected" or note.get("error") or agrees is None:
+        return "rejected"
+    return "yes" if agrees else "no"
+
+
 def log_rows(log: list[dict[str, Any]], state: dict[str, Any], summary: dict[str, Any]) -> list[dict[str, Any]]:
     """``llm_assist.csv`` rows (2026-12-08, user: CSV, not JSON): one per flagged page and question,
     then a SUMMARY row. The call's tokens sit on the page's first row only, so a column sum is right."""
@@ -936,10 +951,7 @@ def log_rows(log: list[dict[str, Any]], state: dict[str, Any], summary: dict[str
                 "llm_reason": (answer or {}).get("reason"),
                 "kept": _pairs(kept, skip=("llm_method", "method", "agrees", "reason", "review")),
                 "method": kept.get("llm_method") or kept.get("method"),
-                # 2026-12-08 (user): yes / no only. Yes only when the LLM answered and agreed with
-                # Extracted; a rejected / unreadable answer, a failed call or a page not sent is no.
-                "agrees": "yes" if note.get("agrees", kept.get("agrees")) is True
-                          and (kept.get("llm_method") or kept.get("method") or "llm") == "llm" else "no",
+                "agrees": agrees_text(entry, note, kept),
                 "error": note.get("error") or call.get("error") or note.get("dropped"),
                 "image": {True: "yes", False: "no"}.get(entry.get("image")) if entry.get("sent") else "",
                 "engine": entry.get("engine"),

@@ -98,14 +98,19 @@ def test_no_retry_when_the_format_is_right_or_the_call_failed(monkeypatch):
     assert len(calls) == 2
 
 
-def test_agrees_is_yes_or_no_only():
-    log = [{"page_number": 1, "page": "1.jpg", "sent": True, "flags": {"dos": [{"code": "D1"}], "member": [{"code": "M1"}],
-                                                                        "provider": [{"code": "P1"}]},
+def test_agrees_yes_no_rejected_failed():
+    flags = {"dos": [{"code": "D1"}], "member": [{"code": "M1"}], "provider": [{"code": "P1"}], "blank_junk": [{"code": "B2"}]}
+    log = [{"page_number": 1, "page": "1.jpg", "sent": True, "flags": flags,
             "dos": {"value": {"llm_method": "rejected"}, "error": "x"},
             "member": {"agrees": True, "value": {"llm_method": "llm"}},
-            "provider": {"value": {"llm_method": "extracted"}}}]
-    rows = stage.log_rows(log, {}, {})
-    assert [r["agrees"] for r in rows[:3]] == ["no", "yes", "no"]
+            "provider": {"agrees": False, "value": {"llm_method": "llm"}},
+            "blank_junk": {"error": "the answer had no 'blank_junk' part"}},
+           {"page_number": 2, "page": "2.jpg", "sent": True, "flags": {"dos": [{"code": "D1"}]},
+            "call": {"failed": True}, "dos": {"review": "the LLM call failed: Extracted kept"}},
+           {"page_number": 3, "page": "3.jpg", "sent": False, "flags": {"dos": [{"code": "D1"}]}, "dos": {}}]
+    got = {(r["page"], r["question"]): r["agrees"] for r in stage.log_rows(log, {}, {}) if r["page"] != "SUMMARY"}
+    assert got == {(1, "blank_junk"): "rejected", (1, "dos"): "rejected", (1, "member"): "yes", (1, "provider"): "no",
+                   (2, "dos"): "failed", (3, "dos"): ""}
 
 
 def test_blank_junk_without_a_verdict_is_retried(monkeypatch):
