@@ -811,6 +811,15 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 row["confidences"]["codability"] = row["confidences"]["blank_junk"]
             rows[page_id] = row
 
+        # 2026-12-09 (user): a Lab Report page right after an unsigned Progress Note page with the same
+        # note title (and no other DOS) is Progress Note / Lab and Imaging Results (lab_in_note.py).
+        from modules.imaging_final import lab_in_note
+
+        page_order = [p["id"] for p in sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))]
+        in_note = lab_in_note.apply(rows, page_order, texts)
+        if in_note:
+            logger.info("lab pages kept in their note: %d", in_note)
+
         # 2026-12-05 (user): the first Demographics page alone is Codable, a visual EKG is
         # Non-Codable, and a Non-Codable page has no provider signature in Final.
         from modules.imaging_final import chart_codability
