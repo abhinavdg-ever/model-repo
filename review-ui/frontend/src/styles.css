@@ -1584,6 +1584,12 @@ input {
   font-size: 0.82rem;
   font-weight: 500;
   text-align: center;
+  /* In full view the box sits inside .page-stage and .fs-chrome, both user-select: none; an
+     input that inherits it takes no typing in Safari (2026-12-08, user). */
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: auto;
+  cursor: text;
 }
 
 .pager-jump-input:focus {

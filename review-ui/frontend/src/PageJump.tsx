@@ -55,7 +55,17 @@ export default function PageJump({
         size={Math.max(2, String(pageCount).length)}
         onChange={(e) => setDraft(e.target.value.replace(/\D/g, ""))}
         onBlur={commit}
+        // Full view: the box sits on the page stage and its draggable toolbar. Keep its presses
+        // and keys to itself so neither pan, drag nor a page hotkey takes them (2026-12-08, user).
+        onPointerDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          (e.target as HTMLInputElement).focus();
+        }}
+        onFocus={(e) => e.target.select()}
         onKeyDown={(e) => {
+          e.stopPropagation();
           if (e.key === "Enter") {
             e.preventDefault();
             (e.target as HTMLInputElement).blur();
