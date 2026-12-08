@@ -80,7 +80,7 @@ RUN tesseract --list-langs 2>&1 | grep -qx osd \
  && test -s modules/image_preprocess/english_words.txt.gz \
  && python -c "\
 import json; \
-from modules.image_preprocess.stage import text_orientation; \
+from modules.image_preprocess.rotation_stage import text_orientation; \
 orient = [text_orientation(c) for c in (0, 90, 180, 270)]; \
 assert orient == [0, 90, 180, 270], ('text_orientation', orient); \
 tax = json.load(open('resources/canon/page_taxonomy.json')); \

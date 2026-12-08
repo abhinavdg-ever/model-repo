@@ -2575,3 +2575,37 @@ def test_extraction_fields_carry_the_whole_staged_page():
         "width": 10, "height": 20, "model_version": "v002", "fields": {"name": [{"value": "x"}]},
         "absent": {"name": 0.4}}  # an unaccepted row the model never scored: a backup (2026-11-14)
     assert extraction_fields_of(None) == {} and extraction_fields_of(staging.StagedPage("2.jpg", {})) == {}
+
+
+class TestDockerfileChecksImportWhatExists:
+    """The Dockerfile's build-time `python -c` checks import names from the pipeline. A name that
+    moved (text_orientation went to rotation_stage on 2026-12-06) failed the VM's build, not a
+    test (2026-12-08, user). Every `from modules|common|apps.X import a, b` there must resolve."""
+
+    def test_every_imported_name_is_defined(self):
+        import ast
+        import re
+
+        root = Path(__file__).resolve().parents[1] / "core-pipeline"
+        text = (root / "Dockerfile").read_text(encoding="utf-8")
+        found = re.findall(r"from ((?:modules|common|apps)\.[\w.]+) import ([\w, ]+)", text)
+        assert found, "no build-time imports found: has the Dockerfile check moved?"
+        missing = []
+        for module, names in found:
+            path = root.joinpath(*module.split("."))
+            source = path.with_suffix(".py") if path.with_suffix(".py").is_file() else path / "__init__.py"
+            assert source.is_file(), f"{module}: no such module"
+            tree = ast.parse(source.read_text(encoding="utf-8"))
+            defined = set()
+            for node in tree.body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    defined.add(node.name)
+                elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                    defined.update((a.asname or a.name).split(".")[0] for a in node.names)
+                elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    defined.update(t.id for t in targets if isinstance(t, ast.Name))
+            # A package's submodule counts too (`from modules.blank_junk.method import canon`).
+            missing += [f"{module}.{n}" for n in (x.strip() for x in names.split(","))
+                        if n and n not in defined and not (path / f"{n}.py").is_file() and not (path / n).is_dir()]
+        assert not missing, f"Dockerfile imports names that do not exist: {missing}"
