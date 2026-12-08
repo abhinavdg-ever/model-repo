@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ClipboardList, Database, FlaskConical, LogOut, Search, Users } from "lucide-react";
+import { Bot, ClipboardList, Database, FlaskConical, LogOut, Search, Users } from "lucide-react";
+import { type ExtractedMode } from "./extractedMode";
 import { type DbStore } from "./dbBackend";
 import { roleLabel } from "./UsersView";
 
@@ -21,6 +22,9 @@ type Props = {
   dbStore?: DbStore;
   dbStores?: DbStore[];
   onChangeDbStore?: (store: DbStore) => void;
+  /** 2026-12-08 (user): admins on our copy: the chart view's Extracted, No LLM or LLM. */
+  extractedMode?: ExtractedMode;
+  onChangeExtractedMode?: (mode: ExtractedMode) => void;
   onLogout: () => void;
 };
 
@@ -36,6 +40,8 @@ export default function UserProfileMenu({
   dbStore,
   dbStores = [],
   onChangeDbStore,
+  extractedMode = "llm",
+  onChangeExtractedMode,
   onLogout,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -104,6 +110,33 @@ export default function UserProfileMenu({
                     }}
                   >
                     {store === "cosmos" ? "Cosmos" : "Postgres"}
+                  </button>
+                ))}
+              </span>
+            </div>
+          ) : null}
+
+          {onChangeExtractedMode ? (
+            <div
+              className="user-menu-item include-extracted-row"
+              role="group"
+              aria-label="Extracted"
+              title="This browser: the chart view's Extracted member name, DOB, DOS and Blank / Junk as extraction read them (No LLM) or after the LLM (LLM, the default). The Accuracy page has its own No LLM | LLM | Final."
+            >
+              <Bot size={14} aria-hidden="true" />
+              <span className="user-menu-switch-label">Extracted</span>
+              <span className="include-extracted">
+                {(["raw", "llm"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`include-extracted-option${extractedMode === mode ? " is-active" : ""}`}
+                    aria-pressed={extractedMode === mode}
+                    onClick={() => {
+                      if (extractedMode !== mode) onChangeExtractedMode(mode);
+                    }}
+                  >
+                    {mode === "llm" ? "LLM" : "No LLM"}
                   </button>
                 ))}
               </span>

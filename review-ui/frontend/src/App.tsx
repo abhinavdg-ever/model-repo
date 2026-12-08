@@ -12,6 +12,7 @@ import LoginPage from "./LoginPage";
 import UserProfileMenu from "./UserProfileMenu";
 import { fetchDbBackendInfo, getAppConfig, loadCalibration, type AppConfig, type OutputMode } from "./api";
 import { readDbChoice, readsFrom, storeLabel, writeDbChoice, type DbBackendInfo, type DbStore } from "./dbBackend";
+import { readExtractedMode, writeExtractedMode } from "./extractedMode";
 import { ClientViewContext, isClientCopy, setScoreFinalOnly, setScoringAdmin } from "./clientView";
 import { clearSession, initialsOf, readSession, writeSession, type Session } from "./session";
 
@@ -236,6 +237,15 @@ export default function App() {
                     writeDbChoice(next);
                     setDbChoice(next);
                     setScoring((n) => n + 1); // the views reload from the chosen store
+                  }
+                : undefined
+            }
+            extractedMode={readExtractedMode()}
+            onChangeExtractedMode={
+              isAdmin && !isClientCopy() && !appConfig?.client_view
+                ? (mode) => {
+                    writeExtractedMode(mode);
+                    setScoring((n) => n + 1); // the views reload with the other Extracted values
                   }
                 : undefined
             }

@@ -20,7 +20,7 @@ import {
 import { CALIBRATED_FEATURES, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, type Level } from "./confidenceLevel";
 import { downloadXlsx, formatBatchLabel, formatRunLabel, getAccuracyReport, getAllQaGroundTruth, saveCalibration } from "./api";
 import { accuracyTruth, isQaUser, setAccuracyTruth, type AccuracyTruth } from "./qaColumn";
-import { writeExtractedMode } from "./extractedMode";
+import { setExtractedOverride } from "./extractedMode";
 import { qaGroundTruth } from "./ImagingPanel";
 import { saveAccuracyOrder } from "./chartSequence";
 import { useScrollRestore, useViewState } from "./viewState";
@@ -2099,12 +2099,17 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
   const [basis, setBasis] = useState<AccuracyBasis>("final");
   const changeBasis = (next: AccuracyBasis) => {
     setAccuracyBasis(next);
-    writeExtractedMode(next === "raw" ? "raw" : "llm");
+    // Final scores Final; its Blank / Junk is the LLM's verdict (the one later stages used).
+    setExtractedOverride(next === "raw" ? "raw" : "llm");
     setBasis(next);
   };
-  useEffect(() => () => {
+  useEffect(() => {
     setAccuracyBasis("final");
-    writeExtractedMode("llm");
+    setExtractedOverride("llm");
+    return () => {
+      setAccuracyBasis("final");
+      setExtractedOverride(null); // back to the profile menu's No LLM | LLM
+    };
   }, []);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);

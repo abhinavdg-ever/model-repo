@@ -1,28 +1,41 @@
 /** Extracted: LLM or No LLM (2026-12-05, user). The pipeline keeps Extracted (raw), the LLM's
- * (llm_*) and one Final. The Accuracy page's No LLM / LLM / Final toggle chooses which Extracted
- * Member, DOS and Blank / Junk the scores use; it is sent on every API call as the X-Extracted header
- * (llm | raw). Held in memory only (2026-12-08): every page load starts on LLM, so a browser can no
- * longer stay on No LLM without a visible switch. */
+ * (llm_*) and one Final. What "Extracted" shows (Member, DOS, Blank / Junk) is sent on every API call
+ * as the X-Extracted header (llm | raw).
+ *
+ * 2026-12-08 (user): two places choose it.
+ * - The profile menu's No LLM | LLM switch (admins; not the client's copy): this browser's choice,
+ *   remembered, for the chart view.
+ * - The Accuracy page's No LLM | LLM | Final toggle: an override while that page is open; leaving
+ *   it hands back to the menu's choice. */
 
 export type ExtractedMode = "llm" | "raw";
 
-const OLD_KEY = "review-ui.extracted-mode";
-let current: ExtractedMode = "llm";
+const KEY = "review-ui.extracted-mode";
+let override: ExtractedMode | null = null;
 
-try {
-  localStorage.removeItem(OLD_KEY); // the profile menu's stored choice (until 2026-12-08)
-} catch {
-  /* private window */
-}
-
+/** The profile menu's choice (this browser). */
 export function readExtractedMode(): ExtractedMode {
-  return current;
+  try {
+    return localStorage.getItem(KEY) === "raw" ? "raw" : "llm";
+  } catch {
+    return "llm";
+  }
 }
 
 export function writeExtractedMode(mode: ExtractedMode): void {
-  current = mode === "raw" ? "raw" : "llm";
+  try {
+    if (mode === "raw") localStorage.setItem(KEY, "raw");
+    else localStorage.removeItem(KEY);
+  } catch {
+    /* private window: the default (LLM) */
+  }
+}
+
+/** The Accuracy page's toggle; null hands back to the menu's choice. */
+export function setExtractedOverride(mode: ExtractedMode | null): void {
+  override = mode;
 }
 
 export function extractedModeHeader(): Record<string, string> {
-  return { "X-Extracted": current };
+  return { "X-Extracted": override ?? readExtractedMode() };
 }
