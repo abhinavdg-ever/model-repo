@@ -493,7 +493,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
             axes = pc.get("axes")
             axes_d = axes if isinstance(axes, dict) else {}
             out["page_classification"].append((
-                # Extracted page type = the LLM's when it answered (2026-12-08), as Postgres.
+                # Extracted page type = the LLM's when it answered (2026-12-08), as the other store.
                 name, em.blank_junk_row(pc, "page_subtype"), em.blank_junk_row(pc, "classification_category"),
                 em.row_confidence(pc), jt(em.blank_junk_row(pc, "page_type")), jt(axes_d.get("specialty")),
                 jt(axes_d.get("specialty_confidence")), axes,
