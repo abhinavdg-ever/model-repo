@@ -124,3 +124,26 @@ def test_prompt_marks_the_back_of_a_card_junk():
     import json
     canon = Path(__file__).resolve().parents[1] / "core-pipeline/resources/canon/llm_prompts.json"
     assert "BACK of a card is junk" in json.loads(canon.read_text(encoding="utf-8"))["blocks"]["blank_junk"]
+
+
+PAGE_1 = """y=0.05 [header] Radiology Ltd. - Green Valley Casa Verde
+y=0.08 [header] Patient: Watson, Joyce MRN: RL200 ACC: RA135
+y=0.10 [header] Requesting Provider: Klein, John R, MD CC Provider: Jacqueline M Gomez, NP
+y=0.20 [text] FINDINGS: A small knee joint effusion is present. Moderate Baker cyst.
+y=0.60 [text] IMPRESSION: Complex tear of the posterior horn of the medial meniscus.
+y=0.95 [footer] The information contained in this report is CONFIDENTIAL Page 1 of 2"""
+PAGE_2 = """y=0.05 [header] Radiology Ltd. - Green Valley Casa Verde
+y=0.08 [header] Patient: Watson, Joyce MRN: RL200 ACC: RA135
+y=0.10 [header] Requesting Provider: Klein, John R, MD CC Provider: Jacqueline M Gomez, NP
+y=0.95 [footer] The information contained in this report is CONFIDENTIAL Page 2 of 2"""
+
+
+def test_a_repeated_header_page_has_no_words_of_its_own():
+    assert stage.own_words(PAGE_2, [PAGE_1, None]) == 0
+    assert stage.own_words(PAGE_1, [PAGE_2]) >= 8
+
+
+def test_run_keeps_a_page_with_nothing_of_its_own_junk():
+    import inspect
+    assert "the LLM's main not used" in inspect.getsource(stage.run)
+    assert "words_not_on_previous_or_next_page" in inspect.getsource(stage.run)

@@ -162,6 +162,24 @@ def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
     return {"error": last or "failed", "failed": True}
 
 
+_WORD = re.compile(r"[a-z][a-z'&-]+")
+
+
+def _words_of(text: Optional[str]) -> set[str]:
+    """Distinct words of a layout text, the position tags and numbers left out."""
+    plain = re.sub(r"\[[a-z_ -]+\]", " ", re.sub(r"\by=\d?\.\d+", " ", str(text or "").lower()))
+    return set(_WORD.findall(plain))
+
+
+def own_words(current: Optional[str], neighbours: list[Optional[str]]) -> int:
+    """How many distinct words the page has that neither the previous nor the next page has --
+    what a repeated letterhead / patient block / footer leaves once taken away."""
+    seen: set[str] = set()
+    for n in neighbours:
+        seen |= _words_of(n)
+    return len(_words_of(current) - seen)
+
+
 def missing_parts(got: dict[str, Any], modules: list[str]) -> list[str]:
     """The asked questions the answer holds no readable part for (a failed call: none -- it was retried)."""
     if got.get("failed"):
@@ -677,8 +695,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             elif image is None:
                 text = layout.layout_text(own_raws)
             text = text if text and text[0] else None
+            new_words = None
+            if "blank_junk" in modules and text:
+                new_words = own_words(text[0], [x[0] for x in (previous, following) if x])
+                facts["blank_junk"]["words_not_on_previous_or_next_page"] = new_words
             built[pid] = {"modules": modules, "numbered": numbered, "image": image is not None,
-                          "engine": text[1] if text else None,
+                          "engine": text[1] if text else None, "new_words": new_words,
                           "messages": messages(modules, flags_line(flagged[pid], modules), facts, image=image,
                                                text=text, previous=previous, following=following)}
 
@@ -736,10 +758,18 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     if got is not None:
                         checked = blank_junk_answer(got.get("json"), bj_flag.get(pid), cases.number(row.get("raw_confidence"))) if "error" not in got else None
                         card_kept = None
+                        new_words = (built.get(pid) or {}).get("new_words")
                         if (checked is not None and checked["flag"] == "not_blank_junk"
                                 and str(row.get("raw_junk_subtype") or row.get("junk_subtype") or "") == "Cards"):
                             # 2026-12-08 (user): a card is Blank / Junk (Junk / Cards); the LLM never makes it a normal page.
                             checked, card_kept = None, "a card stays Junk / Cards: the LLM's main not used"
+                        elif (checked is not None and checked["flag"] == "not_blank_junk"
+                                and bj_flag.get(pid) in ("blank", "junk") and new_words is not None
+                                and new_words < int(_canon_value("blank_junk_main_min_new_words", 8))):
+                            # 2026-12-08 (user, a radiology "Page 2 of 2" with only the repeated header and
+                            # footer made main): a page with next to nothing of its own stays Blank / Junk.
+                            checked, card_kept = None, (f"only {new_words} word(s) not on the previous / next page: "
+                                                        "the LLM's main not used")
                         note.update(error=got.get("error") or card_kept or (None if checked else "answer not usable (no main / junk / blank)"),
                                     answer=shown(got, "verdict", "junk_subtype", "confidence", "reason"))
                         if checked is not None and row:
