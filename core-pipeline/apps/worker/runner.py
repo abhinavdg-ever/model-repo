@@ -510,6 +510,15 @@ def run_pipeline_for_chart(
                     index, total_stages, force_note,
                 )
                 results["stages"][key] = fn(chart_id, force=stage_force)
+                # 2026-12-08 (user): a page the LLM turned from Blank / Junk back to a normal page is
+                # extracted again -- member, page type and DOS, that page only.
+                turned = (results["stages"][key] or {}).get("made_main_page_ids") if name == "llm_assist" else None
+                if turned:
+                    from modules.llm_assist.reextract import reextract
+
+                    results["reextracted"] = reextract(chart_id, chart["chart_name"], turned, stage_fns={
+                        "member_verify": member_extract_verify.run, "page_subtype": page_subtype.run,
+                        "dos_extract": dos_extract.run})
 
                 with connect() as conn:
                     progress = refresh_chart_status(conn, chart_id, running=(name, pass_no))

@@ -626,6 +626,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         usage_rows: list[dict[str, Any]] = []
         changed = 0
         made_blank_junk: set[int] = set()
+        made_main: set[int] = set()  # 2026-12-08: blank / junk the LLM turned back to a normal page
         with connect() as conn:
             # Readability and blank / junk first: a page the LLM makes blank / junk drops its other answers.
             for pid in sorted(flagged, key=lambda p: order[p]):
@@ -666,6 +667,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                 changed += 1
                                 if checked["flag"] in ("blank", "junk"):
                                     made_blank_junk.add(pid)
+                                elif bj_flag.get(pid) in ("blank", "junk"):
+                                    made_main.add(pid)
                             note["value"] = checked
                     entry["blank_junk"] = note
                 if pid in results:
@@ -796,7 +799,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         summary = {"flagged": len(flagged), "budget": chosen["budget"], "sent": len(built),
                    "over_budget": len(chosen["over_budget"]), "switched_off": len(chosen["off"]),
                    "answered": sum(1 for g in results.values() if "error" not in g), "changed": changed,
-                   "made_blank_junk": len(made_blank_junk), "ready": ready, "reason": state["reason"]}
+                   "made_blank_junk": len(made_blank_junk), "made_main": len(made_main),
+                   "ready": ready, "reason": state["reason"]}
         _write_log(ctx.chart_name, log, state, summary)
         # 2026-12-08 (user: "Not able to understand a log"): what happened, in words.
         failed = sum(1 for g in results.values() if "error" in g)
@@ -805,6 +809,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     len(flagged), len(built), chosen["budget"], f"{s['budget_pct']:g}", len(built) - failed, failed,
                     len(chosen["over_budget"]), len(chosen["off"]), changed,
                     f" (off: {state['reason']})" if state["reason"] else "")
+        # Read by the runner, which extracts these pages again (modules/llm_assist/reextract.py).
+        summary["made_main_page_ids"] = sorted(made_main)
         return summary
 
 
