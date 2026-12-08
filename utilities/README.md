@@ -219,3 +219,21 @@ cd core-pipeline && .venv\Scripts\activate.bat                       (Windows Co
 python ..\utilities\load_chart_clusters.py ..\chart-clustering\out\run1\chart_clusters.csv
 ```
 - `edge_cut_report.py` — read only: the pages in the database the readability edge-cut check (E1, text cut at the page edge) would call strong / weak, beside their current readability (2026-12-05).
+
+## Compare two databases' structure
+
+`db_schema_diff.py` (2026-12-08): tables, columns (type, nullable, default), constraints, indexes,
+views, triggers and functions of two Postgres databases; prints only the differences. `--counts`
+adds row counts, `--definitions` view / function bodies. The URLs come from environment variables
+(`DB_A`, `DB_B`; `--a-env DATABASE_URL` takes core-pipeline/.env's). Exit 0 same, 1 differs, 2 no connection.
+
+```
+cd core-pipeline && source .venv/bin/activate                        (Ubuntu VM)
+export DB_A="postgresql://...vm..."; export DB_B="postgresql://...fresh..."
+python ../utilities/db_schema_diff.py --a-name vm --b-name fresh
+
+cd core-pipeline & .venv\Scripts\activate.bat                         (Windows cmd)
+set DB_A=postgresql://...laptop...
+set DB_B=postgresql://...fresh...
+python ..\utilities\db_schema_diff.py --a-name laptop --b-name fresh
+```
