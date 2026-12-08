@@ -213,34 +213,35 @@ def mark_skipped(
         _page_status(ctx, page_id, f"skipped — {reason}")
 
 
-# Short display names for log lines. pipeline_stage.label is the long form for
-# the UI; these are the one-per-page form, kept here so every stage reports
-# identically instead of each inventing its own wording.
+# Display names for log lines and the run's progress message: the 14-stage flow's names, the same
+# as pipeline_stage.label (2026-12-08, user: the loading message showed the old stages).
 STAGE_LABELS = {
-    "ocr_prelim": "Prelim OCR",
     "rotation": "Rotation",
     "ocr_quality": "Quality + Page Kind",
-    "blank_junk": "Blank/Junk",
-    "ocr_final1": "Final OCR 1",
-    "ocr_final2": "Final OCR 2",
+    "ocr_prelim": "OCR: Tesseract",
+    "ocr_final1": "OCR: Docling",
+    "ocr_final2": "Azure DocIntel + Readability",
     "section_headers": "Section Headers",
     "kv_extract": "Key/Value Extraction",
+    "blank_junk": "Blank/Junk",
     "member_verify": "Member Extraction",
-    "dos_extract": "Date of Service",
     "page_subtype": "Page Type + Encounter Model",
-    "continuity": "Document Continuity",
-    "encounter_type": "Encounter Type (retired)",
-    "page_sequencing": "Page Sequencing",
+    "dos_extract": "Date of Service",
     "llm_assist": "LLM (flagged pages)",
-    "imaging_final": "Final Values",
+    "continuity": "Continuity + Duplicates + Encounter Type",
+    "page_sequencing": "Page Sequencing",
+    "imaging_final": "Final + Member Decision + Chart Quality",
+    "encounter_type": "Encounter Type (retired)",
     "download_blob": "Download",
 }
+# One pass each since 2026-12-06: blank / junk is stored as pass 2 but is no "pass 2" to a reader.
+ONE_PASS = frozenset({"blank_junk"})
 
 
 def stage_label(stage_name: str, pass_no: int = 1) -> str:
-    """'Blank/Junk pass 2' — the name a human reads in the log."""
+    """The stage's name as a human reads it in the log and the progress message."""
     label = STAGE_LABELS.get(stage_name, stage_name)
-    return f"{label} pass {pass_no}" if pass_no and pass_no > 1 else label
+    return f"{label} pass {pass_no}" if pass_no and pass_no > 1 and stage_name not in ONE_PASS else label
 
 
 def _page_no(ctx: StageContext, page_id: int) -> str:

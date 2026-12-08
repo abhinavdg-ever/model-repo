@@ -580,21 +580,22 @@ def startup_lines(caps: dict[str, Any]) -> list[tuple[str, str]]:
                                 (("Docling", docling), ("RapidOCR", rapid)))
     tess = caps.get("tesseract") or {}
 
-    # In the order the stages run (2026-11-10, user).
+    # In the order the stages run, with the 14-stage names (2026-12-08, user: the startup
+    # banner still showed the old stage names).
     return [
-        ("1 rotation/HW", _one_line(hw, hw_on)),
-        ("2 prelim OCR", _one_line(tess, f"OK — Tesseract {tess.get('version') or ''}".rstrip()) if tess else "unknown"),
-        ("3,8 blank/junk", _one_line(bj, bj_on)),
-        ("8 blank/junk LLM", llm_line),
-        ("4 final OCR 1", final1_line),
-        ("5 final OCR 2", _one_line(di, di_on) + " (Azure Doc Intel)" if di.get("ready") else _one_line(di, di_on)),
-        ("7 KV extract", _one_line(kv, kv_on)),
-        ("9 member NER", _one_line(ner, ner_on)),
-        ("10 page leaf", _one_line(page_leaf, leaf_on)),
-        ("12 LLM assist", (f"ON — {assist.get('deployment')} (budget {assist.get('budget_pct')}% of pages)" if assist.get("ready")
-                           else "off" if not assist.get("enabled") else f"off — {assist.get('reason')}")),
-        ("13 continuity", _model_mode_line(continuity, text_part)),
-        ("14 encounter", _one_line(encounter, encounter_on)),
-        ("15 sequencing", _model_mode_line(sequencing)),
+        ("1-2 Rotation + Page Kind", _one_line(hw, hw_on)),
+        ("3 OCR: Tesseract", _one_line(tess, f"OK — Tesseract {tess.get('version') or ''}".rstrip()) if tess else "unknown"),
+        ("4 OCR: Docling", final1_line),
+        ("5 Azure DocIntel", _one_line(di, di_on)),
+        ("7 Key/Value Extraction", _one_line(kv, kv_on)),
+        ("8 Blank/Junk", _one_line(bj, bj_on)),
+        ("8 Blank/Junk LLM", llm_line),
+        ("9 Member Extraction", _one_line(ner, ner_on)),
+        ("10 Page Type", _one_line(page_leaf, leaf_on)),
+        ("10 Encounter Model", _one_line(encounter, encounter_on)),
+        ("12 LLM (flagged pages)", (f"ON — {assist.get('deployment')} (budget {assist.get('budget_pct')}% of pages)" if assist.get("ready")
+                                    else "off" if not assist.get("enabled") else f"off — {assist.get('reason')}")),
+        ("13 Continuity", _model_mode_line(continuity, text_part)),
+        ("14 Page Sequencing", _model_mode_line(sequencing)),
         ("skip OCR", skip_line),
     ]

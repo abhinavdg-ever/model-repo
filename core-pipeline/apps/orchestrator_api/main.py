@@ -279,7 +279,7 @@ def _startup() -> None:
         caps = all_capabilities()
         logger.info("models (stage order)")
         for label, value in startup_lines(caps):
-            logger.info("  %-15s : %s", label, value)
+            logger.info("  %-24s : %s", label, value)
     except Exception as exc:  # a status probe must never stop the server
         logger.warning("  models: probe failed — %s", exc)
 

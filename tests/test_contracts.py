@@ -941,8 +941,10 @@ class TestStageLabels:
     def test_a_second_pass_is_distinguishable(self):
         from apps.worker.stages._support import stage_label
 
-        assert stage_label("blank_junk", 1) == "Blank/Junk"
-        assert stage_label("blank_junk", 2) == "Blank/Junk pass 2"
+        assert stage_label("dos_extract", 1) == "Date of Service"
+        assert stage_label("dos_extract", 2) == "Date of Service pass 2"
+        # Blank/junk is one pass since 2026-12-06, stored as pass 2: no "pass 2" in its label.
+        assert stage_label("blank_junk", 2) == "Blank/Junk"
 
 
 class TestChartResetKeepsTheAuditTrail:
@@ -1314,19 +1316,19 @@ class TestCapabilityReporting:
         labels = [label for label, _ in caps.startup_lines(snapshot)]
         # The models in the order the stages run (2026-11-10, user); Blob has its own line.
         assert labels == [
-            "1 rotation/HW",
-            "2 prelim OCR",
-            "3,8 blank/junk",
-            "8 blank/junk LLM",  # 2026-11-23: the short-page LLM judge, on / off
-            "4 final OCR 1",
-            "5 final OCR 2",
-            "7 KV extract",
-            "9 member NER",
-            "10 page leaf",  # the page-axes line went with the cascade (2026-11-22)
-            "12 LLM assist",  # 2026-12-05 (user): before continuity, which reads its answers
-            "13 continuity",  # its models
-            "14 encounter",
-            "15 sequencing",
+            "1-2 Rotation + Page Kind",
+            "3 OCR: Tesseract",
+            "4 OCR: Docling",
+            "5 Azure DocIntel",
+            "7 Key/Value Extraction",
+            "8 Blank/Junk",
+            "8 Blank/Junk LLM",  # the short-page LLM judge, on / off
+            "9 Member Extraction",
+            "10 Page Type",
+            "10 Encounter Model",
+            "12 LLM (flagged pages)",  # before continuity, which reads its answers
+            "13 Continuity",  # its models
+            "14 Page Sequencing",
             "skip OCR",
         ]
         assert caps.blob_line(snapshot["blob"])

@@ -1,7 +1,7 @@
 """Logging configuration, in one place.
 
 Exists because of one specific problem. The pipeline's own logs are per-page
-progress lines — `[53688890][37] [Final OCR 2] completed (37 of 400)` — and they are how a
+progress lines — `[53688890][37] [Azure DocIntel + Readability] completed (37 of 400)` — and they are how a
 long run is watched. The Azure SDKs log **every request and every response
 header** through `azure.core.pipeline.policies.http_logging_policy`, at INFO.
 Setting the root logger to INFO to see our lines therefore also turns those on,
