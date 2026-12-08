@@ -216,7 +216,8 @@ def _postgres_rows(ids: dict):
              "typed", True, D("2.00"), {"rotation": 0.8}),
             ("2.jpg", "handwritten", D("0.7000"), D("0.5000"), "low", None, None, None, None, None, None, None),
         ],
-        "FROM v_page_blank_junk_final": [
+        # The table WHERE is_final since 2026-12-08 (its llm_* columns are not in the view).
+        "FROM blank_junk_classification b": [
             ("1.jpg", "not_blank_junk", None, D("0.8800"), None, None, None),
             ("2.jpg", "blank", None, D("0.9900"), None, None, "no text"),
             ("3.jpg", "not_blank_junk", None, D("0.7000"), "1.jpg", "0.9600", "partial"),
