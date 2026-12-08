@@ -1,0 +1,46 @@
+"""The one LLM call's answer is read whatever shape the model gives it (2026-12-08, user:
+blank / junk pages came back "the answer had no 'blank_junk' part")."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core-pipeline"))
+
+from modules.llm_assist import stage  # noqa: E402
+
+FLAT = {"verdict": "junk", "junk_subtype": "Fax Cover", "confidence": 0.9, "reason": "fax sheet"}
+
+
+def test_wrapped_answer():
+    got = stage.split_answer({"json": {"blank_junk": FLAT, "dos": None}}, ["blank_junk"])
+    assert got["blank_junk"]["json"]["verdict"] == "junk"
+
+
+def test_flat_answer_to_one_question():
+    got = stage.split_answer({"json": FLAT}, ["blank_junk"])
+    assert got["blank_junk"]["json"] == FLAT
+    assert stage.blank_junk_answer(got["blank_junk"]["json"], "not_blank_junk", 0.6)["flag"] == "junk"
+
+
+def test_key_written_differently():
+    for key in ("Blank/Junk", "blankJunk", "BLANK_JUNK", "blank-junk"):
+        got = stage.split_answer({"json": {key: FLAT}}, ["blank_junk"])
+        assert got["blank_junk"]["json"]["verdict"] == "junk", key
+
+
+def test_bare_value_under_the_module():
+    got = stage.split_answer({"json": {"blank_junk": "blank", "confidence": 0.8, "reason": "empty"}}, ["blank_junk"])
+    assert got["blank_junk"]["json"]["verdict"] == "blank"
+    assert got["blank_junk"]["json"]["confidence"] == 0.8
+
+
+def test_two_questions_flat_is_not_guessed():
+    got = stage.split_answer({"json": {"blank_junk": FLAT, "verdict": "junk"}}, ["blank_junk", "dos"])
+    assert got["blank_junk"]["json"]["verdict"] == "junk"
+    assert "no 'dos' part" in got["dos"]["error"]
+
+
+def test_error_names_keys_not_values():
+    got = stage.split_answer({"json": {"answer": "John Smith"}}, ["member"])
+    assert "keys: answer" in got["member"]["error"] and "John" not in got["member"]["error"]

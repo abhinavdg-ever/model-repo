@@ -195,6 +195,35 @@ def retry_after(exc: urllib.error.HTTPError) -> Optional[float]:
         return None
 
 
+# The key each module's own answer always carries (llm_prompts.json blocks): how a flat answer is told apart.
+ANSWER_KEYS = {"readability": "readable", "blank_junk": "verdict", "dos": "dos_from",
+               "member": "patient_name", "provider": "signed"}
+
+
+def _key(name: Any) -> str:
+    return "".join(ch for ch in str(name).lower() if ch.isalnum())
+
+
+def module_part(whole: dict[str, Any], m: str, modules: list[str]) -> Optional[dict[str, Any]]:
+    """The module's answer inside the one call's JSON. 2026-12-08 (user, "not working for a lot of
+    cases"): a page asked one question often gets a flat answer ({"verdict": ...}) or a differently
+    written key ("Blank/Junk", "blankJunk") or the bare value ({"blank_junk": "junk", ...}); all
+    count, as long as the answer is clearly the module's."""
+    by_key = {_key(k): v for k, v in whole.items()}
+    part = by_key.get(_key(m))
+    own = ANSWER_KEYS.get(m)
+    if isinstance(part, dict):
+        return part
+    bare_ok = (isinstance(part, bool) and m in ("readability", "provider")) or (
+        m == "blank_junk" and isinstance(part, str) and part.strip().lower() in ("main", "junk", "blank"))
+    if bare_ok and own:
+        rest = {k: v for k, v in whole.items() if _key(k) not in {_key(x) for x in MODULES}}
+        return {**rest, own: part}
+    if own and own in whole and (len(modules) == 1 or not any(_key(x) in by_key for x in modules)):
+        return whole
+    return None
+
+
 def split_answer(got: dict[str, Any], modules: list[str]) -> dict[str, dict[str, Any]]:
     """The one call's result as each module's {json, error, model}."""
     out: dict[str, dict[str, Any]] = {}
@@ -206,11 +235,12 @@ def split_answer(got: dict[str, Any], modules: list[str]) -> dict[str, dict[str,
             if got.get("failed"):
                 one["failed"] = True
         else:
-            part = (whole or {}).get(m)
-            if isinstance(part, dict):
+            part = module_part(whole or {}, m, modules)
+            if part is not None:
                 one["json"] = part
             else:
-                one["error"] = f"the answer had no '{m}' part"
+                # keys only, never values (a value may be a patient name)
+                one["error"] = f"the answer had no '{m}' part (keys: {', '.join(sorted(map(str, whole or {}))) or 'none'})"
         out[m] = one
     return out
 
