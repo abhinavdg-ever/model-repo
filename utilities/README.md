@@ -206,7 +206,7 @@ python ../utilities/tag_chart.py --list-tags                            # every 
 
 ## Load chart clusters into chart_list
 
-`load_chart_clusters.py` (2026-11-15): reads chart-clustering's `chart_clusters.csv` (or any CSV
+`load_chart_clusters.py` (2026-11-15): reads the chart-clustering repo's (abhinavdg-ever/chart-clustering) `chart_clusters.csv` (or any CSV
 with `chart_name` and `cluster` columns) into `chart_list.chart_cluster`; review-ui's History and
 Accuracy View filter on it (Cluster). `--dry-run` first; `--clear-others` also clears charts not
 in the file. Keeps Last Run At (pauses the updated_at trigger, so run as the table owner).
