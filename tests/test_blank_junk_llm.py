@@ -50,7 +50,7 @@ def test_pass_two_never_calls_the_llm_it_flags_the_page(monkeypatch):
             assert found["code"] in ("B1", "B2") and "text" not in found
 
 
-def test_b2_flags_a_verdict_under_half_confidence(monkeypatch):
+def test_b2_flags_a_verdict_under_80_percent_confidence(monkeypatch):
     unsure = {"bert": {"p_keep": 0.35, "p_junk": 0.4, "p_blank": 0.25, "top_junk_label": "",
                        "service": {"flag": "JUNK", "subclass": "", "confidence": 0.4, "decision_reason": "argmax"}}}
     monkeypatch.setattr(stage, "model_scores", lambda text, docling=None: unsure)
@@ -65,7 +65,9 @@ def test_b2_flags_a_verdict_under_half_confidence(monkeypatch):
     assert rows[2]["flag"] == "junk" and float(rows[2]["confidence"]) < 0.5
     assert [f["code"] for f in rows[2]["votes"]["llm_flags"]] == ["B2"]
     assert rows[2]["votes"]["llm_flags"][0]["p_junk"] == 0.4  # numbers only
-    assert not (rows[1].get("votes") or {}).get("llm_flags")
+    # 2026-12-08 (user): B2 is under 0.80 (was 0.50), so the 0.59 note page is flagged too
+    assert float(rows[1]["confidence"]) < 0.8
+    assert [f["code"] for f in rows[1]["votes"]["llm_flags"]] == ["B2"]
 
 
 def test_usage_is_recorded_and_the_answer_parsed(monkeypatch):

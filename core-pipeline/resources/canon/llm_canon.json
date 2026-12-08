@@ -4,7 +4,7 @@
     "R1": {"english_words_below": 20, "english_share_below": 0.40},
     "Q1": {"match_min": 0.25, "match_max": 0.50, "gibberish_min": 0.30, "gibberish_max": 0.60, "weak_edge_gibberish_above": 0.30},
     "B1": {"p_junk_min": 0.35, "p_junk_max": 0.65},
-    "B2": {"confidence_below": 0.50},
+    "B2": {"confidence_below": 0.80},
     "D1": {"confidence_below": 0.40},
     "D2": {"confidence_below": 0.30, "weak_sources": ["edge", "edge_tesseract", "dictation", "signature", "keyword_pass"], "weak_tiers": ["weak", "weak_last", "keyless"]},
     "D5": {"min_dates": 2, "confidence_below": 0.50},

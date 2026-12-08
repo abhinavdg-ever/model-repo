@@ -425,7 +425,7 @@ def _classify(
         """2026-12-06 (user; Overview stage 6): only the very bad cases go to the LLM stage, which
         asks them once (the short-page judge no longer calls the LLM here). B1: a short page where
         the rule and DistilBERT point opposite ways and the model is unsure (p(junk) 0.35-0.65);
-        B2: any verdict under 0.50 confidence (llm_canon.json flags)."""
+        B2: any verdict under 0.80 confidence (2026-12-08, user; was 0.50) (llm_canon.json flags)."""
         from common.llm_flags import flag, threshold
 
         bert = page_inputs.bert or {}
@@ -437,7 +437,7 @@ def _classify(
                 and float(threshold("B1", "p_junk_min", 0.35)) <= float(p_junk) <= float(threshold("B1", "p_junk_max", 0.65))
                 and method.rule_flips_model(verdict.code, p_keep, p_junk, bert.get("p_blank"))):
             found.append(flag("B1", verdict.confidence, **numbers))
-        if verdict.confidence is not None and float(verdict.confidence) < float(threshold("B2", "confidence_below", 0.50)):
+        if verdict.confidence is not None and float(verdict.confidence) < float(threshold("B2", "confidence_below", 0.80)):
             found.append(flag("B2", verdict.confidence, **numbers))
         return found
 
