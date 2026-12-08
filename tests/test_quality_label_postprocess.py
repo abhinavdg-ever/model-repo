@@ -89,9 +89,12 @@ def test_azure_rule_rows():
         d = route(row, quality=q, docling=docling, tesseract=tess, edges=edges)
         return d["row"], d["final_quality"], d["docintel"]
 
-    ninety = "alpha beta gamma delta epsilon zeta eta theta iota other"  # 90% overlap
+    # 2026-12-08 (user): the screen's Text Match Rate (distinct words, Jaccard). 9 of 10 words: 90%.
+    ninety = "alpha beta gamma delta epsilon zeta eta theta iota"
+    dice_ninety = "alpha beta gamma delta epsilon zeta eta theta iota other"  # Dice 90%, shown 82%
     assert r(_row(hw=2), "high") == (1, "high", False)
     assert r(_row(hw=2), "high", tess=ninety) == (2, "medium", False)
+    assert r(_row(hw=2), "high", tess=dice_ninety) == (3, "low", True)
     assert r(_row(hw=2), "high", tess="alpha beta gamma") == (3, "low", True)
     assert r(_row(hw=2), "high", edges={"top": "missing", "bottom": "match"}) == (3, "low", True)
     assert r(_row(hw=2), "high", docling="") == (3, "low", True)  # no Docling text: always Doc Intel

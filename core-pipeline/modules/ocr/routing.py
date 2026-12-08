@@ -102,9 +102,11 @@ def word_count(text: Optional[str]) -> int:
 
 
 def overlap(a: Optional[str], b: Optional[str]) -> Optional[float]:
-    from modules.image_preprocess.quality_label_postprocess import ocr_overlap
-
-    return ocr_overlap(a, b)
+    """Docling vs Tesseract for the Azure rule: the Text Match Rate the OCR screen shows (``text_match``,
+    Jaccard on distinct words). 2026-12-08 (user): was Dice on word counts (``ocr_overlap``), which
+    reads higher -- a page shown at 89% scored 95%+ and skipped Doc Intel."""
+    rate = text_match(a, b)
+    return None if rate is None else round(rate, 4)
 
 
 # The Text Match Rate across OCR (2026-11-29, user): measured exactly as review-ui's OCR screen

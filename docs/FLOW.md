@@ -136,7 +136,7 @@ share (< 10% Printed, 10-25% Mixed, > 25% Handwritten). Quality: High >= 0.70, M
 a grade flip (Handwritten graded High shown Medium, a match-rate downgrade, Low raised after Azure) caps
 `quality_score` into the new band (down 0.69 / 0.39, up 0.40 / 0.70), the analyzer's raw score kept in
 `quality_detail.raw_quality_score` (2026-12-06).
-Match: Docling (Final OCR 1) vs Tesseract shared words. Gibberish: the share of Docling's word tokens
+Match: Docling (Final OCR 1) vs Tesseract, the same Text Match Rate the OCR screen shows (distinct words, shared / all, markup left out; 2026-12-08, user: was Dice on word counts, which read higher, so a page shown at 89% skipped Azure). Gibberish: the share of Docling's word tokens
 that are not words (not in the dictionary or our canon vocabulary, or a special character inside the
 word; numbers / dates / codes left out; under 20 tokens not judged; `modules/ocr/gibberish.py`, measured
 on Tesseract and Docling, stored in `quality_detail.routing.gibberish_rate`).
