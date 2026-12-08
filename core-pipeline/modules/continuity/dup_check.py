@@ -373,6 +373,58 @@ def find_units(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *
     return outcomes
 
 
+def _is_short(row: dict[str, Any]) -> bool:
+    votes = row.get("votes") if isinstance(row.get("votes"), dict) else {}
+    return bool(votes.get("is_short"))
+
+
+def junk_copies(order: Sequence[int], main_ids: set[int], bj: dict[int, dict[str, Any]],
+                texts: dict[int, dict[str, str]], dup_cfg: dict[str, Any], *,
+                images: Optional[dict[int, Any]] = None,
+                image_match: Optional[Callable[[Any, Any], bool]] = None) -> dict[int, int]:
+    """2026-12-08 (user: "Original is Junk - its duplicate 100% should become Junk ... for 100%
+    duplicates consider the junk pages too, if not short page"): {Main page: the earlier Blank /
+    Junk page whose body text it repeats exactly}. Neither page may be a short page; a page under
+    ``short_words`` body words also needs its image to match (as any duplicate)."""
+    from modules.blank_junk import dup_rules
+
+    junk = [pid for pid in order if str((bj.get(pid) or {}).get("blank_junk_flag") or "") in ("junk", "blank")
+            and not _is_short(bj.get(pid) or {})]
+    if not junk:
+        return {}
+    repeated = {e: dup_rules.repeated_band_lines([(texts.get(pid) or {}).get(e) or "" for pid in order], dup_cfg)
+                for e in ENGINES}
+    cache: dict[tuple[int, str], Any] = {}
+
+    def body(pid: int, engine: str) -> Any:
+        if (pid, engine) not in cache:
+            text = (texts.get(pid) or {}).get(engine) or ""
+            cache[(pid, engine)] = dup_rules.body(dup_rules.body_text(text, repeated[engine], dup_cfg))
+        return cache[(pid, engine)]
+
+    match = image_match or (lambda a, b: dup_rules.images_match(a, b, float(dup_cfg["image_min_match"])))
+    position = {pid: i for i, pid in enumerate(order)}
+    found: dict[int, int] = {}
+    for pid in order:
+        if pid not in main_ids or _is_short(bj.get(pid) or {}):
+            continue
+        for original in junk:
+            if position[original] >= position[pid]:
+                break
+            engine = next((e for e in ENGINES if ((texts.get(pid) or {}).get(e) or "").strip()
+                           and ((texts.get(original) or {}).get(e) or "").strip()), None)
+            if engine is None:
+                continue
+            mine, theirs = body(pid, engine), body(original, engine)
+            if not mine.exact_key or mine.exact_key != theirs.exact_key:
+                continue
+            if mine.count < int(dup_cfg["short_words"]) and not match((images or {}).get(pid), (images or {}).get(original)):
+                continue
+            found[pid] = original
+            break
+    return found
+
+
 def _ocr_source(page_id: int, final2: dict[int, Any], final1: dict[int, Any], prelim: Optional[dict[int, Any]] = None) -> str:
     """The page's first engine with text (Doc Intel, Docling, Tesseract)."""
     from apps.worker.stages._support import unwrap_ocr_content
@@ -443,6 +495,10 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
                           dup_cfg=dup_rules.settings(canon_raw.get("duplicate_logic")),
                           extra_block=dos_block(inputs, rows, families))
 
+    dup_cfg = dup_rules.settings(canon_raw.get("duplicate_logic"))
+    follows_junk = junk_copies([p["id"] for p in pages], {u.page_id for u in main_pages}, bj, texts, dup_cfg,
+                               images={p["id"]: page_image_path(chart_name, p["page_name"]) for p in pages})
+
     duplicates: dict[int, int] = {}
     records: dict[str, dict[str, Any]] = {}
     with connect() as conn:
@@ -454,7 +510,14 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
             similarity = (out.closest or {}).get("similarity")
             flag, original, reason = "not_blank_junk", None, str(final.get("reason") or "")
             confidence = final.get("confidence")
-            if out.is_duplicate and out.original is not None:
+            subtype = None
+            if page_id in follows_junk:
+                source = bj.get(follows_junk[page_id]) or {}
+                flag, original = str(source.get("blank_junk_flag")), follows_junk[page_id]
+                subtype, confidence = source.get("junk_subtype"), source.get("confidence")
+                reason = (f"duplicate_of_page_id:{original} (100% text match of a {flag} page: "
+                          f"{flag} as its original; {FOUND_AFTER})")
+            elif out.is_duplicate and out.original is not None:
                 flag, original = "duplicate", out.original
                 reason = (f"duplicate_of_page_id:{out.original} ({out.rule}, score={out.score:.4f}, "
                           f"{out.distance} Main pages apart; {FOUND_AFTER})")
@@ -470,7 +533,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
                 reason = f"{reason}; {note}" if reason else note
             upsert_blank_junk(
                 conn, chart_id=chart_id, page_id=page_id, pass_no=PASS_NO, blank_junk_flag=flag,
-                ocr_source=_ocr_source(page_id, final2, final1, prelim), junk_subtype=None,
+                ocr_source=_ocr_source(page_id, final2, final1, prelim), junk_subtype=subtype,
                 duplicate_of_page_id=original, confidence=confidence, reason=reason or None,
                 duplicate_confidence=similarity,
             )
@@ -488,11 +551,17 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
         logger.warning("duplicate check chart=%s: blank_junk.json not updated: %s", chart_name, exc)
 
     for item in inputs:
-        if item.page_id in duplicates:
+        if item.page_id in follows_junk:
+            source = bj.get(follows_junk[item.page_id]) or {}
+            item.kind = "blank" if source.get("blank_junk_flag") == "blank" else "junk"
+            item.junk_subtype = source.get("junk_subtype")
+            item.dos_from = item.dos_to = ""
+        elif item.page_id in duplicates:
             item.kind, item.duplicate_of, item.text = "duplicate", duplicates[item.page_id], ""
             item.dos_from = item.dos_to = ""
     logger.info("duplicate check chart=%s (after continuity): %d page(s) compared, %d duplicate(s)",
                 chart_name, len(outcomes), len(duplicates))
     return {"compared": len(outcomes), "duplicates": {str(k): v for k, v in duplicates.items()},
+            "junk_copies": {str(k): v for k, v in follows_junk.items()},
             "copies": sum(1 for r in records.values() if r["record"].get("label", "").startswith("Copy of")),
             "conflicts": sum(1 for r in records.values() if r["record"].get("review"))}

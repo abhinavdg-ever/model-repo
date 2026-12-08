@@ -1247,7 +1247,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 bj_now = get_blank_junk_final(conn, chart_id)
             duplicate_summary = dup_check.run(chart_id, ctx.chart_name, ctx.pages, inputs, rows, bj_now,
                                               families=rules.progress_note_families)
-            if duplicate_summary["duplicates"]:
+            if duplicate_summary["duplicates"] or duplicate_summary.get("junk_copies"):
                 rows = assign(inputs, rules)
                 rows, ml_summary = _continuity_ml(ctx.chart_name, inputs, rows, rules, classification)
         # 2026-12-05 (user): Progress Note documents -- Note / Additional pages and the note-end page.

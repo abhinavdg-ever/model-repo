@@ -162,8 +162,8 @@ def test_same_request_same_answer_from_the_cache(monkeypatch):
 
 
 def test_page_score_and_high_first():
-    assert stage.page_score({"member": 0.95, "dos": 0.9, "page_type": 0.9}) >= 0.80
-    assert stage.page_score({"member": 0.95, "dos": 0.5, "page_type": 0.9}) <= 0.79  # DOS under 75% caps it
+    assert stage.page_score({"member": 0.95, "dos": 0.9, "page_type": 0.9}) > 0.80
+    assert stage.page_score({"member": 0.95, "dos": 0.5, "page_type": 0.9}) == 0.7833  # plain average
     assert stage.page_score({"dos": 0.2, "page_type": 0.99, "blank_junk": 0.99}, blank_junk_page=True) == 0.99
     flagged = {1: {"dos": [{"code": "D1", "confidence": 0.2}]}, 2: {"dos": [{"code": "D1", "confidence": 0.6}]}}
     on = {m: True for m in stage.MODULES}
@@ -187,3 +187,16 @@ def test_rotation_calls_are_listed():
     rows = stage.log_rows(entries, {}, {})
     assert rows[0]["question"] == "rotation" and rows[0]["agrees"] == "rejected" and "turn=0" in rows[0]["kept"]
     assert len(rows) == 2  # one page + SUMMARY
+
+
+def test_a_duplicate_follows_its_original_made_junk(monkeypatch):
+    written = []
+    monkeypatch.setattr(stage, "set_blank_junk_llm", lambda conn, **k: written.append(k))
+    final_bj = {1: {"raw_blank_junk_flag": "not_blank_junk"},
+                2: {"raw_blank_junk_flag": "duplicate", "duplicate_of_page_id": 1},
+                3: {"raw_blank_junk_flag": "duplicate", "duplicate_of_page_id": 4},
+                5: {"raw_blank_junk_flag": "not_blank_junk", "duplicate_of_page_id": 1}}  # a Copy of: stays
+    verdicts = {1: {"flag": "junk", "junk_subtype": "Others", "confidence": 0.9},
+                4: {"flag": "not_blank_junk", "junk_subtype": None, "confidence": 0.9}}
+    assert stage.follow_original(None, 7, final_bj, verdicts) == [2]
+    assert written == [{"chart_id": 7, "page_id": 2, "blank_junk_flag": "junk", "junk_subtype": "Others", "confidence": 0.9}]

@@ -358,11 +358,10 @@ def worst_confidence(flags: dict[str, list[dict[str, Any]]]) -> float:
     return min((missing if v is None else v) for v in values) if values else missing
 
 
-# The Page Score (docs/specials/CONFIDENCE_LOGIC.md section 5; review-ui confidenceLevel.ts pageConfidence):
-# the average of the page's metric confidences, 5 points off for each below 75% (Blank / Junk: 95%),
-# at least 20%, at most 79% with a DOS under 75%; High from 80%.
-PAGE_HIGH_AT, PAGE_FLOOR, PENALTY_EACH, PENALTY_BELOW, DOS_CAP_BELOW, MEDIUM_CAP = 0.80, 0.20, 0.05, 0.75, 0.75, 0.79
-PENALTY_BELOW_FEATURE = {"blank_junk": 0.95}
+# 2026-12-08 (user: "average confidence > 80% goes for all metrics"): a page is High when the plain
+# average of all its metrics' confidences is above 80%. A Blank / Junk page counts Blank / Junk and
+# codability only (as review-ui's Page Confidence).
+PAGE_HIGH_ABOVE = 0.80
 BLANK_JUNK_FEATURES = ("blank_junk", "codability")
 
 
@@ -389,15 +388,10 @@ def page_features(pid: int, *, members: dict, dos: dict, final_bj: dict, kinds: 
 
 
 def page_score(features: dict[str, float], blank_junk_page: bool = False) -> Optional[float]:
+    """The plain average of the page's metric confidences (None without any)."""
     if blank_junk_page:
         features = {k: v for k, v in features.items() if k in BLANK_JUNK_FEATURES}
-    if not features:
-        return None
-    low = sum(1 for k, v in features.items() if v < PENALTY_BELOW_FEATURE.get(k, PENALTY_BELOW))
-    score = max(PAGE_FLOOR, sum(features.values()) / len(features) - PENALTY_EACH * low)
-    if features.get("dos") is not None and features["dos"] < DOS_CAP_BELOW:
-        score = min(score, MEDIUM_CAP)
-    return round(score, 4)
+    return round(sum(features.values()) / len(features), 4) if features else None
 
 
 def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool], total_pages: int,
@@ -405,7 +399,7 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
          high: Optional[set[int]] = None) -> dict[str, Any]:
     """Which pages go: {"send": {page_id: [modules]}, "off": {page_id: [modules]}, "over_budget":
     {page_id: [modules]}, "budget": n}. Only modules whose switch is on are asked; at most
-    ceil(pages x pct / 100) pages: High Page Confidence first, then worst first (ties in page order)."""
+    ceil(pages x pct / 100) pages: average metric confidence above 80% first, then worst first (ties in page order)."""
     budget = math.ceil(max(0, total_pages) * max(0.0, min(100.0, budget_pct)) / 100.0)
     asked: dict[int, list[str]] = {}
     off: dict[int, list[str]] = {}
@@ -419,7 +413,7 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     # takes no place in it (was: short pages only); its other questions ride in the same call. Every
     # other page shares the limit, worst first.
     extra = [pid for pid in asked if "blank_junk" in asked[pid]]
-    # 2026-12-08 (user): a page whose Page Confidence is High (the aggregate of all its metrics) goes
+    # 2026-12-08 (user): a page whose average confidence over all its metrics is above 80% goes
     # first, then the least sure.
     ranked = sorted((pid for pid in asked if pid not in extra),
                     key=lambda pid: (pid not in (high or set()),
@@ -707,7 +701,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         flagged = {pid: f for pid, f in flagged.items() if f}
         high = {pid for pid in by_id if (page_score(page_features(pid, members=members, dos=dos, final_bj=final_bj,
                                                                 kinds=kinds, signatures=signatures, quality=quality),
-                                                  bj_flag.get(pid) in ("blank", "junk")) or 0.0) >= PAGE_HIGH_AT}
+                                                  bj_flag.get(pid) in ("blank", "junk")) or 0.0) > PAGE_HIGH_ABOVE}
         chosen = plan(flagged, ready, len(pages), s["budget_pct"], order, high=high)
         send: dict[int, list[str]] = chosen["send"]
 
@@ -816,6 +810,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         usage_rows: list[dict[str, Any]] = []
         changed = 0
         made_blank_junk: set[int] = set()
+        llm_verdicts: dict[int, dict[str, Any]] = {}  # page id -> the LLM's usable blank / junk verdict
         made_main: set[int] = set()  # 2026-12-08: blank / junk the LLM turned back to a normal page
         with connect() as conn:
             # Readability and blank / junk first: a page the LLM makes blank / junk drops its other answers.
@@ -866,6 +861,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                             # the stage's stays; later stages read the LLM's (common.db.get_blank_junk_final).
                             set_blank_junk_llm(conn, chart_id=chart_id, page_id=pid, blank_junk_flag=checked["flag"],
                                                junk_subtype=checked["junk_subtype"], confidence=checked["confidence"])
+                            llm_verdicts[pid] = checked
                             if not checked["agrees"]:
                                 changed += 1
                                 if checked["flag"] in ("blank", "junk"):
@@ -996,6 +992,18 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 if pid in ctx.todo:
                     mark_completed(conn, ctx, pid)
 
+            dups_made_junk = follow_original(conn, chart_id, final_bj, llm_verdicts)
+            for pid in dups_made_junk:
+                original = final_bj[pid].get("duplicate_of_page_id")
+                verdict = llm_verdicts[original]
+                log.append({"page": by_id[pid]["page_name"] if pid in by_id else str(pid),
+                            "page_number": (by_id.get(pid) or {}).get("page_number"), "sent": False,
+                            "flags": {"blank_junk": [{"code": "DUP", "original_page": (by_id.get(original) or {}).get("page_number")}]},
+                            "blank_junk": {"review": "a duplicate: follows its original, which the LLM made "
+                                                     f"{verdict['flag']}",
+                                           "value": {"flag": verdict["flag"], "junk_subtype": verdict.get("junk_subtype"),
+                                                     "method": "original"}}})
+
         for old in ("dos", "member", "provider", "extraction"):  # the rows of runs before the one stage
             llm_usage.record(ctx.chart_name, old, STEP, [])
         llm_usage.record(ctx.chart_name, MODULE, STEP, usage_rows)
@@ -1004,6 +1012,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                    "over_budget": len(chosen["over_budget"]), "switched_off": len(chosen["off"]),
                    "answered": sum(1 for g in results.values() if "error" not in g), "changed": changed,
                    "made_blank_junk": len(made_blank_junk), "made_main": len(made_main),
+                   "duplicates_made_blank_junk": len(dups_made_junk),
                    "ready": ready, "reason": state["reason"]}
         # 2026-12-08 (user): the rotation stage's LLM calls are listed here too.
         log = sorted(log + rotation_entries(pages, quality), key=lambda e: (e.get("page_number") or 0, e.get("page") or ""))
@@ -1031,6 +1040,24 @@ def _pairs(values: Any, skip: tuple[str, ...] = ()) -> str:
     if not isinstance(values, dict):
         return "" if values is None else str(values)
     return "; ".join(f"{k}={v}" for k, v in values.items() if k not in skip and v not in (None, "", [], {}))
+
+
+def follow_original(conn: Any, chart_id: int, final_bj: dict[int, dict[str, Any]],
+                    llm_verdicts: dict[int, dict[str, Any]]) -> list[int]:
+    """2026-12-08 (user: "Original is Junk - its duplicate 100% should become Junk"): a duplicate
+    takes its original's Blank / Junk when the LLM made the original Blank / Junk (the duplicate
+    check sees only Main pages, and a duplicate is never asked itself). Written as the duplicate's
+    LLM verdict (llm_* columns), so every reader takes it as it takes the original's."""
+    done = []
+    for pid, row in final_bj.items():
+        original = row.get("duplicate_of_page_id")
+        verdict = llm_verdicts.get(original) if original is not None else None
+        if (str(row.get("raw_blank_junk_flag") or row.get("blank_junk_flag") or "") == "duplicate"
+                and verdict is not None and verdict["flag"] in ("blank", "junk")):
+            set_blank_junk_llm(conn, chart_id=chart_id, page_id=pid, blank_junk_flag=verdict["flag"],
+                               junk_subtype=verdict.get("junk_subtype"), confidence=verdict.get("confidence"))
+            done.append(pid)
+    return done
 
 
 def rotation_entries(pages: list[dict[str, Any]], quality: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
