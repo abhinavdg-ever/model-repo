@@ -35,9 +35,16 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core-pipeline"))
+CORE = Path(__file__).resolve().parents[1] / "core-pipeline"
+sys.path.insert(0, str(CORE))
+try:  # the .env the API reads (config reads the environment when imported, so this comes first)
+    from dotenv import load_dotenv
 
-from modules.blank_junk import llm_judge  # noqa: E402  (loads core-pipeline/.env through config)
+    load_dotenv(CORE / ".env", override=True)
+except ImportError:
+    print("python-dotenv is not installed: activate core-pipeline's venv first")
+
+from modules.blank_junk import llm_judge  # noqa: E402
 
 HEADERS = ("x-ratelimit-limit-requests", "x-ratelimit-remaining-requests",
            "x-ratelimit-limit-tokens", "x-ratelimit-remaining-tokens", "retry-after", "retry-after-ms")
