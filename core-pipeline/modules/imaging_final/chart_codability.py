@@ -59,15 +59,24 @@ def apply(rows: dict[int, dict[str, Any]], order: Iterable[int], document_types:
         elif is_ekg(row) and document_types.get(pid) == "visual":
             counts["visual_ekg"] += row.get("codability") != NON_CODABLE
             _set(row, NON_CODABLE, "visual_ekg")
-    for pid in order:
-        row = rows.get(pid)
-        if row is None or row.get("codability") != NON_CODABLE:
+    counts["signature_cleared"] += clear_non_codable_signatures(rows)
+    return counts
+
+
+def clear_non_codable_signatures(rows: dict[int, dict[str, Any]]) -> int:
+    """Rule 3: a Non-Codable page has no provider signature (signature No, no provider; its provider
+    confidence is the codability's). imaging_final runs it here and again as its last step, after the
+    duplicates, copies and sub-types that change rows later (2026-12-09, user: "Signature shouldn't
+    be extracted from pages which are Noncodable"). The pages that had one."""
+    cleared = 0
+    for row in rows.values():
+        if row.get("codability") != NON_CODABLE:
             continue
-        if row.get("signature_present") or row.get("provider_name") or row.get("provider_credentials"):
-            counts["signature_cleared"] += 1
+        if row.get("signature_present") or row.get("provider_name") or row.get("provider_credentials") or row.get("signers"):
+            cleared += 1
         row.update(signature_present=False, provider_name=None, provider_credentials=None, signers=None)
         confidences = row.get("confidences") or {}
         if confidences.get("codability") is not None:
             row["provider_confidence"] = confidences["codability"]
             confidences["provider"] = confidences["codability"]
-    return counts
+    return cleared

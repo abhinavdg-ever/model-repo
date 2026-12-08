@@ -867,6 +867,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # Not a duplicate: the page-type row's duplicate_flag was written before the check.
             row["is_duplicate"] = False
 
+        # 2026-12-09 (user): the last word -- no Non-Codable page keeps a provider signature, whatever
+        # the duplicate / copy / sub-type steps above did.
+        late = chart_codability.clear_non_codable_signatures(rows)
+        if late:
+            logger.info("non-codable signatures cleared late: %d", late)
+
         # Below the review line anywhere: the page needs review (2026-10-25, user).
         short = short_pages(ctx.chart_name)
         names_by_id = {page["id"]: page["page_name"] for page in ctx.pages}

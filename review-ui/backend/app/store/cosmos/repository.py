@@ -513,7 +513,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
             # Extracted (LLM assist) unless No LLM (2026-12-05).
             llm_name = em.row_value(s, "llm_provider_name", "provider_name")
             signers = s.get("signers")
-            if em.llm() and s.get("llm_method") == "llm" and llm_name != s.get("provider_name"):
+            if em.llm() and s.get("llm_method") in ("llm", "non_codable") and llm_name != s.get("provider_name"):
                 signers = [{"name": llm_name, "credentials": s.get("llm_provider_credentials")}] if llm_name else []
             out["provider_signature"].append((
                 name, llm_name, em.row_value(s, "llm_signature_present", "signature_present"),

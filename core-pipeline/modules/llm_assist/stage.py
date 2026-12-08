@@ -395,6 +395,17 @@ def page_score(features: dict[str, float], blank_junk_page: bool = False) -> Opt
     return round(sum(features.values()) / len(features), 4) if features else None
 
 
+NON_CODABLE_METHOD = "non_codable"
+
+
+def is_non_codable(kind: dict[str, Any]) -> bool:
+    """The page's classification (LLM assist's answer when it gave one) is Non-Codable."""
+    if not isinstance(kind, dict):
+        return False
+    category = kind.get("llm_classification_category") if kind.get("llm_method") == "llm" else None
+    return str(category or kind.get("classification_category") or "").strip().casefold() in ("non_codeable", "non-codable")
+
+
 def is_short_row(row: dict[str, Any]) -> bool:
     """The blank / junk stage called the page a short page (votes.is_short)."""
     votes = row.get("votes")
@@ -426,7 +437,7 @@ def all_metrics(asked: list[str], ready: dict[str, bool], holds: dict[str, dict[
 
 def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool], total_pages: int,
          budget_pct: float, order: Optional[dict[int, int]] = None,
-         high: Optional[set[int]] = None) -> dict[str, Any]:
+         high: Optional[set[int]] = None, averages: Optional[dict[int, Optional[float]]] = None) -> dict[str, Any]:
     """Which pages go: {"send": {page_id: [modules]}, "off": {page_id: [modules]}, "over_budget":
     {page_id: [modules]}, "budget": n}. Only modules whose switch is on are asked; at most
     ceil(pages x pct / 100) pages: average metric confidence above 80% first, then worst first (ties in page order)."""
@@ -442,13 +453,21 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     # 2026-12-08 (user): a page flagged for blank / junk always goes, over and above the limit, and
     # takes no place in it (was: short pages only); its other questions ride in the same call. Every
     # other page shares the limit, worst first.
-    extra = [pid for pid in asked if "blank_junk" in asked[pid]]
+    # 2026-12-09: only a stage's own blank / junk flag does; a sure page's H1 check of its blank / junk
+    # takes its place in the limit.
+    extra = [pid for pid in asked if "blank_junk" in asked[pid]
+             and any(f.get("code") != "H1" for f in flagged[pid].get("blank_junk") or [])]
     # 2026-12-08 (user): a page whose average confidence over all its metrics is above 80% goes
-    # first, then the least sure.
-    ranked = sorted((pid for pid in asked if pid not in extra),
-                    key=lambda pid: (pid not in (high or set()),
-                                     worst_confidence({m: flagged[pid][m] for m in asked[pid]}),
-                                     (order or {}).get(pid, pid)))
+    # first, then the least sure. 2026-12-09 (user: "very sure pages ... validated by LLM for sure"):
+    # the High pages most sure first.
+    high = high or set()
+
+    def rank(pid: int) -> tuple:
+        if pid in high:
+            return (0, -float((averages or {}).get(pid) or 0.0), (order or {}).get(pid, pid))
+        return (1, worst_confidence({m: flagged[pid][m] for m in asked[pid]}), (order or {}).get(pid, pid))
+
+    ranked = sorted((pid for pid in asked if pid not in extra), key=rank)
     send = {pid: asked[pid] for pid in extra + ranked[:budget]}
     over = {pid: asked[pid] for pid in ranked[budget:]}
     return {"send": send, "off": off, "over_budget": over, "budget": budget}
@@ -615,8 +634,13 @@ def stated(found: dict[str, Any]) -> float:
 
 def combined_confidence(llm: float, module: Optional[float], agrees: bool) -> float:
     """2026-12-08 (user): the higher of the LLM's own confidence (at most agreed_max / changed_max,
-    0.95) and the page's previous confidence -- whether the LLM agreed or changed the value."""
+    0.95) and the page's previous confidence -- whether the LLM agreed or changed the value.
+    2026-12-09 (user: sure pages should read High): when the LLM agrees, two independent readers
+    back the value, so the LLM's share is 1 - (1 - llm) x (1 - previous), still at most agreed_max
+    (0.80 and 0.75 -> 0.95; 0.60 and 0.80 -> 0.92)."""
     cap = _canon_number("agreed_max" if agrees else "changed_max", 0.95)
+    if agrees and module is not None:
+        llm = 1.0 - (1.0 - llm) * (1.0 - max(0.0, min(1.0, module)))
     return round(max(min(cap, llm), module or 0.0), 4)
 
 
@@ -805,17 +829,32 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         averages = {pid: page_score(page_features(pid, members=members, dos=dos, final_bj=final_bj, kinds=kinds,
                                                   signatures=signatures, quality=quality), bj_flag.get(pid) in ("blank", "junk"))
                     for pid in by_id}
-        high = {pid for pid, avg in averages.items() if (avg or 0.0) > PAGE_HIGH_ABOVE}
-        chosen = plan(flagged, ready, len(pages), s["budget_pct"], order, high=high)
-        send: dict[int, list[str]] = chosen["send"]
+        # 2026-12-09 (user: "very sure pages ... validated by LLM for sure"): every High page is a
+        # candidate, flagged or not (a duplicate never), and is asked every metric (H1) before the plan,
+        # so the High pages fill the limit first.
+        # 2026-12-09 (user: "Signature shouldn't be extracted from pages which are Noncodable"): a
+        # page classified Non-Codable has signature No in Extracted (LLM assist), below -- unless the
+        # LLM's page-type answer in the same call makes it Codable.
+        non_codable = {pid for pid, kind in kinds.items() if is_non_codable(kind)}
+        high = {pid for pid, avg in averages.items()
+                if (avg or 0.0) > PAGE_HIGH_ABOVE and bj_flag.get(pid) not in NOT_SENT_FLAGS}
         holds = {"blank_junk": final_bj, "page_type": kinds, "dos": dos, "member": members, "provider": signatures}
-        for pid in send:
-            if pid in high:
-                added = all_metrics(send[pid], ready, holds, pid, junk=bj_flag.get(pid) in ("blank", "junk"),
-                                    short=is_short_row(final_bj.get(pid) or {}))
-                for m in added:
-                    flagged[pid][m] = [llm_flags.flag("H1", averages[pid])]
-                send[pid] = [m for m in MODULES if m in send[pid] or m in added]
+        for pid in sorted(high):
+            have = flagged.setdefault(pid, {})
+            added = all_metrics([m for m in MODULES if have.get(m)], ready, holds, pid,
+                                junk=bj_flag.get(pid) in ("blank", "junk"), short=is_short_row(final_bj.get(pid) or {}))
+            for m in added:
+                have[m] = [llm_flags.flag("H1", averages[pid])]
+            if not have:
+                flagged.pop(pid)
+        # Its provider question is kept only when the page type is asked in the same call (user: "if
+        # LLM turns into codable then it may be checked"): it counts only if the LLM makes it Codable.
+        for pid in non_codable:
+            if not (flagged.get(pid) or {}).get("page_type"):
+                (flagged.get(pid) or {}).pop("provider", None)
+        flagged = {pid: f for pid, f in flagged.items() if f}
+        chosen = plan(flagged, ready, len(pages), s["budget_pct"], order, high=high, averages=averages)
+        send: dict[int, list[str]] = chosen["send"]
 
         # Pages compared for blank / junk: previous and next page in page order (not duplicates).
         kept = [p for p in pages if bj_flag.get(p["id"]) not in NOT_SENT_FLAGS]
@@ -880,6 +919,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             if "provider" in modules:
                 sig = signatures.get(pid) or {}
                 facts["provider"] = {
+                    # 2026-12-09 (user): the LLM is told the page's codability; a Non-Codable page is never signed.
+                    "codability": "Non-Codable" if pid in non_codable else "Codable",
                     "extracted": {"signed": bool(sig.get("signature_present")), "provider_name": sig.get("provider_name"),
                                   "credentials": sig.get("provider_credentials"), "confidence": cases.number(sig.get("confidence"))},
                     "signature_candidates": candidates(rows_of(page, "electronic_signature"), "key", "region", "sentence",
@@ -1053,6 +1094,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                             value = {"llm_page_type": checked["page_type"], "llm_page_subtype": checked["page_subtype"],
                                      "llm_classification_category": checked["category"],
                                      "llm_confidence": checked["confidence"], "llm_method": "llm"}
+                            # 2026-12-09 (user): the LLM's codability decides the provider signature below.
+                            if checked["category"] == "non_codeable":
+                                non_codable.add(pid)
+                            else:
+                                non_codable.discard(pid)
                             detail["agrees"] = checked["agrees"]
                             changed += 0 if checked["agrees"] else 1
                     if entry is not None and detail.get("cases"):
@@ -1116,7 +1162,15 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     if entry is not None and detail.get("cases"):
                         entry["member"] = {**detail, "value": value}
                     set_member_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_detail=detail, **value)
-                if pid in signatures:
+                if pid in signatures and pid in non_codable:
+                    sig = signatures[pid]
+                    value = {"llm_signature_present": False, "llm_provider_name": None, "llm_provider_credentials": None,
+                             "llm_confidence": cases.number((kinds.get(pid) or {}).get("confidence")),
+                             "llm_method": NON_CODABLE_METHOD}
+                    detail = {"based_on": {"signed": bool(sig.get("signature_present")), "name": sig.get("provider_name") or None},
+                              "review": "a Non-Codable page has no provider signature"}
+                    set_provider_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_detail=detail, **value)
+                elif pid in signatures:
                     sig = signatures[pid]
                     signed = bool(sig.get("signature_present"))
                     name, creds = sig.get("provider_name") or None, sig.get("provider_credentials") or None

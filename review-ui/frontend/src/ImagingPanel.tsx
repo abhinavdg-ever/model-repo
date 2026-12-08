@@ -2768,7 +2768,7 @@ function PageDetails({
             processed: fmtSpecialty(page.finalSpecialty ?? page.specialty, finalParts.family, pageTypeKnown),
           },
           {
-            ...sameValue(fmtCodeable(page.isCodeable, page.pageType, codeableKnown), fmtConfidence(finalOr(page, "codability", null), Boolean(sections.codeable)), {
+            ...sameValue(fmtCodeable(page.isCodeable, page.pageType, codeableKnown), fmtConfidence(finalOr(page, "codability", page.codabilityConfidence ?? finalOr(page, "page_type", page.pageTypeConfidence)), codeableKnown), {
               id: "codeable",
               label: "Is Codable or Not Codable?",
               truth: bits.codeable,

@@ -68,7 +68,8 @@ def apply_to_signatures(signatures: dict[int, dict[str, Any]]) -> set[int]:
     provider_signature_results rows imaging_final reads); the pages changed."""
     used: set[int] = set()
     for pid, row in signatures.items():
-        if (row or {}).get("llm_method") != "llm":
+        # "non_codable" (2026-12-09, user): a Non-Codable page's signature is No.
+        if (row or {}).get("llm_method") not in ("llm", "non_codable"):
             continue
         based = _detail(row).get("based_on") or {}
         if bool(based.get("signed")) != bool(row.get("signature_present")) or based.get("name") != (row.get("provider_name") or None):

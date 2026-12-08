@@ -32,7 +32,7 @@ def test_answer_must_be_a_taxonomy_path():
     assert got["confidence"] == 0.9
     same = stage.page_type_answer({"path": "progress note >  vitals", "confidence": 0.7}, numbered,
                                   "Progress Note > Vitals", "codeable", 0.8)
-    assert same["agrees"] and same["confidence"] == 0.8  # the higher of the LLM and the previous
+    assert same["agrees"] and same["confidence"] == 0.94  # agreeing: 1 - (1 - LLM) x (1 - previous)
     assert stage.page_type_answer({"path": "Made Up Type"}, numbered, None, "codeable", 0.5) is None
     assert stage.page_type_answer({"candidate": 9}, numbered, None, "codeable", 0.5) is None
 

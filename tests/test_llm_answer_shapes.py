@@ -176,6 +176,25 @@ def test_confidence_is_the_higher_of_capped_llm_and_previous():
     assert stage.combined_confidence(0.7, 0.98, True) == 0.98
 
 
+def test_agreement_lifts_confidence_to_at_most_95():
+    assert stage.combined_confidence(0.8, 0.75, True) == 0.95  # 1 - 0.2 x 0.25 = 0.95
+    assert stage.combined_confidence(0.6, 0.5, True) == 0.8
+    assert stage.combined_confidence(0.8, 0.75, False) == 0.8  # a change is not lifted
+    assert stage.combined_confidence(0.8, None, True) == 0.8
+
+
+def test_high_pages_most_sure_first_and_h1_blank_junk_stays_in_limit():
+    on = {m: True for m in stage.MODULES}
+    h1 = [{"code": "H1", "confidence": 0.9}]
+    flagged = {1: {"dos": h1, "member": h1}, 2: {"dos": h1}, 3: {"dos": [{"code": "D1", "confidence": 0.2}]},
+               4: {"blank_junk": h1}}
+    got = stage.plan(flagged, on, 8, 25, high={1, 2, 4}, averages={1: 0.85, 2: 0.97, 4: 0.9})  # limit 2
+    assert list(got["send"]) == [2, 4]  # most sure first; an H1 blank / junk check is not over the limit
+    assert set(got["over_budget"]) == {1, 3}
+    flagged[4] = {"blank_junk": [{"code": "B2", "confidence": 0.7}]}
+    assert 4 in stage.plan(flagged, on, 8, 25, high={1, 2}, averages={1: 0.85, 2: 0.97})["send"]
+
+
 def test_rotation_calls_are_listed():
     quality = {1: {"quality_detail": {"rotation": {"r1": {"code": "R1", "asked": True, "stage_turn": 0, "kept": "stage",
                                                            "rejected": "reads worse",

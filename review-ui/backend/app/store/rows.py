@@ -678,9 +678,12 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 if isinstance(review, list):
                     fields["reviewFields"] = [str(k) for k in review]
                 # Provider Extraction: the name cell carries the credentials
-                # ('Ramsey Luce, R.N.').
+                # ('Ramsey Luce, R.N.'). Final's provider replaces the extraction's whole, a
+                # provider Final cleared too (2026-12-09, user: no provider on a Non-Codable page,
+                # a middle page, a duplicate).
                 people = signer_fields(signers, provider, credentials, version)
-                fields.update({key: value for key, value in people.items() if value})
+                for key in ("providerName", "providerCredentials", "providerSigners"):
+                    fields[key] = people.get(key) or None
                 if provider_confidence not in (None, ""):
                     fields["providerSignatureConfidence"] = float(provider_confidence)
                 if signed is not None:

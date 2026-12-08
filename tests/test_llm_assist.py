@@ -178,7 +178,7 @@ def test_split_answer_per_module():
 
 
 def test_confidence_agree_and_change():
-    assert stage.combined_confidence(0.6, 0.8, True) == 0.8
+    assert stage.combined_confidence(0.6, 0.8, True) == 0.92
     assert stage.combined_confidence(0.99, 0.8, True) == 0.95
     assert stage.combined_confidence(0.99, 0.2, False) == 0.95
     assert stage.combined_confidence(0.7, 0.2, False) == 0.7
@@ -191,7 +191,7 @@ def test_readability_no_needs_a_visible_cause():
     guess = stage.readability_answer({"readable": False, "cause": None, "confidence": 0.9}, False, 0.6)
     assert guess["is_readable"] is True and guess["confidence"] == 0.7 and guess["review"]
     yes = stage.readability_answer({"readable": True, "confidence": 0.6}, True, 0.8)
-    assert yes["agrees"] and yes["confidence"] == 0.8 and yes["method"] == "llm"
+    assert yes["agrees"] and yes["confidence"] == 0.92 and yes["method"] == "llm"
     assert stage.readability_answer({"readable": "yes"}, True, 0.5) is None
 
 
@@ -200,7 +200,7 @@ def test_blank_junk_answer_maps_verdict_and_subtype():
     assert got == {"flag": "junk", "junk_subtype": "Letter/Fax", "agrees": False, "confidence": 0.8}
     assert stage.blank_junk_answer({"verdict": "junk", "junk_subtype": "made up"}, "junk", 0.4)["junk_subtype"] == "Others"
     main = stage.blank_junk_answer({"verdict": "main", "confidence": 0.3}, None, 0.45)
-    assert main["flag"] == "not_blank_junk" and main["agrees"] and main["confidence"] == 0.45
+    assert main["flag"] == "not_blank_junk" and main["agrees"] and main["confidence"] == 0.615  # 1 - 0.7 x 0.55 (agrees)
     assert stage.blank_junk_answer({"verdict": "maybe"}, "junk", 0.4) is None
 
 
@@ -214,7 +214,7 @@ def test_dos_answer_takes_a_candidate_or_a_date_on_the_page():
     assert stage.dos_answer({"dos_from": "2024-04-06"}, None, None, None, numbered, "Date of Service: 04/05/2024") is None
     assert stage.dos_answer({"dos_from": "not a date"}, None, None, None, numbered, "") is None
     agreed = stage.dos_answer({"dos_from": "2024-03-01", "confidence": 0.6}, "2024-03-01", None, 0.8, numbered, "")
-    assert agreed["agrees"] and agreed["confidence"] == 0.8
+    assert agreed["agrees"] and agreed["confidence"] == 0.92
     assert stage.dos_answer({"dos_from": None, "confidence": 0.7}, "2024-03-02", None, 0.4, numbered, "")["from"] is None
 
 
