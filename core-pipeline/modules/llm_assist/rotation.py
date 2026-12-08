@@ -4,7 +4,7 @@ Asked inside the rotation stage, on its own call, because the turn is the input 
 wait for the LLM stage. Only an R1 page goes: Tesseract OSD and OpenCV disagree on the turn AND the
 reading check is weak too (under ``english_words_below`` English words or under
 ``english_share_below`` English; ``flags.R1`` in llm_canon.json). The page image as it arrived (high
-detail) and the two candidate turns are sent; the answer (0 / 90 / 180 / 270) is FINAL for now -- no
+detail) and the two candidate turns are sent; the answer (0 / 90 / 180 / 270) is kept when the page reads at least as well at it (2026-12-08) -- no
 cap, no review -- at its stated confidence (missing: ``confidence.missing_confidence``, 0.50).
 
 Switch: LLM_ROTATION (under LLM_ENABLED). Not part of the LLM stage's LLM_BUDGET_PCT. The call's

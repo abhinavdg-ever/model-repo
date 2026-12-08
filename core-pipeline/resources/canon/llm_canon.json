@@ -17,6 +17,7 @@
   "confidence": {"agreed_max": 0.95, "changed_max": 0.95, "missing_confidence": 0.50, "readability_no_without_cause": 0.70, "member_unclear_max": 0.60},
   "image_side": 2048,
   "workers": 2,
+  "cache_answers": true,
   "blank_junk_main_min_new_words": 8,
   "attempts": 6,
   "max_candidates": 8,

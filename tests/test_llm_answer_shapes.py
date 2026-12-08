@@ -147,3 +147,43 @@ def test_run_keeps_a_page_with_nothing_of_its_own_junk():
     import inspect
     assert "the LLM's main not used" in inspect.getsource(stage.run)
     assert "words_not_on_previous_or_next_page" in inspect.getsource(stage.run)
+
+
+def test_same_request_same_answer_from_the_cache(monkeypatch):
+    asked = []
+    monkeypatch.setattr(stage, "settings", lambda: {"deployment": "gpt-test"})
+    monkeypatch.setattr(stage, "_ask", lambda *a, **k: asked.append(1) or {"json": {"dos": {"dos_from": "2025-01-02"}},
+                                                                            "tokens": {"in": 5}, "model": "gpt-test"})
+    msgs = [{"role": "user", "content": "page 7"}]
+    first, second = stage.call(msgs, 1), stage.call(msgs, 1)
+    assert len(asked) == 1 and first["json"] == second["json"] and second["cached"] and not second["tokens"]
+    stage.call([{"role": "user", "content": "page 8"}], 1)
+    assert len(asked) == 2  # a different page is asked
+
+
+def test_page_score_and_high_first():
+    assert stage.page_score({"member": 0.95, "dos": 0.9, "page_type": 0.9}) >= 0.80
+    assert stage.page_score({"member": 0.95, "dos": 0.5, "page_type": 0.9}) <= 0.79  # DOS under 75% caps it
+    assert stage.page_score({"dos": 0.2, "page_type": 0.99, "blank_junk": 0.99}, blank_junk_page=True) == 0.99
+    flagged = {1: {"dos": [{"code": "D1", "confidence": 0.2}]}, 2: {"dos": [{"code": "D1", "confidence": 0.6}]}}
+    on = {m: True for m in stage.MODULES}
+    assert set(stage.plan(flagged, on, 4, 25, high={2})["send"]) == {2}
+
+
+def test_confidence_is_the_higher_of_capped_llm_and_previous():
+    assert stage.combined_confidence(0.99, 0.5, False) == 0.95
+    assert stage.combined_confidence(0.6, 0.9, False) == 0.9
+    assert stage.combined_confidence(0.7, 0.98, True) == 0.98
+
+
+def test_rotation_calls_are_listed():
+    quality = {1: {"quality_detail": {"rotation": {"r1": {"code": "R1", "asked": True, "stage_turn": 0, "kept": "stage",
+                                                           "rejected": "reads worse",
+                                                           "candidates": {"tesseract_deg": 90, "opencv_deg": 0},
+                                                           "answer": {"rotation": 90, "confidence": 0.8, "reason": "r"}}}}},
+               2: {"quality_detail": {}}}
+    entries = stage.rotation_entries([{"id": 1, "page_name": "1.jpg", "page_number": 1},
+                                      {"id": 2, "page_name": "2.jpg", "page_number": 2}], quality)
+    rows = stage.log_rows(entries, {}, {})
+    assert rows[0]["question"] == "rotation" and rows[0]["agrees"] == "rejected" and "turn=0" in rows[0]["kept"]
+    assert len(rows) == 2  # one page + SUMMARY

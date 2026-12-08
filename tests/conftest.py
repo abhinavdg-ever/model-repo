@@ -40,3 +40,16 @@ def pytest_collection_modifyitems(config, items):
             continue
         if '"training"' in source or "TRAINER" in source:
             item.add_marker(skip)
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _no_llm_answer_cache(monkeypatch, tmp_path):
+    """The LLM answer cache (2026-12-08) never touches outputs/ in tests: it lives in tmp_path."""
+    try:
+        from common import config
+    except Exception:  # noqa: BLE001 - a test without core-pipeline on the path
+        return
+    monkeypatch.setattr(config, "OUTPUTS_ROOT", tmp_path / "outputs", raising=False)

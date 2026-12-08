@@ -141,7 +141,7 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
 
         # 2026-12-06 (user; Overview stage 2): R1 -- OSD and OpenCV disagree and the reading check
         # is weak too. The rotation LLM gets the page as it arrived and both candidates; its turn is
-        # final (no cap, no review), at its stated confidence.
+        # kept at its stated confidence when the page reads at least as well at it (2026-12-08).
         r1: Optional[dict[str, Any]] = None
         llm_confidence: Optional[float] = None
         if small is not None and not cv_final and not agreed and osd is not None:
@@ -160,9 +160,22 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
                     got = ask(image_path, candidates)
                     r1["answer"] = got
                     if "rotation" in got:
-                        orientation, mirrored, method = float(got["rotation"]), False, "llm"
-                        chosen_read = read_page(small, int(got["rotation"]))
-                        llm_confidence = float(got["confidence"])
+                        # 2026-12-08 (user: an upright form turned 90 after the LLM): like every
+                        # other turn here, the LLM's is kept only when the page reads at least as
+                        # well at it as at the stage's own pick; else the stage's turn stands.
+                        llm_read = read_page(small, int(got["rotation"]))
+                        r1["stage_turn"] = int(orientation) % 360
+                        r1["english_words"] = {"stage": int(chosen_read.english), "llm": int(llm_read.english)}
+                        if int(got["rotation"]) % 360 == int(orientation) % 360 or llm_read.english >= chosen_read.english:
+                            orientation, mirrored, method = float(got["rotation"]), False, "llm"
+                            chosen_read = llm_read
+                            llm_confidence = float(got["confidence"])
+                            r1["kept"] = "llm"
+                        else:
+                            r1["kept"] = "stage"
+                            r1["rejected"] = (f"the page reads worse at the LLM's {int(got['rotation'])} "
+                                              f"({int(llm_read.english)} English words) than at {int(orientation) % 360} "
+                                              f"({int(chosen_read.english)})")
 
         # Tilt is measured on the page as it will be saved: after the turn and
         # after the flip, which reverses the direction of any lean. The

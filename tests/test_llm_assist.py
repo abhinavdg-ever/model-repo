@@ -80,7 +80,7 @@ def test_provider_answer_and_final_overlay():
     text = "Assessment and plan ... Jane Smith MD"
     got = stage.provider_answer({"signed": True, "provider_name": "Jane Smith", "credentials": "MD", "confidence": 0.8,
                                  "position": "end"}, text, False, None, 1.0)
-    assert got["signed"] and got["name"] == "Jane Smith" and not got["agrees"] and got["confidence"] == 0.8
+    assert got["signed"] and got["name"] == "Jane Smith" and not got["agrees"] and got["confidence"] == 1.0  # 2026-12-08: the higher of the LLM (0.8) and the previous (1.0)
     # A name not in the OCR text is dropped; the signature stands.
     assert stage.provider_answer({"signed": True, "provider_name": "Mary Major"}, text, False, None, 1.0)["name"] is None
     assert stage.provider_answer({"signed": "yes"}, text, False, None, 1.0) is None
