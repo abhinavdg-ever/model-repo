@@ -79,8 +79,10 @@ _OVERLAY_SQL: dict[str, str] = {
                             WHERE c.chart_name = %s
                             """,
     "blank_junk": """
-                            SELECT p.page_name, b.blank_junk_flag, b.junk_subtype,
-                                   b.confidence, orig.page_name,
+                            -- LLM / No LLM (2026-12-08): the LLM's verdict where it answered.
+                            SELECT p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_blank_junk_flag') ELSE b.blank_junk_flag END),
+                                   (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_junk_subtype') ELSE b.junk_subtype END),
+                                   (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_confidence')::numeric ELSE b.confidence END), orig.page_name,
                                    -- NULL until migrations/2026-10-22.sql has replaced the view.
                                    to_jsonb(b) ->> 'duplicate_confidence',
                                    b.reason

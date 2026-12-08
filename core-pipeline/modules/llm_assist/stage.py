@@ -52,7 +52,7 @@ from common.db import (
     set_member_llm_assist,
     set_provider_llm_assist,
     set_readability_llm,
-    upsert_blank_junk,
+    set_blank_junk_llm,
 )
 from modules.llm_assist import cases, layout, prompts
 
@@ -496,7 +496,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             quality = get_quality_map(conn, chart_id)
             raws_by_engine = {e: get_ocr_texts(conn, chart_id, e) for e in layout.ENGINES}
         staged = extraction_staging.read(ctx.chart_name)
-        bj_flag = {pid: str((row or {}).get("blank_junk_flag") or "") for pid, row in final_bj.items()}
+        # The blank / junk stage's own verdict (raw); an earlier LLM answer is not the question's base.
+        bj_flag = {pid: str((row or {}).get("raw_blank_junk_flag") or (row or {}).get("blank_junk_flag") or "")
+                   for pid, row in final_bj.items()}
         pages = sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))
         by_id = {p["id"]: p for p in pages}
         order = {p["id"]: i for i, p in enumerate(pages)}
@@ -652,16 +654,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     got = answers.get(("blank_junk", pid))
                     note = {"review": review_reason("blank_junk", pid)}
                     if got is not None:
-                        checked = blank_junk_answer(got.get("json"), bj_flag.get(pid), cases.number(row.get("confidence"))) if "error" not in got else None
+                        checked = blank_junk_answer(got.get("json"), bj_flag.get(pid), cases.number(row.get("raw_confidence"))) if "error" not in got else None
                         note.update(error=got.get("error") or (None if checked else "answer not usable (no main / junk / blank)"),
                                     answer=_detail_json(got.get("json"), "verdict", "junk_subtype", "confidence", "reason"))
                         if checked is not None and row:
-                            reason = f"llm: {checked['flag']}" + ("" if checked["agrees"] else f" (was {bj_flag.get(pid) or 'not_blank_junk'})")
-                            upsert_blank_junk(conn, chart_id=chart_id, page_id=pid, blank_junk_flag=checked["flag"],
-                                              pass_no=int(row.get("pass_no") or 2), ocr_source=row.get("ocr_source") or "tesseract",
-                                              junk_subtype=checked["junk_subtype"], duplicate_of_page_id=row.get("duplicate_of_page_id"),
-                                              confidence=checked["confidence"], reason=reason, is_final=True,
-                                              duplicate_confidence=cases.number(row.get("duplicate_confidence")))
+                            # 2026-12-08 (user): raw / llm / final -- the LLM's verdict goes to llm_*,
+                            # the stage's stays; later stages read the LLM's (common.db.get_blank_junk_final).
+                            set_blank_junk_llm(conn, chart_id=chart_id, page_id=pid, blank_junk_flag=checked["flag"],
+                                               junk_subtype=checked["junk_subtype"], confidence=checked["confidence"])
                             if not checked["agrees"]:
                                 changed += 1
                                 if checked["flag"] in ("blank", "junk"):

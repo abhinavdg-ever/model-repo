@@ -31,7 +31,7 @@ SELECT c.chart_name,
        -- Extracted = Extracted (LLM assist) when the pipeline llm_assist stage ran (2026-12-05)
        (CASE WHEN /*LLM*/TRUE AND to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN to_jsonb(m) ->> 'llm_name' ELSE m.extracted_name END), (CASE WHEN /*LLM*/TRUE AND to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(m) ->> 'llm_dob')::date ELSE m.extracted_dob END), m.extracted_member_id,
        (CASE WHEN /*LLM*/TRUE AND to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_from')::date ELSE d.date_of_service_from END), (CASE WHEN /*LLM*/TRUE AND to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_to')::date ELSE d.date_of_service_to END),
-       b.blank_junk_flag, b.junk_subtype,
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_blank_junk_flag') ELSE b.blank_junk_flag END), (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_junk_subtype') ELSE b.junk_subtype END),
        pc.id IS NOT NULL, pc.page_type, pc.page_subtype, pc.classification_category,
        f.page_type, f.page_subtype, f.classification_category, f.dos_from, f.dos_to,
        s.id IS NOT NULL, COALESCE(s.original_page_number, p.page_number), s.seq,

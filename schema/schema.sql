@@ -721,6 +721,14 @@ CREATE TABLE blank_junk_classification (
     duplicate_confidence NUMERIC(5,4),
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- LLM (2026-12-08, user: raw / llm / final in every table, as dos_extraction_results.llm_*).
+    -- The columns above are the blank / junk stage's (raw); the LLM assist's verdict is llm_*
+    -- (llm_method 'llm' when it answered, else NULL); Final is imaging_final.blank_junk_flag.
+    -- Later stages read the LLM's when it answered (common.db.get_blank_junk_final).
+    llm_blank_junk_flag VARCHAR(20),
+    llm_junk_subtype  VARCHAR(50),
+    llm_confidence    NUMERIC(5,4),
+    llm_method        VARCHAR(20),
     UNIQUE (page_id, pass_no)
 );
 CREATE INDEX idx_blank_junk_classification_chart_id ON blank_junk_classification(chart_id);
@@ -740,7 +748,8 @@ CREATE OR REPLACE VIEW v_page_blank_junk_final AS
 SELECT chart_id, page_id, blank_junk_flag, junk_subtype, duplicate_of_page_id,
        ocr_source, pass_no, confidence, reason, updated_at,
        -- Appended (a replaced view keeps its earlier columns in order).
-       duplicate_confidence
+       duplicate_confidence,
+       llm_blank_junk_flag, llm_junk_subtype, llm_confidence, llm_method
 FROM blank_junk_classification
 WHERE is_final;
 
@@ -1498,8 +1507,11 @@ SELECT
           ELSE d.date_of_service_from END)                    AS date_of_service_from,
     (CASE WHEN to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_to')::date
           ELSE d.date_of_service_to END)                      AS date_of_service_to,
-    b.blank_junk_flag,
-    b.junk_subtype,
+    -- Extracted = the LLM's blank / junk verdict when it answered (2026-12-08), else the stage's.
+    (CASE WHEN to_jsonb(b) ->> 'llm_method' = 'llm' THEN to_jsonb(b) ->> 'llm_blank_junk_flag'
+          ELSE b.blank_junk_flag END)::VARCHAR(20)            AS blank_junk_flag,
+    (CASE WHEN to_jsonb(b) ->> 'llm_method' = 'llm' THEN to_jsonb(b) ->> 'llm_junk_subtype'
+          ELSE b.junk_subtype END)::VARCHAR(50)               AS junk_subtype,
     -- "Page Type (Sub-type)", the shape review-ui shows; a pre-taxonomy row
     -- already holds that string in page_subtype.
     (CASE WHEN pc.page_type IS NOT NULL AND pc.page_type <> pc.page_subtype
@@ -1563,7 +1575,10 @@ SELECT
     m.extracted_name                                          AS raw_extracted_name,
     m.extracted_dob                                           AS raw_extracted_dob,
     d.date_of_service_from                                    AS raw_date_of_service_from,
-    d.date_of_service_to                                      AS raw_date_of_service_to
+    d.date_of_service_to                                      AS raw_date_of_service_to,
+    -- 2026-12-08: blank / junk without the LLM assist (the stage's own verdict).
+    b.blank_junk_flag                                         AS raw_blank_junk_flag,
+    b.junk_subtype                                            AS raw_junk_subtype
 FROM page_ground_truth g
 LEFT JOIN chart_list c
        ON c.chart_name = g.chart_name

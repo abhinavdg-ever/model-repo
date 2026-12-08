@@ -20,6 +20,7 @@ import {
 import { CALIBRATED_FEATURES, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, type Level } from "./confidenceLevel";
 import { downloadXlsx, formatBatchLabel, formatRunLabel, getAccuracyReport, getAllQaGroundTruth, saveCalibration } from "./api";
 import { accuracyTruth, isQaUser, setAccuracyTruth, type AccuracyTruth } from "./qaColumn";
+import { writeExtractedMode } from "./extractedMode";
 import { qaGroundTruth } from "./ImagingPanel";
 import { saveAccuracyOrder } from "./chartSequence";
 import { useScrollRestore, useViewState } from "./viewState";
@@ -44,7 +45,7 @@ import {
 } from "./columnFilter";
 import { formatRunAfter as fmtRunAfter, ranAfter, RunAfterForm } from "./runAfter";
 import { readGroundTruthSource } from "./groundTruthSource";
-import { isScoringAdmin, scoringMode } from "./clientView";
+import { currentAccuracyBasis, isScoringAdmin, setAccuracyBasis, type AccuracyBasis } from "./clientView";
 import {
   LIVE_METRICS,
   METRICS,
@@ -1908,9 +1909,33 @@ function compareRows(a: ChartAccuracy, b: ChartAccuracy, key: SortKey, dir: Sort
  * Back from a chart) shows them at once while a fresh copy loads behind them. */
 let lastRows: { source: string; rows: ChartAccuracy[] } | null = null;
 
-/** The cache holds rows scored one way: the ground-truth source and Final only or not. */
+/** The cache holds rows scored one way: ground truth, and No LLM, LLM, or Final. */
 function scoringKey(): string {
-  return `${readGroundTruthSource()}|${scoringMode()}|${accuracyTruth()}`;
+  return `${readGroundTruthSource()}|${currentAccuracyBasis()}|${accuracyTruth()}`;
+}
+
+const BASIS_CHOICES: { basis: AccuracyBasis; label: string }[] = [
+  { basis: "raw", label: "No LLM" },
+  { basis: "llm", label: "LLM" },
+  { basis: "final", label: "Final" },
+];
+
+/** Accuracy page: No LLM, LLM, or Final. Opens on Final. */
+function BasisToggle({ value, onChange }: { value: AccuracyBasis; onChange: (next: AccuracyBasis) => void }) {
+  return (
+    <span className="accuracy-truth-toggle" role="group" aria-label="Score on No LLM, LLM, or Final"
+          title="No LLM: the values extraction wrote. LLM: those values after the LLM. Final: the final stage. Opens on Final.">
+      <span className="include-extracted">
+        {BASIS_CHOICES.map(({ basis, label }) => (
+          <button key={basis} type="button" aria-pressed={value === basis}
+                  className={`include-extracted-option${value === basis ? " is-active" : ""}`}
+                  onClick={() => { if (value !== basis) onChange(basis); }}>
+            {label}
+          </button>
+        ))}
+      </span>
+    </span>
+  );
 }
 
 /** 2026-11-25 (user): the testing user scores on Client or QA ground truth (this browser). */
@@ -2071,6 +2096,16 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
     setAccuracyTruth(next);
     setTruth(next);
   };
+  const [basis, setBasis] = useState<AccuracyBasis>("final");
+  const changeBasis = (next: AccuracyBasis) => {
+    setAccuracyBasis(next);
+    writeExtractedMode(next === "raw" ? "raw" : "llm");
+    setBasis(next);
+  };
+  useEffect(() => () => {
+    setAccuracyBasis("final");
+    writeExtractedMode("llm");
+  }, []);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
   const downloadAbort = useRef<AbortController | null>(null);
@@ -2296,7 +2331,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
     return () => {
       cancelled = true;
     };
-  }, [reloads, truth]);
+  }, [reloads, truth, basis]);
 
   // "By chart": search by file / chart name and the column filters, 10 per page. The
   // donuts stay on all files.
@@ -2469,8 +2504,9 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
           </div>
           {/* 2026-12-02 (user): the Score switch is only in the profile menu (was also here). */}
         </div>
-        {!loading ? (
-          <div className="accuracy-refresh">
+        <div className="accuracy-refresh">
+          {!loading ? (
+          <>
             {refreshing ? (
               <span className="accuracy-refresh-note">
                 <Loader2 size={13} className="accuracy-calculating-spin" aria-hidden="true" />
@@ -2497,8 +2533,10 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
               <RefreshCw size={14} aria-hidden="true" />
               Refresh
             </button>
-          </div>
-        ) : null}
+          </>
+          ) : null}
+          <BasisToggle value={basis} onChange={changeBasis} />
+        </div>
       </div>
 
       {error ? <div className="error-banner">{error}</div> : null}

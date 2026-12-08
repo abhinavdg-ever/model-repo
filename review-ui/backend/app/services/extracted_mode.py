@@ -55,6 +55,22 @@ def dos(side: str, alias: str = "d") -> str:
             f"THEN (to_jsonb({alias}) ->> 'llm_dos_{side}')::date ELSE {alias}.date_of_service_{side} END)")
 
 
+def blank_junk(column: str, alias: str = "b") -> str:
+    """Blank / junk (2026-12-08, user: raw / llm / final): the LLM's verdict where it answered
+    (``llm_<column>``), else the blank / junk stage's. ``column``: blank_junk_flag | junk_subtype |
+    confidence."""
+    cast = "::numeric" if column == "confidence" else ""
+    return (f"(CASE WHEN {MARK} AND to_jsonb({alias}) ->> 'llm_method' = 'llm' "
+            f"THEN (to_jsonb({alias}) ->> 'llm_{column}'){cast} ELSE {alias}.{column} END)")
+
+
+def blank_junk_row(row: dict[str, Any], column: str) -> Any:
+    """A Cosmos / in-memory blank / junk row's value for this request."""
+    if llm() and row.get("llm_method") == "llm":
+        return row.get(f"llm_{column}")
+    return row.get(column)
+
+
 def confidence(alias: str, column: str = "confidence") -> str:
     return (f"(CASE WHEN {MARK} AND to_jsonb({alias}) ->> 'llm_method' = 'llm' "
             f"THEN (to_jsonb({alias}) ->> 'llm_confidence')::numeric ELSE {alias}.{column} END)")

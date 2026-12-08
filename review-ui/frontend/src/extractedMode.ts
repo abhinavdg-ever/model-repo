@@ -1,29 +1,28 @@
-/** Extracted: LLM or No LLM (2026-12-05, user). The pipeline keeps Extracted, Extracted (LLM assist)
- * and Final; review-ui shows Extracted (LLM assist) as "Extracted" by default. "No LLM" shows the
- * raw Extracted value instead (DOS, member name and DOB). The choice is this browser's, sent on every
- * API call as the X-Extracted header (llm | raw); the backend picks the columns per request. */
+/** Extracted: LLM or No LLM (2026-12-05, user). The pipeline keeps Extracted (raw), the LLM's
+ * (llm_*) and one Final. The Accuracy page's No LLM / LLM / Final toggle chooses which Extracted
+ * Member, DOS and Blank / Junk the scores use; it is sent on every API call as the X-Extracted header
+ * (llm | raw). Held in memory only (2026-12-08): every page load starts on LLM, so a browser can no
+ * longer stay on No LLM without a visible switch. */
 
 export type ExtractedMode = "llm" | "raw";
 
-const KEY = "review-ui.extracted-mode";
+const OLD_KEY = "review-ui.extracted-mode";
+let current: ExtractedMode = "llm";
+
+try {
+  localStorage.removeItem(OLD_KEY); // the profile menu's stored choice (until 2026-12-08)
+} catch {
+  /* private window */
+}
 
 export function readExtractedMode(): ExtractedMode {
-  try {
-    return localStorage.getItem(KEY) === "raw" ? "raw" : "llm";
-  } catch {
-    return "llm";
-  }
+  return current;
 }
 
 export function writeExtractedMode(mode: ExtractedMode): void {
-  try {
-    if (mode === "raw") localStorage.setItem(KEY, "raw");
-    else localStorage.removeItem(KEY);
-  } catch {
-    /* private window: the default (LLM) */
-  }
+  current = mode === "raw" ? "raw" : "llm";
 }
 
 export function extractedModeHeader(): Record<string, string> {
-  return { "X-Extracted": readExtractedMode() };
+  return { "X-Extracted": current };
 }

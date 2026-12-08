@@ -1093,9 +1093,21 @@ def page_blocks_prelim(
 # Databases created before duplicate_confidence (2026-10-22) gain it on the first write.
 _ADD_DUPLICATE_CONFIDENCE = (
     "ALTER TABLE blank_junk_classification "
-    "ADD COLUMN IF NOT EXISTS duplicate_confidence NUMERIC(5,4)"
+    "ADD COLUMN IF NOT EXISTS duplicate_confidence NUMERIC(5,4), "
+    # 2026-12-08 (user): raw / llm / final, as DOS and member -- the LLM assist's verdict.
+    "ADD COLUMN IF NOT EXISTS llm_blank_junk_flag VARCHAR(20), "
+    "ADD COLUMN IF NOT EXISTS llm_junk_subtype VARCHAR(50), "
+    "ADD COLUMN IF NOT EXISTS llm_confidence NUMERIC(5,4), "
+    "ADD COLUMN IF NOT EXISTS llm_method VARCHAR(20)"
 )
 _duplicate_confidence_ready = False
+
+
+def _blank_junk_columns_ready(conn: Any) -> None:
+    global _duplicate_confidence_ready
+    if not _duplicate_confidence_ready:
+        conn.execute(_ADD_DUPLICATE_CONFIDENCE)
+        _duplicate_confidence_ready = True
 
 
 @_dispatch
@@ -1116,11 +1128,9 @@ def upsert_blank_junk(
 ) -> None:
     """Write one pass's verdict. `is_final` is set separately by mark_final()
     so that exactly one row per page carries it. ``duplicate_confidence`` is the
-    page's highest duplicate similarity (None when it was never compared)."""
-    global _duplicate_confidence_ready
-    if not _duplicate_confidence_ready:
-        conn.execute(_ADD_DUPLICATE_CONFIDENCE)
-        _duplicate_confidence_ready = True
+    page's highest duplicate similarity (None when it was never compared). A new verdict clears the
+    row's LLM answer (``llm_*``, 2026-12-08): it was given on the verdict this one replaces."""
+    _blank_junk_columns_ready(conn)
     conn.execute(
         """
         INSERT INTO blank_junk_classification (
@@ -1136,6 +1146,10 @@ def upsert_blank_junk(
             confidence           = EXCLUDED.confidence,
             reason               = EXCLUDED.reason,
             duplicate_confidence = EXCLUDED.duplicate_confidence,
+            llm_blank_junk_flag  = NULL,
+            llm_junk_subtype     = NULL,
+            llm_confidence       = NULL,
+            llm_method           = NULL,
             updated_at           = now()
         """,
         (
@@ -1259,13 +1273,15 @@ def revise_blank_junk_final(
     duplicate a Main page with duplicate content; its short-page check
     (modules/continuity/short_pages.py) makes a Main page Junk / Others.
     ``junk_subtype`` / ``confidence`` change only when given; a page that is no longer
-    junk loses its subtype."""
+    junk loses its subtype. A revision comes after the LLM assist and clears its answer (2026-12-08)."""
+    _blank_junk_columns_ready(conn)
     conn.execute(
         """
         UPDATE blank_junk_classification
            SET blank_junk_flag = %s, duplicate_of_page_id = %s, reason = %s,
                junk_subtype = CASE WHEN %s = 'junk' THEN COALESCE(%s, junk_subtype) END,
                confidence = COALESCE(%s, confidence),
+               llm_blank_junk_flag = NULL, llm_junk_subtype = NULL, llm_confidence = NULL, llm_method = NULL,
                updated_at = now()
          WHERE page_id = %s AND is_final
         """,
@@ -1275,17 +1291,59 @@ def revise_blank_junk_final(
 
 @_dispatch
 def get_blank_junk_final(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
-    """Final blank/junk verdict per page: flag, junk_subtype, confidence, reason."""
+    """The verdict every later stage reads, per page: flag, junk_subtype, confidence, reason.
+
+    2026-12-08 (user): raw / llm / final. Where the LLM assist answered (``llm_method`` 'llm') the
+    flag, sub-type and confidence are the LLM's; the blank / junk stage's own stay in the table and
+    come back as ``raw_blank_junk_flag`` / ``raw_junk_subtype`` / ``raw_confidence``."""
     rows = conn.execute(
         """
         SELECT page_id, blank_junk_flag, junk_subtype, confidence, duplicate_of_page_id, reason,
-               pass_no, ocr_source, duplicate_confidence
-          FROM v_page_blank_junk_final
-         WHERE chart_id = %s
+               pass_no, ocr_source, to_jsonb(b) ->> 'duplicate_confidence' AS duplicate_confidence,
+               to_jsonb(b) ->> 'llm_method' AS llm_method,
+               to_jsonb(b) ->> 'llm_blank_junk_flag' AS llm_blank_junk_flag,
+               to_jsonb(b) ->> 'llm_junk_subtype' AS llm_junk_subtype,
+               to_jsonb(b) ->> 'llm_confidence' AS llm_confidence
+          FROM blank_junk_classification b
+         WHERE chart_id = %s AND is_final
         """,
         (chart_id,),
     ).fetchall()
-    return {int(r["page_id"]): dict(r) for r in rows}
+    return {int(r["page_id"]): blank_junk_effective(dict(r)) for r in rows}
+
+
+def _number(value: Any) -> Optional[float]:
+    try:
+        return None if value is None else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def blank_junk_effective(row: dict[str, Any]) -> dict[str, Any]:
+    """A blank_junk_classification row as later stages read it: the LLM's verdict when it answered."""
+    out = {**row, "raw_blank_junk_flag": row.get("blank_junk_flag"), "raw_junk_subtype": row.get("junk_subtype"),
+           "raw_confidence": row.get("confidence"), "duplicate_confidence": _number(row.get("duplicate_confidence"))}
+    if row.get("llm_method") == "llm" and row.get("llm_blank_junk_flag"):
+        out.update(blank_junk_flag=row["llm_blank_junk_flag"], junk_subtype=row.get("llm_junk_subtype"),
+                   confidence=_number(row.get("llm_confidence")))
+    return out
+
+
+@_dispatch
+def set_blank_junk_llm(conn: Any, *, chart_id: int, page_id: int, blank_junk_flag: str,
+                       junk_subtype: Optional[str], confidence: Optional[float], method: str = "llm") -> None:
+    """The LLM assist's blank / junk verdict on the page's final row (2026-12-08, user: llm_* columns,
+    as DOS and member; the stage's own verdict is left as it is)."""
+    _blank_junk_columns_ready(conn)
+    conn.execute(
+        """
+        UPDATE blank_junk_classification
+           SET llm_blank_junk_flag = %s, llm_junk_subtype = %s, llm_confidence = %s, llm_method = %s,
+               updated_at = now()
+         WHERE chart_id = %s AND page_id = %s AND is_final
+        """,
+        (blank_junk_flag, junk_subtype, confidence, method, chart_id, page_id),
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -87,8 +87,11 @@ SELECT
           ELSE d.date_of_service_from END)                    AS date_of_service_from,
     (CASE WHEN to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_to')::date
           ELSE d.date_of_service_to END)                      AS date_of_service_to,
-    b.blank_junk_flag,
-    b.junk_subtype,
+    -- Extracted = the LLM's blank / junk verdict when it answered (2026-12-08), else the stage's.
+    (CASE WHEN to_jsonb(b) ->> 'llm_method' = 'llm' THEN to_jsonb(b) ->> 'llm_blank_junk_flag'
+          ELSE b.blank_junk_flag END)::VARCHAR(20)            AS blank_junk_flag,
+    (CASE WHEN to_jsonb(b) ->> 'llm_method' = 'llm' THEN to_jsonb(b) ->> 'llm_junk_subtype'
+          ELSE b.junk_subtype END)::VARCHAR(50)               AS junk_subtype,
     -- "Page Type (Sub-type)", the shape review-ui shows; a pre-taxonomy row
     -- already holds that string in page_subtype.
     (CASE WHEN pc.page_type IS NOT NULL AND pc.page_type <> pc.page_subtype
@@ -150,7 +153,10 @@ SELECT
     m.extracted_name                                          AS raw_extracted_name,
     m.extracted_dob                                           AS raw_extracted_dob,
     d.date_of_service_from                                    AS raw_date_of_service_from,
-    d.date_of_service_to                                      AS raw_date_of_service_to
+    d.date_of_service_to                                      AS raw_date_of_service_to,
+    -- 2026-12-08: blank / junk without the LLM assist (the stage's own verdict).
+    b.blank_junk_flag                                         AS raw_blank_junk_flag,
+    b.junk_subtype                                            AS raw_junk_subtype
 FROM page_ground_truth g
 LEFT JOIN chart_list c
        ON c.chart_name = g.chart_name
@@ -181,7 +187,7 @@ SELECT chart_name, page_number, source_page_id,
        is_visible, rendering_provider, provider_signature,
        page_name, {extracted}, extracted_member_id,
        {dates},
-       blank_junk_flag, junk_subtype, page_subtype, classification_category,
+       {blank_junk}, page_subtype, classification_category,
        external_member_id, member_known, dos_known, junk_known, codeable_known,
        ground_truth_updated_at,
        orientation_angle, rotation_known,
@@ -200,8 +206,14 @@ SELECT chart_name, page_number, source_page_id,
 # view from before 2026-12-05 has no raw_* columns and serves its extracted_* ones.
 _RAW = "(to_jsonb(v_accuracy_page) ->> '{column}')"
 _SELECT = _SELECT_TEMPLATE.format(extracted="extracted_name, extracted_dob",
-                                  dates="date_of_service_from, date_of_service_to")
+                                  dates="date_of_service_from, date_of_service_to",
+                                  blank_junk="blank_junk_flag, junk_subtype")
 _SELECT_RAW = _SELECT_TEMPLATE.format(
+    # 2026-12-08: blank / junk as the stage left it (a view from before then serves the LLM's).
+    blank_junk=(f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_blank_junk_flag' "
+                f"THEN {_RAW.format(column='raw_blank_junk_flag')} ELSE blank_junk_flag END), "
+                f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_junk_subtype' "
+                f"THEN {_RAW.format(column='raw_junk_subtype')} ELSE junk_subtype END)"),
     extracted=(f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_extracted_name' THEN {_RAW.format(column='raw_extracted_name')} "
                "ELSE extracted_name END), "
                f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_extracted_dob' THEN {_RAW.format(column='raw_extracted_dob')}::date "
@@ -217,7 +229,8 @@ _SELECT_RAW = _SELECT_TEMPLATE.format(
 # (Blank / Junk, the Extracted page type, codability and DOS) and the Final review fields
 # (short_page caps the page at Medium).
 _PAGE_CONFIDENCE_INPUTS = """
-SELECT c.chart_name, p.page_name, b.blank_junk_flag, b.junk_subtype, b.confidence,
+SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_blank_junk_flag') ELSE b.blank_junk_flag END), (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_junk_subtype') ELSE b.junk_subtype END),
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_confidence')::numeric ELSE b.confidence END),
        pc.confidence, to_jsonb(pc) -> 'axes' ->> 'codeability_confidence', d.confidence,
        to_jsonb(f) -> 'review_fields'
   FROM chart_list c
@@ -598,7 +611,7 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
             # found only when it is this member's (2026-10-27, user).
             cur.execute(_MANIFEST_MEMBERS, (names,))
             members = {str(chart): (_text(name), _iso(dob)) for chart, name, dob in cur.fetchall()}
-            cur.execute(_PAGE_CONFIDENCE_INPUTS, (names,))
+            cur.execute(extracted_mode.sql(_PAGE_CONFIDENCE_INPUTS), (names,))
             confidence_inputs = _confidence_inputs(cur.fetchall())
         if source == "bulk_upload":
             rows = _with_bulk_labels(

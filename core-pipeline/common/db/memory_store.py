@@ -993,7 +993,22 @@ class MemoryStore(StoreBackend):
                     best[pid] = row
             return {pid: r["blank_junk_flag"] for pid, r in best.items()}
 
+    def set_blank_junk_llm(self, *, chart_id: int, page_id: int, blank_junk_flag: str,
+                           junk_subtype: Optional[str], confidence: Optional[float], method: str = "llm") -> None:
+        """common.db.set_blank_junk_llm: the LLM's verdict on the page's final row."""
+        with self._lock:
+            for row in self.blank_junk.values():
+                if row["chart_id"] == chart_id and int(row["page_id"]) == int(page_id) and row.get("is_final"):
+                    row.update(llm_blank_junk_flag=blank_junk_flag, llm_junk_subtype=junk_subtype,
+                               llm_confidence=confidence, llm_method=method, updated_at=_now())
+
     def get_blank_junk_final(self, chart_id: int) -> dict[int, dict[str, Any]]:
+        from common.db import blank_junk_effective
+
+        return {pid: blank_junk_effective(row) for pid, row in self._blank_junk_final(chart_id).items()}
+
+    def _blank_junk_final(self, chart_id: int) -> dict[int, dict[str, Any]]:
+        llm_keys = ("llm_method", "llm_blank_junk_flag", "llm_junk_subtype", "llm_confidence")
         with self._lock:
             out: dict[int, dict[str, Any]] = {}
             for row in self.blank_junk.values():
@@ -1008,6 +1023,7 @@ class MemoryStore(StoreBackend):
                         "pass_no": row.get("pass_no"),
                         "ocr_source": row.get("ocr_source"),
                         "duplicate_confidence": row.get("duplicate_confidence"),
+                        **{k: row.get(k) for k in llm_keys},
                     }
             if out:
                 return out
@@ -1031,6 +1047,7 @@ class MemoryStore(StoreBackend):
                     "pass_no": r.get("pass_no"),
                     "ocr_source": r.get("ocr_source"),
                     "duplicate_confidence": r.get("duplicate_confidence"),
+                    **{k: r.get(k) for k in llm_keys},
                 }
                 for pid, r in best.items()
             }
@@ -1052,6 +1069,7 @@ class MemoryStore(StoreBackend):
                         blank_junk_flag=blank_junk_flag,
                         duplicate_of_page_id=duplicate_of_page_id,
                         reason=reason,
+                        llm_blank_junk_flag=None, llm_junk_subtype=None, llm_confidence=None, llm_method=None,
                         updated_at=_now(),
                     )
                     if blank_junk_flag != "junk":

@@ -1,7 +1,5 @@
-import { SCORING_MODES, type ScoringMode } from "./clientView";
 import { useEffect, useRef, useState } from "react";
-import { Bot, ClipboardList, Database, FlaskConical, Layers, LogOut, Search, Users } from "lucide-react";
-import { type ExtractedMode } from "./extractedMode";
+import { ClipboardList, Database, FlaskConical, LogOut, Search, Users } from "lucide-react";
 import { type DbStore } from "./dbBackend";
 import { roleLabel } from "./UsersView";
 
@@ -19,19 +17,10 @@ type Props = {
   onOpenSearch?: () => void;
   /** Every user: their own history of ground-truth saves. */
   onOpenReviewLog?: () => void;
-  /** Include Extracted: Yes scores on the better of Final and Extracted; No on the Final
-   * alone, and every tab hides the Extracted values, as the client's copy does. */
-  /** 2026-11-30 (user): what accuracy scores on -- Only E | Only F | Both. */
-  scoringMode?: ScoringMode;
-  /** Admins only: given, the menu's Yes / No can be switched; otherwise it shows the setting. */
-  onChangeScoringMode?: (mode: ScoringMode) => void;
   /** Admins only (2026-11-14): the store this browser reads, and the ones it can switch to. */
   dbStore?: DbStore;
   dbStores?: DbStore[];
   onChangeDbStore?: (store: DbStore) => void;
-  /** 2026-12-05 (user): Extracted shows Extracted (LLM assist) (default) or the raw value. */
-  extractedMode?: ExtractedMode;
-  onChangeExtractedMode?: (mode: ExtractedMode) => void;
   onLogout: () => void;
 };
 
@@ -44,13 +33,9 @@ export default function UserProfileMenu({
   onOpenUsers,
   onOpenSearch,
   onOpenReviewLog,
-  scoringMode = "both",
-  onChangeScoringMode,
   dbStore,
   dbStores = [],
   onChangeDbStore,
-  extractedMode = "llm",
-  onChangeExtractedMode,
   onLogout,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -98,33 +83,6 @@ export default function UserProfileMenu({
           </div>
 
 
-          <div
-            className="user-menu-item include-extracted-row"
-            role="group"
-            aria-label="Score accuracy on"
-            title="Only E: the Extracted values. Only F: the Final values (the Extracted column is hidden, as the client's copy shows it). Both: the better of Final and Extracted."
-          >
-            <Layers size={14} aria-hidden="true" />
-            <span className="user-menu-switch-label">Score</span>
-            <span className="include-extracted">
-              {SCORING_MODES.map(({ mode, short, label }) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className={`include-extracted-option${scoringMode === mode ? " is-active" : ""}`}
-                  aria-pressed={scoringMode === mode}
-                  title={`Score on ${label}`}
-                  disabled={!onChangeScoringMode}
-                  onClick={() => {
-                    if (scoringMode !== mode) onChangeScoringMode?.(mode);
-                  }}
-                >
-                  {short}
-                </button>
-              ))}
-            </span>
-          </div>
-
           {onChangeDbStore && dbStores.length > 1 ? (
             <div
               className="user-menu-item include-extracted-row"
@@ -146,33 +104,6 @@ export default function UserProfileMenu({
                     }}
                   >
                     {store === "cosmos" ? "Cosmos" : "Postgres"}
-                  </button>
-                ))}
-              </span>
-            </div>
-          ) : null}
-
-          {onChangeExtractedMode ? (
-            <div
-              className="user-menu-item include-extracted-row"
-              role="group"
-              aria-label="Extracted"
-              title="This browser only: Extracted DOS, member name and DOB as the LLM assist left them (LLM, the default) or as extraction read them (No LLM)."
-            >
-              <Bot size={14} aria-hidden="true" />
-              <span className="user-menu-switch-label">Extracted</span>
-              <span className="include-extracted">
-                {(["llm", "raw"] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    className={`include-extracted-option${extractedMode === mode ? " is-active" : ""}`}
-                    aria-pressed={extractedMode === mode}
-                    onClick={() => {
-                      if (extractedMode !== mode) onChangeExtractedMode(mode);
-                    }}
-                  >
-                    {mode === "llm" ? "LLM" : "No LLM"}
                   </button>
                 ))}
               </span>

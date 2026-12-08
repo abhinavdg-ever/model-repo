@@ -444,6 +444,8 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
     @staticmethod
     def overlay_rows(chart: _Chart) -> dict[str, list[tuple]]:
         """Every overlay section's rows, as the tuples of the Postgres _OVERLAY_SQL."""
+        from app.services import extracted_mode as em
+
         jt = R.json_text
         out: dict[str, list[tuple]] = {name: [] for name in R.OVERLAY_SECTIONS}
         for name, q in chart.each("quality"):
@@ -466,7 +468,8 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                     continue
                 original = b.get("duplicate_of_page_id")
                 out["blank_junk"].append((
-                    name, b.get("blank_junk_flag"), b.get("junk_subtype"), b.get("confidence"),
+                    name, em.blank_junk_row(b, "blank_junk_flag"), em.blank_junk_row(b, "junk_subtype"),
+                    em.blank_junk_row(b, "confidence"),
                     chart.names.get(int(original)) if original is not None else None,
                     jt(b.get("duplicate_confidence")), b.get("reason"),
                 ))
