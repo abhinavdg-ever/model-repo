@@ -209,6 +209,12 @@ def module_part(whole: dict[str, Any], m: str, modules: list[str]) -> Optional[d
     cases"): a page asked one question often gets a flat answer ({"verdict": ...}) or a differently
     written key ("Blank/Junk", "blankJunk") or the bare value ({"blank_junk": "junk", ...}); all
     count, as long as the answer is clearly the module's."""
+    names = {_key(x) for x in MODULES}
+    while len(whole) == 1 and not names & {_key(k) for k in whole}:
+        inner = next(iter(whole.values()))  # {"answer": {...}} / {"result": {...}}: look one level down
+        if not isinstance(inner, dict):
+            break
+        whole = inner
     by_key = {_key(k): v for k, v in whole.items()}
     part = by_key.get(_key(m))
     own = ANSWER_KEYS.get(m)
@@ -217,7 +223,7 @@ def module_part(whole: dict[str, Any], m: str, modules: list[str]) -> Optional[d
     bare_ok = (isinstance(part, bool) and m in ("readability", "provider")) or (
         m == "blank_junk" and isinstance(part, str) and part.strip().lower() in ("main", "junk", "blank"))
     if bare_ok and own:
-        rest = {k: v for k, v in whole.items() if _key(k) not in {_key(x) for x in MODULES}}
+        rest = {k: v for k, v in whole.items() if _key(k) not in names}
         return {**rest, own: part}
     if own and own in whole and (len(modules) == 1 or not any(_key(x) in by_key for x in modules)):
         return whole

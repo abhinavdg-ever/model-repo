@@ -63,3 +63,11 @@ def test_prompt_keeps_cards_junk():
 def test_run_keeps_a_card_junk():
     import inspect
     assert "a card stays Junk / Cards" in inspect.getsource(stage.run)
+
+
+def test_dos_answer_shapes():
+    flat = {"dos_from": "2025-03-03", "dos_to": "2025-03-03", "candidate": 1, "confidence": 0.9, "reason": "r"}
+    for whole in (flat, {"dos": flat}, {"DOS": flat}, {"answer": {"dos": flat}}, {"result": flat},
+                  {"readability": None, "blank_junk": None, "dos": flat, "member": None, "provider": None}):
+        got = stage.split_answer({"json": whole}, ["dos"])["dos"]
+        assert got.get("json", {}).get("dos_from") == "2025-03-03", whole
