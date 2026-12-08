@@ -2508,7 +2508,9 @@ class TestNoModelWeightsInGit:
     # one-time push of the new page-leaf and encounter encoders and the int8 text model.
     LFS: set[str] = {"core-pipeline/models/page-family/page-leaf/encoder/model.safetensors",
                      "core-pipeline/models/encounter/encoder/model.safetensors",
-                     "core-pipeline/models/continuity/text_model/model.int8.onnx"}
+                     "core-pipeline/models/continuity/text_model/model.int8.onnx",
+                     # 2026-12-08 (user): the handwritten-signature detector (public, Apache 2.0).
+                     "core-pipeline/models/signature_detr/model.safetensors"}
     MAX_TRACKED_BYTES = 50 * 1024 * 1024  # 2026-11-10 (user): was 20 MB
 
     @staticmethod
