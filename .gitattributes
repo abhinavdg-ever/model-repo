@@ -32,11 +32,5 @@ Dockerfile  text eol=lf
 # 2026-11-22 .. 11-24 (user): the page-pair text model went through Git LFS; out of git again since,
 # copied onto each host.
 
-# 2026-12-07 (user): one-time push of the new models -- the three large weight files through Git LFS
-# (git lfs pull on a host); the small files of each model in plain git.
-core-pipeline/models/page-family/page-leaf/encoder/model.safetensors filter=lfs diff=lfs merge=lfs -text
-core-pipeline/models/encounter/encoder/model.safetensors filter=lfs diff=lfs merge=lfs -text
-core-pipeline/models/continuity/text_model/model.int8.onnx filter=lfs diff=lfs merge=lfs -text
-# 2026-12-08 (user): the handwritten-signature detector (tech4humans/conditional-detr-50-signature-detector,
-# Apache 2.0, public on Hugging Face) through Git LFS too.
-core-pipeline/models/signature_detr/model.safetensors filter=lfs diff=lfs merge=lfs -text
+# 2026-12-07 .. 12-08 (user): the page-leaf, encounter, page-pair text and signature models went through
+# Git LFS once; out of git again since 2026-12-08 (user), copied onto each host.
