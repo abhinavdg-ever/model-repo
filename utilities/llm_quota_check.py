@@ -9,6 +9,7 @@ _API_VERSION). Never prints the key.
     python ../utilities/llm_quota_check.py --image ../path/19.png   # 1 call with a page image (the 400 test)
     python ../utilities/llm_quota_check.py --burst 12 --workers 2   # 12 calls, 2 at a time, like a chart run
     python ../utilities/llm_quota_check.py --burst 12 --workers 2 --image ../path/19.png
+    python ../utilities/llm_quota_check.py --list                                    # the resource's deployments
     python ../utilities/llm_quota_check.py --deployment gpt-4.1-mini               # another model, same resource
     python ../utilities/llm_quota_check.py --deployment gpt-4o --api-version 2024-10-21
     export OTHER_KEY=...; python ../utilities/llm_quota_check.py --endpoint https://other.openai.azure.com --key-env OTHER_KEY --deployment gpt-5-mini
@@ -92,6 +93,31 @@ def one_call(n: int, url: str, key: str, body: dict) -> dict:
     return out
 
 
+def list_deployments(endpoint: str, key: str) -> int:
+    """The resource's deployments through the data-plane list (api-version 2022-12-01, the last that has
+    it). Some resources no longer answer it: then use the portal or `az cognitiveservices account
+    deployment list`."""
+    url = f"{endpoint}/openai/deployments?api-version=2022-12-01"
+    req = urllib.request.Request(url, headers={"api-key": key})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310 - our endpoint
+            rows = (json.loads(resp.read().decode("utf-8")) or {}).get("data") or []
+    except urllib.error.HTTPError as exc:
+        print(f"listing not available here (HTTP {exc.code}). Use Azure AI Foundry -> Deployments, or:\n"
+              f"  az cognitiveservices account deployment list -g <resource group> -n <resource name> -o table")
+        return 2
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        print(f"could not reach {endpoint}: {exc}")
+        return 2
+    print(f"endpoint: {endpoint}\n{len(rows)} deployment(s):\n")
+    print(f"  {'deployment name':<30} {'model':<22} {'version':<14} status")
+    for r in rows:
+        print(f"  {str(r.get('id') or ''):<30} {str(r.get('model') or ''):<22} "
+              f"{str(r.get('model_version') or ''):<14} {r.get('status') or ''}")
+    print("\nTry one:  python ../utilities/llm_quota_check.py --deployment <deployment name>")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--burst", type=int, default=1, help="number of calls (default 1)")
@@ -103,6 +129,7 @@ def main() -> int:
     ap.add_argument("--api-version", help="another api-version instead of AZURE_OPENAI_API_VERSION")
     ap.add_argument("--key-env", help="name of an environment variable holding another resource's key")
     ap.add_argument("--effort", help="reasoning effort for reasoning models (minimal / low / medium / high)")
+    ap.add_argument("--list", action="store_true", help="list the resource's deployments (name, model, version) and stop")
     args = ap.parse_args()
 
     s = dict(llm_judge.settings())
@@ -125,6 +152,8 @@ def main() -> int:
     if missing:
         print("missing in core-pipeline/.env: " + ", ".join(f"AZURE_OPENAI_{k.upper()}" for k in missing))
         return 1
+    if args.list:
+        return list_deployments(s["endpoint"], s["key"])
     url = f"{s['endpoint']}/openai/deployments/{s['deployment']}/chat/completions?api-version={s['api_version']}"
     print(f"endpoint: {s['endpoint']}\ndeployment: {s['deployment']}   api-version: {s['api_version']}"
           f"   reasoning model: {'yes, effort ' + (s.get('reasoning_effort') or 'minimal') if llm_judge.reasoning_model(s['deployment']) else 'no'}")
