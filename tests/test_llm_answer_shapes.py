@@ -71,3 +71,51 @@ def test_dos_answer_shapes():
                   {"readability": None, "blank_junk": None, "dos": flat, "member": None, "provider": None}):
         got = stage.split_answer({"json": whole}, ["dos"])["dos"]
         assert got.get("json", {}).get("dos_from") == "2025-03-03", whole
+
+
+def test_one_retry_when_the_format_is_wrong(monkeypatch):
+    calls = []
+
+    def fake(messages, chart_id=None, answers=1):
+        calls.append(messages)
+        if len(calls) == 1:
+            return {"json": {"something": 1}, "tokens": {"in": 10, "out": 5}, "model": "m"}
+        return {"json": {"dos": {"dos_from": "2025-03-03"}}, "tokens": {"in": 12, "out": 6}, "model": "m"}
+
+    monkeypatch.setattr(stage, "call", fake)
+    got = stage.call_checked([{"role": "user", "content": "x"}], 1, ["dos"])
+    assert len(calls) == 2 and "missing: dos" in calls[1][-1]["content"]
+    assert got["json"]["dos"]["dos_from"] == "2025-03-03" and got["format_retry"]
+    assert got["tokens"] == {"in": 22, "out": 11}
+
+
+def test_no_retry_when_the_format_is_right_or_the_call_failed(monkeypatch):
+    calls = []
+    monkeypatch.setattr(stage, "call", lambda *a, **k: calls.append(1) or {"json": {"dos": {"dos_from": "x"}}})
+    stage.call_checked([], 1, ["dos"])
+    monkeypatch.setattr(stage, "call", lambda *a, **k: calls.append(1) or {"error": "HTTP 500", "failed": True})
+    stage.call_checked([], 1, ["dos"])
+    assert len(calls) == 2
+
+
+def test_agrees_is_yes_or_no_only():
+    log = [{"page_number": 1, "page": "1.jpg", "sent": True, "flags": {"dos": [{"code": "D1"}], "member": [{"code": "M1"}],
+                                                                        "provider": [{"code": "P1"}]},
+            "dos": {"value": {"llm_method": "rejected"}, "error": "x"},
+            "member": {"agrees": True, "value": {"llm_method": "llm"}},
+            "provider": {"value": {"llm_method": "extracted"}}}]
+    rows = stage.log_rows(log, {}, {})
+    assert [r["agrees"] for r in rows[:3]] == ["no", "yes", "no"]
+
+
+def test_blank_junk_without_a_verdict_is_retried(monkeypatch):
+    answers = iter([{"json": {"blank_junk": {"verdict": "maybe"}}}, {"json": {"blank_junk": {"verdict": "junk"}}}])
+    monkeypatch.setattr(stage, "call", lambda *a, **k: next(answers))
+    got = stage.call_checked([], 1, ["blank_junk"])
+    assert got["json"]["blank_junk"]["verdict"] == "junk" and got["format_retry"]
+
+
+def test_prompt_marks_the_back_of_a_card_junk():
+    import json
+    canon = Path(__file__).resolve().parents[1] / "core-pipeline/resources/canon/llm_prompts.json"
+    assert "BACK of a card is junk" in json.loads(canon.read_text(encoding="utf-8"))["blocks"]["blank_junk"]

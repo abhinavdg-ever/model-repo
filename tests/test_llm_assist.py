@@ -157,7 +157,7 @@ def test_messages_ask_flags_facts_page_and_give():
     image = {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AA", "detail": "high"}}
     msgs = stage.messages(["dos", "provider"], "D1 (confidence 0.3)", {"dos": {"candidates": []}}, image=image, text=None)
     parts = msgs[1]["content"]
-    assert parts[0]["text"] == "ASK: dos, provider" and parts[1]["text"] == "FLAGS: D1 (confidence 0.3)"
+    assert parts[0]["text"].startswith("ASK: dos, provider. Answer with exactly these top-level keys") and parts[1]["text"] == "FLAGS: D1 (confidence 0.3)"
     assert parts[2]["text"].startswith("FACTS") and image in parts
     assert parts[-1]["text"].startswith("Give: dos:") and "provider:" in parts[-1]["text"]
     assert sum(1 for p in parts if p.get("type") == "image_url") == 1

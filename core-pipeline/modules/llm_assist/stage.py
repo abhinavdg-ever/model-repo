@@ -162,6 +162,43 @@ def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
     return {"error": last or "failed", "failed": True}
 
 
+def missing_parts(got: dict[str, Any], modules: list[str]) -> list[str]:
+    """The asked questions the answer holds no readable part for (a failed call: none -- it was retried)."""
+    if got.get("failed"):
+        return []
+    whole = got.get("json") if isinstance(got.get("json"), dict) else None
+
+    def readable(m: str) -> bool:
+        part = module_part(whole or {}, m, modules)
+        if part is None or ANSWER_KEYS.get(m, "") not in part:
+            return False
+        if m == "blank_junk":  # 2026-12-08 (user): blank / junk must give main / junk / blank
+            return str(part.get("verdict") or "").strip().lower() in ("main", "junk", "blank")
+        return True
+
+    return [m for m in modules if whole is None or not readable(m)]
+
+
+def call_checked(messages: list[dict[str, Any]], chart_id: Optional[int], modules: list[str]) -> dict[str, Any]:
+    """``call`` and, when the answer is not in the asked format, ONE more call that says so
+    (2026-12-08, user: "ensure all of them return the right format, if not 1 retry"). The second
+    answer is used when it reads; tokens are both calls'."""
+    got = call(messages, chart_id, len(modules))
+    missing = missing_parts(got, modules)
+    if not missing:
+        return got
+    shape = ", ".join(f'"{m}": {{...}}' for m in modules)
+    again = messages + [{"role": "user", "content": (
+        f"Your answer was not in the asked format (missing: {', '.join(missing)}). Answer again, JSON only, "
+        f"exactly {{{shape}}}: each key holding that question's object as its block describes.")}]
+    second = call(again, chart_id, len(modules))
+    tokens = dict(got.get("tokens") or {})
+    for k, v in (second.get("tokens") or {}).items():
+        tokens[k] = (tokens.get(k) or 0) + v if isinstance(v, (int, float)) else v
+    use = second if not missing_parts(second, modules) or got.get("json") is None else got
+    return {**use, "tokens": tokens, "format_retry": True}
+
+
 def http_error(exc: urllib.error.HTTPError) -> str:
     """'HTTP 400 (content_filter: ...)': the status plus Azure's own error code and message."""
     text = f"HTTP {exc.code}"
@@ -648,7 +685,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         results: dict[int, dict[str, Any]] = {}
         if built:
             with ThreadPoolExecutor(max_workers=int(_canon_value("workers", 4))) as pool:
-                futures = {pid: pool.submit(call, b["messages"], chart_id, len(b["modules"])) for pid, b in built.items()}
+                futures = {pid: pool.submit(call_checked, b["messages"], chart_id, b["modules"]) for pid, b in built.items()}
             results = {pid: f.result() for pid, f in futures.items()}
             for pid, got in results.items():
                 if got.get("tokens"):
@@ -899,7 +936,10 @@ def log_rows(log: list[dict[str, Any]], state: dict[str, Any], summary: dict[str
                 "llm_reason": (answer or {}).get("reason"),
                 "kept": _pairs(kept, skip=("llm_method", "method", "agrees", "reason", "review")),
                 "method": kept.get("llm_method") or kept.get("method"),
-                "agrees": {True: "yes", False: "no"}.get(note.get("agrees", kept.get("agrees"))),
+                # 2026-12-08 (user): yes / no only. Yes only when the LLM answered and agreed with
+                # Extracted; a rejected / unreadable answer, a failed call or a page not sent is no.
+                "agrees": "yes" if note.get("agrees", kept.get("agrees")) is True
+                          and (kept.get("llm_method") or kept.get("method") or "llm") == "llm" else "no",
                 "error": note.get("error") or call.get("error") or note.get("dropped"),
                 "image": {True: "yes", False: "no"}.get(entry.get("image")) if entry.get("sent") else "",
                 "engine": entry.get("engine"),
