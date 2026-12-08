@@ -86,11 +86,11 @@ _OVERLAY_SQL: dict[str, str] = {
                                    -- NULL until migrations/2026-10-22.sql has replaced the view.
                                    to_jsonb(b) ->> 'duplicate_confidence',
                                    b.reason
-                            FROM v_page_blank_junk_final b
+                            FROM blank_junk_classification b
                             JOIN page_list p ON p.id = b.page_id
                             JOIN chart_list c ON c.id = b.chart_id
                             LEFT JOIN page_list orig ON orig.id = b.duplicate_of_page_id
-                            WHERE c.chart_name = %s
+                            WHERE c.chart_name = %s AND b.is_final
                             """,
     "member": """
                             SELECT p.page_name,

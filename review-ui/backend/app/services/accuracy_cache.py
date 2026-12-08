@@ -173,7 +173,8 @@ LEFT JOIN LATERAL (
 ) pl ON TRUE
 LEFT JOIN member_extraction_results m ON m.page_id = pl.id
 LEFT JOIN dos_extraction_results d ON d.page_id = pl.id
-LEFT JOIN v_page_blank_junk_final b ON b.page_id = pl.id
+-- The table, not v_page_blank_junk_final: its llm_* columns (2026-12-08) are not in the view.
+LEFT JOIN blank_junk_classification b ON b.page_id = pl.id AND b.is_final
 LEFT JOIN page_classification pc ON pc.page_id = pl.id
 LEFT JOIN ocr_quality_results q ON q.page_id = pl.id
 LEFT JOIN imaging_final f ON f.page_id = pl.id
@@ -235,7 +236,7 @@ SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'll
        to_jsonb(f) -> 'review_fields'
   FROM chart_list c
   JOIN page_list p ON p.chart_id = c.id
-  LEFT JOIN v_page_blank_junk_final b ON b.page_id = p.id
+  LEFT JOIN blank_junk_classification b ON b.page_id = p.id AND b.is_final
   LEFT JOIN page_classification pc ON pc.page_id = p.id
   LEFT JOIN dos_extraction_results d ON d.page_id = p.id
   LEFT JOIN imaging_final f ON f.page_id = p.id

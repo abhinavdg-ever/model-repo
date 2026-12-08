@@ -45,7 +45,7 @@ SELECT c.chart_name,
   JOIN page_list p ON p.chart_id = c.id
   LEFT JOIN member_extraction_results m ON m.page_id = p.id
   LEFT JOIN dos_extraction_results d ON d.page_id = p.id
-  LEFT JOIN v_page_blank_junk_final b ON b.page_id = p.id
+  LEFT JOIN blank_junk_classification b ON b.page_id = p.id AND b.is_final
   LEFT JOIN page_classification pc ON pc.page_id = p.id
   LEFT JOIN imaging_final f ON f.page_id = p.id
   LEFT JOIN page_sequencing_results s ON s.page_id = p.id

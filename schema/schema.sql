@@ -748,8 +748,7 @@ CREATE OR REPLACE VIEW v_page_blank_junk_final AS
 SELECT chart_id, page_id, blank_junk_flag, junk_subtype, duplicate_of_page_id,
        ocr_source, pass_no, confidence, reason, updated_at,
        -- Appended (a replaced view keeps its earlier columns in order).
-       duplicate_confidence,
-       llm_blank_junk_flag, llm_junk_subtype, llm_confidence, llm_method
+       duplicate_confidence
 FROM blank_junk_classification
 WHERE is_final;
 
@@ -1595,7 +1594,8 @@ LEFT JOIN LATERAL (
 ) pl ON TRUE
 LEFT JOIN member_extraction_results m ON m.page_id = pl.id
 LEFT JOIN dos_extraction_results d ON d.page_id = pl.id
-LEFT JOIN v_page_blank_junk_final b ON b.page_id = pl.id
+-- The table, not v_page_blank_junk_final: its llm_* columns (2026-12-08) are not in the view.
+LEFT JOIN blank_junk_classification b ON b.page_id = pl.id AND b.is_final
 LEFT JOIN page_classification pc ON pc.page_id = pl.id
 LEFT JOIN ocr_quality_results q ON q.page_id = pl.id
 LEFT JOIN imaging_final f ON f.page_id = pl.id;
