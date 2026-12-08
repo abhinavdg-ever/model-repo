@@ -526,6 +526,22 @@ def blob_line(blob: dict[str, Any]) -> str:
     return _one_line(blob, on)
 
 
+def _llm_assist_line(assist: dict[str, Any]) -> str:
+    """Stage 12, the one LLM call per flagged page: which questions it asks (2026-12-08, user).
+    Blank/junk is one of those questions (BLANK_JUNK_LLM) since 2026-12-06, not a line of its own."""
+    modules = assist.get("modules") or {}
+    if assist.get("ready"):
+        on = [name for name, m in modules.items() if m.get("ready")]
+        off = [name for name, m in modules.items() if not m.get("ready")]
+        line = f"ON — {assist.get('deployment')} (budget {assist.get('budget_pct')}% of pages); questions: {', '.join(on)}"
+        return line + (f"; off: {', '.join(off)}" if off else "")
+    if not assist.get("enabled"):
+        return "off — LLM_ENABLED is off" if any(m.get("reason") == "LLM_ENABLED is off" for m in modules.values()) else "off"
+    # Every enabled question fails for the same reason (the Azure OpenAI settings): say it once.
+    reasons = sorted({m.get("reason") for m in modules.values() if m.get("enabled") and m.get("reason")})
+    return f"off — {'; '.join(reasons)}" if reasons else f"off — {assist.get('reason')}"
+
+
 def startup_lines(caps: dict[str, Any]) -> list[tuple[str, str]]:
     """(label, value) pairs for the banner's models, in stage order — OK / off, no paths.
     Blob has its own line (blob_line), above the models (2026-11-10, user)."""
@@ -541,14 +557,11 @@ def startup_lines(caps: dict[str, Any]) -> list[tuple[str, str]]:
     kv = caps.get("extraction") or {}
     continuity = caps.get("continuity") or {}
     sequencing = caps.get("sequencing") or {}
-    llm = caps.get("blank_junk_llm") or {}
     assist = caps.get("llm_assist") or {}
     text_part = ""
     if continuity.get("enabled") and continuity.get("ready"):
         text_part = (" (clue model + text model)" if continuity.get("text_model_ready")
                      else f" (clue model; text model off: {continuity.get('text_model_reason') or 'not loaded'})")
-    llm_line = (f"ON — {llm.get('deployment')}" if llm.get("ready")
-                else "off" if not llm.get("enabled") else f"off — {llm.get('reason')}")
 
     di_on = "OK"
     if di.get("features"):
@@ -589,12 +602,10 @@ def startup_lines(caps: dict[str, Any]) -> list[tuple[str, str]]:
         ("5 Azure DocIntel", _one_line(di, di_on)),
         ("7 Key/Value Extraction", _one_line(kv, kv_on)),
         ("8 Blank/Junk", _one_line(bj, bj_on)),
-        ("8 Blank/Junk LLM", llm_line),
         ("9 Member Extraction", _one_line(ner, ner_on)),
         ("10 Page Type", _one_line(page_leaf, leaf_on)),
         ("10 Encounter Model", _one_line(encounter, encounter_on)),
-        ("12 LLM (flagged pages)", (f"ON — {assist.get('deployment')} (budget {assist.get('budget_pct')}% of pages)" if assist.get("ready")
-                                    else "off" if not assist.get("enabled") else f"off — {assist.get('reason')}")),
+        ("12 LLM (flagged pages)", _llm_assist_line(assist)),
         ("13 Continuity", _model_mode_line(continuity, text_part)),
         ("14 Page Sequencing", _model_mode_line(sequencing)),
         ("skip OCR", skip_line),

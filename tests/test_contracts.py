@@ -1322,11 +1322,10 @@ class TestCapabilityReporting:
             "5 Azure DocIntel",
             "7 Key/Value Extraction",
             "8 Blank/Junk",
-            "8 Blank/Junk LLM",  # the short-page LLM judge, on / off
             "9 Member Extraction",
             "10 Page Type",
             "10 Encounter Model",
-            "12 LLM (flagged pages)",  # before continuity, which reads its answers
+            "12 LLM (flagged pages)",  # one call per flagged page; blank/junk is one of its questions
             "13 Continuity",  # its models
             "14 Page Sequencing",
             "skip OCR",
