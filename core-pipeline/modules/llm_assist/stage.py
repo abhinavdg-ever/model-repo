@@ -225,6 +225,11 @@ def worst_confidence(flags: dict[str, list[dict[str, Any]]]) -> float:
     return min((missing if v is None else v) for v in values) if values else missing
 
 
+def short_page(flags: dict[str, list[dict[str, Any]]]) -> bool:
+    """The page's blank / junk flag was raised on a short page (B1 / B2 carry ``short``)."""
+    return any(bool(f.get("short")) for f in flags.get("blank_junk") or [])
+
+
 def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool], total_pages: int,
          budget_pct: float, order: Optional[dict[int, int]] = None) -> dict[str, Any]:
     """Which pages go: {"send": {page_id: [modules]}, "off": {page_id: [modules]}, "over_budget":
@@ -239,9 +244,13 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
             off[pid] = [m for m in mods if not on.get(m)]
         if [m for m in mods if on.get(m)]:
             asked[pid] = [m for m in mods if on.get(m)]
-    ranked = sorted(asked, key=lambda pid: (worst_confidence({m: flagged[pid][m] for m in asked[pid]}),
-                                            (order or {}).get(pid, pid)))
-    send = {pid: asked[pid] for pid in ranked[:budget]}
+    # 2026-12-08 (user): a blank / junk SHORT page always goes, over and above the limit, and takes
+    # no place in it; every other page shares the limit, worst first.
+    extra = [pid for pid in asked if "blank_junk" in asked[pid] and short_page(flagged[pid])]
+    ranked = sorted((pid for pid in asked if pid not in extra),
+                    key=lambda pid: (worst_confidence({m: flagged[pid][m] for m in asked[pid]}),
+                                     (order or {}).get(pid, pid)))
+    send = {pid: asked[pid] for pid in extra + ranked[:budget]}
     over = {pid: asked[pid] for pid in ranked[budget:]}
     return {"send": send, "off": off, "over_budget": over, "budget": budget}
 
