@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
+  Camera,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -27,6 +28,10 @@ type Props = {
   onDownload?: () => void;
   downloadLabel?: string;
   downloading?: boolean;
+  /** The chart's name, shown on the bar (2026-12-08, user). */
+  chartName?: string;
+  /** Screenshot of the page as shown, then a comment box (2026-12-08, user). */
+  onScreenshot?: () => void;
 };
 
 type Pos = { x: number; y: number };
@@ -49,6 +54,8 @@ export default function FullscreenPageChrome({
   onDownload,
   downloadLabel,
   downloading = false,
+  chartName,
+  onScreenshot,
 }: Props) {
   const barRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{
@@ -142,6 +149,12 @@ export default function FullscreenPageChrome({
         <GripHorizontal size={16} />
       </span>
 
+      {chartName ? (
+        <span className="fs-chrome-chart" title={`Chart ${chartName}`}>
+          {chartName}
+        </span>
+      ) : null}
+
       <div className="fs-chrome-group">
         <button type="button" onClick={onZoomOut} disabled={zoom <= zoomMin} aria-label="Zoom out" title="Zoom out (-)">
           <ZoomOut size={16} />
@@ -175,6 +188,17 @@ export default function FullscreenPageChrome({
           <ChevronRight size={16} />
         </button>
       </div>
+
+      {onScreenshot ? (
+        <button
+          type="button"
+          onClick={onScreenshot}
+          aria-label="Screenshot with a comment"
+          title="Screenshot with a comment (downloads a PNG)"
+        >
+          <Camera size={16} />
+        </button>
+      ) : null}
 
       {onDownload ? (
         <button

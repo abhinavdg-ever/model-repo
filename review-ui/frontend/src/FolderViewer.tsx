@@ -57,6 +57,8 @@ import {
 import { ocrTextForFilename } from "./ocrPages";
 import { prepareOcrLines } from "./ocrFormat";
 import FullscreenPageChrome from "./FullscreenPageChrome";
+import FullscreenShotPanel from "./FullscreenShotPanel";
+import { captureVisiblePage, composeShot, downloadCanvas, shotFileName, type ShotInfo } from "./pageScreenshot";
 import ChartDetails from "./ChartDetails";
 import { CONFIDENCE_FIELDS, levelLabel, pageConfidence, type Level } from "./confidenceLevel";
 import { LIVE_METRICS, matchBand, scoreChart, type PageAccuracy } from "./accuracy";
@@ -229,6 +231,9 @@ export default function FolderViewer({
   const [copied, setCopied] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  // Full View screenshot waiting for its comment (2026-12-08, user).
+  const [shot, setShot] = useState<{ canvas: HTMLCanvasElement; preview: string; info: ShotInfo } | null>(null);
+  const [shotError, setShotError] = useState<string | null>(null);
   // Fullscreen: the page results drawer on the right, collapsed on entry.
   const [fsResultsOpen, setFsResultsOpen] = useState(false);
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
@@ -1251,6 +1256,38 @@ export default function FolderViewer({
     }
   }
 
+  function takeScreenshot() {
+    const canvas = captureVisiblePage(pageStageRef.current, pageImageRef.current);
+    if (!canvas) {
+      setShotError("The page image is not loaded yet.");
+      window.setTimeout(() => setShotError(null), 3000);
+      return;
+    }
+    setShotError(null);
+    setShot({
+      canvas,
+      preview: canvas.toDataURL("image/jpeg", 0.7),
+      info: {
+        chartName: folderName,
+        pageNumber: pageIndex + 1,
+        pageCount,
+        fileName: page?.filename,
+        takenAt: new Date(),
+      },
+    });
+  }
+
+  async function saveScreenshot(comment: string) {
+    if (!shot) return;
+    await downloadCanvas(composeShot(shot.canvas, shot.info, comment), shotFileName(shot.info), pageStageRef.current);
+    setShot(null);
+  }
+
+  // A screenshot belongs to its page and to Full View.
+  useEffect(() => {
+    setShot(null);
+  }, [pageIndex, folderId, isFullscreen]);
+
   function exitFullscreen() {
     if (document.fullscreenElement) {
       void document.exitFullscreen();
@@ -1677,7 +1714,16 @@ export default function FolderViewer({
               )}
               {/* Inside the fullscreen element, or the prompt would not show. */}
               {isFullscreen ? leaveModal : null}
-              {isFullscreen ? (
+              {isFullscreen && shot ? (
+                <FullscreenShotPanel
+                  preview={shot.preview}
+                  title={`Chart ${shot.info.chartName} · Page ${shot.info.pageNumber} / ${shot.info.pageCount}`}
+                  onSave={saveScreenshot}
+                  onCancel={() => setShot(null)}
+                />
+              ) : null}
+              {isFullscreen && shotError ? <div className="fs-shot-toast">{shotError}</div> : null}
+              {isFullscreen && !shot ? (
                 <FullscreenPageChrome
                   pageIndex={pageIndex}
                   pageCount={pageCount}
@@ -1692,6 +1738,8 @@ export default function FolderViewer({
                   onNext={() => goToPage((i) => Math.min(pageCount - 1, i + 1))}
                   onJump={(idx) => goToPage(idx)}
                   onExitFullscreen={exitFullscreen}
+                  chartName={folderName}
+                  onScreenshot={takeScreenshot}
                 />
               ) : null}
               {isFullscreen ? (

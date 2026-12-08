@@ -7413,3 +7413,132 @@ input {
 }
 .thumb-pn-additional { background: var(--neutral-500, #6b7280); }
 .thumb-pn-signature { background: #15803d; }
+
+/* Full View: the chart's name on the bar, and the screenshot comment panel (2026-12-08, user). */
+.fs-chrome-chart {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #fff;
+  padding: 0.2rem 0.5rem;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  white-space: nowrap;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fs-shot {
+  position: absolute;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  gap: 0.75rem;
+  width: min(52rem, calc(100% - 2rem));
+  padding: 0.75rem;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  cursor: auto;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: auto;
+}
+
+.fs-shot-preview {
+  width: 9rem;
+  max-height: 9rem;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #111;
+  flex-shrink: 0;
+}
+
+.page-stage.is-fullscreen img.fs-shot-preview {
+  max-height: 9rem;
+}
+
+.fs-shot-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.fs-shot-title {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.fs-shot-comment {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.fs-shot-error {
+  color: #b42318;
+  font-size: 0.78rem;
+}
+
+.fs-shot-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.fs-shot-hint {
+  margin-right: auto;
+  font-size: 0.72rem;
+  color: var(--text-muted, #667085);
+}
+
+.fs-shot-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.fs-shot-actions .fs-shot-save {
+  background: var(--accent, #2563eb);
+  border-color: var(--accent, #2563eb);
+  color: #fff;
+}
+
+.fs-shot-toast {
+  position: absolute;
+  left: 50%;
+  top: 1rem;
+  transform: translateX(-50%);
+  z-index: 7;
+  padding: 0.4rem 0.8rem;
+  border-radius: 8px;
+  background: rgba(20, 22, 18, 0.9);
+  color: #fff;
+  font-size: 0.8rem;
+}
