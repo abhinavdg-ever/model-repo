@@ -845,6 +845,14 @@ CREATE TABLE page_classification (
     -- (model/canon/- per level), canon_page_type, and the model's raw
     -- prediction. NULL for blank / junk / duplicate pages.
     axes                      JSONB,
+    -- 2026-12-08 (user): the LLM assist's page type (T1-T2 pages, and every metric of a page
+    -- averaging over 80%); llm_method 'llm' when it answered. Final (imaging_final) reads it.
+    llm_page_type             VARCHAR(200),
+    llm_page_subtype          VARCHAR(200),
+    llm_classification_category VARCHAR(20),
+    llm_confidence            NUMERIC(5,4),
+    llm_method                VARCHAR(20),
+    llm_detail                JSONB,
     created_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id)
@@ -1513,10 +1521,12 @@ SELECT
           ELSE b.junk_subtype END)::VARCHAR(50)               AS junk_subtype,
     -- "Page Type (Sub-type)", the shape review-ui shows; a pre-taxonomy row
     -- already holds that string in page_subtype.
-    (CASE WHEN pc.page_type IS NOT NULL AND pc.page_type <> pc.page_subtype
-          THEN pc.page_type || ' (' || pc.page_subtype || ')'
-          ELSE COALESCE(pc.page_subtype, pc.page_type) END)::VARCHAR(200) AS page_subtype,
-    pc.classification_category,
+    -- Extracted page type = the LLM's when it answered (2026-12-08, user), else the stage's.
+    (CASE WHEN (CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_type' ELSE pc.page_type END) IS NOT NULL AND (CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_type' ELSE pc.page_type END) <> (CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_subtype' ELSE pc.page_subtype END)
+          THEN (CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_type' ELSE pc.page_type END) || ' (' || (CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_subtype' ELSE pc.page_subtype END) || ')'
+          ELSE COALESCE((CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_subtype' ELSE pc.page_subtype END), (CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_type' ELSE pc.page_type END)) END)::VARCHAR(200) AS page_subtype,
+    (CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_classification_category'
+          ELSE pc.classification_category END)::VARCHAR(20)  AS classification_category,
     (
         SELECT mm.external_member_id
           FROM manifest_member_list mm
@@ -1577,7 +1587,12 @@ SELECT
     d.date_of_service_to                                      AS raw_date_of_service_to,
     -- 2026-12-08: blank / junk without the LLM assist (the stage's own verdict).
     b.blank_junk_flag                                         AS raw_blank_junk_flag,
-    b.junk_subtype                                            AS raw_junk_subtype
+    b.junk_subtype                                            AS raw_junk_subtype,
+    -- the page type as the classifier left it (2026-12-08), for No LLM
+    (CASE WHEN pc.page_type IS NOT NULL AND pc.page_type <> pc.page_subtype
+          THEN pc.page_type || ' (' || pc.page_subtype || ')'
+          ELSE COALESCE(pc.page_subtype, pc.page_type) END)::VARCHAR(200) AS raw_page_subtype,
+    pc.classification_category                                AS raw_classification_category
 FROM page_ground_truth g
 LEFT JOIN chart_list c
        ON c.chart_name = g.chart_name

@@ -524,9 +524,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             texts = page_texts(conn, chart_id, ctx.pages, quality)
         # 2026-12-05 (user): Final is built from Extracted (LLM assist) -- where the LLM answered,
         # its DOS / member name / DOB / provider signature replace Extracted before any rule below reads them.
-        from modules.llm_assist.values import apply_to_dos, apply_to_members, apply_to_signatures
+        from modules.llm_assist.values import apply_to_classification, apply_to_dos, apply_to_members, apply_to_signatures
 
         llm_dos_pages = apply_to_dos(dos)
+        # 2026-12-08 (user): the LLM's page type is the page's Extracted page type for the Final vote.
+        apply_to_classification(classification)
         llm_member_fields = apply_to_members(members)
         apply_to_signatures(provider_rows)
         signatures = _signatures(provider_rows)

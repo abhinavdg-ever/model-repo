@@ -7,7 +7,7 @@ page (its number, when the stage gave it), code, confidence, and the numbers tha
 (``numbers``, as JSON); no page text. Each stage replaces its own module's rows, so a re-run never
 keeps stale flags.
 
-Modules and codes: readability Q1, blank_junk B1-B2, dos D1-D5, member M1-M3, provider P1-P4.
+Modules and codes: readability Q1, blank_junk B1-B2, page_type T1-T2, dos D1-D5, member M1-M3, provider P1-P4.
 Thresholds: ``resources/canon/llm_canon.json``. Rotation (R1) is asked in its own stage.
 """
 from __future__ import annotations
@@ -23,8 +23,8 @@ logger = logging.getLogger(__name__)
 
 FILE = "llm_flags.csv"
 COLUMNS = ("module", "page_id", "page", "code", "confidence", "numbers")
-MODULES = ("readability", "blank_junk", "dos", "member", "provider")
-CODE_MODULE = {"Q": "readability", "B": "blank_junk", "D": "dos", "M": "member", "P": "provider"}
+MODULES = ("readability", "blank_junk", "page_type", "dos", "member", "provider")
+CODE_MODULE = {"Q": "readability", "B": "blank_junk", "T": "page_type", "D": "dos", "M": "member", "P": "provider"}
 
 _CANON: CanonFile[dict[str, Any]] = CanonFile(CANON_DIR / "llm_canon.json")
 

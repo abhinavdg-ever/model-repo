@@ -4,6 +4,10 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * Page type raw / llm / final (2026-12-08, migrations/2026-12-08.sql): page_classification gains llm_page_type,
+   llm_page_subtype, llm_classification_category, llm_confidence, llm_method, llm_detail (the LLM assist's page
+   type; the classifier's stays, Final in imaging_final). v_accuracy_page's page_subtype / classification_category
+   read the LLM's when it answered; raw_page_subtype / raw_classification_category appended.
  * Blank / junk raw / llm / final (2026-12-08, migrations/2026-12-08.sql): blank_junk_classification gains
    llm_blank_junk_flag, llm_junk_subtype, llm_confidence, llm_method (the LLM assist's verdict; the stage's stays in
    the plain columns, Final in imaging_final). v_page_blank_junk_final is unchanged (readers of llm_* use the

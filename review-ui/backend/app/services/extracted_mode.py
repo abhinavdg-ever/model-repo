@@ -65,7 +65,8 @@ def blank_junk(column: str, alias: str = "b") -> str:
 
 
 def blank_junk_row(row: dict[str, Any], column: str) -> Any:
-    """A Cosmos / in-memory blank / junk row's value for this request."""
+    """A Cosmos / in-memory row's value for this request where the LLM answers write ``llm_<column>``
+    with ``llm_method`` 'llm' (blank / junk, page classification)."""
     if llm() and row.get("llm_method") == "llm":
         return row.get(f"llm_{column}")
     return row.get(column)

@@ -5,7 +5,8 @@ filled from the extractors' own vocabularies at load, so prompt and extractor ne
   ``resources/canon/dos_canon.json`` (weak_last_keys, exam_keys, amended_words) and
   ``modules/extraction/dos/key_blocklist.json`` (a "Date" after print, a "Visit" after next ...);
 * member: ``member_name/keys.json``, ``member_dob/keys.json``, ``member_name/key_blocklist.json``;
-* provider: ``electronic_signature/keys.json`` and its ``key_blocklist.json``.
+* provider: ``electronic_signature/keys.json`` and its ``key_blocklist.json``;
+* page type: every path of ``resources/canon/page_taxonomy.json``.
 """
 from __future__ import annotations
 
@@ -66,7 +67,24 @@ def vocabulary() -> dict[str, str]:
         "member_name_not_before": _keys((name_block.get("Name") or {}).get("before"), 40),
         "signature_keys": _keys(_json(EXTRACTION / "electronic_signature" / "keys.json")),
         "signature_not_before": _keys((sig_block.get("signature") or {}).get("before")),
+        "page_type_paths": "\n".join(page_type_paths()),
     }
+
+
+def page_type_paths() -> list[str]:
+    """Every taxonomy path a page can take (2026-12-08, user: page type in the LLM stage): each L1
+    alone, each L1 > L2 and each L1 > L2 > L3, from page_taxonomy.json."""
+    try:
+        space = json.loads((CANON_DIR / "page_taxonomy.json").read_text(encoding="utf-8"))["label_space"]
+    except (OSError, ValueError, KeyError):
+        return []
+    out: list[str] = []
+    for l1 in space.get("L1") or []:
+        out.append(l1)
+        for l2 in (space.get("L2") or {}).get(l1) or []:
+            out.append(f"{l1} > {l2}")
+            out.extend(f"{l1} > {l2} > {l3}" for l3 in (space.get("L3") or {}).get(f"{l1} > {l2}") or [])
+    return out
 
 
 def fill(template: str, values: dict[str, Any]) -> str:

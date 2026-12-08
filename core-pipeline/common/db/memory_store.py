@@ -1177,6 +1177,13 @@ class MemoryStore(StoreBackend):
                 row["quality_detail"] = {**detail, "readability_llm": copy.deepcopy(value)}
                 row["updated_at"] = _now()
 
+    def set_page_type_llm(self, *, chart_id: int, page_id: int, **fields: Any) -> None:
+        """common.db.set_page_type_llm: the llm_* fields on the page's classification row."""
+        with self._lock:
+            row = self.page_classifications.get(page_id)
+            if row is not None and row.get("chart_id") == chart_id:
+                row.update(copy.deepcopy(fields), updated_at=_now())
+
     def set_member_llm_assist(self, *, chart_id: int, page_id: int, **fields: Any) -> None:
         """common.db.set_member_llm_assist: the llm_* fields on the page's member row."""
         with self._lock:

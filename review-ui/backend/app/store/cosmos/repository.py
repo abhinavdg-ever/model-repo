@@ -493,8 +493,9 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
             axes = pc.get("axes")
             axes_d = axes if isinstance(axes, dict) else {}
             out["page_classification"].append((
-                name, pc.get("page_subtype"), pc.get("classification_category"), pc.get("confidence"),
-                jt(pc.get("page_type")), jt(axes_d.get("specialty")),
+                # Extracted page type = the LLM's when it answered (2026-12-08), as Postgres.
+                name, em.blank_junk_row(pc, "page_subtype"), em.blank_junk_row(pc, "classification_category"),
+                em.row_confidence(pc), jt(em.blank_junk_row(pc, "page_type")), jt(axes_d.get("specialty")),
                 jt(axes_d.get("specialty_confidence")), axes,
             ))
         for name, e in chart.each("encounter"):

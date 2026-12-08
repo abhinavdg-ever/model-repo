@@ -390,6 +390,33 @@ def _encounter_answers(built: dict[int, tuple[dict[str, Any], Any, str]], texts:
     return done
 
 
+def llm_flags_of(row: dict[str, Any], page_axes: Optional[page_result.PageResult]) -> list[dict[str, Any]]:
+    """A classified page's page-type flags for the LLM stage (blank / junk / duplicate / invoice /
+    signature-log pages are never flagged: they have no page axes)."""
+    from common.llm_flags import flag, threshold
+
+    if page_axes is None:
+        return []
+    confidence = row.get("confidence")
+    confidence = None if confidence is None else float(confidence)
+    out = []
+    if confidence is not None and confidence < float(threshold("T1", "confidence_below", 0.60)):
+        out.append(flag("T1", confidence, decided_by=page_axes.decided_by))
+    if page_axes.decided_by == page_result.BY_OTHERS:
+        out.append(flag("T2", confidence))
+    return out
+
+
+def _record_llm_flags(chart_name: str, pages: list[dict[str, Any]], built: dict[int, tuple[dict[str, Any], Any, str]]) -> None:
+    from common import llm_flags
+
+    try:
+        flagged = {pid: found for pid, (row, axes, _) in built.items() if (found := llm_flags_of(row, axes))}
+        llm_flags.record(chart_name, "page_type", flagged, {p["id"]: p.get("page_number") for p in pages})
+    except Exception as exc:  # noqa: BLE001 - the flags never sink the stage
+        logger.warning("page_subtype chart=%s: LLM flags not written (%s)", chart_name, type(exc).__name__)
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
@@ -488,6 +515,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     }
                 )
 
+        # 2026-12-08 (user): the LLM stage's page-type flags (modules/llm_assist): T1 a page type under
+        # T1.confidence_below (0.60); T2 nothing named a type (Others).
+        _record_llm_flags(ctx.chart_name, ctx.pages, built)
         path = write_csv(imaging_csv(ctx.chart_name, "codeable"), CODEABLE_COLS, csv_rows)
         staged_path = write_staged(ctx.chart_name, staged)
         logger.info(

@@ -1581,10 +1581,53 @@ def upsert_page_classification(
         INSERT INTO page_classification (chart_id, page_id, {", ".join(PAGE_CLASSIFICATION_FIELDS)})
         VALUES (%s, %s, {", ".join(["%s"] * len(PAGE_CLASSIFICATION_FIELDS))})
         ON CONFLICT (page_id) DO UPDATE SET
-            {", ".join(f"{c} = EXCLUDED.{c}" for c in PAGE_CLASSIFICATION_FIELDS)},
+            {", ".join(f"{c} = EXCLUDED.{c}" for c in PAGE_CLASSIFICATION_FIELDS)},{_PAGE_TYPE_LLM_CLEAR if _page_type_llm_ready(conn) else ""}
             updated_at = now()
         """,
         (chart_id, page_id, *values),
+    )
+
+
+# 2026-12-08 (user): the LLM assist's page type (raw / llm / final, as DOS and blank / junk). A new
+# classification of the page clears it (the LLM checked the old one).
+_ADD_PAGE_TYPE_LLM = (
+    "ALTER TABLE page_classification "
+    "ADD COLUMN IF NOT EXISTS llm_page_type VARCHAR(200), "
+    "ADD COLUMN IF NOT EXISTS llm_page_subtype VARCHAR(200), "
+    "ADD COLUMN IF NOT EXISTS llm_classification_category VARCHAR(20), "
+    "ADD COLUMN IF NOT EXISTS llm_confidence NUMERIC(5,4), "
+    "ADD COLUMN IF NOT EXISTS llm_method VARCHAR(20), "
+    "ADD COLUMN IF NOT EXISTS llm_detail JSONB"
+)
+_PAGE_TYPE_LLM_CLEAR = """
+            llm_page_type = NULL, llm_page_subtype = NULL, llm_classification_category = NULL,
+            llm_confidence = NULL, llm_method = NULL, llm_detail = NULL,"""
+_page_type_llm_columns = False
+
+
+def _page_type_llm_ready(conn: Any) -> bool:
+    global _page_type_llm_columns
+    if not _page_type_llm_columns:
+        conn.execute(_ADD_PAGE_TYPE_LLM)
+        _page_type_llm_columns = True
+    return True
+
+
+@_dispatch
+def set_page_type_llm(conn: Any, *, chart_id: int, page_id: int, llm_page_type: Optional[str],
+                      llm_page_subtype: Optional[str], llm_classification_category: Optional[str],
+                      llm_confidence: Optional[float], llm_method: str, llm_detail: Optional[dict[str, Any]]) -> None:
+    """The LLM assist's page type on the page's classification row; the stage's own stays."""
+    _page_type_llm_ready(conn)
+    conn.execute(
+        """
+        UPDATE page_classification
+           SET llm_page_type = %s, llm_page_subtype = %s, llm_classification_category = %s,
+               llm_confidence = %s, llm_method = %s, llm_detail = %s, updated_at = now()
+         WHERE chart_id = %s AND page_id = %s
+        """,
+        (llm_page_type, llm_page_subtype, llm_classification_category, llm_confidence, llm_method,
+         json.dumps(llm_detail, default=str) if llm_detail is not None else None, chart_id, page_id),
     )
 
 

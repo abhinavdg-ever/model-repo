@@ -94,10 +94,12 @@ SELECT
           ELSE b.junk_subtype END)::VARCHAR(50)               AS junk_subtype,
     -- "Page Type (Sub-type)", the shape review-ui shows; a pre-taxonomy row
     -- already holds that string in page_subtype.
-    (CASE WHEN pc.page_type IS NOT NULL AND pc.page_type <> pc.page_subtype
-          THEN pc.page_type || ' (' || pc.page_subtype || ')'
-          ELSE COALESCE(pc.page_subtype, pc.page_type) END)::VARCHAR(200) AS page_subtype,
-    pc.classification_category,
+    -- Extracted page type = the LLM's when it answered (2026-12-08, user), else the stage's.
+    (CASE WHEN (CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_type' ELSE pc.page_type END) IS NOT NULL AND (CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_type' ELSE pc.page_type END) <> (CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_subtype' ELSE pc.page_subtype END)
+          THEN (CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_type' ELSE pc.page_type END) || ' (' || (CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_subtype' ELSE pc.page_subtype END) || ')'
+          ELSE COALESCE((CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_subtype' ELSE pc.page_subtype END), (CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_type' ELSE pc.page_type END)) END)::VARCHAR(200) AS page_subtype,
+    (CASE WHEN to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_classification_category'
+          ELSE pc.classification_category END)::VARCHAR(20)  AS classification_category,
     (
         SELECT mm.external_member_id
           FROM manifest_member_list mm
@@ -156,7 +158,12 @@ SELECT
     d.date_of_service_to                                      AS raw_date_of_service_to,
     -- 2026-12-08: blank / junk without the LLM assist (the stage's own verdict).
     b.blank_junk_flag                                         AS raw_blank_junk_flag,
-    b.junk_subtype                                            AS raw_junk_subtype
+    b.junk_subtype                                            AS raw_junk_subtype,
+    -- the page type as the classifier left it (2026-12-08), for No LLM
+    (CASE WHEN pc.page_type IS NOT NULL AND pc.page_type <> pc.page_subtype
+          THEN pc.page_type || ' (' || pc.page_subtype || ')'
+          ELSE COALESCE(pc.page_subtype, pc.page_type) END)::VARCHAR(200) AS raw_page_subtype,
+    pc.classification_category                                AS raw_classification_category
 FROM page_ground_truth g
 LEFT JOIN chart_list c
        ON c.chart_name = g.chart_name
@@ -188,7 +195,7 @@ SELECT chart_name, page_number, source_page_id,
        is_visible, rendering_provider, provider_signature,
        page_name, {extracted}, extracted_member_id,
        {dates},
-       {blank_junk}, page_subtype, classification_category,
+       {blank_junk}, {page_type},
        external_member_id, member_known, dos_known, junk_known, codeable_known,
        ground_truth_updated_at,
        orientation_angle, rotation_known,
@@ -208,8 +215,14 @@ SELECT chart_name, page_number, source_page_id,
 _RAW = "(to_jsonb(v_accuracy_page) ->> '{column}')"
 _SELECT = _SELECT_TEMPLATE.format(extracted="extracted_name, extracted_dob",
                                   dates="date_of_service_from, date_of_service_to",
-                                  blank_junk="blank_junk_flag, junk_subtype")
+                                  blank_junk="blank_junk_flag, junk_subtype",
+                                  page_type="page_subtype, classification_category")
 _SELECT_RAW = _SELECT_TEMPLATE.format(
+    # 2026-12-08: the page type as the classifier left it (a view from before then serves the LLM's).
+    page_type=(f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_page_subtype' "
+               f"THEN {_RAW.format(column='raw_page_subtype')} ELSE page_subtype END), "
+               f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_classification_category' "
+               f"THEN {_RAW.format(column='raw_classification_category')} ELSE classification_category END)"),
     # 2026-12-08: blank / junk as the stage left it (a view from before then serves the LLM's).
     blank_junk=(f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_blank_junk_flag' "
                 f"THEN {_RAW.format(column='raw_blank_junk_flag')} ELSE blank_junk_flag END), "

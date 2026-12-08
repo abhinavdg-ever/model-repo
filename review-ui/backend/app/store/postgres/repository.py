@@ -121,9 +121,11 @@ _OVERLAY_SQL: dict[str, str] = {
                             WHERE c.chart_name = %s
                             """,
     "page_classification": """
-                            SELECT p.page_name, pc.page_subtype,
-                                   pc.classification_category, pc.confidence,
-                                   to_jsonb(pc) ->> 'page_type',
+                            SELECT p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_subtype' ELSE pc.page_subtype END),
+                                   (CASE WHEN /*LLM*/TRUE AND to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_classification_category' ELSE pc.classification_category END),
+                                   (CASE WHEN /*LLM*/TRUE AND to_jsonb(pc) ->> 'llm_method' = 'llm'
+                                         THEN (to_jsonb(pc) ->> 'llm_confidence')::numeric ELSE pc.confidence END),
+                                   (CASE WHEN /*LLM*/TRUE AND to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_type' ELSE pc.page_type END),
                                    to_jsonb(pc) -> 'axes' ->> 'specialty',
                                    to_jsonb(pc) -> 'axes' ->> 'specialty_confidence',
                                    to_jsonb(pc) -> 'axes'
