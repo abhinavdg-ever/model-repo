@@ -44,3 +44,22 @@ def test_two_questions_flat_is_not_guessed():
 def test_error_names_keys_not_values():
     got = stage.split_answer({"json": {"answer": "John Smith"}}, ["member"])
     assert "keys: answer" in got["member"]["error"] and "John" not in got["member"]["error"]
+
+
+def test_unreadable_answer_is_still_shown():
+    got = stage.split_answer({"json": {"date": "2025-03-03"}}, ["dos"])["dos"]
+    assert "error" in got and stage.shown(got, "dos_from") == {"date": "2025-03-03"}
+    ok = stage.split_answer({"json": {"dos": {"dos_from": "2025-03-03", "reason": "r"}}}, ["dos"])["dos"]
+    assert stage.shown(ok, "dos_from", "dos_to") == {"dos_from": "2025-03-03", "dos_to": None}
+
+
+def test_prompt_keeps_cards_junk():
+    import json
+    canon = Path(__file__).resolve().parents[1] / "core-pipeline/resources/canon/llm_prompts.json"
+    block = json.loads(canon.read_text(encoding="utf-8"))["blocks"]["blank_junk"]
+    assert 'always junk, subtype "Cards"' in block
+
+
+def test_run_keeps_a_card_junk():
+    import inspect
+    assert "a card stays Junk / Cards" in inspect.getsource(stage.run)

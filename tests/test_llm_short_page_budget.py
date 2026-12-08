@@ -1,4 +1,4 @@
-"""Blank / junk short pages go to the LLM over and above the limit (2026-12-08, user)."""
+"""Every blank / junk page goes to the LLM over and above the limit (2026-12-08, user; was short pages only)."""
 from __future__ import annotations
 
 import sys
@@ -11,7 +11,7 @@ from modules.llm_assist import stage  # noqa: E402
 ON = {m: True for m in stage.MODULES}
 
 
-def test_short_pages_go_over_the_limit():
+def test_blank_junk_pages_go_over_the_limit():
     flagged = {
         1: {"blank_junk": [{"code": "B1", "confidence": 0.5, "short": True}]},
         2: {"blank_junk": [{"code": "B1", "confidence": 0.5, "short": True}]},
@@ -21,8 +21,8 @@ def test_short_pages_go_over_the_limit():
     }
     chosen = stage.plan(flagged, ON, total_pages=4, budget_pct=25)  # limit 1
     assert chosen["budget"] == 1
-    assert set(chosen["send"]) == {1, 2, 3}  # both short pages + the worst other page
-    assert set(chosen["over_budget"]) == {4, 5}
+    assert set(chosen["send"]) == {1, 2, 5, 3}  # every blank / junk page + the worst other page
+    assert set(chosen["over_budget"]) == {4}
 
 
 def test_short_page_with_blank_junk_off_waits():
