@@ -22,8 +22,8 @@ each flagged page ONCE, with every flagged question whose switch is on:
 * Writes: readability -> ``quality_detail.readability_llm``; blank / junk -> the final
   ``blank_junk_classification`` row (a page the LLM makes blank / junk drops its other answers); DOS /
   member / provider -> the ``llm_*`` columns (every page: a copy of Extracted when not answered).
-  ``llm_method``: 'llm' answered and used, 'extracted' not asked, 'rejected' the answer was not usable
-  or the call failed, 'ambiguous' member could not tell two people apart (Extracted kept, at most 0.60),
+  ``llm_method``: 'llm' answered and used, 'extracted' not asked or the call failed (Extracted kept),
+  'rejected' the answer was not usable, 'ambiguous' member could not tell two people apart (Extracted kept, at most 0.60),
   'dropped' the LLM made the page blank / junk.
 * Tokens: one page_usage row per call (its modules and case codes) and ``staging/llm_usage.csv``.
 """
@@ -132,13 +132,18 @@ def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
     if not llm_judge.reasoning_model(s["deployment"]):
         body["max_tokens"] = 300 * max(1, answers)
     last = ""
-    for attempt in range(llm_judge.ATTEMPTS):
+    attempts = max(1, int(_canon_value("attempts", 6)))
+    for attempt in range(attempts):
+        wait = min(30.0, 2.0 * 2 ** attempt)
         try:
             data = llm_judge._post(url, s["key"], body)
         except urllib.error.HTTPError as exc:
-            last = f"HTTP {exc.code}"
+            last = http_error(exc)
             if exc.code not in (408, 429, 500, 502, 503, 504):
                 break
+            advised = retry_after(exc)
+            if advised is not None:
+                wait = min(60.0, advised + 0.5)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             last = type(exc).__name__
         else:
@@ -152,8 +157,42 @@ def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
             if out["json"] is None:
                 out["error"] = "the answer was not the JSON asked for"
             return out
-        time.sleep(min(8.0, 1.0 * 2 ** attempt))
-    return {"error": last or "failed"}
+        if attempt + 1 < attempts:
+            time.sleep(wait)
+    return {"error": last or "failed", "failed": True}
+
+
+def http_error(exc: urllib.error.HTTPError) -> str:
+    """'HTTP 400 (content_filter: ...)': the status plus Azure's own error code and message."""
+    text = f"HTTP {exc.code}"
+    try:
+        found = json.loads(exc.read().decode("utf-8", "replace") or "{}")
+    except Exception:  # noqa: BLE001 - the body is only a hint
+        return text
+    err = found.get("error") if isinstance(found, dict) else None
+    if isinstance(err, dict):
+        inner = err.get("innererror") if isinstance(err.get("innererror"), dict) else {}
+        code = inner.get("code") or err.get("code") or ""
+        message = " ".join(str(err.get("message") or "").split())[:160]
+        hint = ": ".join(x for x in (str(code), message) if x)
+        if hint:
+            text += f" ({hint})"
+    return text
+
+
+def retry_after(exc: urllib.error.HTTPError) -> Optional[float]:
+    """Seconds Azure asked us to wait (retry-after-ms / Retry-After), or None."""
+    headers = exc.headers
+    if not headers:
+        return None
+    try:
+        ms = headers.get("retry-after-ms")
+        if ms:
+            return max(0.0, float(ms) / 1000.0)
+        raw = headers.get("Retry-After")
+        return max(0.0, float(raw)) if raw else None
+    except (TypeError, ValueError):
+        return None
 
 
 def split_answer(got: dict[str, Any], modules: list[str]) -> dict[str, dict[str, Any]]:
@@ -164,6 +203,8 @@ def split_answer(got: dict[str, Any], modules: list[str]) -> dict[str, dict[str,
         one: dict[str, Any] = {k: got[k] for k in ("model",) if got.get(k)}
         if "error" in got and whole is None:
             one["error"] = got["error"]
+            if got.get("failed"):
+                one["failed"] = True
         else:
             part = (whole or {}).get(m)
             if isinstance(part, dict):
@@ -654,6 +695,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     detail["based_on"] = {"from": own_from, "to": own_to}
                     if "dropped" in detail:
                         value["llm_method"] = "dropped"
+                    elif got is not None and got.get("failed"):
+                        detail["review"] = "the LLM call failed: Extracted kept"
                     elif got is not None:
                         checked = dos_answer(got.get("json"), own_from, own_to, module_conf,
                                              (built.get(pid) or {}).get("numbered", {}).get("dos") or [], page_text) if "error" not in got else None
@@ -678,6 +721,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     detail["based_on"] = {"name": name, "dob": dob}
                     if "dropped" in detail:
                         value["llm_method"] = "dropped"
+                    elif got is not None and got.get("failed"):
+                        detail["review"] = "the LLM call failed: Extracted kept"
                     elif got is not None:
                         known = tuple(str(r.get("value") or "") for r in rows_of(page, "name")) + (str(m.get("provided_name") or ""), str(name or ""))
                         checked = member_answer(got.get("json"), page_text, name, dob, module_conf, known) if "error" not in got else None
@@ -709,6 +754,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     detail["based_on"] = {"signed": signed, "name": name}
                     if "dropped" in detail:
                         value["llm_method"] = "dropped"
+                    elif got is not None and got.get("failed"):
+                        detail["review"] = "the LLM call failed: Extracted kept"
                     elif got is not None:
                         checked = provider_answer(got.get("json"), page_text, signed, name, module_conf) if "error" not in got else None
                         detail["answer"] = _detail_json(got.get("json"), "signed", "provider_name", "credentials", "position",
