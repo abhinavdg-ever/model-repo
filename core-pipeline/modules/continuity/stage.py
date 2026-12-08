@@ -505,14 +505,20 @@ _KEEP_JUNK = ("R1", "R2", "short_page:", "short_page_contained_in_page_id:", "IN
               "RF", "RB", "RC",
               # 2026-11-28 (user): the same checks by their new IDs (R1a-f / R2a-c start with R1 / R2):
               # R4a Financials, R4b retrieval cover, R4c model p(blank), R4d contents page.
-              "R4a", "R4b", "R4c", "R4d")
+              "R4a", "R4b", "R4c", "R4d",
+              # 2026-12-08 (user, a lab's "Fax Transmission Cover Sheet" printed with the visit's
+              # header was carried on into a Progress Note): a fax cover sheet (R4e; "FAX:" on older
+              # rows) is never carried on or unjunked.
+              "R4e", "FAX:")
 
 
 # 2026-11-29 (user): a junk page right after a content page (blank pages between at most) that
 # shares its date of service and its visit number or running header line carries that page on:
 # Main, and it joins that page's document (engine: PageInput.joins_previous).
 CARRIED_ON_MARK = "unjunked_carried_on:"
-UNJUNK_CARRIED_ON = True
+# 2026-12-08 (user: "Remove the continuity junk logic for whatever is there for now"): off. A page an
+# earlier run carried on is junk again (its subtype).
+UNJUNK_CARRIED_ON = False
 
 
 def _unjunked(final: Optional[dict[str, Any]]) -> Optional[str]:
@@ -740,8 +746,9 @@ def _judge_short_pages(
     (for continuity.json). ``odds``: short_page_odds, replaceable in tests."""
     cfg = _short_rejoin_settings()
     checks: dict[str, dict[str, Any]] = {}
-    if not cfg.get("enabled", True):
-        return rows, checks
+    # 2026-12-08 (user): off for now (canon short_page_rejoin.enabled false). A page an earlier run
+    # rejoined is junk again; no new page is rejoined.
+    enabled = bool(cfg.get("enabled", True))
     at = float(cfg.get("min_p_same_document", 0.90))
     context = int(cfg.get("context_pages", 4))
     odds = odds or short_page_odds
@@ -753,6 +760,11 @@ def _judge_short_pages(
         if not (earlier or (item.kind == "junk" and reason.startswith(SHORT_MARK))):
             continue
         subtype = (reason[len(SHORT_JOINED_MARK):].split(" (", 1)[0].strip() if earlier else item.junk_subtype) or "Others"
+        if not enabled:
+            if earlier:
+                rejunk.append((i, subtype, "kept as junk: continuity's short-page rejoin is off"))
+                checks[item.page_name] = {"result": "kept as junk: continuity's short-page rejoin is off"}
+            continue
         k = _previous_content(inputs, i)
         record: dict[str, Any] = {"needs": at}
         if k is None:

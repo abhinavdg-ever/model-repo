@@ -18,7 +18,13 @@ def _page(pid, kind, text, dos="", page_type=""):
     return p
 
 
-def test_a_junk_page_carrying_the_page_before_on():
+def test_carrying_on_is_off():
+    """2026-12-08 (user): continuity turns no junk back to Main for now."""
+    assert cs.UNJUNK_CARRIED_ON is False
+
+
+def test_a_junk_page_carrying_the_page_before_on(monkeypatch):
+    monkeypatch.setattr(cs, "UNJUNK_CARRIED_ON", True)  # the rule, while it is switched off
     rules = engine.load_rules()
     pages = [_page(28, "main", f"{HEADER}\nNotice of Privacy Practices\nYour rights ...", "2026-02-23", "Consent and Authorization"),
              _page(29, "junk", f"{HEADER}\nOur Legal Duty\nDate: 2/23/2026 9:00 AM\nElectronically signed by David Reynolds")]
