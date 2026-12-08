@@ -9,6 +9,13 @@ _API_VERSION). Never prints the key.
     python ../utilities/llm_quota_check.py --image ../path/19.png   # 1 call with a page image (the 400 test)
     python ../utilities/llm_quota_check.py --burst 12 --workers 2   # 12 calls, 2 at a time, like a chart run
     python ../utilities/llm_quota_check.py --burst 12 --workers 2 --image ../path/19.png
+    python ../utilities/llm_quota_check.py --deployment gpt-4.1-mini               # another model, same resource
+    python ../utilities/llm_quota_check.py --deployment gpt-4o --api-version 2024-10-21
+    export OTHER_KEY=...; python ../utilities/llm_quota_check.py --endpoint https://other.openai.azure.com --key-env OTHER_KEY --deployment gpt-5-mini
+
+The --deployment / --endpoint / --api-version / --key-env / --effort options change this run only; to switch
+the pipeline, set the same values in core-pipeline/.env and restart. --deployment is the DEPLOYMENT name in
+Azure AI Foundry (Deployments), which may differ from the model name.
 
 Windows (cmd):  cd core-pipeline  &  .venv\\Scripts\\activate.bat  &  python ..\\utilities\\llm_quota_check.py
 
@@ -84,15 +91,38 @@ def main() -> int:
     ap.add_argument("--workers", type=int, default=1, help="calls at the same time (the pipeline uses 2)")
     ap.add_argument("--image", help="a page image to send, as the LLM assist stage does")
     ap.add_argument("--side", type=int, default=2048, help="longest image side (llm_canon.json image_side)")
+    ap.add_argument("--deployment", help="try another deployment (model) instead of AZURE_OPENAI_DEPLOYMENT")
+    ap.add_argument("--endpoint", help="another endpoint instead of AZURE_OPENAI_ENDPOINT (same key unless --key-env)")
+    ap.add_argument("--api-version", help="another api-version instead of AZURE_OPENAI_API_VERSION")
+    ap.add_argument("--key-env", help="name of an environment variable holding another resource's key")
+    ap.add_argument("--effort", help="reasoning effort for reasoning models (minimal / low / medium / high)")
     args = ap.parse_args()
 
-    s = llm_judge.settings()
+    s = dict(llm_judge.settings())
+    if args.deployment:
+        s["deployment"] = args.deployment
+    if args.endpoint:
+        s["endpoint"] = args.endpoint.rstrip("/")
+    if args.api_version:
+        s["api_version"] = args.api_version
+    if args.effort:
+        s["reasoning_effort"] = args.effort
+    if args.key_env:
+        import os
+
+        s["key"] = os.environ.get(args.key_env, "")
+        if not s["key"]:
+            print(f"environment variable {args.key_env} is empty")
+            return 1
     missing = [k for k in ("endpoint", "key", "deployment") if not s.get(k)]
     if missing:
         print("missing in core-pipeline/.env: " + ", ".join(f"AZURE_OPENAI_{k.upper()}" for k in missing))
         return 1
     url = f"{s['endpoint']}/openai/deployments/{s['deployment']}/chat/completions?api-version={s['api_version']}"
-    print(f"endpoint: {s['endpoint']}\ndeployment: {s['deployment']}   api-version: {s['api_version']}")
+    print(f"endpoint: {s['endpoint']}\ndeployment: {s['deployment']}   api-version: {s['api_version']}"
+          f"   reasoning model: {'yes, effort ' + (s.get('reasoning_effort') or 'minimal') if llm_judge.reasoning_model(s['deployment']) else 'no'}")
+    if any((args.deployment, args.endpoint, args.api_version, args.key_env)):
+        print("(overridden for this run only; core-pipeline/.env is not changed)")
 
     content: list = [{"type": "text", "text": 'Reply with the JSON {"ok": true}.'}]
     if args.image:
