@@ -76,20 +76,23 @@ def test_cost_uses_the_canon_price():
     assert llm_review.cost({"in": 4000, "cached_in": 0, "out": 50}, "gpt-5-mini") == round((4000 * 0.00028 + 50 * 0.0022) / 1000, 6)
 
 
-def test_llm_usage_json_rows_per_call_and_one_overall_row(tmp_path, monkeypatch):
-    """2026-12-05 (user): staging/llm_usage.json -- page, module, model, input, output, cost; a
-    re-run replaces its own step's rows; the last row is the overall total."""
+def test_llm_usage_csv_rows_per_call_and_one_overall_row(tmp_path, monkeypatch):
+    """2026-12-05 (user): page, module, model, input, output, cost; a re-run replaces its own step's
+    rows; the last row is the overall total. 2026-12-08 (user): a CSV, not JSON."""
     from common import llm_usage
+    from common.csv_file import read_rows
 
-    monkeypatch.setattr(llm_usage, "path_for", lambda chart: tmp_path / "llm_usage.json")
+    monkeypatch.setattr(llm_usage, "path_for", lambda chart: tmp_path / "llm_usage.csv")
+    (tmp_path / "llm_usage.json").write_text("{}", encoding="utf-8")  # an old run's file
     t = {"in": 4000, "cached_in": 1000, "out": 50, "reasoning": 0}
     llm_usage.record("c", "blank_junk", "llm_review", [llm_usage.row(28, "blank_junk", "llm_review", "gpt-5-mini", t)])
     llm_usage.record("c", "blank_junk", "short_page_judge", [llm_usage.row(5, "blank_junk", "short_page_judge", "gpt-5-mini", t)])
     llm_usage.record("c", "blank_junk", "llm_review", [llm_usage.row(44, "blank_junk", "llm_review", "gpt-5-mini", t)])
-    body = json.loads((tmp_path / "llm_usage.json").read_text(encoding="utf-8"))
-    rows = body["rows"]
-    assert [r["page"] for r in rows] == [5, 44, "OVERALL"]
+    assert not (tmp_path / "llm_usage.json").exists()
+    rows = read_rows(tmp_path / "llm_usage.csv")
+    assert [r["page"] for r in rows] == ["5", "44", "OVERALL"]
     one = round((3000 * 0.00028 + 1000 * 0.00003 + 50 * 0.0022) / 1000, 6)
-    assert rows[0]["cost"] == one and rows[0]["input_tokens"] == 4000 and rows[0]["output_tokens"] == 50
-    assert rows[-1]["calls"] == 2 and rows[-1]["input_tokens"] == 8000 and rows[-1]["cost"] == round(2 * one, 6)
-    assert rows[0]["module"] == "blank_junk" and rows[0]["model"] == "gpt-5-mini"
+    assert float(rows[0]["cost"]) == one and rows[0]["input_tokens"] == "4000" and rows[0]["output_tokens"] == "50"
+    assert rows[-1]["calls"] == "2" and rows[-1]["input_tokens"] == "8000" and float(rows[-1]["cost"]) == round(2 * one, 6)
+    assert rows[0]["module"] == "blank_junk" and rows[0]["model"] == "gpt-5-mini" and rows[0]["currency"] == "USD"
+    assert [r["page"] for r in llm_usage.read("c")] == ["5", "44"]

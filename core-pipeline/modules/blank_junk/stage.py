@@ -2551,7 +2551,7 @@ def _run_pass(
 
         llm_flags.record(ctx.chart_name, "blank_junk", {
             int(row["page_id"]): (row.get("votes") or {}).get("llm_flags") or []
-            for row in classified if row.get("flag") != "duplicate"})
+            for row in classified if row.get("flag") != "duplicate"}, {p["id"]: p.get("page_number") for p in ctx.pages})
         # 2026-12-05 (user): no duplicate_similarity_pass<N>.csv any more -- each page's top 3
         # matches are in blank_junk.json; an old file from an earlier run is removed.
         for old in (1, 2):

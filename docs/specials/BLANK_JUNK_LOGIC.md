@@ -301,10 +301,10 @@ The first that matches decides:
 longer calls an LLM. It flags its very unsure pages for the one LLM stage (`llm_assist`, after DOS):
 **B1** a short page where the rule and DistilBERT point opposite ways and p(junk) is 0.35-0.65; **B2** any verdict
 under 50% confidence (thresholds: `resources/canon/llm_canon.json`). The flag (code, confidence, rule, p(junk),
-short) goes in the verdict's votes and `staging/llm_flags.json`. With `BLANK_JUNK_LLM=true` the LLM stage asks the
+short) goes in the verdict's votes and `staging/llm_flags.csv`. With `BLANK_JUNK_LLM=true` the LLM stage asks the
 page Main / Junk / Blank with the previous, current and next pages' full layout text on one OCR engine; its answer
 replaces the final `blank_junk_classification` row's verdict (reason `llm: ...`), and a page it makes Blank / Junk
-drops its DOS / member / provider answers. Off, the flag is listed for review in `staging/llm_assist.json`. The
+drops its DOS / member / provider answers. Off, the flag is listed for review in `staging/llm_assist.csv`. The
 GPT-5 request settings are unchanged (`AZURE_OPENAI_REASONING_EFFORT`, API version `2025-04-01-preview`).
 
 ### Rule 5: cards (`card_rules.py`)

@@ -249,7 +249,7 @@ STAGING_DEBUG = _flag("STAGING_DEBUG", False)
 MEMBER_NER_ENABLED = _flag("MEMBER_NER_ENABLED", True)
 
 # 2026-12-06 (user; Imaging Pipeline Overview stage 9): the one LLM stage (modules/llm_assist). Each
-# stage flags only its very bad, unsure pages (staging/llm_flags.json); the LLM stage asks each
+# stage flags only its very bad, unsure pages (staging/llm_flags.csv); the LLM stage asks each
 # flagged page once, with every flagged question whose switch is on. LLM_ENABLED is the master;
 # then LLM_READABILITY (Q1), BLANK_JUNK_LLM (B1 / B2), LLM_DOS (D1-D5), LLM_MEMBER (M1-M3) and
 # LLM_PROVIDER (P1-P4). A switched-off flag stays Extracted and is listed for review (data only).

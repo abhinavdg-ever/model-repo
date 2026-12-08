@@ -376,7 +376,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # 2026-12-06 (user): D1-D5, the very bad, unsure picks, for the LLM stage.
         from common import llm_flags
 
-        llm_flags.record(ctx.chart_name, "dos", flagged)
+        llm_flags.record(ctx.chart_name, "dos", flagged, {p["id"]: p.get("page_number") for p in ctx.pages})
         path = write_csv(imaging_csv(ctx.chart_name, "dos"), DOS_COLS, csv_rows)
         if candidates is not None:
             debug_path = chart_dir(ctx.chart_name) / "debug" / f"{ctx.chart_name}_dos_candidates.csv"

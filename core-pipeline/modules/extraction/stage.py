@@ -340,7 +340,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # 2026-12-06 (user): P1-P4, the very bad, unsure signature reads, for the LLM stage.
         from common import llm_flags
 
-        llm_flags.record(ctx.chart_name, "provider", flagged)
+        llm_flags.record(ctx.chart_name, "provider", flagged, {p["id"]: p.get("page_number") for p in ctx.pages})
         signature_csv = write_csv(
             imaging_csv(ctx.chart_name, "provider_signature"),
             SIGNATURE_CSV_COLS,

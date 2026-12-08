@@ -170,7 +170,7 @@ def judge(chart_id: Optional[int], messages: list[dict[str, str]], page_id: Opti
             content = (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
             from common.llm_usage import tokens_of
 
-            # 2026-12-05 (user): the tokens go with the answer, for staging/llm_usage.json.
+            # 2026-12-05 (user): the tokens go with the answer, for staging/llm_usage.csv.
             answer = parse(content) or {"error": "the answer was not the JSON asked for"}
             answer["tokens"] = tokens_of(data.get("usage"))
             answer["model"] = s["deployment"]

@@ -20,7 +20,7 @@ back to its text), text (the OCR text only).
   answer and whether they agree. Nothing in the database changes: a reviewer decides.
 * No page text in the log or the output file; the LLM is told not to quote names or dates.
 * Token usage and cost per page and per chart (2026-12-05, user), also as rows of
-  ``staging/llm_usage.json`` (common.llm_usage: page, module, model, input, output, cost, and an
+  ``staging/llm_usage.csv`` (common.llm_usage: page, module, model, input, output, cost, and an
   overall row); prices from common.llm_usage.
 """
 from __future__ import annotations
@@ -55,7 +55,7 @@ OUTPUT_FILE = "blank_junk_llm_review.json"
 REVIEW_STATUS = "review_llm_bj"
 PAGE_CHARS = 3500
 IMAGE_SIDE = 1024
-LLM_STEP = "llm_review"  # its rows in staging/llm_usage.json (module blank_junk)
+LLM_STEP = "llm_review"  # its rows in staging/llm_usage.csv (module blank_junk)
 JUNK_KINDS = ("Cover Page", "Cards", "Letter/Fax", "Record Request", "Instructions", "Others")
 
 SYSTEM = (
@@ -277,7 +277,7 @@ def review_chart(chart_name: str, *, dry_run: bool = False, images: bool = True,
     }
     if not dry_run:
         (staging_dir(chart_name) / OUTPUT_FILE).write_text(json.dumps(result, indent=1), encoding="utf-8")
-        # 2026-12-05 (user): every call in staging/llm_usage.json, with the chart's overall row.
+        # 2026-12-05 (user): every call in staging/llm_usage.csv, with the chart's overall row.
         llm_usage.record(chart_name, "blank_junk", LLM_STEP, [
             llm_usage.row(record.get("page_number") or name, "blank_junk", LLM_STEP, deployment, record["llm"]["tokens"])
             for name, record in out_pages.items()

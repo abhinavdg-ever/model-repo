@@ -1,4 +1,4 @@
-"""``staging/llm_usage.json``: every LLM call of a chart, one row each, and an overall row (2026-12-05, user).
+"""``staging/llm_usage.csv`` (2026-12-08, user: CSV, not JSON): every LLM call of a chart, one row each, and an overall row (2026-12-05, user).
 
 Row: page, module (blank_junk for now), step (the caller: llm_review = the review_llm_bj script,
 short_page_judge = BLANK_JUNK_LLM in the pipeline), model (the deployment), input tokens (cached
@@ -10,15 +10,16 @@ source as run_usage and page_usage). No page text.
 """
 from __future__ import annotations
 
-import json
 import logging
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-FILE = "llm_usage.json"
+FILE = "llm_usage.csv"
+COLUMNS = ("page", "module", "step", "modules", "model", "calls", "input_tokens", "cached_input_tokens",
+           "output_tokens", "reasoning_tokens", "cost", "currency")
+_INTS = ("calls", "input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens")
 def prices(model: str) -> tuple[Optional[float], Optional[float], Optional[float], str]:
     """(input, cached input, output) per 1,000 tokens and where they came from: the one price
     source, resources/canon/price_canon.json (2026-12-06, user)."""
@@ -83,30 +84,36 @@ def path_for(chart_name: str) -> Path:
     return staging_dir(chart_name) / FILE
 
 
+def _typed(row: dict[str, str]) -> dict[str, Any]:
+    out: dict[str, Any] = dict(row)
+    for key in _INTS:
+        out[key] = int(float(row.get(key) or 0))
+    out["cost"] = None if row.get("cost") in (None, "") else float(row["cost"])
+    for key in ("module", "step", "model", "modules"):
+        out[key] = row.get(key) or None
+    return out
+
+
 def record(chart_name: str, module: str, step: str, rows: Iterable[dict[str, Any]]) -> Optional[Path]:
-    """Replace ``module`` / ``step``'s rows in the chart's llm_usage.json with ``rows`` and
-    recompute the overall row. Never raises: usage is for people, not the run."""
+    """Replace ``module`` / ``step``'s rows in the chart's llm_usage.csv with ``rows`` and
+    recompute the overall row (the last). Never raises: usage is for people, not the run."""
+    from common.csv_file import drop_old_json, read_rows, write_rows
+
     try:
         path = path_for(chart_name)
-        kept: list[dict[str, Any]] = []
-        if path.is_file():
-            old = json.loads(path.read_text(encoding="utf-8"))
-            kept = [r for r in old.get("rows") or [] if r.get("page") != "OVERALL"
-                    and not (r.get("module") == module and r.get("step") == step)]
-        calls = kept + list(rows)
-        body = {
-            "chart_name": chart_name,
-            "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "currency": "USD",
-            "prices_per_1000_tokens": {m: dict(zip(("input", "cached_input", "output", "from"), prices(m)))
-                                       for m in sorted({str(r.get("model")) for r in calls if r.get("model")})},
-            "rows": calls + [_overall(calls)],
-        }
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(body, indent=1), encoding="utf-8")
-        tmp.replace(path)
+        kept = [_typed(r) for r in read_rows(path) if r.get("page") != "OVERALL"
+                and not ((r.get("module") or None) == module and (r.get("step") or None) == step)]
+        calls = kept + [{"calls": 1, **r} for r in rows]
+        write_rows(path, COLUMNS, [{**r, "currency": "USD"} for r in calls + [_overall(calls)]])
+        drop_old_json(path)
         return path
     except Exception as exc:  # noqa: BLE001
-        logger.warning("llm_usage.json not written for %s: %s", chart_name, exc)
+        logger.warning("llm_usage.csv not written for %s: %s", chart_name, exc)
         return None
+
+
+def read(chart_name: str) -> list[dict[str, Any]]:
+    """The calls (without the overall row)."""
+    from common.csv_file import read_rows
+
+    return [_typed(r) for r in read_rows(path_for(chart_name)) if r.get("page") != "OVERALL"]

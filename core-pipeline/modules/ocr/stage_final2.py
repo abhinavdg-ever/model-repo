@@ -771,7 +771,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     found = readability_mod.llm_flag(v2.get("profile") or {}, v2)
                     if found:
                         q1[page_id] = [found]
-            llm_flags.record(ctx.chart_name, "readability", q1)
+            llm_flags.record(ctx.chart_name, "readability", q1, {p["id"]: p.get("page_number") for p in ctx.pages})
             # 2026-11-29 (user): staging/readability.json, one plain-English row per page.
             try:
                 readability_mod.write_staging(ctx.chart_name, ctx.pages, decisions, get_quality_map(conn, chart_id))

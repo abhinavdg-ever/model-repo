@@ -8,7 +8,7 @@ detail) and the two candidate turns are sent; the answer (0 / 90 / 180 / 270) is
 cap, no review -- at its stated confidence (missing: ``confidence.missing_confidence``, 0.50).
 
 Switch: LLM_ROTATION (under LLM_ENABLED). Not part of the LLM stage's LLM_BUDGET_PCT. The call's
-tokens go to run_usage / page_usage (``llm_rotation_used``) and staging/llm_usage.json.
+tokens go to run_usage / page_usage (``llm_rotation_used``) and staging/llm_usage.csv.
 """
 from __future__ import annotations
 

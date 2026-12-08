@@ -875,7 +875,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # 2026-12-06 (user): M1-M3, the very bad, unsure member reads, for the LLM stage.
         from common import llm_flags
 
-        llm_flags.record(chart_name, "member", flagged)
+        llm_flags.record(chart_name, "member", flagged, {p["id"]: p.get("page_number") for p in ctx.pages})
         write_csv(imaging_csv(chart_name, "member_extraction"), MEMBER_EXTRACT_COLS, csv_rows)
         write_csv(
             imaging_csv(chart_name, "member_verification"),

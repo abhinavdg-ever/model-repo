@@ -315,6 +315,20 @@ def _worker_color(name: str) -> str:
     return f"{_WORKER_COLORS[idx]}{name}{_RESET}"
 
 
+# 2026-12-08 (user: "Not able to understand a log"): the punctuation the messages use, in ASCII.
+# The file is UTF-8, but an editor that opens it as Windows ANSI (WinSCP) shows an em dash as
+# "â€"". Names and page text keep their own letters; only these symbols change.
+ASCII_PUNCTUATION = str.maketrans({
+    "\u2014": "-", "\u2013": "-", "\u2212": "-", "\u2192": "->", "\u2190": "<-", "\u21d2": "=>",
+    "\u2265": ">=", "\u2264": "<=", "\u2260": "!=", "\u00d7": "x", "\u2026": "...", "\u00b7": "-",
+    "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2022": "*", "\u00a0": " ",
+})
+
+
+def ascii_punctuation(text: str) -> str:
+    return text.translate(ASCII_PUNCTUATION)
+
+
 class _WorkerColorFormatter(logging.Formatter):
     """Colour only the worker/thread tag; rest of the line stays normal."""
 
@@ -323,13 +337,16 @@ class _WorkerColorFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         _bind_record(record)
         record.worker_colored = _worker_color(getattr(record, "threadName", "") or "-")
-        return super().format(record)
+        return ascii_punctuation(super().format(record))
 
 
 class _ChartAwareFormatter(logging.Formatter):
     """Plain formatter that never KeyErrors on missing ``chart``."""
 
     converter = staticmethod(ist_struct_time)
+
+    def format(self, record: logging.LogRecord) -> str:
+        return ascii_punctuation(super().format(record))
 
 
 class _IstDailyFileHandler(TimedRotatingFileHandler):

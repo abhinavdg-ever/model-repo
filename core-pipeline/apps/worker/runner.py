@@ -94,6 +94,26 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
 STAGE_NAMES = [f"{name}:{pass_no}" for name, pass_no, _ in STAGE_CHAIN]
 
 
+def done_message(progress: dict[str, Any], chain: list[Any], index: int) -> str:
+    """The line after a stage (2026-12-08, user: "Not able to understand a log"): the stage the
+    chain runs next, and -- when one is behind -- the first stage of this run, up to the one just
+    done, that still has pages not finished. (It used to print ``next=<that stage>``, which read
+    as if the chain went back.)"""
+    after = chain[index] if index < len(chain) else None
+    line = f"done - next: {stage_label(after[0], after[1])}" if after else "done - last stage"
+    position = {(entry[0], entry[1]): i for i, entry in enumerate(chain)}
+    for stage in progress.get("stages") or []:
+        at = position.get((stage.get("stage"), stage.get("pass_no")))
+        if at is None or at >= index or stage.get("complete"):
+            continue
+        total, failed = int(stage.get("total") or 0), int(stage.get("failed") or 0)
+        open_pages = total - int(stage.get("done") or 0) - failed
+        line += (f"; {stage_label(stage['stage'], stage['pass_no'])}: {open_pages} of {total} page(s) not finished"
+                 + (f", {failed} failed" if failed else ""))
+        break
+    return line
+
+
 def resolve_stage(token: str) -> int:
     """Index into STAGE_CHAIN for a stage token, or raise ValueError.
 
@@ -467,11 +487,7 @@ def run_pipeline_for_chart(
                         with connect() as conn:
                             progress = refresh_chart_status(conn, chart_id, running=(name, pass_no))
                         results["progress"] = progress
-                        logger.info(
-                            "done — status=%s, next=%s",
-                            progress.get("status"),
-                            progress.get("current_stage") or "finished",
-                        )
+                        logger.info("%s", done_message(progress, chain, index))
                         continue
                     if skip_ocr_active:
                         reason = (results.get("ocr_reuse") or {}).get("source") or "reuse"
@@ -498,11 +514,7 @@ def run_pipeline_for_chart(
                 with connect() as conn:
                     progress = refresh_chart_status(conn, chart_id, running=(name, pass_no))
                 results["progress"] = progress
-                logger.info(
-                    "done — status=%s, next=%s",
-                    progress.get("status"),
-                    progress.get("current_stage") or "finished",
-                )
+                logger.info("%s", done_message(progress, chain, index))
             except Exception as exc:  # noqa: BLE001 -- one stage must not sink the chart
                 # 2026-11-21 (user): a stage that raises (a one-page chart whose only page is junk
                 # left a later stage nothing to read) no longer stops the chain: the error is
