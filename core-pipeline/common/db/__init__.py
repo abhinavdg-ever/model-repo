@@ -1977,7 +1977,6 @@ def upsert_imaging_final(conn: Any, *, chart_id: int, page_id: int, row: dict[st
         ) VALUES (%s, %s, {", ".join(["%s"] * len(columns))})
         ON CONFLICT (page_id) DO UPDATE SET
             {", ".join(f"{c} = EXCLUDED.{c}" for c in columns)},
-            llm_method = NULL,
             updated_at = now()
         """,
         (chart_id, page_id, *values),
