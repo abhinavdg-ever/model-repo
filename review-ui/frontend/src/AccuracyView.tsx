@@ -766,11 +766,13 @@ function rateLines(rates: ClassRates, classLabel: string): string[] {
   const lines = [
     `Yes accuracy = TP / (TP + FP + FN), only the cases either side calls Yes = ${share(tp, tp + fp + fn)}`,
     `Precision = TP / (TP + FP) = ${share(tp, tp + fp)}`,
-    `Recall = TP / (TP + FN) = ${share(tp, tp + fn)}`,
+    rates.credCases != null
+      ? `Recall = TP / (TP + FP + FN), the pages either side calls Yes = ${share(tp, tp + fp + fn)}`
+      : `Recall = TP / (TP + FN) = ${share(tp, tp + fn)}`,
     `F1 = ${f1} (${classLabel}: TP ${tp} · FP ${fp} · FN ${fn} · TN ${tn})`,
   ];
   if (rates.credCases != null) {
-    lines.push(`Cred. M = matching credentials / pages with credentials = ${share(rates.credMatch ?? 0, rates.credCases)}`);
+    lines.push(`Cred. M = matching credentials / pages either side calls signed = ${share(rates.credMatch ?? 0, rates.credCases)}`);
   }
   return lines;
 }
@@ -803,10 +805,10 @@ function credentialSection(rates: ClassRates): InfoSection {
   const cases = rates.credCases ?? 0;
   const match = rates.credMatch ?? 0;
   return {
-    title: "Credentials match (pages where the ground truth has credentials)",
+    title: "Credentials match (pages the ground truth or Final calls signed)",
     lines: [],
     tables: [{
-      caption: "Any one credential shared is a Match",
+      caption: "Any one credential shared, or none on either side, is a Match",
       head: ["", "Match", "No Match", "Total"],
       rows: [["Pages", match, cases - match, cases]],
       match: [[0, 1]],
