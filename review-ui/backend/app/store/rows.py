@@ -121,7 +121,12 @@ OVERLAY_SECTIONS = (
     "continuity",
     "provider_signature",
     "imaging_final",
+    "llm_checked",
 )
+
+# 2026-12-09 (user): the LLM assist answers that count as "the LLM checked this" (an answer kept,
+# changed, refused or left ambiguous); "extracted" / "dropped" / "non_codable" / none were not asked.
+LLM_CHECKED_METHODS = ("llm", "not_found", "rejected", "ambiguous")
 
 # Which imaging sections have any result rows (see section_flags).
 SECTION_FLAG_KEYS = (
@@ -665,6 +670,12 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     fields["providerSignatureConfidence"] = float(provider_confidence)
                 if signed is not None:
                     fields["providerSignature"] = "Yes" if signed else "No"
+
+        with _skip_on_error("llm_checked", folder_id):
+            for page_name, module in rows.get("llm_checked") or []:
+                checked = _ensure(str(page_name)).setdefault("llmChecked", [])
+                if module not in checked:
+                    checked.append(str(module))
 
         with _skip_on_error("imaging_final", folder_id):
             for (page_name, final_type, category, final_from, final_to, final_sub,

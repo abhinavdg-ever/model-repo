@@ -526,7 +526,7 @@ type CompareRow = {
   extracted: string;
   /** Admins (2026-12-09, user): Extracted as each X-Extracted mode returns it, shown as
    * Extracted (raw) and Extracted (LLM). Display only: ``extracted`` stays what the marks read. */
-  extractedModes?: { raw: string; llm: string };
+  extractedModes?: { raw: string; llm: string; llmChecked: boolean };
   processed: string;
   confidence: string;
   /** Ground-truth comparison; omit for fields the client sheet has no column for. */
@@ -1225,7 +1225,10 @@ function CompareSection({
                   <td>
                     <ValueWithNote value={shownOf(row, row.extractedModes?.raw ?? row.extracted)} note={row.note} />
                   </td>
-                  <td>
+                  <td
+                    className={row.extractedModes && !row.extractedModes.llmChecked ? "llm-skipped" : undefined}
+                    title={row.extractedModes && !row.extractedModes.llmChecked ? "Not checked by the LLM: a copy of Extracted" : undefined}
+                  >
                     <ValueWithNote value={shownOf(row, row.extractedModes?.llm ?? row.extracted)} note={row.note} />
                   </td>
                 </>
@@ -2254,6 +2257,16 @@ export type ExtractedPages = { raw: ImagingPageResult; llm: ImagingPageResult };
 
 type PageRows = ReturnType<typeof pageCompareRows>;
 
+/** The LLM assist question behind each Page Details row; a row with none is never checked by the LLM. */
+const LLM_MODULE_OF_ROW: Record<string, string> = {
+  name: "member", dob: "member",
+  dos_from: "dos", dos_to: "dos",
+  blank_junk: "blank_junk",
+  page_type: "page_type", page_subtype: "page_type", codeable: "page_type",
+  electronic_signature: "provider", provider_name: "provider", provider_credentials: "provider",
+  visibility: "readability",
+};
+
 /** Admins (2026-12-09, user): Extracted, Extracted (LLM) and Final. Each Extracted is the row
  * built from that mode's copy of the page, so review-ui adds no rule of its own; Final,
  * Confidence and the marks stay the shown page's. */
@@ -2274,6 +2287,8 @@ function withExtractedModes(
       extractedModes: {
         raw: raw[key].find((each) => each.id === row.id)?.extracted ?? row.extracted,
         llm: llm[key].find((each) => each.id === row.id)?.extracted ?? row.extracted,
+        // 2026-12-09 (user): a value the LLM did not check shows light gray.
+        llmChecked: Boolean(LLM_MODULE_OF_ROW[row.id] && (pages.llm.llmChecked ?? []).includes(LLM_MODULE_OF_ROW[row.id])),
       },
     }));
   }

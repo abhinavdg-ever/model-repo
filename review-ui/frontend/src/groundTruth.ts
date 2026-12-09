@@ -590,15 +590,15 @@ export function gtCredentials(gt: PageGroundTruth | null | undefined): string {
   return legacy && !missing(legacy) && yesNo(legacy) === null ? legacy : "";
 }
 
-/** Provider Signature ground truth as Yes / No ("" when unlabelled, scored as No). Credentials
- * written in the signature cell itself (an older row) mean the page is signed; NA / None there
- * means it is not. 2026-12-09 (user): credentials in the credentials column with no signature
- * answer are still No. */
+/** Provider Signature ground truth as Yes / No ("" when unlabelled, scored as No). An explicit
+ * Yes / No in the signature cell wins; otherwise credentials (in the credentials column, or in an
+ * older row's signature cell) mean the page is signed; NA / None means it is not.
+ * 2026-12-09 (user): back to this rule -- reading credentials with no signature answer as No made
+ * nearly every ground-truth page unsigned and Precision / Recall 0%. */
 export function gtSignature(gt: PageGroundTruth | null | undefined): "Yes" | "No" | "" {
   const side = yesNo(gt?.providerSignature);
   if (side) return side === "yes" ? "Yes" : "No";
-  const legacy = (gt?.providerSignature ?? "").trim();
-  if (legacy && !missing(legacy)) return "Yes";
+  if (gtCredentials(gt)) return "Yes";
   const folded = (gt?.providerSignature ?? "").trim().toLowerCase();
   return ["na", "n/a", "not found", "none"].includes(folded) ? "No" : "";
 }

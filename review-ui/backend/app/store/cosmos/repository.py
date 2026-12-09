@@ -528,6 +528,20 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                 jt(f.get("provider_credentials")), f.get("signers"), jt(f.get("provider_version")),
                 jt(f.get("provider_confidence")), f.get("confidences"), f.get("review_fields"),
             ))
+        # 2026-12-09 (user): per page, the questions the LLM assist checked (as the other store).
+        for section, module in (("member_extraction", "member"), ("dos", "dos"), ("classification", "page_type"),
+                                ("provider_signature", "provider")):
+            for name, row in chart.each(section):
+                if (row or {}).get("llm_method") in R.LLM_CHECKED_METHODS:
+                    out["llm_checked"].append((name, module))
+        for name, q in chart.each("quality"):
+            detail = q.get("quality_detail")
+            if isinstance(detail, dict) and detail.get("readability_llm") is not None:
+                out["llm_checked"].append((name, "readability"))
+        for d in chart.pages:
+            for b in (d.get("blank_junk") or {}).values():
+                if (b or {}).get("is_final") and b.get("llm_method") in R.LLM_CHECKED_METHODS:
+                    out["llm_checked"].append((chart.names[int(d["page_id"])], "blank_junk"))
         return out
 
     @staticmethod

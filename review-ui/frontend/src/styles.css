@@ -7544,10 +7544,14 @@ input {
 }
 
 /* Admins (2026-12-09, user): Field, Extracted, Extracted (LLM), Final, Confidence, gap, Ground
-   Truth (+ QA): the extra value column takes its room from the others. */
+   Truth (+ QA): the extra value column takes its room from the others. The widths add up to 99%
+   plus the thin gap, as the plain table's do (2026-12-09, user: they added up to 91% and the
+   rest opened a wide gap before Ground Truth). */
+/* Not checked by the LLM: the Extracted (LLM) cell in light gray (2026-12-09, user). */
+.imaging-detail-table.imaging-value-table td.llm-skipped { background: #f1f2f4; color: var(--neutral-600); }
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) .col-field,
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) thead th:nth-child(1),
-.imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) tbody th { width: 19%; }
+.imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) tbody th { width: 17%; }
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) .col-extracted,
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) .col-processed,
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) thead th:nth-child(2),
@@ -7555,16 +7559,16 @@ input {
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) thead th:nth-child(3),
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) tbody td:nth-child(3),
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) thead th:nth-child(4),
-.imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) tbody td:nth-child(4) { width: 15%; }
+.imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) tbody td:nth-child(4) { width: 16.5%; }
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) .col-confidence,
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) thead th:nth-child(5),
-.imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) tbody td:nth-child(5) { width: 11%; }
+.imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) tbody td:nth-child(5) { width: 10.5%; }
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) .col-gt,
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) th.gt-shade,
-.imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) td.gt-shade { width: 16%; }
+.imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) td.gt-shade { width: 22%; }
 .imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) .col-field,
 .imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) thead th:nth-child(1),
-.imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) tbody th { width: 16%; }
+.imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) tbody th { width: 15%; }
 .imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) .col-extracted,
 .imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) .col-processed,
 .imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) thead th:nth-child(2),
@@ -7572,16 +7576,16 @@ input {
 .imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) thead th:nth-child(3),
 .imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) tbody td:nth-child(3),
 .imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) thead th:nth-child(4),
-.imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) tbody td:nth-child(4) { width: 13%; }
+.imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) tbody td:nth-child(4) { width: 13.5%; }
 .imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) .col-confidence,
 .imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) thead th:nth-child(5),
-.imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) tbody td:nth-child(5) { width: 10%; }
+.imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) tbody td:nth-child(5) { width: 9.5%; }
 .imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) .col-gt,
 .imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) th.gt-shade,
-.imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) td.gt-shade { width: 15%; }
+.imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) td.gt-shade { width: 17%; }
 .imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) .col-qa,
 .imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) th.qa-shade,
-.imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) td.qa-shade { width: 15%; }
+.imaging-detail-table.imaging-value-table.has-llm.has-qa:not(.is-compact):not(.is-final-only) td.qa-shade { width: 17%; }
 /* The fullscreen pane: Field, Extracted, Extracted (LLM), Final, Ground Truth. */
 .imaging-detail-table.imaging-value-table.has-llm.is-compact .col-field,
 .imaging-detail-table.imaging-value-table.has-llm.is-compact thead th:nth-child(1),

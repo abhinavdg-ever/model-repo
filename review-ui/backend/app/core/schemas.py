@@ -429,6 +429,9 @@ class ImagingPageResult(BaseModel):
     providerCredentials: str | None = None
     providerSignature: str | None = None
     providerSignatureConfidence: float | None = None
+    # 2026-12-09 (user): the questions the LLM assist checked on this page (blank_junk, member, dos,
+    # page_type, provider, readability); admins' Extracted (LLM) cells of the others are gray.
+    llmChecked: list[str] | None = None
     # Every accepted signer, the selected one first: [{"name", "credentials", "signatureDate"}].
     # Rows from before the list (2026-10-18) have none; providerName / Credentials then hold
     # the one provider. With a list, providerName is the first signer and

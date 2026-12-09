@@ -201,11 +201,31 @@ _OVERLAY_SQL: dict[str, str] = {
                                 WHERE c.chart_name = %s
                                 """,
 }
+# 2026-12-09 (user): per page, the questions the LLM assist checked (llm_method an answer); the
+# admin's Extracted (LLM) cells of the others are gray.
+_OVERLAY_SQL["llm_checked"] = """
+                                SELECT p.page_name, x.module
+                                FROM (
+                                    SELECT b.page_id, b.chart_id, 'blank_junk' AS module, to_jsonb(b) ->> 'llm_method' AS method
+                                    FROM blank_junk_classification b WHERE b.is_final
+                                    UNION ALL SELECT m.page_id, m.chart_id, 'member', to_jsonb(m) ->> 'llm_method' FROM member_extraction_results m
+                                    UNION ALL SELECT d.page_id, d.chart_id, 'dos', to_jsonb(d) ->> 'llm_method' FROM dos_extraction_results d
+                                    UNION ALL SELECT pc.page_id, pc.chart_id, 'page_type', to_jsonb(pc) ->> 'llm_method' FROM page_classification pc
+                                    UNION ALL SELECT s.page_id, s.chart_id, 'provider', to_jsonb(s) ->> 'llm_method' FROM provider_signature_results s
+                                    UNION ALL SELECT q.page_id, q.chart_id, 'readability',
+                                           CASE WHEN q.quality_detail -> 'readability_llm' IS NOT NULL THEN 'llm' END
+                                    FROM ocr_quality_results q
+                                ) x
+                                JOIN page_list p ON p.id = x.page_id
+                                JOIN chart_list c ON c.id = x.chart_id
+                                WHERE c.chart_name = %s AND x.method IN ('llm', 'not_found', 'rejected', 'ambiguous')
+                                """
 # Sections whose table an older database may lack: skipped (no rows) while it is absent.
 _OVERLAY_OPTIONAL_TABLE = {
     "continuity": "page_continuity_results",
     "provider_signature": "provider_signature_results",
     "imaging_final": "imaging_final",
+    "llm_checked": "provider_signature_results",
 }
 
 
