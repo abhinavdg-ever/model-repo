@@ -90,6 +90,9 @@ def test_lab_dos_collected_then_received_then_printed():
     printed = _dos_row("Printed", "printed", "10/05/2024")
     order = _dos_row("Order Date", "service", "09/30/2024")
     assert chosen(printed, received, collected, order) == ["Collection Date"]
+    # 2026-12-09 (Extraction drop): a 'Date of Service' key beats the Collection date.
+    assert chosen(_dos_row("Collection Date", "collected", "10/01/2024"), _dos_row("Order Date", "service", "09/30/2024"),
+                  _dos_row("Date of Service", "service", "09/29/2024")) == ["Date of Service"]
     received, printed = _dos_row("Received", "received", "10/02/2024"), _dos_row("Printed", "printed", "10/05/2024")
     assert chosen(printed, received) == ["Received"]
     weak, printed = _dos_row("Report Date", "weak", "10/04/2024"), _dos_row("Printed", "printed", "10/05/2024")
@@ -599,3 +602,37 @@ def test_the_2026_11_21_drop_organisations_are_not_names():
     from modules.extraction.util.names import is_not_name
 
     assert is_not_name("Clinic") and is_not_name("Hospital") and is_not_name("NextGen")
+
+
+class TestServiceLabelWins:
+    """Extraction drop 2026-12-09: a key naming the date of service itself ('DOS', 'Date of
+    Service', 'Service Date') beats order / collection / encounter dates."""
+
+    def test_is_service_label(self):
+        from modules.extraction.dos.extract import is_service_label
+
+        assert all(is_service_label(k) for k in ("DOS", "Date of Service", "Service Date", "Date/Time of Service"))
+        assert not any(is_service_label(k) for k in ("Order Date", "Collection Date", "Service", "Encounter Date"))
+
+    def test_rules_pick_the_dos_label_over_collection_and_order(self):
+        from modules.extraction.dos.extract import mark_selected
+
+        rows = [_dos_row("Collection Date", "collected", "10/01/2024"), _dos_row("Order Date", "service", "09/30/2024"),
+                _dos_row("Order Date", "service", "09/30/2024"), _dos_row("DOS", "service", "11/19/2025")]
+        assert [r.key for r in mark_selected(rows) if r.selected] == ["DOS"]
+
+    def test_after_the_model_the_accepted_dos_label_wins(self):
+        import pandas as pd
+
+        from modules.extraction.dos.extract import prefer_service_label
+
+        def log(dos_accepted):
+            return pd.DataFrame([
+                {"field": "dos", "record_id": "r", "file_name": "1.png", "page_number": 1, "is_placeholder": 0,
+                 "rule_accepted": 1, "value": v, "key": k, "detail": "service", "model_score": s,
+                 "model_selected": m, "model_accepted": a}
+                for k, v, s, m, a in (("Order Date", "09/30/2024", 0.9, "1", "1"),
+                                      ("DOS", "11/19/2025", 0.7, "0", dos_accepted))])
+
+        assert list(prefer_service_label(log("1"))["model_selected"]) == ["0", "1"]
+        assert list(prefer_service_label(log("0"))["model_selected"]) == ["1", "0"]  # not accepted: model's pick kept

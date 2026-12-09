@@ -125,13 +125,13 @@ def extract_chart(record_id: str, pages: list[dict[str, Any]]) -> "pipeline.Docu
     result = pipeline.extract_document(Document(record_id=record_id, pages=pages, source=""))
     from .training.model import load_version
 
-    from .dos.extract import pair_admit_discharge
+    from .dos.extract import pair_admit_discharge, prefer_service_label
 
     # The model takes one DOS per page; an admit + discharge pair on the page is the DOS (a range).
     from .electronic_signature.handwritten import fill_after_model
 
     # A page where the version picked no signer takes the handwritten signer the rules found.
-    log = fill_after_model(pair_admit_discharge(load_version(version).apply(result.candidates(record_id, version))))
+    log = fill_after_model(prefer_service_label(pair_admit_discharge(load_version(version).apply(result.candidates(record_id, version)))))
     pipeline.apply_model_selection(result, log)
     logger.info(
         "extraction %s: %d page(s) in %.1fs (model %s)",

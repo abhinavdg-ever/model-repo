@@ -12,6 +12,11 @@ Rules from Data/examp/dos.csv (keys and tiers live in DOS/keys.json):
     Extraction drop): both are selected and become a range in the record summary; the
     discharge only ever comes from a discharge key. The same pairing is applied after the
     trained model's pick (pair_admit_discharge).
+  - Among service keys, one that names the date of service itself ('DOS', 'Date of Service',
+    'Service Date') wins over order / collection / encounter dates, for the rules and after the
+    trained model's pick when the model accepted it (prefer_service_label; Extraction drop
+    2026-12-09 -- it replaces "a lab's Collection date wins over Date of Service": Collection now
+    wins only on a page with no such key).
   - Not this visit's date: a DOS key with a past / future / amended word right before it or
     inside it ('Last Visit Date', 'Will Visit Date', 'was admitted', 'Planned Admit Date',
     'Amended Date') gives no candidate, and its date is never taken by another key or the
@@ -440,9 +445,9 @@ def _best(rows: list[DosHit]) -> DosHit:
 
 def mark_selected(rows: list[DosHit]) -> list[DosHit]:
     """Pick one DOS per page. An admit and a discharge date on the page are both selected (the
-    record summary makes them a range) and beat every other date; otherwise the best tier wins,
-    and a lab's Collection date wins over the other service keys (Order Date, Date of
-    Service) on its page."""
+    record summary makes them a range) and beat every other date; otherwise the best tier wins:
+    a key naming the date of service itself ('DOS', 'Date of Service') first, else a lab's
+    Collection date, over the other service keys (Order Date, Encounter Date) on its page."""
     accepted = [row for row in rows if row.accepted and row.value]
     if not accepted:
         return rows
@@ -454,7 +459,10 @@ def mark_selected(rows: list[DosHit]) -> list[DosHit]:
         return rows
     top = min(TIER_RANK.get(row.tier, 9) for row in accepted)
     pool = [row for row in accepted if TIER_RANK.get(row.tier, 9) == top]
-    pool = [row for row in pool if row.tier == "collected"] or pool
+    # 2026-12-09 (Extraction drop): 'DOS: 11/19/2025' over lab 'Order Date' / 'Collection Date'
+    # lines, however many.
+    pool = ([row for row in pool if is_service_label(row.key)]
+            or [row for row in pool if row.tier == "collected"] or pool)
     admits = [row for row in pool if row.tier == "admit"]
     discharges = [row for row in pool if row.tier == "discharge"]
     if admits and discharges:
@@ -463,6 +471,53 @@ def mark_selected(rows: list[DosHit]) -> list[DosHit]:
         return rows
     _best(admits or pool).selected = True
     return rows
+
+
+def is_service_label(key: str) -> bool:
+    """A key that names the date of service itself: 'DOS', 'D.OS', 'Date of Service',
+    'Service Date', 'Date/Time of Service', 'Admit Date/Date of Service' (not 'Service' alone)."""
+    parts = _parts_of(key)
+    if "".join(parts) == "dos":
+        return True
+    return "service" in parts and len(parts) > 1 and load_key_tiers("dos").get(key.strip().casefold()) == "service"
+
+
+def prefer_service_label(log):
+    """After the trained model's pick: on a page where the model accepted a row whose key names the
+    date of service itself (is_service_label), the page's DOS is the best such row, not an order,
+    collection or encounter date the model scored a little higher. Pages with an admit + discharge
+    pair (pair_admit_discharge) keep that pair. (Extraction drop 2026-12-09.)"""
+    import pandas as pd
+
+    if "model_selected" not in log.columns or "key" not in log.columns:
+        return log
+    dos = log[
+        (log["field"] == "dos")
+        & (log["model_selected"].astype(str) != "")
+        & (log["is_placeholder"].astype(str) != "1")
+    ]
+    if dos.empty:
+        return log
+    yes = {"1", "True", "true", "1.0"}
+    extracted = dos["rule_accepted"].astype(str).isin(yes) & (dos["value"].astype(str) != "")
+    trusted = extracted & dos["model_accepted"].astype(str).isin(yes)
+    labelled = dos["key"].astype(str).map(is_service_label)
+    tier = dos["detail"].astype(str)
+    score = pd.to_numeric(dos["model_score"], errors="coerce").fillna(0.0)
+    for _, page in dos.groupby(["record_id", "file_name", "page_number"], sort=False):
+        index = page.index
+        if (extracted[index] & (tier[index] == "admit")).any() and (extracted[index] & (tier[index] == "discharge")).any():
+            continue
+        chosen = index[dos.loc[index, "model_selected"].astype(str).isin(yes)]
+        if chosen.empty or labelled[chosen].any():
+            continue
+        candidates = index[trusted[index] & labelled[index]]
+        if candidates.empty:
+            continue
+        keep = score[candidates].idxmax()
+        log.loc[index, "model_selected"] = "0"
+        log.loc[keep, "model_selected"] = "1"
+    return log
 
 
 def pair_admit_discharge(log):
