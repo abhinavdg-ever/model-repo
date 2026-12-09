@@ -1226,8 +1226,10 @@ function CompareSection({
                     <ValueWithNote value={shownOf(row, row.extractedModes?.raw ?? row.extracted)} note={row.note} />
                   </td>
                   <td
-                    className={row.extractedModes && !row.extractedModes.llmChecked ? "llm-skipped" : undefined}
-                    title={row.extractedModes && !row.extractedModes.llmChecked ? "Not checked by the LLM: a copy of Extracted" : undefined}
+                    className={row.extractedModes ? (row.extractedModes.llmChecked ? "llm-checked" : "llm-skipped") : undefined}
+                    title={row.extractedModes
+                      ? row.extractedModes.llmChecked ? "Sent to the LLM on this run" : "Not sent to the LLM: a copy of Extracted"
+                      : undefined}
                   >
                     <ValueWithNote value={shownOf(row, row.extractedModes?.llm ?? row.extracted)} note={row.note} />
                   </td>
