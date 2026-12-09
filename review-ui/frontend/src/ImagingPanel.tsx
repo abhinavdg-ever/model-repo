@@ -1226,10 +1226,9 @@ function CompareSection({
                     <ValueWithNote value={shownOf(row, row.extractedModes?.raw ?? row.extracted)} note={row.note} />
                   </td>
                   <td
-                    className={row.extractedModes ? (row.extractedModes.llmChecked ? "llm-checked" : "llm-skipped") : undefined}
-                    title={row.extractedModes
-                      ? row.extractedModes.llmChecked ? "Sent to the LLM on this run" : "Not sent to the LLM: a copy of Extracted"
-                      : undefined}
+                    // 2026-12-09 (user): the fields sent to the LLM are highlighted, the rest plain white.
+                    className={row.extractedModes?.llmChecked ? "llm-checked" : undefined}
+                    title={row.extractedModes?.llmChecked ? "Sent to the LLM on this run" : undefined}
                   >
                     <ValueWithNote value={shownOf(row, row.extractedModes?.llm ?? row.extracted)} note={row.note} />
                   </td>
