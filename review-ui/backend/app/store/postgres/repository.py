@@ -194,7 +194,12 @@ _OVERLAY_SQL: dict[str, str] = {
                                        to_jsonb(f) ->> 'provider_confidence',
                                        -- NULL until migrations/2026-10-25.sql adds them.
                                        to_jsonb(f) -> 'confidences',
-                                       to_jsonb(f) -> 'review_fields'
+                                       to_jsonb(f) -> 'review_fields',
+                                       -- 2026-12-09 (user: the Final column shows the database's Final).
+                                       to_jsonb(f) ->> 'member_name',
+                                       to_jsonb(f) ->> 'member_dob',
+                                       to_jsonb(f) ->> 'member_id',
+                                       to_jsonb(f) ->> 'encounter_type'
                                 FROM imaging_final f
                                 JOIN page_list p ON p.id = f.page_id
                                 JOIN chart_list c ON c.id = f.chart_id

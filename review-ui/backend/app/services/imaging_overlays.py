@@ -113,10 +113,6 @@ def empty_imaging_pages(pages: list[tuple[int, Path]]) -> list[ImagingPageResult
     ]
 
 
-def _no_type(value: str | None) -> bool:
-    return (value or "").strip() in ("", "Not Available")
-
-
 def inherit_duplicate_blank_junk(pages: list[ImagingPageResult]) -> list[ImagingPageResult]:
     """A duplicate page shows its original's Blank/Junk tag when the original is
     blank (or junk); otherwise it keeps its own "No" (a duplicate is not junk).
@@ -145,16 +141,9 @@ def inherit_duplicate_blank_junk(pages: list[ImagingPageResult]) -> list[Imaging
             and (original.blankOrJunk or "").strip().lower().startswith("yes")
         ):
             page = page.model_copy(update={"blankOrJunk": original.blankOrJunk})
-        # 2026-11-29 (user): a duplicate shows its original's Page Type, Extracted and Final, and
-        # is scored on them (the stages after blank / junk never typed it: "Not Available").
-        if page.isDuplicate and original is not None and original is not page:
-            update: dict[str, str] = {}
-            if _no_type(page.pageType) and not _no_type(original.pageType):
-                update["pageType"] = original.pageType or ""
-            if _no_type(page.finalPageType) and not _no_type(original.finalPageType):
-                update["finalPageType"] = original.finalPageType or ""
-            if update:
-                page = page.model_copy(update=update)
+        # 2026-12-09 (user: "for duplicates db should copy from the seed.. the final ui should just
+        # show db values"): nothing is copied from the original here -- imaging_final already holds
+        # the original's values for a duplicate (take_original); Extracted stays the page's own.
         out.append(page)
     return out
 

@@ -378,6 +378,18 @@ class ImagingPageResult(BaseModel):
     finalPageType: str | None = None
     finalCodeable: str | None = None
     finalSpecialty: str | None = None
+    # 2026-12-09 (user: "the final UI should just show db values"): imaging_final's own values,
+    # never the extraction's. hasFinal: the page has an imaging_final row.
+    hasFinal: bool | None = None
+    finalMemberName: str | None = None
+    finalMemberDob: str | None = None
+    finalMemberId: str | None = None
+    finalEncounterType: str | None = None
+    finalProviderName: str | None = None
+    finalProviderCredentials: str | None = None
+    finalProviderSigners: list[dict[str, Any]] | None = None
+    finalProviderSignature: str | None = None
+    finalProviderSignatureConfidence: float | None = None
     finalDosFrom: str | None = None
     finalDosTo: str | None = None
     # Each Final value's confidence on the one scale (imaging_final.confidences, 2026-10-25:

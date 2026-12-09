@@ -680,25 +680,32 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
         with _skip_on_error("imaging_final", folder_id):
             for (page_name, final_type, category, final_from, final_to, final_sub,
                  final_specialty, provider, signed, credentials, signers, version,
-                 provider_confidence, confidences, review) in rows.get("imaging_final") or []:
+                 provider_confidence, confidences, review, *later) in rows.get("imaging_final") or []:
+                member_name, member_dob, member_id, encounter_type = (list(later) + [None] * 4)[:4]
                 fields = _ensure(str(page_name))
+                fields["hasFinal"] = True
                 if isinstance(confidences, dict):
                     fields["finalConfidences"] = {
                         k: float(v) for k, v in confidences.items() if isinstance(v, (int, float))
                     }
                 if isinstance(review, list):
                     fields["reviewFields"] = [str(k) for k in review]
-                # Provider Extraction: the name cell carries the credentials
-                # ('Ramsey Luce, R.N.'). Final's provider replaces the extraction's whole, a
-                # provider Final cleared too (2026-12-09, user: no provider on a Non-Codable page,
-                # a middle page, a duplicate).
+                # 2026-12-09 (user: "the final UI should just show db values"): Final's own fields,
+                # read as stored; the extraction's (providerName ...) are never overwritten.
                 people = signer_fields(signers, provider, credentials, version)
-                for key in ("providerName", "providerCredentials", "providerSigners"):
-                    fields[key] = people.get(key) or None
-                if provider_confidence not in (None, ""):
-                    fields["providerSignatureConfidence"] = float(provider_confidence)
-                if signed is not None:
-                    fields["providerSignature"] = "Yes" if signed == "true" else "No"
+                fields["finalProviderName"] = people.get("providerName") or None
+                fields["finalProviderCredentials"] = people.get("providerCredentials") or None
+                fields["finalProviderSigners"] = people.get("providerSigners") or None
+                fields["finalProviderSignatureConfidence"] = (
+                    float(provider_confidence) if provider_confidence not in (None, "") else None)
+                fields["finalProviderSignature"] = (
+                    None if signed is None else "Yes" if str(signed).lower() == "true" else "No")
+                fields["finalMemberName"] = member_name or None
+                # Stored as a DATE; read as text it is already YYYY-MM-DD, as memberDob is.
+                fields["finalMemberDob"] = (str(member_dob)[:10] if isinstance(member_dob, str)
+                                            else _fmt_date(member_dob)) or None
+                fields["finalMemberId"] = member_id or None
+                fields["finalEncounterType"] = encounter_type or None
                 fields["finalSpecialty"] = final_specialty or None
                 fields["finalPageType"] = compose_page_type(final_type, final_sub) or None
                 fields["finalCodeable"] = _CODEABLE_DISPLAY.get(category or "")

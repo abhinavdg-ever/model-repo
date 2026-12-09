@@ -2,6 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type
 import { frozenNote, useChartFrozen } from "./chartFrozen";
 import GroundTruthBanner, { pageUpdate } from "./GroundTruthBanner";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, CircleMinus, Pencil, Plus, Save, X } from "lucide-react";
+import { finalView } from "./finalView";
 import {
   getChartGroundTruth,
   getFolderQaGroundTruth,
@@ -2268,6 +2269,28 @@ const LLM_MODULE_OF_ROW: Record<string, string> = {
   visibility: "readability",
 };
 
+/** The rows whose Final (and its confidence) is imaging_final's own value (finalView); the others
+ * read their final* fields in pageCompareRows. */
+const FINAL_FROM_DB = new Set([
+  "name", "dob", "member_id", "encounter",
+  "provider_name", "provider_credentials", "electronic_signature",
+]);
+
+/** 2026-12-09 (user: "the final UI should just show db values"): the Final and Confidence cells of
+ * the member, encounter type and provider rows are the rows built from the page's Final values
+ * (``finalRows``, from ``finalView``); Extracted stays the page's own. */
+function withFinalFromDb(rows: PageRows, finalRows: PageRows): PageRows {
+  const out = { ...rows };
+  for (const key of Object.keys(rows) as (keyof PageRows)[]) {
+    out[key] = rows[key].map((row) => {
+      if (!FINAL_FROM_DB.has(row.id)) return row;
+      const final = finalRows[key].find((each) => each.id === row.id);
+      return final ? { ...row, processed: final.extracted, confidence: final.confidence } : row;
+    });
+  }
+  return out;
+}
+
 /** Admins (2026-12-09, user): Extracted, Extracted (LLM) and Final. Each Extracted is the row
  * built from that mode's copy of the page, so review-ui adds no rule of its own; Final,
  * Confidence and the marks stay the shown page's. */
@@ -2636,7 +2659,10 @@ function PageDetails({
     setVerdicts({});
   }, [page.pageNumber, page.fileName]);
 
-  const rows = withExtractedModes(pageCompareRows(page, sections, manifest, extraction), sections, manifest, extraction, extractedPages);
+  const rows = withFinalFromDb(
+    withExtractedModes(pageCompareRows(page, sections, manifest, extraction), sections, manifest, extraction, extractedPages),
+    pageCompareRows(finalView(page), sections, manifest, extraction),
+  );
   const truthStored = storedGroundTruth(page.groundTruth);
   const stored: Record<string, string> = qaMode ? qaStoredValues(qaPage) : truthStored;
   // Pipeline values the untouched cells offer (filled as the cells render).

@@ -246,6 +246,18 @@ export type ImagingPageResult = {
   finalDosTo?: string | null;
   /** Final specialty (imaging_final): the page's own. */
   finalSpecialty?: string | null;
+  /** 2026-12-09 (user: "the final UI should just show db values"): imaging_final's own values
+   * (finalView). hasFinal: the page has an imaging_final row. */
+  hasFinal?: boolean | null;
+  finalMemberName?: string | null;
+  finalMemberDob?: string | null;
+  finalMemberId?: string | null;
+  finalEncounterType?: string | null;
+  finalProviderName?: string | null;
+  finalProviderCredentials?: string | null;
+  finalProviderSigners?: { name?: string | null; credentials?: string | null; signatureDate?: string | null }[] | null;
+  finalProviderSignature?: string | null;
+  finalProviderSignatureConfidence?: number | null;
   /** Each Final value's confidence (imaging_final.confidences): >= 0.8 good, 0.5–0.8
    * passable, < 0.5 review. Keys: page_type, codability, specialty, dos, encounter_type,
    * member, provider, blank_junk, handwriting. */
@@ -268,9 +280,6 @@ export type ImagingPageResult = {
   duplicateConfidence?: number | null;
   /** Page file this page was marked a duplicate of, e.g. "4.png". */
   duplicateOf?: string | null;
-  /** A duplicate's content values (member, DOS, page type, provider ...) are its
-   * original's (``withDuplicateValues``): the original's file name. */
-  valuesFrom?: string | null;
   /** Blank/Main/Duplicate → Not Available; Invoice|Cover → type */
   pageType: string | null;
   pageTypeConfidence: number | null;
@@ -798,21 +807,6 @@ export function getFolderImaging(folderId: string, extracted?: ExtractedMode): P
   ).then(withDuplicateValues);
 }
 
-/** What a duplicate takes from its original: every content value. Its own image values
- * (quality, orientation, handwriting), blank / junk and duplicate status, sequence and
- * ground truth stay its own. */
-const DUPLICATE_COPIED: (keyof ImagingPageResult)[] = [
-  "memberName", "memberDob", "memberId", "memberConfidence",
-  "encounterType", "encounterConfidence",
-  "dosFrom", "dosTo", "dosConfidence", "docDosFrom", "docDosTo", "dosMatch", "finalDos",
-  "finalDosFrom", "finalDosTo", "finalPageType", "finalCodeable", "finalSpecialty",
-  "pageType", "pageTypeConfidence", "subtypeConfidence", "codabilityConfidence", "specialty", "specialtyConfidence",
-  "pageTypeSemantic", "isCodeable",
-  "providerName", "providerCredentials", "providerSignature", "providerSignatureConfidence", "providerSigners",
-];
-
-/** 2026-10-26 (user): a duplicate page shows, and is scored on, its original's values
- * (the stages after blank / junk skip duplicates, so it has none of its own). */
 /** A page with no Blank / Junk verdict whose Type (Printed/HW) is Blank reads
  * "Yes (Blank)", on the page and in the accuracy report (2026-10-27, user): the image
  * stage saw no ink, so the blank / junk stage had no text to judge. */
@@ -822,27 +816,15 @@ function withBlankFromType(page: ImagingPageResult): ImagingPageResult {
   return type === "blank" ? { ...page, blankOrJunk: "Yes (Blank)" } : page;
 }
 
+/** 2026-12-09 (user: "for duplicates db should copy from the seed.. the final ui should just show
+ * db values"): nothing is copied from a duplicate's original here -- imaging_final holds the
+ * original's values for it (2026-10-26 to 12-09 this copied every content value). */
 export function withDuplicateValues(doc: ImagingDocumentResponse): ImagingDocumentResponse {
-  doc = doc.pages.some((page) => withBlankFromType(page) !== page)
+  return doc.pages.some((page) => withBlankFromType(page) !== page)
     ? { ...doc, pages: doc.pages.map(withBlankFromType) }
     : doc;
-  const byName = new Map(doc.pages.map((page) => [page.fileName, page]));
-  let changed = false;
-  const pages = doc.pages.map((page) => {
-    const original = page.isDuplicate === true && page.duplicateOf ? byName.get(page.duplicateOf) : undefined;
-    if (!original || original === page) return page;
-    changed = true;
-    const copied: Partial<ImagingPageResult> = { valuesFrom: original.fileName };
-    for (const key of DUPLICATE_COPIED) (copied as Record<string, unknown>)[key] = original[key];
-    const own = page.finalConfidences ?? {};
-    copied.finalConfidences = {
-      ...(original.finalConfidences ?? {}),
-      ...Object.fromEntries(Object.entries(own).filter(([k]) => k === "blank_junk" || k === "handwriting")),
-    };
-    return { ...page, ...copied };
-  });
-  return changed ? { ...doc, pages } : doc;
 }
+
 
 export type AccuracyChartPayload = {
   chartId: string;

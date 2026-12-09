@@ -1,4 +1,5 @@
 import { CONFIDENCE_FIELDS, setExtractedMatches, chartConfidence, featureConfidences, rawFeatureConfidences, isCriticalPageType, levelLabel, pageConfidence, pageLevelLabel, type ChartConfidence, type PageConfidence } from "./confidenceLevel";
+import { finalView } from "./finalView";
 import type { ImagingManifestDetails,
   ImagingDocumentResponse,
   ImagingPageResult,
@@ -1157,6 +1158,9 @@ export function scoreChart(
   chartName: string,
   doc: ImagingDocumentResponse,
 ): ChartAccuracy {
+  // 2026-12-09 (user: "the final UI should just show db values"): member, encounter type and
+  // provider are scored on the page's imaging_final values (finalView), never the extraction's.
+  doc = { ...doc, pages: doc.pages.map(finalView) };
   const sections = doc.sectionsProcessed ?? EMPTY_SECTIONS;
   const metrics = Object.fromEntries(METRICS.map((metric) => [metric.id, emptyTally()])) as Record<
     MetricId,

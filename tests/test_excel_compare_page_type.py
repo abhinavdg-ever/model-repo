@@ -82,8 +82,10 @@ def test_superbill_and_billing_are_full_matches():
     assert _verdict("Invoice", "Administrative", "Superbill") == "match"
 
 
-def test_a_duplicate_takes_its_originals_page_type():
-    """2026-11-29 (user): a duplicate shows its original's Page Type (Extracted and Final)."""
+def test_review_ui_copies_nothing_onto_a_duplicate():
+    """2026-12-09 (user: "for duplicates db should copy from the seed.. the final ui should just show
+    db values"): imaging_final holds the original's values; review-ui copies nothing (2026-11-29 to
+    12-09 it copied the original's Page Type)."""
     from app.core.schemas import ImagingPageResult
     from app.services.imaging_overlays import inherit_duplicate_blank_junk
 
@@ -92,7 +94,7 @@ def test_a_duplicate_takes_its_originals_page_type():
     dup = ImagingPageResult(pageNumber=9, fileName="9.png", pageType="Not Available", isDuplicate=True,
                             duplicateOf="3.png", blankOrJunk="No")
     out = inherit_duplicate_blank_junk([original, dup])
-    assert out[1].pageType == "Progress Note / Others" and out[1].finalPageType == "Progress Note / Others"
+    assert out[1].pageType == "Not Available" and out[1].finalPageType is None
 
 
 def test_hipaa_notice_and_notice_are_full_matches():

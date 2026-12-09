@@ -19,6 +19,7 @@
  * weighted High 1.0, Medium 0.6, Low 0.)
  */
 import type { ImagingPageResult } from "./api";
+import { finalView } from "./finalView";
 import { scoreFinalOnly } from "./clientView";
 
 export type Level = "high" | "medium" | "low";
@@ -346,6 +347,8 @@ export function isBlankJunkOrDuplicate(page: ImagingPageResult): boolean {
 }
 
 export function pageConfidence(page: ImagingPageResult): PageConfidence {
+  // 2026-12-09 (user): a page is scored on its Final values (finalView: imaging_final's own).
+  page = finalView(page);
   const only = isBlankJunkOrDuplicate(page) ? BLANK_JUNK_FIELDS : null;
   const fields: FieldConfidence[] = [];
   for (const [key, label] of CONFIDENCE_FIELDS) {
