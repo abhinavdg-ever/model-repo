@@ -126,3 +126,8 @@ def test_llm_stage_clears_answers_not_sent_this_run():
     import inspect
     source = inspect.getsource(stage.run)
     assert "if \"page_type\" not in sent_now" in source and "if \"blank_junk\" not in sent_now" in source
+
+
+def test_provider_prompt_a_running_footer_is_not_a_signature():
+    provider = PROMPTS["blocks"]["provider"]
+    assert "a running footer or header that repeats the note title with the provider's name" in provider
