@@ -839,6 +839,27 @@ def _row(page: dict, page_date: Optional[PageDate], prof: DosProfile) -> dict:
     }
 
 
+PROGRESS_NOTE = "Progress Note"
+
+
+def neighbour_flags(order: list[str], dos: dict[str, Optional[str]], families: dict[str, str],
+                    confidence: dict[str, Optional[float]]) -> dict[str, dict[str, Any]]:
+    """D6 (2026-12-09, user: "if DOS extracted in a page marked Progress Note <> 2 neighboring Progress
+    Notes - then flag for LLM"): a Progress Note page whose extracted DOS differs from the DOS of both
+    its neighbours, each a Progress Note with a DOS. ``order``: the chart's pages in order, blank / junk
+    pages left out (they are nobody's neighbour); page name -> DOS (ISO), family, confidence."""
+    from common.llm_flags import flag
+
+    out: dict[str, dict[str, Any]] = {}
+    for i in range(1, len(order) - 1):
+        before, page, after = order[i - 1], order[i], order[i + 1]
+        if not all(families.get(n) == PROGRESS_NOTE and dos.get(n) for n in (before, page, after)):
+            continue
+        if dos[page] != dos[before] and dos[page] != dos[after]:
+            out[page] = flag("D6", confidence.get(page), previous=dos[before], next=dos[after])
+    return out
+
+
 def llm_flags(page_text: str, found: Optional[PageDate], candidates: list[dict[str, Any]], kind: str,
               prof: DosProfile, printed: frozenset[str] | set[str] = frozenset()) -> list[dict[str, Any]]:
     """D1-D5 (2026-12-06, user; llm_canon.json flags): the very bad, unsure DOS picks for the LLM

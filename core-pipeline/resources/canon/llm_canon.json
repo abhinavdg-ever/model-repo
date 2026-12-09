@@ -8,6 +8,7 @@
     "D1": {"confidence_below": 0.40},
     "D2": {"confidence_below": 0.30, "weak_sources": ["edge", "edge_tesseract", "dictation", "signature", "keyword_pass"], "weak_tiers": ["weak", "weak_last", "keyless"]},
     "D5": {"min_dates": 2, "confidence_below": 0.50},
+    "D6": {"about": "2026-12-09, user: a Progress Note page whose DOS differs from both neighbouring Progress Notes' DOS"},
     "M1": {"confidence_below": 0.40},
     "M2": {"model_score_min": 0.90},
     "P1": {"last_lines_share": 0.35},

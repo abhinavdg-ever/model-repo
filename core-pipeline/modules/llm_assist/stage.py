@@ -3,7 +3,7 @@
 
 Every earlier stage flags only its very bad, unsure pages, with a case code and the numbers that tripped
 it (``staging/llm_flags.csv``, ``common/llm_flags.py``; thresholds in ``resources/canon/llm_canon.json``):
-readability Q1, blank / junk B1-B2, DOS D1-D5, member M1-M3, provider signature P1-P4. This stage asks
+readability Q1, blank / junk B1-B2, DOS D1-D6, member M1-M3, provider signature P1-P4. This stage asks
 each flagged page ONCE, with every flagged question whose switch is on:
 
 * Switches: ``LLM_ENABLED`` (master), ``LLM_READABILITY``, ``BLANK_JUNK_LLM``, ``LLM_DOS``,

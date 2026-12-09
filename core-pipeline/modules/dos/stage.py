@@ -373,7 +373,19 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 )
                 mark_completed(conn, ctx, page_id)
 
-        # 2026-12-06 (user): D1-D5, the very bad, unsure picks, for the LLM stage.
+        # 2026-12-09 (user): D6 -- a Progress Note page whose DOS differs from both neighbouring
+        # Progress Notes' (blank / junk pages are nobody's neighbour).
+        from modules.dos.dos_logic import neighbour_flags
+
+        order = [p["page_name"] for p in sorted(ctx.pages, key=lambda p: (p.get("page_number") or 0, p["id"]))
+                 if p["id"] in eligible]
+        page_dos = {r["page_name"]: r["dos_from_iso"] or None for r in csv_rows}
+        page_conf = {r["page_name"]: r["confidence"] for r in csv_rows}
+        for name, d6 in neighbour_flags(order, page_dos, families, page_conf).items():
+            page_id = by_name[name]["id"]
+            flagged.setdefault(page_id, []).append(d6)
+
+        # 2026-12-06 (user): D1-D6, the very bad, unsure picks, for the LLM stage.
         from common import llm_flags
 
         llm_flags.record(ctx.chart_name, "dos", flagged, {p["id"]: p.get("page_number") for p in ctx.pages})

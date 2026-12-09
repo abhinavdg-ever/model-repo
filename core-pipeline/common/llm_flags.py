@@ -7,7 +7,7 @@ page (its number, when the stage gave it), code, confidence, and the numbers tha
 (``numbers``, as JSON); no page text. Each stage replaces its own module's rows, so a re-run never
 keeps stale flags.
 
-Modules and codes: readability Q1, blank_junk B1-B2, page_type T1-T2, dos D1-D5, member M1-M3, provider P1-P4.
+Modules and codes: readability Q1, blank_junk B1-B2, page_type T1-T2, dos D1-D6, member M1-M3, provider P1-P4.
 Thresholds: ``resources/canon/llm_canon.json``. Rotation (R1) is asked in its own stage.
 """
 from __future__ import annotations
