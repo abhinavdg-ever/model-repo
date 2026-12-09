@@ -1422,6 +1422,10 @@ def _rows(
             "dos_from": page.dos_from,
             "dos_to": page.dos_to,
             "section_headers": page.section_headers,
+            # 2026-12-09 (user): a new note starts partway down this page (_note_start_rule) -- it
+            # starts this document and also ends the previous one (the encounters overlap on it).
+            "is_shared_start": bool(before is not None and before.is_break and "note_start" in before.evidence
+                                    and tag in ("new", "standalone")),
             "_segment": s,
         })
     _finish(rows, pages, members, segments, finals, gaps, rules)

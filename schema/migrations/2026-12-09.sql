@@ -16,3 +16,7 @@ ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_provider_cre
 ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_confidence           NUMERIC(5,4);
 ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_method               VARCHAR(20);
 ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_detail               JSONB;
+
+-- A page on which a new note starts partway down: it starts its document and ends the previous one
+-- (the encounters overlap on it; modules/continuity/note_start.py).
+ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS is_shared_start BOOLEAN NOT NULL DEFAULT FALSE;

@@ -2033,8 +2033,8 @@ def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, 
             chart_id, page_id, document_seq, seq, position, relation, decided_by,
             confidence_level, score, confidence, review_required, link_strength,
             start_confirmed, in_progress_note, evidence, label,
-            pn_section, is_note_end, note_end_reason, note_end_confidence
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            pn_section, is_note_end, note_end_reason, note_end_confidence, is_shared_start
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (page_id) DO UPDATE SET
             document_seq       = EXCLUDED.document_seq,
             seq                = EXCLUDED.seq,
@@ -2054,6 +2054,7 @@ def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, 
             is_note_end        = EXCLUDED.is_note_end,
             note_end_reason    = EXCLUDED.note_end_reason,
             note_end_confidence = EXCLUDED.note_end_confidence,
+            is_shared_start    = EXCLUDED.is_shared_start,
             updated_at         = now()
         """,
         (
@@ -2077,6 +2078,7 @@ def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, 
             bool(row.get("is_note_end")),
             (row.get("note_end_reason") or "")[:40] or None,
             row.get("note_end_confidence"),
+            bool(row.get("is_shared_start")),
         ),
     )
 
@@ -2088,6 +2090,8 @@ _CONTINUITY_PN_COLUMNS = (
     "ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS is_note_end BOOLEAN NOT NULL DEFAULT FALSE",
     "ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS note_end_reason VARCHAR(40)",
     "ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS note_end_confidence NUMERIC(5,4)",
+    # 2026-12-09 (user): shared pages (schema/migrations/2026-12-09.sql).
+    "ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS is_shared_start BOOLEAN NOT NULL DEFAULT FALSE",
 )
 
 # ---------------------------------------------------------------------------

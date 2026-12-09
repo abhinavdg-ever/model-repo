@@ -230,6 +230,8 @@ export type ImagingPageResult = {
    * (the Signature page); null outside Progress Notes. */
   noteSection?: string | null;
   isNoteEnd?: boolean | null;
+  /** A new note starts partway down this page: it starts its encounter and ends the previous one. */
+  sharedStart?: boolean | null;
   noteEndReason?: string | null;
   noteEndConfidence?: number | null;
   /** "First (Doc 3)", "Continue (Doc 3)", "Last (Doc 3)", "Single (Doc 3)" */

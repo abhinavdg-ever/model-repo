@@ -4,6 +4,10 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * Shared pages (2026-12-09, migrations/2026-12-09.sql): page_continuity_results.is_shared_start -- a new
+   note starts partway down the page; it starts its document and also ends the previous one (the
+   Encounter tab shows the two encounters overlapping on it; Final's one-signature rule reads it as
+   the previous encounter's last page).
  * Provider signature columns (2026-12-09, migrations/2026-12-09.sql): imaging_final's provider_name,
    provider_credentials, signers, provider_version, provider_confidence, signature_present and
    provider_signature_results' llm_* columns ensured (a database without them lost Final's signature

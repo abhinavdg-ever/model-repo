@@ -3572,6 +3572,10 @@ type DocumentRow = {
   dosTo: string | null;
   /** Every page is junk: a junk group (shares the document numbering), no visit. */
   junk: boolean;
+  /** 2026-12-09 (user): the first page is shared with the encounter before (a new note starts
+   * partway down it) / the last page is shared with the encounter after. */
+  sharedStart?: boolean;
+  sharedEnd?: boolean;
 };
 
 /** One row per document (continuity stage), in page order. Its type and DOS are the
@@ -3608,9 +3612,19 @@ function documentRows(pages: ImagingPageResult[], encounters: StagedEncounter[] 
       dosFrom: text(first.finalDosFrom),
       dosTo: text(first.finalDosTo),
       junk: members.every((page) => (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes (junk)")),
+      sharedStart: first.sharedStart === true,
     });
   }
-  return rows.sort((a, b) => a.startPage - b.startPage);
+  rows.sort((a, b) => a.startPage - b.startPage);
+  // 2026-12-09 (user: "1-2, 2-3"): a shared page also ends the encounter before it.
+  for (let i = 1; i < rows.length; i += 1) {
+    const before = rows[i - 1];
+    if (rows[i].sharedStart && !before.junk && before.endPage < rows[i].startPage) {
+      before.endPage = rows[i].startPage;
+      before.sharedEnd = true;
+    }
+  }
+  return rows;
 }
 
 /** An encounter's DOS From / DOS To: a one-day visit has To = From. */
@@ -3657,8 +3671,12 @@ function DocumentsTable({
         {rows.map((row) => (
           <tr key={row.seq}>
             <td>{row.junk ? `Junk ${row.seq}` : row.seq}</td>
-            <td>{row.startPage}</td>
-            <td>{row.endPage}</td>
+            <td title={row.sharedStart ? "Shared: the previous note ends on this page" : undefined}>
+              {row.startPage}{row.sharedStart ? " (shared)" : ""}
+            </td>
+            <td title={row.sharedEnd ? "Shared: the next note starts on this page" : undefined}>
+              {row.endPage}{row.sharedEnd ? " (shared)" : ""}
+            </td>
             <td>{row.junk ? "Junk" : fmtPageType(row.pageType, typeKnown)}</td>
             {/* A junk group is no visit: no encounter type and no DOS to find. */}
             <td>{row.junk ? SKIPPED : fmt(row.encounterType, encounterKnown)}</td>

@@ -99,7 +99,9 @@ function rowProblems(drafts: Draft[], pageCount: number): Map<number, string> {
   }
   for (const [i, a] of ranges.entries()) {
     for (const b of ranges.slice(i + 1)) {
-      if (a.start <= b.end && b.start <= a.end) {
+      // 2026-12-09 (user: "1-2, 2-3"): one shared page -- the end of one, the start of the next -- is fine.
+      const shared = (a.end === b.start && a.start < b.start) || (b.end === a.start && b.start < a.start);
+      if (a.start <= b.end && b.start <= a.end && !shared) {
         const message =
           `Encounter ${a.index + 1} (pages ${a.start}–${a.end}) and ` +
           `Encounter ${b.index + 1} (pages ${b.start}–${b.end}) overlap.`;

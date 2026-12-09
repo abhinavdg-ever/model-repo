@@ -17,10 +17,12 @@
    never the encounter's (2026-12-09, user: "provider signature in the middle of
    the progress note for labs or instructions - not considered").
 
-4. **Duplicates and copies carry no signature of their own** (2026-12-07, user: "first take the
-   signature from the last note page, if not found then first, never from the intermediate pages; keep
-   in Extracted but remove in Final"): a duplicate takes its original's values but not its signature,
-   and a "Copy of N" page is never filled with its original's (``SIGNATURE_KEYS``, imaging_final).
+4. **A duplicate takes its anchor's Final signature** (2026-12-09, user; imaging_final take_original,
+   after this rule); a "Copy of N" page is never filled with its original's (``SIGNATURE_KEYS``).
+
+5. **Shared pages** (2026-12-09, user): a page on which a new note starts partway down (continuity
+   ``is_shared_start``) is read as the previous encounter's last page, and not as the new encounter's
+   first page (``_overlapped``).
 
 Runs on the Final rows after chart codability (a Non-Codable page already has no signature).
 provider_signature_results is never changed.
@@ -64,6 +66,21 @@ def _family(row: dict[str, Any]) -> str:
     return str(path_of(row.get("page_type"), row.get("page_subtype"))[0] or row.get("page_type") or "")
 
 
+def _overlapped(documents: dict[int, list[int]], continuity: dict[int, dict[str, Any]]) -> dict[int, list[int]]:
+    """The documents as the signature rule reads them (2026-12-09, user): a shared page (continuity
+    ``is_shared_start``: a new note starts partway down it) is the previous document's last page -- its
+    signature, above the start, ends that note -- and is left out of its own document, so the new
+    encounter never takes it as its first-page signature."""
+    out = {number: list(pages) for number, pages in documents.items()}
+    keys = sorted(out)
+    for k, number in enumerate(keys[1:], start=1):
+        pages = out[number]
+        if pages and (continuity.get(pages[0]) or {}).get("is_shared_start"):
+            shared = pages.pop(0)
+            out[keys[k - 1]].append(shared)
+    return out
+
+
 def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
           continuity: dict[int, dict[str, Any]], note_starts: frozenset[int] | set[int] = frozenset()) -> dict[str, int]:
     """Rules 1-3 on the Final rows, in place. ``documents``: document number -> its content page ids in
@@ -86,7 +103,7 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
                 and not (continuity.get(pid) or {}).get("is_note_end")):
             clear(row, not_found)
             counts["lab_in_note_dropped"] += 1
-    for pages in documents.values():
+    for pages in _overlapped(documents, continuity).values():
         pages = [pid for pid in pages if pid in rows and rows[pid].get("blank_junk_flag") not in SET_ASIDE]
         if not pages:
             continue

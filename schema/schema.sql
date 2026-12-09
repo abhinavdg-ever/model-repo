@@ -1051,6 +1051,10 @@ CREATE TABLE page_continuity_results (
     is_note_end          BOOLEAN NOT NULL DEFAULT FALSE,
     note_end_reason      VARCHAR(40),
     note_end_confidence  NUMERIC(5,4) CHECK (note_end_confidence IS NULL OR note_end_confidence BETWEEN 0 AND 1),
+    -- 2026-12-09 (user): a new note starts partway down this page (modules/continuity/note_start.py):
+    -- the page starts its document and also ends the previous one (the two encounters overlap on it;
+    -- its signature, above the start, is the previous encounter's).
+    is_shared_start      BOOLEAN NOT NULL DEFAULT FALSE,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id)

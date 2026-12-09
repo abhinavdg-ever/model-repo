@@ -92,3 +92,32 @@ def test_the_llm_cannot_prove_a_dos_with_the_ending_notes_line():
     below = {"proof": {"key": "Encounter Date",
                        "line": "Natalie S Evans, MD,MS Progress Notes Signed Encounter Date: 7/1/2024"}}
     assert stage.dos_proof_missing(below, "2024-07-01", None, PAGE_3) is None
+
+
+def test_the_shared_page_is_flagged_and_ends_the_previous_encounters_signature():
+    # 2026-12-09 (user: "1-2, 2-3 ... signature logic will use this ... first page sign will be removed")
+    from modules.continuity.engine import PageInput, assign, text_lines
+    from modules.imaging_final import encounter_signature as es
+
+    pages = [PageInput(page_id=i, page_name=f"{i}.jpg", page_number=i, text=t, lines=text_lines(t),
+                       page_type="Progress Note", names=("Progress Note",))
+             for i, t in ((1, PAGE_1), (2, PAGE_2))]
+    rows = assign(pages, model={(1, 2): {"break": False, "p_break": 0.1, "decided_by": "model", "score": -2.0,
+                                         "evidence": ""}})
+    assert [r["is_shared_start"] for r in rows] == [False, True]
+
+    def row(signed):
+        return {"blank_junk_flag": "not_blank_junk", "page_type": "Progress Note", "page_subtype": "Others",
+                "signature_present": signed, "provider_name": "Dr A" if signed else None,
+                "signers": [{"name": "Dr A", "mid_page": True}] if signed else None, "confidences": {}}
+
+    continuity = {2: {"is_shared_start": True}}
+    # Page 1 unsigned, page 2's signature (above the new note) ends encounter 1 and stays;
+    # encounter 2 (pages 2-3) never takes page 2's as its first-page signature.
+    final = {1: row(False), 2: row(True), 3: row(False)}
+    counts = es.apply(final, {1: [1], 2: [2, 3]}, continuity, note_starts={2})
+    assert final[2]["signature_present"] is True and counts["kept_end"] == 1 and counts["no_signature"] == 1
+    # Page 1 signed too: the later end (the shared page) is encounter 1's one signature.
+    final = {1: {**row(True), "signers": [{"name": "Dr A"}]}, 2: row(True), 3: row(False)}
+    es.apply(final, {1: [1], 2: [2, 3]}, continuity, note_starts={2})
+    assert final[1]["signature_present"] is False and final[2]["signature_present"] is True
