@@ -262,6 +262,14 @@ SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'll
 """
 
 
+def _encounter_display(value: object) -> str | None:
+    """imaging_final.encounter_type's code as review-ui shows it (store/rows.py _ENCOUNTER_DISPLAY)."""
+    from app.store.rows import _ENCOUNTER_DISPLAY
+
+    key = str(value or "").strip().lower()
+    return (_ENCOUNTER_DISPLAY.get(key, _text(value)) or None) if key else None
+
+
 def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, object]]:
     """(chart, page) -> the page view's stage confidences and review fields, set as store/rows.py
     sets them: Blank / Junk's on every page (also the page type's on a Blank / Junk page); the
@@ -290,7 +298,7 @@ def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, obj
         if has_final:
             values.update(hasFinal=True, finalMemberName=_text(member_name),
                           finalMemberDob=(str(member_dob)[:10] if member_dob else None),
-                          finalMemberId=_text(member_id), finalEncounterType=_text(encounter_type),
+                          finalMemberId=_text(member_id), finalEncounterType=_encounter_display(encounter_type),
                           finalProviderSignatureConfidence=_float(provider_conf))
         out[(str(chart), str(page))] = values
     return out

@@ -15,7 +15,7 @@ def _rows():
         "imaging_final": [(
             "42.jpg", "Progress Note", "codeable", None, None, "Signature", "Ophthalmology",
             None, "false", None, None, "2", "0.9000", {"provider": 0.9}, [],
-            "David Morgan", "1975-06-30", "A9000256900", "Outpatient (F2F)",
+            "David Morgan", "1975-06-30", "A9000256900", "outpatient_f2f",
         )],
     }
 
@@ -52,6 +52,10 @@ def test_the_accuracy_report_carries_finals_member_encounter_and_provider():
     page = got[("C", "1.jpg")]
     assert page["hasFinal"] is True and page["finalMemberName"] == "DOE, JOHN"
     assert page["finalMemberDob"] == "1960-01-02" and page["finalEncounterType"] == "Face To Face"
+    # The stored code shows as Extracted shows it (2026-12-09, user: "outpatient display screwup").
+    coded = ac._confidence_inputs([("C", "3.jpg", None, None, None, None, None, None, None,
+                                    True, None, None, None, "outpatient_f2f", None)])[("C", "3.jpg")]
+    assert coded["finalEncounterType"] == "Outpatient (F2F)"
     assert "hasFinal" not in ac._confidence_inputs([("C", "2.jpg", None, None, None, None, None, None, None,
                                                      False, None, None, None, None, None)])[("C", "2.jpg")]
     row = (("C", 1, None) + (None,) * 16 + ("1.jpg",) + (None,) * 14)

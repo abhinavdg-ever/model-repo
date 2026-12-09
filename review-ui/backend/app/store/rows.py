@@ -705,7 +705,9 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields["finalMemberDob"] = (str(member_dob)[:10] if isinstance(member_dob, str)
                                             else _fmt_date(member_dob)) or None
                 fields["finalMemberId"] = member_id or None
-                fields["finalEncounterType"] = encounter_type or None
+                # The stored code shown as Extracted shows it ("outpatient_f2f" -> "Outpatient (F2F)").
+                key = str(encounter_type or "").strip().lower()
+                fields["finalEncounterType"] = (_ENCOUNTER_DISPLAY.get(key, encounter_type) or None) if key else None
                 fields["finalSpecialty"] = final_specialty or None
                 fields["finalPageType"] = compose_page_type(final_type, final_sub) or None
                 fields["finalCodeable"] = _CODEABLE_DISPLAY.get(category or "")
