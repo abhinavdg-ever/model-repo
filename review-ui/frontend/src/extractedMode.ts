@@ -14,12 +14,15 @@ const KEY = "review-ui.extracted-mode";
 let override: ExtractedMode | null = null;
 
 /** The profile menu's choice (this browser). */
+/** 2026-12-09 (user: "Please remove the switch.. show both"): the chart view always reads LLM;
+ * an older "No LLM" choice left in this browser is dropped. Admins see both in Page Details. */
 export function readExtractedMode(): ExtractedMode {
   try {
-    return localStorage.getItem(KEY) === "raw" ? "raw" : "llm";
+    localStorage.removeItem(KEY);
   } catch {
-    return "llm";
+    /* storage blocked */
   }
+  return "llm";
 }
 
 export function writeExtractedMode(mode: ExtractedMode): void {

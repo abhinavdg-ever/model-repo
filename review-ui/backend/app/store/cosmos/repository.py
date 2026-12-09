@@ -536,7 +536,8 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                     out["llm_checked"].append((name, module))
         for name, q in chart.each("quality"):
             detail = q.get("quality_detail")
-            if isinstance(detail, dict) and detail.get("readability_llm") is not None:
+            answer = detail.get("readability_llm") if isinstance(detail, dict) else None
+            if isinstance(answer, dict) and answer.get("method") == "llm":
                 out["llm_checked"].append((name, "readability"))
         for d in chart.pages:
             for b in (d.get("blank_junk") or {}).values():

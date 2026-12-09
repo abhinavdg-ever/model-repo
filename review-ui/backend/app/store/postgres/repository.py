@@ -213,7 +213,7 @@ _OVERLAY_SQL["llm_checked"] = """
                                     UNION ALL SELECT pc.page_id, pc.chart_id, 'page_type', to_jsonb(pc) ->> 'llm_method' FROM page_classification pc
                                     UNION ALL SELECT s.page_id, s.chart_id, 'provider', to_jsonb(s) ->> 'llm_method' FROM provider_signature_results s
                                     UNION ALL SELECT q.page_id, q.chart_id, 'readability',
-                                           CASE WHEN q.quality_detail -> 'readability_llm' IS NOT NULL THEN 'llm' END
+                                           CASE WHEN q.quality_detail -> 'readability_llm' ->> 'method' = 'llm' THEN 'llm' END
                                     FROM ocr_quality_results q
                                 ) x
                                 JOIN page_list p ON p.id = x.page_id
@@ -581,13 +581,20 @@ class PostgresFolderRepository(BlobPageImages, FolderRepository):
         """Every overlay section's rows for the chart, fetched in parallel: section ->
         rows, [] when its optional table is absent, None when its query failed."""
 
+        # 2026-12-09 (user: "Extracted and LLM are showing same values"): the No LLM / LLM choice
+        # (/*LLM*/TRUE marks) is applied here, in the request's own context -- the worker threads
+        # below do not see the request's extracted mode, so the raw request read the LLM values.
+        from app.services import extracted_mode
+
+        statements = {name: extracted_mode.sql(sql) for name, sql in _OVERLAY_SQL.items()}
+
         def fetch(name: str) -> tuple[str, list[tuple] | None]:
             try:
                 table = _OVERLAY_OPTIONAL_TABLE.get(name)
                 if table and not self._table_exists(table):
                     return name, []
                 with self._connect() as conn, conn.cursor() as cur:
-                    cur.execute(_OVERLAY_SQL[name], (folder_id,))
+                    cur.execute(statements[name], (folder_id,))
                     return name, cur.fetchall()
             except Exception as exc:
                 logger.warning("imaging overlay %s skipped for %s: %s", name, folder_id, exc)
@@ -604,12 +611,20 @@ class PostgresFolderRepository(BlobPageImages, FolderRepository):
         """Build imaging panel entirely from Postgres; page skeleton from page_list."""
         # The loaders below are independent: run them together (each on its own pooled
         # connection) instead of one after another.
+        # Each job runs in a copy of the request's context, so the request's No LLM / LLM choice
+        # (app.services.extracted_mode, a context variable) holds in the pool threads too
+        # (2026-12-09, user: Extracted and Extracted (LLM) showed the same values).
+        import contextvars
+
+        def submit(fn, *args):
+            return pool.submit(contextvars.copy_context().run, fn, *args)
+
         with ThreadPoolExecutor(max_workers=_OVERLAY_WORKERS) as pool:
-            pages_job = pool.submit(self._pages_from_db, folder_id)
-            fields_job = pool.submit(self._page_imaging_from_db, folder_id)
-            manifest_job = pool.submit(self._manifest_from_db, folder_id)
-            verification_job = pool.submit(self._verification_from_db, folder_id)
-            flags_job = pool.submit(self._sections_from_db, folder_id)
+            pages_job = submit(self._pages_from_db, folder_id)
+            fields_job = submit(self._page_imaging_from_db, folder_id)
+            manifest_job = submit(self._manifest_from_db, folder_id)
+            verification_job = submit(self._verification_from_db, folder_id)
+            flags_job = submit(self._sections_from_db, folder_id)
         return _rows.imaging_document(
             folder_id,
             pages_job.result(),
