@@ -84,7 +84,8 @@ def trim_provider_name(value: Optional[str]) -> Optional[str]:
     text = re.sub(r"\s+,", ",", text).strip(" ,;:")
     text = trim_name(text)
     # 2026-11-19 (user): a clinic / hospital / facility is not a provider: Not Found.
-    return None if is_facility_name(text) else text
+    # 2026-12-09 (user): nor a procedure / test label ("YAG Capsulotomy OD.").
+    return None if is_not_person(text) else text
 
 
 # 2026-11-19 (user): a provider name that is a place, not a person ("Valley Family Clinic",
@@ -109,6 +110,27 @@ _FACILITY = re.compile(
 def is_facility_name(value: Optional[str]) -> bool:
     """The "name" holds a facility / organisation word (FACILITY_WORDS): not a person."""
     return bool(value) and bool(_FACILITY.search(str(value)))
+
+
+# 2026-12-09 (user: "YAG Capsulotomy" read as the signer): a procedure, test or treatment label is
+# not a person -- a word ending like a procedure (-otomy, -ectomy, -plasty, -scopy ...) or a
+# procedure word.
+_PROCEDURE = re.compile(
+    r"(?<![A-Za-z])(?:[a-z]*(?:otomy|ostomy|ectomy|plasty|scopy|graphy|centesis|pexy|rrhaphy|lysis|tripsy)"
+    r"|yag|laser|injection|biopsy|excision|incision|repair|implant|vaccine|vaccination|screening|exam|"
+    r"examination|ultrasound|mri|ct|x-?ray|ekg|ecg|echo|panel|test|procedure|surgery|therapy)(?![A-Za-z])",
+    re.IGNORECASE,
+)
+
+
+def is_procedure_name(value: Optional[str]) -> bool:
+    """The "name" holds a procedure / test / treatment word: not a person."""
+    return bool(value) and bool(_PROCEDURE.search(str(value)))
+
+
+def is_not_person(value: Optional[str]) -> bool:
+    """A provider "name" that is a facility or a procedure label, not a person."""
+    return is_facility_name(value) or is_procedure_name(value)
 
 
 def trim_signers(signers: Any, *, provider: bool = True) -> Any:

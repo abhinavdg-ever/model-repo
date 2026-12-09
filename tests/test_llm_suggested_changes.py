@@ -184,3 +184,17 @@ def test_the_admission_header_is_proof():
     found = {"proof": {"key": "Date", "line": "Printed Date 8/14/2024"}}
     assert stage.dos_proof_missing(found, "2024-08-14", None, "Printed Date 8/14/2024\n" + body) is not None
     assert "Adm: 8/14/2024, D/C: 8/14/2024" in PROMPTS["blocks"]["dos"]
+
+
+def test_a_procedure_label_is_not_a_signer():
+    # 2026-12-09 (user): 42.jpg -- "YAG Capsulotomy" / "OD." answered as the provider signature
+    from modules.names import is_not_person, trim_provider_name
+
+    assert is_not_person("YAG Capsulotomy") and is_not_person("Cataract Extraction Surgery")
+    assert not any(is_not_person(n) for n in ("Agnieszka Chrostowski", "John Ingram", "Denise Bobovnyik"))
+    assert trim_provider_name("YAG Capsulotomy") is None
+    page = "Assessment\nPlan: YAG Capsulotomy OD.\nsigned YAG Capsulotomy OD."
+    got = stage.provider_answer({"signed": True, "provider_name": "YAG Capsulotomy", "credentials": "OD.",
+                                 "position": "end", "mark": "text", "confidence": 0.65}, page, True, "YAG Capsulotomy", 0.3)
+    assert got["signed"] is False and got["name"] is None and got["credentials"] is None
+    assert "Capsulotomy" in PROMPTS["blocks"]["provider"] and "OD, OS, OU" in PROMPTS["blocks"]["provider"]

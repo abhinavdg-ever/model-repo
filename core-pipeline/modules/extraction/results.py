@@ -349,7 +349,7 @@ def signature_fields(
     primary = _best([row for row in rows if row.get("selected")]) or _best(rows)
     ordered = [primary, *sorted((row for row in rows if row is not primary), key=lambda row: -(_score(row) or 0.0))]
 
-    from modules.names import is_facility_name
+    from modules.names import is_not_person
 
     several = len(ordered) > 1
     signers: list[dict[str, Any]] = []
@@ -358,7 +358,7 @@ def signature_fields(
         name, creds = _signer(row)
         # 2026-11-19 (user): a clinic / hospital / facility read as the name is no provider.
         row_dropped = False
-        if name and is_facility_name(name):
+        if name and is_not_person(name):
             name, dropped_facility, row_dropped = None, True, True
         if not several:
             counted_creds = [item for item in _as_hits(credential_hits) if _counts(item) and _text(item, "value")]
@@ -366,13 +366,13 @@ def signature_fields(
                 # A credential row that names its provider ('Meghan Newman' + 'FNP'), then the
                 # page's provider_name rows.
                 named = _best([item for item in counted_creds if _text(item, "provider_name")
-                               and not is_facility_name(_text(item, "provider_name"))])
+                               and not is_not_person(_text(item, "provider_name"))])
                 if named is not None:
                     name = split_name_credentials(_text(named, "provider_name"))[0]
                     creds = creds or _text(named, "value")
             if not name:
                 best = _best([item for item in _as_hits(provider_hits) if _counts(item) and _text(item, "value")
-                              and not is_facility_name(split_name_credentials(_text(item, "value"))[0])])
+                              and not is_not_person(split_name_credentials(_text(item, "value"))[0])])
                 if best is not None:
                     name, from_name = split_name_credentials(_text(best, "value"))
                     creds = creds or from_name

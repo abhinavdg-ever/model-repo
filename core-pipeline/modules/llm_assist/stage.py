@@ -900,8 +900,19 @@ def provider_answer(found: Optional[dict[str, Any]], page_text: str, signed: boo
     llm_name = (str(found.get("provider_name") or "").strip() or None) if llm_signed else None
     if llm_name and not cases.name_on_page(llm_name, page_text):
         llm_name = None
+    # 2026-12-09 (user: "YAG Capsulotomy" / "OD." answered as the signer): a typed signature names a
+    # person -- one whose only "signer" is a procedure, test or facility label is no signature.
+    from modules.names import is_not_person
+
+    if llm_signed and found.get("provider_name") and is_not_person(str(found.get("provider_name"))):
+        if mark != "image":
+            llm_signed, llm_name, mark = False, None, None
+        else:
+            llm_name = None
     credentials = (str(found.get("credentials") or "").strip()[:60] or None) if llm_signed else None
     agrees = llm_signed == signed
+    if llm_signed and agrees and name and is_not_person(name):
+        name = None
     return {"signed": llm_signed, "name": llm_name or (name if llm_signed and agrees else None),
             "credentials": credentials, "position": position, "mark": mark if llm_signed else None, "agrees": agrees,
             "confidence": combined_confidence(stated(found), module, agrees)}
