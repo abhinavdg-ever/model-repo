@@ -810,7 +810,8 @@ export default function FolderViewer({
 
   useEffect(() => {
     setOtherModeDoc(null);
-    if (!isScoringAdmin() || isClientCopy()) return;
+    // 2026-12-09 (user): every reviewer sees Extracted, Extracted (LLM) and Final (admins only before).
+    if (isClientCopy()) return;
     const mode: ExtractedMode = currentExtractedMode() === "raw" ? "llm" : "raw";
     let cancelled = false;
     getFolderImaging(folderId, mode)

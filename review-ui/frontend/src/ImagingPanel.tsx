@@ -574,10 +574,10 @@ const JUNK_PAGE_TYPES = new Set(
   ["Others", "Letter/Fax", "Cover Page", "Invoice", "Instructions", "Record Request/Transmittal"].map((t) => t.toLowerCase()),
 );
 
-/** Blank / Junk on the page view, as the accuracy report scores it: any Yes against any
- * Yes is a tick (Yes (Junk) against Yes (Blank) included), No against No a tick; Final
- * wrong but Extracted right is "!"; otherwise a cross. */
-function blankJunkCompare(extracted: string, final: string) {
+/** Blank / Junk on the page view: any Yes against any Yes is a tick (Yes (Junk) against Yes
+ * (Blank) included), No against No a tick; otherwise a cross. The tick reads the Final value
+ * alone (2026-12-09, user: "put a tick basis the final"; was "!" when only Extracted was right). */
+function blankJunkCompare(_extracted: string, final: string) {
   const side = (value: string): "yes" | "no" | null => {
     const text = value.trim().toLowerCase();
     if (text.startsWith("yes")) return "yes";
@@ -588,8 +588,7 @@ function blankJunkCompare(extracted: string, final: string) {
     const expected = side(truth);
     if (!expected) return null;
     const got = side(final);
-    if (got === expected) return "match";
-    return side(extracted) === expected ? "partial" : "mismatch";
+    return got === expected ? "match" : "mismatch";
   };
 }
 /** The merged Page Type / Page Subtype ground truth takes either kind of name. */
@@ -1147,7 +1146,8 @@ function CompareSection({
   // The client's copy: no Extracted column, and Final is headed Algorithm.
   const finalOnly = useContext(ClientViewContext);
   const finalHeading = finalOnly ? "Algorithm" : "Final";
-  // Admins: Extracted (raw) and Extracted (LLM) side by side, before Final.
+  // Every reviewer (2026-12-09, user; admins only before): Extracted (raw) and Extracted (LLM)
+  // side by side, before Final. The tick reads Final.
   const modes = !finalOnly && rows.some((row) => row.extractedModes);
   const extractedHeads = modes ? (
     <>
