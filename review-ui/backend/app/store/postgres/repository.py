@@ -113,7 +113,7 @@ _OVERLAY_SQL: dict[str, str] = {
                                    (CASE WHEN /*LLM*/TRUE AND to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_from')::date ELSE d.date_of_service_from END),
                                    (CASE WHEN /*LLM*/TRUE AND to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_to')::date ELSE d.date_of_service_to END),
                                    d.date_of_service_from_doclevel, d.date_of_service_to_doclevel,
-                                   (CASE WHEN /*LLM*/TRUE AND to_jsonb(d) ->> 'llm_method' IN ('llm', 'not_found')
+                                   (CASE WHEN /*LLM*/TRUE AND to_jsonb(d) ->> 'llm_method' IN ('llm', 'not_found', 'rejected')
                                          THEN (to_jsonb(d) ->> 'llm_confidence')::numeric ELSE d.confidence END)
                             FROM dos_extraction_results d
                             JOIN page_list p ON p.id = d.page_id

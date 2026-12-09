@@ -28,7 +28,8 @@ def apply_to_dos(dos: dict[int, dict[str, Any]]) -> set[int]:
     used: set[int] = set()
     for pid, row in dos.items():
         # "not_found" (2026-12-09): the LLM removed a wrong DOS; the page's own DOS is empty.
-        if (row or {}).get("llm_method") not in ("llm", "not_found"):
+        # "rejected" (2026-12-09, user: "If rejected - it should make it not found"): empty too.
+        if (row or {}).get("llm_method") not in ("llm", "not_found", "rejected"):
             continue
         based = _detail(row).get("based_on") or {}
         if based.get("from") != iso(row.get("date_of_service_from")) or based.get("to") != iso(row.get("date_of_service_to")):

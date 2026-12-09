@@ -164,7 +164,7 @@ def test_confidence_is_the_higher_of_capped_llm_and_previous():
 
 def test_agreement_lifts_confidence_to_at_most_95():
     assert stage.combined_confidence(0.8, 0.75, True) == 0.95  # 1 - 0.2 x 0.25 = 0.95
-    assert stage.combined_confidence(0.6, 0.5, True) == 0.8
+    assert stage.combined_confidence(0.6, 0.5, True) == 0.6  # an unsure pick (<= 0.50) does not compound (2026-12-09)
     assert stage.combined_confidence(0.8, 0.75, False) == 0.8  # a change is not lifted
     assert stage.combined_confidence(0.8, None, True) == 0.8
 

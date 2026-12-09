@@ -212,7 +212,7 @@ def test_blank_junk_answer_maps_verdict_and_subtype():
     assert got == {"flag": "junk", "junk_subtype": "Letter/Fax", "agrees": False, "confidence": 0.8}
     assert stage.blank_junk_answer({"verdict": "junk", "junk_subtype": "made up"}, "junk", 0.4)["junk_subtype"] == "Others"
     main = stage.blank_junk_answer({"verdict": "main", "confidence": 0.3}, None, 0.45)
-    assert main["flag"] == "not_blank_junk" and main["agrees"] and main["confidence"] == 0.615  # 1 - 0.7 x 0.55 (agrees)
+    assert main["flag"] == "not_blank_junk" and main["agrees"] and main["confidence"] == 0.45  # agrees with an unsure 0.45: no compounding (2026-12-09)
     assert stage.blank_junk_answer({"verdict": "maybe"}, "junk", 0.4) is None
 
 

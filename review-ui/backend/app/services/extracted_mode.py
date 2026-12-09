@@ -87,6 +87,7 @@ def row_value(row: dict[str, Any], llm_key: str, raw_key: str) -> Any:
 def row_confidence(row: dict[str, Any]) -> Any:
     # "non_codable" (2026-12-09): a Non-Codable page's provider signature is No at the page type's confidence.
     # "not_found" (2026-12-09): the LLM removed a wrong DOS (no date of service on the page).
-    if llm() and row.get("llm_method") in ("llm", "non_codable", "not_found"):
+    # "rejected" (2026-12-09): a rejected DOS answer is Not Found at its own confidence.
+    if llm() and row.get("llm_method") in ("llm", "non_codable", "not_found", "rejected"):
         return row.get("llm_confidence")
     return row.get("confidence")

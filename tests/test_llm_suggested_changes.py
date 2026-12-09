@@ -131,3 +131,56 @@ def test_llm_stage_clears_answers_not_sent_this_run():
 def test_provider_prompt_a_running_footer_is_not_a_signature():
     provider = PROMPTS["blocks"]["provider"]
     assert "a running footer or header that repeats the note title with the provider's name" in provider
+
+
+def test_a_rejected_dos_answer_is_not_found_unless_extracted_is_above_80():
+    # 2026-12-09 (user: "Rejected in low confidence - make it not found; above 80 retain")
+    from modules.llm_assist import values
+
+    base = {"llm_dos_from": "2022-08-29", "llm_dos_to": "2022-08-29", "llm_method": "extracted"}
+    low = stage._rejected_dos(dict(base, llm_confidence=0.3), 0.3, {}, "no proof")
+    assert low["llm_method"] == "rejected" and low["llm_dos_from"] is None and low["llm_confidence"] == 0.9
+    detail: dict = {}
+    high = stage._rejected_dos(dict(base, llm_confidence=0.85), 0.85, detail, "no proof")
+    assert high["llm_dos_from"] == "2022-08-29" and high["llm_confidence"] == 0.85 and "Extracted kept" in detail["error"]
+    assert stage._rejected_dos(dict(base, llm_confidence=0.8), 0.8, {}, "x")["llm_dos_from"] is None  # 80% itself
+
+    rows = {1: {**low, "date_of_service_from": "2022-08-29", "date_of_service_to": "2022-08-29", "confidence": 0.3,
+                "llm_detail": {"based_on": {"from": "2022-08-29", "to": "2022-08-29"}}}}
+    assert values.apply_to_dos(rows) == {1} and rows[1]["date_of_service_from"] is None
+
+
+def test_a_failed_call_is_never_a_rejection():
+    # 2026-12-09 (user: "rejection shouldn't be rate limit rejection or something")
+    import inspect
+
+    source = inspect.getsource(stage.run)
+    assert 'detail["review"] = "the LLM call failed: Extracted kept"' in source
+    assert 'if checked is None and "error" in got:' in source
+
+
+def test_dos_prompt_never_takes_a_medication_or_order_date():
+    dos = PROMPTS["blocks"]["dos"]
+    assert "a medication or order date" in dos and "discontinued, refill" in dos and '"medication_or_order_date"' in dos
+
+
+def test_a_medication_end_date_may_be_removed():
+    line = "End date: 9/25/2024 Refill: 1 refill by 6/19/2025 Discontinued on: 9/25/2024"
+    assert stage.dos_removal_refused("2024-09-25", line) is None
+
+
+def test_agreeing_with_an_unsure_pick_does_not_raise_it_to_high():
+    # 2026-12-09 (user: page 19, Extracted 0.30, LLM agreed at 0.88 -> 0.916)
+    assert stage.combined_confidence(0.88, 0.30, True) == 0.70
+    assert stage.combined_confidence(0.60, 0.30, True) == 0.60
+    assert stage.combined_confidence(0.80, 0.75, True) == 0.95  # a sure pick still compounds
+
+
+def test_the_admission_header_is_proof():
+    body = "\n".join(f"Discharge Medications line {n}" for n in range(30))
+    page = "MRN 00743254\nAdm: 8/14/2024, D/C: 8/14/2024\n" + body
+    found = {"proof": {"key": "Adm", "line": "Adm: 8/14/2024, D/C: 8/14/2024"}}
+    assert stage.dos_proof_missing(found, "2024-08-14", None, page) is None
+    found = {"proof": {"key": "Date", "line": "Printed Date 8/14/2024"}}
+    assert stage.dos_proof_missing(found, "2024-08-14", None, "Printed Date 8/14/2024\n" + body) is not None
+    assert "Adm: 8/14/2024, D/C: 8/14/2024" in PROMPTS["blocks"]["dos"]
