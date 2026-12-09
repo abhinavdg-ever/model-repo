@@ -37,3 +37,10 @@ def test_no_final_signature_falls_back_to_extracted_llm():
     assert filled.providerSignature == "Yes" and filled.providerCredentials == "OD"
     final_no = ImagingPageResult(pageNumber=4, fileName="4.jpg", providerSignature="No")
     assert _with_extracted_provider(final_no, extracted).providerSignature == "No"
+
+
+def test_member_and_provider_confidence_ride_along():
+    # 2026-12-09 (user: "Confidence always based on last man"): the page counts every metric
+    rows = [("C1", "6.jpg", "No", None, 0.9, 0.9, "0.9", 0.9, None, 0.88, 0.77)]
+    out = _confidence_inputs(rows)[("C1", "6.jpg")]
+    assert out["memberConfidence"] == 0.88 and out["providerSignatureConfidence"] == 0.77

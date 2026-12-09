@@ -246,13 +246,21 @@ _PAGE_CONFIDENCE_INPUTS = """
 SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_blank_junk_flag') ELSE b.blank_junk_flag END), (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_junk_subtype') ELSE b.junk_subtype END),
        (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_confidence')::numeric ELSE b.confidence END),
        pc.confidence, to_jsonb(pc) -> 'axes' ->> 'codeability_confidence', d.confidence,
-       to_jsonb(f) -> 'review_fields'
+       to_jsonb(f) -> 'review_fields',
+       -- 2026-12-09 (user: "Confidence always based on last man"): member and provider confidence
+       -- as the chart view reads them (the LLM's where it answered), for a page with no Final ones.
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(m) ->> 'llm_method' = 'llm'
+             THEN (to_jsonb(m) ->> 'llm_confidence')::numeric ELSE m.confidence END),
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(s) ->> 'llm_method' IN ('llm', 'non_codable')
+             THEN (to_jsonb(s) ->> 'llm_confidence')::numeric ELSE s.confidence END)
   FROM chart_list c
   JOIN page_list p ON p.chart_id = c.id
   LEFT JOIN blank_junk_classification b ON b.page_id = p.id AND b.is_final
   LEFT JOIN page_classification pc ON pc.page_id = p.id
   LEFT JOIN dos_extraction_results d ON d.page_id = p.id
   LEFT JOIN imaging_final f ON f.page_id = p.id
+  LEFT JOIN member_extraction_results m ON m.page_id = p.id
+  LEFT JOIN provider_signature_results s ON s.page_id = p.id
  WHERE c.chart_name = ANY(%s)
 """
 
@@ -295,7 +303,7 @@ def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, obj
     classification's page type and codability and the DOS only on a page not Blank / Junk (an
     Invoice junk page keeps its DOS)."""
     out: dict[tuple[str, str], dict[str, object]] = {}
-    for chart, page, flag, subtype, bj_conf, pt_conf, cod_conf, dos_conf, review in rows:
+    for chart, page, flag, subtype, bj_conf, pt_conf, cod_conf, dos_conf, review, *people in rows:
         flag_text = str(flag or "").strip().lower()
         junk = flag_text in ("blank", "junk")
         invoice = flag_text == "junk" and str(subtype or "") == "Invoice"
@@ -313,6 +321,11 @@ def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, obj
             values["dosConfidence"] = float(dos_conf)
         if isinstance(review, list):
             values["reviewFields"] = [str(k) for k in review]
+        member_conf, provider_conf = (list(people) + [None, None])[:2]
+        if member_conf is not None:
+            values["memberConfidence"] = float(member_conf)
+        if provider_conf is not None:
+            values["providerSignatureConfidence"] = float(provider_conf)
         out[(str(chart), str(page))] = values
     return out
 
