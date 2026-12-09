@@ -73,7 +73,7 @@ def test_image_only_input_skips_the_ocr_text_where_an_image_is_sent(monkeypatch)
 
 
 def test_cost_uses_the_canon_price():
-    assert llm_review.cost({"in": 4000, "cached_in": 0, "out": 50}, "gpt-5-mini") == round((4000 * 0.00028 + 50 * 0.0022) / 1000, 6)
+    assert llm_review.cost({"in": 4000, "cached_in": 0, "out": 50}, "gpt-5-mini") == round((4000 * 0.00025 + 50 * 0.002) / 1000, 6)
 
 
 def test_llm_usage_csv_rows_per_call_and_one_overall_row(tmp_path, monkeypatch):
@@ -91,7 +91,7 @@ def test_llm_usage_csv_rows_per_call_and_one_overall_row(tmp_path, monkeypatch):
     assert not (tmp_path / "llm_usage.json").exists()
     rows = read_rows(tmp_path / "llm_usage.csv")
     assert [r["page"] for r in rows] == ["5", "44", "OVERALL"]
-    one = round((3000 * 0.00028 + 1000 * 0.00003 + 50 * 0.0022) / 1000, 6)
+    one = round((3000 * 0.00025 + 1000 * 0.000025 + 50 * 0.002) / 1000, 6)
     assert float(rows[0]["cost"]) == one and rows[0]["input_tokens"] == "4000" and rows[0]["output_tokens"] == "50"
     assert rows[-1]["calls"] == "2" and rows[-1]["input_tokens"] == "8000" and float(rows[-1]["cost"]) == round(2 * one, 6)
     assert rows[0]["module"] == "blank_junk" and rows[0]["model"] == "gpt-5-mini" and rows[0]["currency"] == "USD"

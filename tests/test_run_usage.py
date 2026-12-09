@@ -49,7 +49,7 @@ def test_llm_calls_go_on_their_page_with_modules_cases_and_cached_price():
     assert not page["llm_provider_used"] and page["llm_cases"] == ["D1", "M2"] and page["llm_calls"] == 2
     assert (page["llm_input_tokens"], page["llm_cached_input_tokens"], page["llm_output_tokens"],
             page["llm_reasoning_tokens"]) == (8000, 2000, 1000, 400)
-    one = (3000 * Decimal("0.00028") + 1000 * Decimal("0.00003") + 500 * Decimal("0.0022")) / 1000
+    one = (3000 * Decimal("0.00025") + 1000 * Decimal("0.000025") + 500 * Decimal("0.002")) / 1000
     assert page["llm_cost"] == (2 * one).quantize(Decimal("0.000001"))
     assert page["total_cost"] == page["llm_cost"] + page["docintel_cost"]
     assert row["llm_usage"]["gpt-5-mini"]["calls"] == 3 and row["llm_prompt_tokens"] == 12000
