@@ -421,7 +421,8 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     """Which pages go: {"send": {page_id: [modules]}, "off": {page_id: [modules]}, "over_budget":
     {page_id: [modules]}, "budget": n}. Only modules whose switch is on are asked; at most
     ceil(pages x pct / 100) pages. Always sent (2026-12-09, user): a stage's own blank / junk flag, a
-    readability flag and a DOS flag at or under 50% confidence (taking no place in the limit), and every page averaging above 80%, most sure
+    readability flag and a DOS flag at or under 50% confidence (its DOS question only), taking no
+    place in the limit, and every page averaging above 80%, most sure
     first, even past the limit; the High pages count against the limit and the other flagged pages
     get what is left, worst first (ties in page order)."""
     budget = math.ceil(max(0, total_pages) * max(0.0, min(100.0, budget_pct)) / 100.0)
@@ -441,11 +442,13 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
              if any(f.get("code") != "H1" for m in ("blank_junk", "readability") if m in asked[pid]
                     for f in flagged[pid].get(m) or [])]
     # 2026-12-09 (user: "Only for DOS - extremely low confidence like 50% also - above limit please
-    # send those pages"): a DOS flag at or under dos_always_at_or_below (0.50) goes outside the limit too.
-    low_dos = float(_canon_value("dos_always_at_or_below", 0.50))
-    extra += [pid for pid in asked if pid not in extra and "dos" in asked[pid]
-              and any(f.get("code") != "H1" and cases.number(f.get("confidence")) is not None
-                      and float(f["confidence"]) <= low_dos for f in flagged[pid].get("dos") or [])]
+    # send those pages"; then "feed only DOS of the page"): a DOS flag at or under
+    # dos_always_at_or_below (0.50) sends the page outside the limit with its DOS question only;
+    # its other questions still compete for the limit.
+    low_dos_cut = float(_canon_value("dos_always_at_or_below", 0.50))
+    low_dos = [pid for pid in asked if pid not in extra and "dos" in asked[pid]
+               and any(f.get("code") != "H1" and cases.number(f.get("confidence")) is not None
+                       and float(f["confidence"]) <= low_dos_cut for f in flagged[pid].get("dos") or [])]
     # 2026-12-09 (user: "every page above 80% sent whatever the limit" -- "Yes!"): every High page
     # (average above 80%) goes too, even past the limit, most sure first; they count against the
     # limit, so the other flagged pages get only what is left of it.
@@ -467,6 +470,15 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     left = max(0, budget - sum(1 for pid in extra if pid in high))
     send = {pid: asked[pid] for pid in extra + ranked[:left]}
     over = {pid: asked[pid] for pid in ranked[left:]}
+    for pid in low_dos:
+        if pid in send:
+            continue
+        send[pid] = ["dos"]
+        rest = [m for m in asked[pid] if m != "dos"]
+        if rest:
+            over[pid] = rest
+        else:
+            over.pop(pid, None)
     return {"send": send, "off": off, "over_budget": over, "budget": budget}
 
 
@@ -1087,6 +1099,23 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         llm_verdicts: dict[int, dict[str, Any]] = {}  # page id -> the LLM's usable blank / junk verdict
         made_main: set[int] = set()  # 2026-12-08: blank / junk the LLM turned back to a normal page
         with connect() as conn:
+            # 2026-12-09 (user: "show only the metrics which were passed to LLM for the page"): an
+            # answer from an earlier run on a page not sent that question this run is cleared, so
+            # the LLM-assist values (and review-ui's checked / gray cells) are this run's only. DOS,
+            # member and provider are written for every page below.
+            for pid in by_id:
+                sent_now = (built.get(pid) or {}).get("modules") or []
+                if "page_type" not in sent_now and (kinds.get(pid) or {}).get("llm_method"):
+                    set_page_type_llm(conn, chart_id=chart_id, page_id=pid, llm_page_type=None, llm_page_subtype=None,
+                                      llm_classification_category=None, llm_confidence=None, llm_method=None,
+                                      llm_detail=None)
+                if "blank_junk" not in sent_now and (final_bj.get(pid) or {}).get("llm_method"):
+                    set_blank_junk_llm(conn, chart_id=chart_id, page_id=pid, blank_junk_flag=None,
+                                       junk_subtype=None, confidence=None, method=None)
+                old_detail = (quality.get(pid) or {}).get("quality_detail")
+                old_read = old_detail.get("readability_llm") if isinstance(old_detail, dict) else None
+                if "readability" not in sent_now and isinstance(old_read, dict) and old_read.get("method"):
+                    set_readability_llm(conn, chart_id=chart_id, page_id=pid, value={})
             # Readability and blank / junk first: a page the LLM makes blank / junk drops its other answers.
             for pid in sorted(flagged, key=lambda p: order[p]):
                 page = by_id[pid]

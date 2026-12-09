@@ -113,3 +113,16 @@ def test_canon_flags():
                        .read_text(encoding="utf-8"))
     assert canon["flags"]["B1"] == {"every_short_page": True} and canon["flags"]["B2"]["confidence_below"] == 0.90
     assert "blank_junk_main_min_new_words" not in canon
+
+
+def test_provider_prompt_defines_end_and_middle():
+    provider = PROMPTS["blocks"]["provider"]
+    assert '"middle": another note or section with its own clinical content STARTS below it' in provider
+    assert 'When unsure, "end"' in provider and "a cc / copy-to list" in provider
+    assert "A provider's letter about a visit" in provider
+
+
+def test_llm_stage_clears_answers_not_sent_this_run():
+    import inspect
+    source = inspect.getsource(stage.run)
+    assert "if \"page_type\" not in sent_now" in source and "if \"blank_junk\" not in sent_now" in source

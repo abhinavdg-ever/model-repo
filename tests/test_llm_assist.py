@@ -120,10 +120,11 @@ def test_plan_asks_switched_on_modules_within_the_budget_worst_first():
     assert got["off"] == {4: ["blank_junk"]}
     assert stage.plan(flagged, on, total_pages=8, budget_pct=0)["send"] == {}
     assert len(stage.plan(flagged, on, total_pages=8, budget_pct=100)["send"]) == 4
-    # 2026-12-09 (user): a DOS flag at or under 50% goes whatever the limit -- the whole page, all its questions
+    # 2026-12-09 (user): a DOS flag at or under 50% goes whatever the limit, with its DOS question
+    # only ("feed only DOS of the page"); its other questions wait for the limit
     flagged[1] = {"dos": _flags("D1", 0.35), "member": _flags("M1", 0.9)}
     got = stage.plan(flagged, on, total_pages=8, budget_pct=0)
-    assert got["send"] == {1: ["dos", "member"]}
+    assert got["send"] == {1: ["dos"]} and got["over_budget"][1] == ["member"]
 
 
 def test_worst_confidence_reads_a_missing_one_as_half():
