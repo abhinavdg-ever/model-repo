@@ -420,9 +420,9 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
          high: Optional[set[int]] = None, averages: Optional[dict[int, Optional[float]]] = None) -> dict[str, Any]:
     """Which pages go: {"send": {page_id: [modules]}, "off": {page_id: [modules]}, "over_budget":
     {page_id: [modules]}, "budget": n}. Only modules whose switch is on are asked; at most
-    ceil(pages x pct / 100) pages: average metric confidence above 80% first, most sure first, then
-    worst first (ties in page order). A stage's own blank / junk flag and a readability flag go
-    outside the limit (2026-12-09, user)."""
+    ceil(pages x pct / 100) pages, worst first (ties in page order). Outside the limit (2026-12-09,
+    user): a stage's own blank / junk flag, a readability flag, and every page averaging above 80%
+    (most sure first)."""
     budget = math.ceil(max(0, total_pages) * max(0.0, min(100.0, budget_pct)) / 100.0)
     asked: dict[int, list[str]] = {}
     off: dict[int, list[str]] = {}
@@ -435,10 +435,15 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     # 2026-12-09 (user): check-type questions never compete for the limit -- a stage's own blank /
     # junk flag (B1 / B2) and a readability flag (Q1) go over and above it and take no place in it;
     # the page's other questions ride in the same call. (Rotation R1 has its own call.) The separate
-    # "90%+ always goes" rule is gone: those pages lead the limit, most sure first.
+    # "90%+ always goes" rule is gone.
     extra = [pid for pid in asked
              if any(f.get("code") != "H1" for m in ("blank_junk", "readability") if m in asked[pid]
                     for f in flagged[pid].get(m) or [])]
+    # 2026-12-09 (user: "every page above 80% sent whatever the limit" -- "Yes!"): every High page
+    # (average above 80%) goes too, over and above the limit, most sure first; the limit is left
+    # for the other flagged pages.
+    extra += sorted((pid for pid in asked if pid not in extra and pid in (high or set())),
+                    key=lambda pid: (-float((averages or {}).get(pid) or 0.0), (order or {}).get(pid, pid)))
     # 2026-12-08 (user): a page whose average confidence over all its metrics is above 80% goes
     # first, then the least sure. 2026-12-09 (user: "very sure pages ... validated by LLM for sure"):
     # the High pages most sure first.
