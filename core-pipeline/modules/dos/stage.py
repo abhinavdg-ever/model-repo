@@ -413,7 +413,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                  if p["id"] in eligible]
         page_dos = {r["page_name"]: r["dos_from_iso"] or None for r in csv_rows}
         page_conf = {r["page_name"]: r["confidence"] for r in csv_rows}
+        # A page on which a new note starts takes that note's date (note_start_dates): it differs
+        # from its neighbours on purpose -- no D6 (2026-12-09, user).
+        starts = {r["page_name"] for r in csv_rows if r.get("match_type") == "note_start"}
         for name, d6 in neighbour_flags(order, page_dos, families, page_conf).items():
+            if name in starts:
+                continue
             page_id = by_name[name]["id"]
             flagged.setdefault(page_id, []).append(d6)
 

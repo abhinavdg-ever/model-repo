@@ -67,3 +67,28 @@ def test_the_signature_above_the_start_stays_in_final():
     rows = {2: row()}
     es.apply(rows, {1: [2]}, {})
     assert rows[2]["signature_present"] is False
+
+
+PAGE_3 = """Johnson Timothy (MRN 00102270) DOB: 01/08/1964
+Office Visit on 7/17/2024 Note shared with patient
+Assessment and plan reviewed
+Electronically signed by Arminda L Lumapas, MD at 7/17/2024 5:10 PM
+Visit Diagnoses
+Osteoporosis
+Johnson Timothy M MRN: 00102270
+Natalie S Evans, MD,MS Progress Notes Signed Encounter Date: 7/1/2024
+Subjective
+Patient here for follow up.""" + "\n" + "\n".join(f"note line {n}" for n in range(20))
+
+
+def test_the_llm_cannot_prove_a_dos_with_the_ending_notes_line():
+    # 2026-12-09 (user: "LLM Screwup"): page 3 -> the LLM took "Office Visit on 7/17/2024" above the start
+    from modules.llm_assist import stage
+
+    assert note_start.find(PAGE_3).dos == "2024-07-01"
+    found = {"proof": {"key": "Office Visit on", "line": "Office Visit on 7/17/2024 Note shared with patient"}}
+    why = stage.dos_proof_missing(found, "2024-07-17", None, PAGE_3)
+    assert why and ("above the new note" in why or "not a date-of-service key" in why)
+    below = {"proof": {"key": "Encounter Date",
+                       "line": "Natalie S Evans, MD,MS Progress Notes Signed Encounter Date: 7/1/2024"}}
+    assert stage.dos_proof_missing(below, "2024-07-01", None, PAGE_3) is None

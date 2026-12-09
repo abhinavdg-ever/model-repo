@@ -806,6 +806,13 @@ def dos_proof_missing(found: dict[str, Any], dos_from: str, pick: Optional[dict[
     at = [i for i, ln in enumerate(lines) if line in ln or (ln and ln in line and len(ln) >= 8)]
     if not at:
         return "the proof line is not on the page"
+    # 2026-12-09 (user): on a page where a new note starts partway down, a line above the start is
+    # the ending note's ("Office Visit on 7/17/2024 Note shared with patient"), never this page's DOS.
+    from modules.continuity import note_start
+
+    start = note_start.find(page_text or "")
+    if start is not None and all(i < start.line_no for i in at):
+        return "the proof is above the new note that starts on this page (the ending note's date)"
     # 2026-12-09 (user): the stay's Admit / Discharge header ("Adm: 8/14/2024, D/C: 8/14/2024") is
     # printed on every page of the stay and is the date of service, not a running print stamp.
     if (len(lines) > 2 * PROOF_BAND_LINES + 1 and not _ADMIT_KEY_RE.search(key)
