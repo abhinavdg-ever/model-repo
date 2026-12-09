@@ -4,6 +4,10 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * Provider signature columns (2026-12-09, migrations/2026-12-09.sql): imaging_final's provider_name,
+   provider_credentials, signers, provider_version, provider_confidence, signature_present and
+   provider_signature_results' llm_* columns ensured (a database without them lost Final's signature
+   silently; Accuracy showed no Algo signature). tools/check_signature.sql checks a chart (DBeaver).
  * Page type raw / llm / final (2026-12-08, migrations/2026-12-08.sql): page_classification gains llm_page_type,
    llm_page_subtype, llm_classification_category, llm_confidence, llm_method, llm_detail (the LLM assist's page
    type; the classifier's stays, Final in imaging_final). v_accuracy_page's page_subtype / classification_category

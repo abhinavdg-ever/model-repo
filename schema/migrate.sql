@@ -58,4 +58,6 @@ SET client_min_messages TO WARNING;
 \ir migrations/2026-12-06.sql
 \echo '2026-12-08  blank / junk raw / llm / final: llm_* columns on blank_junk_classification'
 \ir migrations/2026-12-08.sql
+\echo '2026-12-09  imaging_final provider / signature columns; provider_signature_results llm_* columns'
+\ir migrations/2026-12-09.sql
 \echo 'Done: the database matches schema/schema.sql.'
