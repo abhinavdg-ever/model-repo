@@ -316,9 +316,9 @@ class TestEncounterSignature:
         counts = es.apply(rows, {1: [1, 2, 3]}, {})
         assert not any(r["signature_present"] for r in rows.values()) and counts["no_signature"] == 1
 
-    def test_a_duplicate_does_not_carry_its_originals_signature(self):
-        """2026-12-07 (user): never from an intermediate page -- a duplicate takes its original's
-        values but not its signature (Final only)."""
+    def test_a_duplicate_carries_its_originals_signature(self):
+        """2026-12-09 (user: "its anchor page has Yes - copy that from anchor page too"): a duplicate
+        takes its original's Final signature with the rest (2026-12-07 it did not)."""
         from modules.imaging_final.stage import take_original
 
         original = {**self.row(signed=True), "dos_from": "2024-01-02", "dos_to": "2024-01-02", "member_name": "X",
@@ -328,8 +328,9 @@ class TestEncounterSignature:
         dup = {"blank_junk_flag": "duplicate", "confidences": {"blank_junk": 0.99}}
         take_original(dup, original, 7)
         assert dup["page_subtype"] == "Assessment and Plan" and dup["dos_from"] == "2024-01-02"
-        assert dup["signature_present"] is False and dup["provider_name"] is None and dup["signers"] is None
-        assert dup["confidences"]["provider"] == 0.9 and dup["confidences"]["blank_junk"] == 0.99
+        assert dup["signature_present"] is True and dup["provider_name"] == original["provider_name"]
+        assert dup["confidences"]["provider"] == original["confidences"]["provider"]
+        assert dup["confidences"]["blank_junk"] == 0.99
         assert original["signature_present"] is True
 
     def test_a_copy_page_is_never_filled_with_its_originals_signature(self):

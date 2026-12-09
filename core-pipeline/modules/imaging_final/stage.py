@@ -116,17 +116,15 @@ COPIED_FROM_REFERENCE = (
 
 def take_original(row: dict[str, Any], reference: dict[str, Any], original: int) -> None:
     """A duplicate page's Final values: its original's content values and their confidences; its own
-    blank / junk verdict and image values stay. 2026-12-07 (user): one signature per encounter, never
-    on a middle page -- a duplicate does not carry its original's signature (Extracted keeps it)."""
-    from modules.imaging_final import encounter_signature
-
-    row.update({key: reference[key] for key in COPIED_FROM_REFERENCE if key not in encounter_signature.SIGNATURE_KEYS})
+    blank / junk verdict and image values stay. 2026-12-09 (user: "its anchor page has Yes - copy that
+    from anchor page too"): the signature too -- the anchor's Final signature, after the one signature
+    per encounter rule (encounter_signature.apply runs first)."""
+    row.update({key: reference[key] for key in COPIED_FROM_REFERENCE})
     row["page_type_source"] = "duplicate" if reference["page_type"] else None
     row["dos_source"] = "duplicate" if reference["dos_from"] else None
     row["duplicate_of_page_id"] = original
     own_values = {k: v for k, v in (row.get("confidences") or {}).items() if k in ("blank_junk", "handwriting")}
     row["confidences"] = {**(reference.get("confidences") or {}), **own_values}
-    encounter_signature.clear(row, conf.not_found())
 
 
 def fill_from_original(row: dict[str, Any], reference: dict[str, Any], dos_blocked: bool) -> None:
