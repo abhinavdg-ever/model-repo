@@ -1146,8 +1146,8 @@ function CompareSection({
   // The client's copy: no Extracted column, and Final is headed Algorithm.
   const finalOnly = useContext(ClientViewContext);
   const finalHeading = finalOnly ? "Algorithm" : "Final";
-  // Every reviewer (2026-12-09, user; admins only before): Extracted (raw) and Extracted (LLM)
-  // side by side, before Final. The tick reads Final.
+  // Admins only (2026-12-09, user): Extracted (raw) and Extracted (LLM) side by side, before
+  // Final. The tick reads Final.
   const modes = !finalOnly && rows.some((row) => row.extractedModes);
   const extractedHeads = modes ? (
     <>
