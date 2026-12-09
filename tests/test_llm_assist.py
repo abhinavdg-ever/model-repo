@@ -109,16 +109,21 @@ def _flags(code, confidence):
 
 
 def test_plan_asks_switched_on_modules_within_the_budget_worst_first():
-    flagged = {1: {"dos": _flags("D1", 0.35)}, 2: {"member": _flags("M1", 0.10)},
-               3: {"provider": _flags("P1", None), "dos": _flags("D5", 0.45)}, 4: {"blank_junk": _flags("B2", 0.2)}}
+    flagged = {1: {"dos": _flags("D1", 0.55)}, 2: {"member": _flags("M1", 0.10)},
+               3: {"provider": _flags("P1", None), "dos": _flags("D5", 0.60)}, 4: {"blank_junk": _flags("B2", 0.2)},
+               5: {"member": _flags("M1", 0.70)}}
     on = {"readability": True, "blank_junk": False, "dos": True, "member": True, "provider": True}
     got = stage.plan(flagged, on, total_pages=8, budget_pct=25)
     assert got["budget"] == 2
-    assert got["send"] == {2: ["member"], 1: ["dos"]}  # 0.10 then 0.35; page 3 reads 0.45 (missing 0.5)
-    assert got["over_budget"] == {3: ["dos", "provider"]}
+    assert got["send"] == {2: ["member"], 3: ["dos", "provider"]}  # 0.10 then 0.50 (a missing one reads 0.5)
+    assert got["over_budget"] == {1: ["dos"], 5: ["member"]}
     assert got["off"] == {4: ["blank_junk"]}
     assert stage.plan(flagged, on, total_pages=8, budget_pct=0)["send"] == {}
-    assert len(stage.plan(flagged, on, total_pages=8, budget_pct=100)["send"]) == 3
+    assert len(stage.plan(flagged, on, total_pages=8, budget_pct=100)["send"]) == 4
+    # 2026-12-09 (user): a DOS flag at or under 50% goes whatever the limit -- the whole page, all its questions
+    flagged[1] = {"dos": _flags("D1", 0.35), "member": _flags("M1", 0.9)}
+    got = stage.plan(flagged, on, total_pages=8, budget_pct=0)
+    assert got["send"] == {1: ["dos", "member"]}
 
 
 def test_worst_confidence_reads_a_missing_one_as_half():

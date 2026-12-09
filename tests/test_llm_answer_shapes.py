@@ -150,7 +150,7 @@ def test_page_score_and_high_first():
     assert stage.page_score({"member": 0.95, "dos": 0.9, "page_type": 0.9}) > 0.80
     assert stage.page_score({"member": 0.95, "dos": 0.5, "page_type": 0.9}) == 0.7833  # plain average
     assert stage.page_score({"dos": 0.2, "page_type": 0.99, "blank_junk": 0.99}, blank_junk_page=True) == 0.99
-    flagged = {1: {"dos": [{"code": "D1", "confidence": 0.2}]}, 2: {"dos": [{"code": "D1", "confidence": 0.6}]}}
+    flagged = {1: {"dos": [{"code": "D1", "confidence": 0.55}]}, 2: {"dos": [{"code": "D1", "confidence": 0.6}]}}
     on = {m: True for m in stage.MODULES}
     got = stage.plan(flagged, on, 4, 25, high={2})  # limit 1
     assert list(got["send"]) == [2] and set(got["over_budget"]) == {1}  # the high page uses up the limit
@@ -172,13 +172,13 @@ def test_agreement_lifts_confidence_to_at_most_95():
 def test_high_pages_always_go_and_use_up_the_limit():
     on = {m: True for m in stage.MODULES}
     h1 = [{"code": "H1", "confidence": 0.9}]
-    worst = {"dos": [{"code": "D1", "confidence": 0.2}]}
+    worst = {"dos": [{"code": "D1", "confidence": 0.55}]}
     # limit 2, three High pages: all three go (most sure first), no other page is added
     flagged = {1: {"dos": h1, "member": h1}, 2: {"dos": h1}, 4: {"dos": h1}, 3: worst}
     got = stage.plan(flagged, on, 8, 25, high={1, 2, 4}, averages={1: 0.85, 2: 0.97, 4: 0.88})
     assert list(got["send"]) == [2, 4, 1] and set(got["over_budget"]) == {3}
     # limit 2, one High page: the other flagged pages get what is left (1), worst first
-    flagged = {2: {"dos": h1}, 3: worst, 7: {"dos": [{"code": "D1", "confidence": 0.5}]}}
+    flagged = {2: {"dos": h1}, 3: worst, 7: {"dos": [{"code": "D1", "confidence": 0.7}]}}
     got = stage.plan(flagged, on, 8, 25, high={2}, averages={2: 0.97})
     assert list(got["send"]) == [2, 3] and set(got["over_budget"]) == {7}
     # a stage's blank / junk flag and a readability flag go too, taking no place in the limit

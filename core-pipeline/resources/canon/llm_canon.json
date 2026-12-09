@@ -1,5 +1,5 @@
 {
-  "about": "The one LLM stage (2026-12-06, user; Imaging Pipeline Overview stage 9). Each stage flags only its very bad, unsure pages with a case code; these are the thresholds. R1 (rotation) is asked in the rotation stage on its own call (LLM_ROTATION, outside the budget): Tesseract OSD and OpenCV disagree and the reading check is weak. Budget: LLM_BUDGET_PCT in core-pipeline .env. Confidence after the LLM (2026-12-08): the higher of the LLM's own (at most agreed_max / changed_max) and the module's; when the LLM agrees, its own is first combined with the module's as 1 - (1 - llm) x (1 - module) (2026-12-09). Outside the limit (2026-12-09, user): a stage's own blank / junk flag (B1 every short page, B2 a verdict under 90%) and readability (Q1); R1 has its own call. Every page averaging above 80% over its metrics always goes, most sure first, even past the limit (H1: page type, DOS, member, provider; never blank / junk); they count against the limit, and the other flagged pages get what is left, least sure first; a missing LLM confidence reads missing_confidence. Prompts: llm_prompts.json.",
+  "about": "The one LLM stage (2026-12-06, user; Imaging Pipeline Overview stage 9). Each stage flags only its very bad, unsure pages with a case code; these are the thresholds. R1 (rotation) is asked in the rotation stage on its own call (LLM_ROTATION, outside the budget): Tesseract OSD and OpenCV disagree and the reading check is weak. Budget: LLM_BUDGET_PCT in core-pipeline .env. Confidence after the LLM (2026-12-08): the higher of the LLM's own (at most agreed_max / changed_max) and the module's; when the LLM agrees, its own is first combined with the module's as 1 - (1 - llm) x (1 - module) (2026-12-09). Outside the limit (2026-12-09, user): a stage's own blank / junk flag (B1 every short page, B2 a verdict under 90%), readability (Q1) and a DOS flag at or under dos_always_at_or_below; R1 has its own call. Every page averaging above 80% over its metrics always goes, most sure first, even past the limit (H1: page type, DOS, member, provider; never blank / junk); they count against the limit, and the other flagged pages get what is left, least sure first; a missing LLM confidence reads missing_confidence. Prompts: llm_prompts.json.",
   "flags": {
     "R1": {"english_words_below": 20, "english_share_below": 0.40},
     "Q1": {"match_min": 0.25, "match_max": 0.50, "gibberish_min": 0.30, "gibberish_max": 0.60, "weak_edge_gibberish_above": 0.30},
@@ -20,6 +20,7 @@
   "image_side": 2048,
   "workers": 2,
   "cache_answers": true,
+  "dos_always_at_or_below": 0.50,
   "attempts": 6,
   "max_candidates": 8,
   "sentence_chars": 240

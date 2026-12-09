@@ -420,8 +420,8 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
          high: Optional[set[int]] = None, averages: Optional[dict[int, Optional[float]]] = None) -> dict[str, Any]:
     """Which pages go: {"send": {page_id: [modules]}, "off": {page_id: [modules]}, "over_budget":
     {page_id: [modules]}, "budget": n}. Only modules whose switch is on are asked; at most
-    ceil(pages x pct / 100) pages. Always sent (2026-12-09, user): a stage's own blank / junk flag and a
-    readability flag (taking no place in the limit), and every page averaging above 80%, most sure
+    ceil(pages x pct / 100) pages. Always sent (2026-12-09, user): a stage's own blank / junk flag, a
+    readability flag and a DOS flag at or under 50% confidence (taking no place in the limit), and every page averaging above 80%, most sure
     first, even past the limit; the High pages count against the limit and the other flagged pages
     get what is left, worst first (ties in page order)."""
     budget = math.ceil(max(0, total_pages) * max(0.0, min(100.0, budget_pct)) / 100.0)
@@ -440,6 +440,12 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     extra = [pid for pid in asked
              if any(f.get("code") != "H1" for m in ("blank_junk", "readability") if m in asked[pid]
                     for f in flagged[pid].get(m) or [])]
+    # 2026-12-09 (user: "Only for DOS - extremely low confidence like 50% also - above limit please
+    # send those pages"): a DOS flag at or under dos_always_at_or_below (0.50) goes outside the limit too.
+    low_dos = float(_canon_value("dos_always_at_or_below", 0.50))
+    extra += [pid for pid in asked if pid not in extra and "dos" in asked[pid]
+              and any(f.get("code") != "H1" and cases.number(f.get("confidence")) is not None
+                      and float(f["confidence"]) <= low_dos for f in flagged[pid].get("dos") or [])]
     # 2026-12-09 (user: "every page above 80% sent whatever the limit" -- "Yes!"): every High page
     # (average above 80%) goes too, even past the limit, most sure first; they count against the
     # limit, so the other flagged pages get only what is left of it.
