@@ -42,7 +42,7 @@ def test_readability_pages_go_over_the_limit():
     assert set(chosen["send"]) == {1, 2} and set(chosen["over_budget"]) == {3}
 
 
-def test_very_low_dos_pages_go_over_the_limit():
+def test_very_low_confidence_pages_go_over_the_limit():
     flagged = {
         1: {"dos": [{"code": "D1", "confidence": 0.3}]},
         2: {"dos": [{"code": "D1", "confidence": 0.5}]},
@@ -51,5 +51,6 @@ def test_very_low_dos_pages_go_over_the_limit():
         5: {"member": [{"code": "M1", "confidence": 0.2}]},
     }
     chosen = stage.plan(flagged, ON, total_pages=4, budget_pct=25)  # limit 1
-    # 2026-12-09 (user): DOS at or under 50% always goes; the limit takes the worst of the rest
-    assert set(chosen["send"]) == {1, 2, 5} and set(chosen["over_budget"]) == {3, 4}
+    # 2026-12-09 (user): a page type / DOS / member / provider flag at or under 50% always goes; the
+    # limit takes the worst of the rest
+    assert set(chosen["send"]) == {1, 2, 5, 3} and set(chosen["over_budget"]) == {4}

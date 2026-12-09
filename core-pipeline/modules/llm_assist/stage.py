@@ -421,8 +421,8 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     """Which pages go: {"send": {page_id: [modules]}, "off": {page_id: [modules]}, "over_budget":
     {page_id: [modules]}, "budget": n}. Only modules whose switch is on are asked; at most
     ceil(pages x pct / 100) pages. Always sent (2026-12-09, user): a stage's own blank / junk flag, a
-    readability flag and a DOS flag at or under 50% confidence (its DOS question only), taking no
-    place in the limit, and every page averaging above 80%, most sure
+    readability flag and a page type / DOS / member / provider flag at or under 50% confidence (every
+    flagged metric of the page in one call), taking no place in the limit, and every page averaging above 80%, most sure
     first, even past the limit; the High pages count against the limit and the other flagged pages
     get what is left, worst first (ties in page order)."""
     budget = math.ceil(max(0, total_pages) * max(0.0, min(100.0, budget_pct)) / 100.0)
@@ -441,14 +441,15 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     extra = [pid for pid in asked
              if any(f.get("code") != "H1" for m in ("blank_junk", "readability") if m in asked[pid]
                     for f in flagged[pid].get(m) or [])]
-    # 2026-12-09 (user: "Only for DOS - extremely low confidence like 50% also - above limit please
-    # send those pages"; then "feed only DOS of the page"): a DOS flag at or under
-    # dos_always_at_or_below (0.50) sends the page outside the limit with its DOS question only;
-    # its other questions still compete for the limit.
-    low_dos_cut = float(_canon_value("dos_always_at_or_below", 0.50))
-    low_dos = [pid for pid in asked if pid not in extra and "dos" in asked[pid]
-               and any(f.get("code") != "H1" and cases.number(f.get("confidence")) is not None
-                       and float(f["confidence"]) <= low_dos_cut for f in flagged[pid].get("dos") or [])]
+    # 2026-12-09 (user: "For provider, member and page also <50% confidence items should go into the
+    # LLM. Combined call for all the metrics flagged"): a page type, DOS, member or provider flag at or
+    # under low_confidence_always_at_or_below (0.50) sends the page outside the limit, every flagged
+    # metric of the page in its one call (replaces the morning's DOS-question-only rule).
+    low_cut = float(_canon_value("low_confidence_always_at_or_below", 0.50))
+    extra += [pid for pid in asked if pid not in extra
+              and any(f.get("code") != "H1" and cases.number(f.get("confidence")) is not None
+                      and float(f["confidence"]) <= low_cut
+                      for m in EXTRACTION_MODULES if m in asked[pid] for f in flagged[pid].get(m) or [])]
     # 2026-12-09 (user: "every page above 80% sent whatever the limit" -- "Yes!"): every High page
     # (average above 80%) goes too, even past the limit, most sure first; they count against the
     # limit, so the other flagged pages get only what is left of it.
@@ -470,15 +471,6 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     left = max(0, budget - sum(1 for pid in extra if pid in high))
     send = {pid: asked[pid] for pid in extra + ranked[:left]}
     over = {pid: asked[pid] for pid in ranked[left:]}
-    for pid in low_dos:
-        if pid in send:
-            continue
-        send[pid] = ["dos"]
-        rest = [m for m in asked[pid] if m != "dos"]
-        if rest:
-            over[pid] = rest
-        else:
-            over.pop(pid, None)
     return {"send": send, "off": off, "over_budget": over, "budget": budget}
 
 

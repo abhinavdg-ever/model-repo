@@ -115,16 +115,21 @@ def test_plan_asks_switched_on_modules_within_the_budget_worst_first():
     on = {"readability": True, "blank_junk": False, "dos": True, "member": True, "provider": True}
     got = stage.plan(flagged, on, total_pages=8, budget_pct=25)
     assert got["budget"] == 2
-    assert got["send"] == {2: ["member"], 3: ["dos", "provider"]}  # 0.10 then 0.50 (a missing one reads 0.5)
-    assert got["over_budget"] == {1: ["dos"], 5: ["member"]}
+    # member 0.10 is at or under 50%: outside the limit; the limit (2) takes 3 (a missing one reads
+    # 0.5) then 1 (0.55)
+    assert got["send"] == {2: ["member"], 3: ["dos", "provider"], 1: ["dos"]}
+    assert got["over_budget"] == {5: ["member"]}
     assert got["off"] == {4: ["blank_junk"]}
-    assert stage.plan(flagged, on, total_pages=8, budget_pct=0)["send"] == {}
+    assert stage.plan(flagged, on, total_pages=8, budget_pct=0)["send"] == {2: ["member"]}
     assert len(stage.plan(flagged, on, total_pages=8, budget_pct=100)["send"]) == 4
-    # 2026-12-09 (user): a DOS flag at or under 50% goes whatever the limit, with its DOS question
-    # only ("feed only DOS of the page"); its other questions wait for the limit
+    # 2026-12-09 (user: "For provider, member and page also <50% ... Combined call for all the metrics
+    # flagged"): a page type / DOS / member / provider flag at or under 50% sends the page whatever the
+    # limit, every flagged metric in its one call
     flagged[1] = {"dos": _flags("D1", 0.35), "member": _flags("M1", 0.9)}
     got = stage.plan(flagged, on, total_pages=8, budget_pct=0)
-    assert got["send"] == {1: ["dos"]} and got["over_budget"][1] == ["member"]
+    assert got["send"][1] == ["dos", "member"] and 1 not in got["over_budget"]
+    flagged[6] = {"provider": _flags("P2", 0.4), "dos": _flags("D2", 0.8)}
+    assert stage.plan(flagged, on, total_pages=8, budget_pct=0)["send"][6] == ["dos", "provider"]
 
 
 def test_worst_confidence_reads_a_missing_one_as_half():
