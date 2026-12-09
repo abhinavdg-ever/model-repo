@@ -1096,20 +1096,12 @@ type SignatureCall = { expected: boolean; predicted: boolean; credCase: boolean;
 function signatureCall(page: ImagingPageResult): SignatureCall {
   // Cred. M (2026-11-14, user): only pages whose ground truth has credentials; a match is
   // any one credential shared. A ground truth of Not Found is not a Cred. M case.
-  // 2026-12-09 (user: "Where either Algo or GT is Yes - take that and calculate. and Cred match
-  // there"): Cred. M is over the pages either side calls signed; a match is any one credential
-  // shared, or no credentials on either side.
-  const expected = gtSignature(page.groundTruth) === "Yes";
-  const predicted = yesNo(page.providerSignature) === "yes";
-  const gtCreds = gtCredentials(page.groundTruth);
-  const verdict = credentialsVerdict(gtCreds, page.providerCredentials);
-  const neither = verdict == null && credentialTokens(page.providerCredentials).size === 0;
-  const credCase = expected || predicted;
+  const verdict = credentialsVerdict(gtCredentials(page.groundTruth), page.providerCredentials);
   return {
-    expected,
-    predicted,
-    credCase,
-    credMatch: credCase && (verdict === "yes" || verdict === "maybe" || neither),
+    expected: gtSignature(page.groundTruth) === "Yes",
+    predicted: yesNo(page.providerSignature) === "yes",
+    credCase: verdict != null,
+    credMatch: verdict === "yes" || verdict === "maybe",
   };
 }
 
@@ -1431,11 +1423,9 @@ export function precisionPercent(rates: ClassRates): number | null {
   return total === 0 ? null : Math.round((100 * rates.tp) / total);
 }
 
-/** Recall as a whole percent; null when the ground truth has no Yes page. Provider Signature
- * (the rates carrying credCases; 2026-12-09, user): over the pages either side calls Yes,
- * TP / (TP + FP + FN). */
+/** Recall as a whole percent; null when the ground truth has no Yes page. */
 export function recallPercent(rates: ClassRates): number | null {
-  const total = rates.tp + rates.fn + (rates.credCases != null ? rates.fp : 0);
+  const total = rates.tp + rates.fn;
   return total === 0 ? null : Math.round((100 * rates.tp) / total);
 }
 
