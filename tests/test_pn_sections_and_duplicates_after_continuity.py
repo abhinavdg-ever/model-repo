@@ -355,9 +355,14 @@ class TestEncounterSignature:
     def test_a_mid_page_signature_is_dropped(self):
         from modules.imaging_final import encounter_signature as es
 
-        rows = {1: self.row(signed=True, mid=True)}
-        counts = es.apply(rows, {1: [1]}, {})
+        # More of the encounter follows (page 2): dropped. On the encounter's last page it closes the
+        # encounter and stays (2026-12-09, user).
+        rows = {1: self.row(signed=True, mid=True), 2: self.row()}
+        counts = es.apply(rows, {1: [1, 2]}, {})
         assert rows[1]["signature_present"] is False and counts["mid_page_dropped"] == 1
+        rows = {1: self.row(signed=True, mid=True)}
+        es.apply(rows, {1: [1]}, {})
+        assert rows[1]["signature_present"] is True
 
     def test_signature_subtype_comes_from_continuity_not_the_classifier(self):
         from modules.imaging_final import encounter_signature as es

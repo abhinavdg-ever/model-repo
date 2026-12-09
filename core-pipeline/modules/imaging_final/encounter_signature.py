@@ -1,6 +1,7 @@
 """One provider signature per encounter, and the Progress Note signature page (2026-12-05, user).
 
-1. **A signature in the middle of the page is dropped** (Final signature No). Key/Value Extract marks it
+1. **A signature in the middle of the page is dropped** (Final signature No) -- unless the page is its
+   encounter's last page or note-end page (2026-12-09, user: it closes the encounter). Key/Value Extract marks it
    (``mid_page`` on each signer, ``modules/extraction/results.py``); Extracted keeps what was read.
 2. **One signature per encounter** (a continuity document): the signed one of the document's last page
    and the note-end page (continuity ``is_note_end``), the later first (2026-12-09, user); else the
@@ -88,12 +89,22 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
     counts = {"mid_page_dropped": 0, "encounter_dropped": 0, "kept_end": 0, "kept_first": 0,
               "no_signature": 0, "signature_page": 0, "signature_not_note_end": 0, "lab_in_note_dropped": 0}
     not_found = conf.not_found()
+    # 2026-12-09 (user: "the sign before the end of the encounter should be considered ... using layout,
+    # not hardcoding"): a mid-page signature on its encounter's last page or note-end page closes the
+    # encounter -- nothing of it comes after; what is below is the note's tail (Additional
+    # Documentation, orders) or the next note (a shared page). Only a mid-page signature with more of
+    # its encounter after it is dropped.
+    closing = {pid for pid, k in continuity.items() if (k or {}).get("is_note_end")}
+    for pages in _overlapped(documents, continuity).values():
+        content = [pid for pid in pages if pid in rows and rows[pid].get("blank_junk_flag") not in SET_ASIDE]
+        if content:
+            closing.add(content[-1])
     for pid, row in rows.items():
         if row.get("blank_junk_flag") in SET_ASIDE:
             continue
         # 2026-12-09 (user): a page on which a new note starts partway down (note_starts) -- its
         # mid-page signature ends the earlier note and stays.
-        if signed(row) and is_mid_page(row) and pid not in note_starts:
+        if signed(row) and is_mid_page(row) and pid not in note_starts and pid not in closing:
             clear(row, not_found)
             counts["mid_page_dropped"] += 1
     from modules.imaging_final.lab_in_note import RULE as LAB_IN_NOTE

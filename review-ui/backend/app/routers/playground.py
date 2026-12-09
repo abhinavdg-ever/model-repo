@@ -193,3 +193,84 @@ def playground_tag_run(
                 tags, len(charts), chosen["label"], user.username if user else "")
     return {"target": chosen["url"], "target_label": chosen["label"], "request": request,
             "charts": charts, "pipeline": answer}
+
+
+def _cluster_map(settings: Settings) -> dict[str, list[str]]:
+    """cluster -> its charts (chart_list.chart_cluster, as the chart list reads it; charts with no
+    cluster left out)."""
+    from pathlib import Path
+
+    from app.services.folder_list import FolderListParams, build_folder_list
+
+    production = settings.is_production_mode
+    root = settings.resolved_data_root
+    try:
+        listed = build_folder_list(
+            database_url=settings.database_url, db_schema=settings.db_schema,
+            data_root=None if production else (root if isinstance(root, Path) else Path(root)),
+            full_local_rows=None, params=FolderListParams(sort="filename", sort_dir="asc"),
+            metadata_dir=None if production else settings.resolved_metadata_root,
+        )
+    except Exception as exc:  # noqa: BLE001 -- no database
+        logger.warning("playground cluster lookup failed: %s", exc)
+        raise HTTPException(status_code=503, detail="Could not read the chart clusters") from exc
+    out: dict[str, list[str]] = {}
+    for folder in listed.items:
+        cluster = (folder.chart_cluster or "").strip()
+        if cluster:
+            key = next((k for k in out if k.casefold() == cluster.casefold()), cluster)
+            out.setdefault(key, []).append(folder.id)
+    return out
+
+
+@router.get("/playground/clusters")
+def playground_clusters(
+    settings: Settings = Depends(get_settings),
+    user: SignedInUser | None = Depends(current_user),
+) -> dict:
+    """Admins only (2026-12-09, user): every chart cluster and its charts, for the Cluster Run."""
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in again")
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Only an admin can start a run")
+    clusters = _cluster_map(settings)
+    return {"clusters": [{"cluster": c, "charts": sorted(v)} for c, v in sorted(clusters.items(), key=lambda kv: kv[0].casefold())]}
+
+
+class ClusterRunRequest(BaseModel):
+    target: str
+    clusters: list[str] = Field(min_length=1)
+    skip_ocr: bool = True
+    skip_completed: bool = False
+
+
+@router.post("/playground/cluster-run", status_code=202)
+def playground_cluster_run(
+    body: ClusterRunRequest,
+    settings: Settings = Depends(get_settings),
+    user: SignedInUser | None = Depends(current_user),
+) -> dict:
+    """Admins only (2026-12-09, user: "like tag ... trigger all with cluster"): run every chart in the
+    cluster(s) through core-pipeline's batch-run-cluster (each chart from its recorded Blob folder to
+    its own Processed folder). At most MAX_CHARTS charts, as every Playground run."""
+    chosen = _admin_target(settings, user, body.target)
+    wanted = {c.strip().casefold() for c in body.clusters if c.strip()}
+    clusters = [c.strip() for c in body.clusters if c.strip()]
+    charts = sorted({chart for name, members in _cluster_map(settings).items()
+                     if name.casefold() in wanted for chart in members})
+    if not charts:
+        raise HTTPException(status_code=404, detail=f"No chart is in cluster {', '.join(clusters)}")
+    if len(charts) > playground.MAX_CHARTS:
+        raise HTTPException(status_code=400, detail=(
+            f"{len(charts)} charts in {', '.join(clusters)}: a run takes at most {playground.MAX_CHARTS}"))
+    request = {"clusters": clusters, "skip_ocr": body.skip_ocr, "skip_completed": body.skip_completed}
+    try:
+        answer = playground.start_batch(chosen["url"], request, settings.orchestrator_api_key,
+                                        path="/api/charts/batch-run-cluster")
+    except playground.PipelineError as exc:
+        logger.warning("playground cluster run refused for %s: %s", clusters, exc.detail)
+        raise HTTPException(status_code=exc.status if 400 <= exc.status < 600 else 502, detail=exc.detail) from exc
+    logger.info("playground cluster run of %s (%d charts) on %s started by %s",
+                clusters, len(charts), chosen["label"], user.username if user else "")
+    return {"target": chosen["url"], "target_label": chosen["label"], "request": request,
+            "charts": charts, "pipeline": answer}

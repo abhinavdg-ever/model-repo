@@ -372,3 +372,63 @@ class StepRequest(BaseModel):
 
     def has_source(self) -> bool:
         return self.input_type is not None
+
+
+def _names(value: Any, what: str) -> Any:
+    """A list, or one comma / new-line separated string, de-duplicated (case-insensitive), trimmed."""
+    if isinstance(value, str):
+        value = value.replace("\n", ",").split(",")
+    if not isinstance(value, list):
+        return value
+    out: list[str] = []
+    for item in value:
+        text = " ".join(str(item or "").split())
+        if text and text.casefold() not in {t.casefold() for t in out}:
+            out.append(text)
+    if not out:
+        raise ValueError(f"give at least one {what}")
+    return out
+
+
+class ClusterBatchRequest(BaseModel):
+    """Every chart in the cluster(s) (``chart_list.chart_cluster``, 2026-12-09, user: "like tag we
+    should also have a function to trigger all with cluster"). As batch-run-tag: each chart from its
+    recorded Blob folder into its own Processed folder."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    clusters: list[str] = Field(..., description="Cluster(s), case-insensitive (list, or one comma-separated string).",
+                                examples=[["C01"], "C01, C04"])
+    only: Optional[list[str]] = Field(None, description=f"Run only these stages. {_STAGE_HELP}")
+    run_through: Optional[str] = Field(None, description=f"Stop after this stage. {_STAGE_HELP}")
+    skip_ocr: bool = Field(False, description="Reuse existing OCR instead of re-running the OCR engines.")
+    skip_completed: bool = Field(False, description="Skip charts already finished.")
+    only_completed: bool = Field(False, description="Run only charts already finished.")
+    min_run_date: Optional[date] = Field(
+        None, description="With skip_completed / only_completed: finished on or after this date.")
+    sample: Optional[int] = Field(None, ge=1, description="Run at most N of the charts.")
+    skip_page_download: bool = Field(True, description="Reuse page images already in the workspace.")
+
+    @field_validator("clusters", mode="before")
+    @classmethod
+    def _norm_clusters(cls, value: Any) -> Any:
+        return _names(value, "cluster")
+
+
+class RerunChartsRequest(BaseModel):
+    """Rerun charts by name only (2026-12-09, user: "a rerun API which skips everything and you can
+    give just chart names -- runs the minimum"): each chart from its recorded Blob folder into its own
+    Processed folder, OCR reused (no Azure bill), page images reused, and only the stages from
+    ``from_stage`` through ``through``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    chart_names: list[str] = Field(..., description="Chart name(s) (list, or one comma-separated string).",
+                                   examples=[["52765461_44709796"], "52765461_44709796, 52759708_47675146"])
+    from_stage: str = Field("kv_extract", description=f"First stage to run (default kv_extract: everything after OCR). {_STAGE_HELP}")
+    through: str = Field("imaging_final", description=f"Last stage to run. {_STAGE_HELP}")
+
+    @field_validator("chart_names", mode="before")
+    @classmethod
+    def _norm_charts(cls, value: Any) -> Any:
+        return _names(value, "chart name")

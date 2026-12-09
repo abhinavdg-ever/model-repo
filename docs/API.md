@@ -285,6 +285,46 @@ review-ui's Playground has the same as **Tag Run** (2026-11-22, admins): tick th
 Skip OCR, Skip completed; the matching charts are listed before the run, at most 10 per run as
 every Playground run.
 
+### Run every chart in a cluster: `POST /api/charts/batch-run-cluster` (2026-12-09)
+
+As batch-run-tag, with `clusters` (one or several, list or comma-separated, case-insensitive;
+`chart_list.chart_cluster`) in place of `tags` / `match`. 404 when no chart is in the cluster.
+review-ui's Playground has it as **Cluster Run** (admins, at most 10 charts per run).
+
+Command Prompt (cmd.exe):
+
+```
+curl.exe -X POST localhost:8001/api/charts/batch-run-cluster -H "Content-Type: application/json" -d "{\"clusters\":[\"C01\"],\"skip_ocr\":true}"
+```
+
+Ubuntu VM (bash):
+
+```bash
+curl -X POST localhost:8001/api/charts/batch-run-cluster -H 'Content-Type: application/json' \
+  -d '{"clusters":["C01"],"skip_ocr":true}'
+```
+
+### Rerun charts by name, the minimum: `POST /api/charts/rerun` (2026-12-09)
+
+Only chart names: each chart from its recorded Blob folder into its own Processed folder, OCR
+reused (no Azure charge), page images reused, and only the stages `from_stage` .. `through`
+(default `kv_extract` .. `imaging_final`: everything after OCR). Name an earlier or later
+`from_stage` (e.g. `dos_extract`, `continuity`, `imaging_final`) to run less or more. Unknown names
+come back in `charts_unknown`.
+
+Command Prompt (cmd.exe):
+
+```
+curl.exe -X POST localhost:8001/api/charts/rerun -H "Content-Type: application/json" -d "{\"chart_names\":[\"52765461_44709796\",\"52759708_47675146\"]}"
+```
+
+Ubuntu VM (bash):
+
+```bash
+curl -X POST localhost:8001/api/charts/rerun -H 'Content-Type: application/json' \
+  -d '{"chart_names":["52765461_44709796","52759708_47675146"],"from_stage":"dos_extract"}'
+```
+
 ### Measure RAM per stage: `MEMORY_PROFILE=true` (2026-11-25)
 
 Set `MEMORY_PROFILE=true` in `core-pipeline/.env` (or for one start:

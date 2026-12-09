@@ -61,6 +61,8 @@ from apps.orchestrator_api.schemas import (  # noqa: F401 - re-exported: tests a
     BatchRequest,
     ChartRunOptions,
     RunRequest,
+    ClusterBatchRequest,
+    RerunChartsRequest,
     TagBatchRequest,
     WriteRequest,
 )
@@ -915,7 +917,7 @@ def _parent_folder(path: Optional[str], chart_name: str) -> Optional[str]:
     return "/".join(parts) or None
 
 
-def tag_run_requests(rows: list[dict[str, Any]], body: TagBatchRequest) -> tuple[list[RunRequest], list[str]]:
+def tag_run_requests(rows: list[dict[str, Any]], body: Any) -> tuple[list[RunRequest], list[str]]:
     """(one RunRequest per tagged chart, read from its recorded Blob folder and written to its
     recorded Processed folder; the charts with no recorded Blob source)."""
     shared = body.model_dump(mode="json", include={"only", "run_through", "skip_ocr", "skip_completed",
@@ -946,19 +948,76 @@ def batch_run_tag(body: TagBatchRequest, background_tasks: BackgroundTasks) -> d
     mode: charts sharing a source folder are queued together, one message per chart (the
     large-chart queue still applies). Inline mode: run one after another in the background.
     """
-    from apps.worker.jobs.batch_intake import finished_chart_names
     from common.db import charts_with_tags
 
     _require_db()
-    for token in ([body.run_through] if body.run_through else []) + list(body.only or []):
-        try:
-            resolve_stage(token)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _check_stages(body.only, body.run_through)
     with connect() as conn:
         rows = charts_with_tags(conn, body.tags, match_all=body.match == "all")
     if not rows:
         raise HTTPException(status_code=404, detail=f"No chart is tagged {', '.join(body.tags)} ({body.match})")
+    return _run_recorded(rows, body, "batch-run-tag", {"tags": body.tags, "match": body.match}, background_tasks)
+
+
+@app.post("/api/charts/batch-run-cluster", status_code=202, tags=["charts"])
+def batch_run_cluster(body: ClusterBatchRequest, background_tasks: BackgroundTasks) -> dict[str, Any]:
+    """Every chart in the cluster(s) (chart_list.chart_cluster; 2026-12-09, user: "like tag ... trigger
+    all with cluster"). As batch-run-tag: each chart from its recorded Blob folder into its own
+    Processed folder; charts with no recorded Blob source are listed and not run."""
+    from common.db import charts_by
+
+    _require_db()
+    _check_stages(body.only, body.run_through)
+    with connect() as conn:
+        rows = charts_by(conn, clusters=body.clusters)
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"No chart is in cluster {', '.join(body.clusters)}")
+    return _run_recorded(rows, body, "batch-run-cluster", {"clusters": body.clusters}, background_tasks)
+
+
+@app.post("/api/charts/rerun", status_code=202, tags=["charts"])
+def rerun_charts(body: RerunChartsRequest, background_tasks: BackgroundTasks) -> dict[str, Any]:
+    """Rerun charts by name only, running the minimum (2026-12-09, user): each chart from its recorded
+    Blob folder into its own Processed folder, OCR reused (``skip_ocr``: no Azure bill), page images
+    reused, and only the stages ``from_stage`` .. ``through`` (default kv_extract .. imaging_final:
+    everything after OCR). Unknown chart names are listed in ``charts_unknown`` and not run."""
+    from apps.worker.runner import STAGE_NAMES, resolve_stage
+    from common.db import charts_by
+
+    _require_db()
+    try:
+        first, last = resolve_stage(body.from_stage), resolve_stage(body.through)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if last < first:
+        raise HTTPException(status_code=400, detail=f"{body.through} runs before {body.from_stage}")
+    with connect() as conn:
+        rows = charts_by(conn, names=body.chart_names)
+    known = {str(r["chart_name"]) for r in rows}
+    unknown = [name for name in body.chart_names if name not in known]
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"No such chart: {', '.join(unknown)}")
+    carrier = ClusterBatchRequest(clusters=["-"], only=STAGE_NAMES[first:last + 1], skip_ocr=True,
+                                  skip_page_download=True)
+    return _run_recorded(rows, carrier, "rerun",
+                         {"charts_unknown": unknown or None, "from_stage": body.from_stage, "through": body.through},
+                         background_tasks)
+
+
+def _check_stages(only: Optional[list[str]], run_through: Optional[str]) -> None:
+    for token in ([run_through] if run_through else []) + list(only or []):
+        try:
+            resolve_stage(token)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _run_recorded(rows: list[dict[str, Any]], body: Any, trigger: str, head: dict[str, Any],
+                  background_tasks: BackgroundTasks) -> dict[str, Any]:
+    """Run charts from their recorded Blob folders (batch-run-tag / -cluster / rerun): skip / keep the
+    finished ones, sample, group by source, queue or run in the background."""
+    from apps.worker.jobs.batch_intake import finished_chart_names
+
     found = len(rows)
     skipped: list[str] = []
     if body.skip_completed or body.only_completed:
@@ -974,11 +1033,10 @@ def batch_run_tag(body: TagBatchRequest, background_tasks: BackgroundTasks) -> d
     groups: dict[tuple[str, str, str], list[RunRequest]] = {}
     for req in requests:
         groups.setdefault((req.container_name or "", req.input_path, req.output_path or ""), []).append(req)
-    trigger_id = run_stats.new_trigger("batch-run-tag")
+    trigger_id = run_stats.new_trigger(trigger)
     reply: dict[str, Any] = {
         "trigger_id": trigger_id,
-        "tags": body.tags,
-        "match": body.match,
+        **head,
         "charts_found": found,
         "charts_skipped_completed": skipped if body.skip_completed else None,
         "charts_no_source": no_source or None,
@@ -1003,9 +1061,9 @@ def batch_run_tag(body: TagBatchRequest, background_tasks: BackgroundTasks) -> d
             try:
                 _bg_run(req)
             except Exception:  # noqa: BLE001 - one chart must not stop the rest
-                logger.exception("batch-run-tag: chart %s failed", req.chart_name)
+                logger.exception("%s: chart %s failed", trigger, req.chart_name)
 
-    background_tasks.add_task(run_stats.in_trigger, (trigger_id, "batch-run-tag"), run_all)
+    background_tasks.add_task(run_stats.in_trigger, (trigger_id, trigger), run_all)
     return {**reply, "status": "accepted", "charts_queued": len(requests),
             "poll": "/api/charts/by-name/{chart_name}"}
 

@@ -566,6 +566,22 @@ export type PlaygroundTagRunResponse = {
   pipeline: Record<string, unknown>;
 };
 
+/** Admins only: every chart cluster and its charts (the Playground's Cluster Run, 2026-12-09). */
+export function playgroundClusters(): Promise<{ clusters: { cluster: string; charts: string[] }[] }> {
+  return api("/api/playground/clusters");
+}
+
+/** Admins only: run every chart in the cluster(s), each from its recorded blob folder to its own
+ * Processed folder (core-pipeline batch-run-cluster). */
+export function startPlaygroundClusterRun(body: {
+  target: string;
+  clusters: string[];
+  skip_ocr: boolean;
+  skip_completed: boolean;
+}): Promise<PlaygroundTagRunResponse> {
+  return api("/api/playground/cluster-run", { method: "POST", body: JSON.stringify(body) });
+}
+
 /** Admins only: run every chart with the tag(s), across runs and batches, each from its
  * recorded blob folder to its own Processed folder. */
 export function startPlaygroundTagRun(body: {

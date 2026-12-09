@@ -61,11 +61,13 @@ def test_the_signature_above_the_start_stays_in_final():
                 "signature_present": True, "provider_name": "Dr A", "signers": [{"name": "Dr A", "mid_page": True}],
                 "confidences": {}}
 
-    rows = {2: row()}
-    es.apply(rows, {1: [2]}, {}, note_starts={2})
+    # Page 2 is not its encounter's last page (page 3 follows): only the note start keeps its signature.
+    unsigned = {**row(), "signature_present": False, "signers": None, "provider_name": None}
+    rows = {2: row(), 3: dict(unsigned)}
+    es.apply(rows, {1: [2, 3]}, {}, note_starts={2})
     assert rows[2]["signature_present"] is True
-    rows = {2: row()}
-    es.apply(rows, {1: [2]}, {})
+    rows = {2: row(), 3: dict(unsigned)}
+    es.apply(rows, {1: [2, 3]}, {})
     assert rows[2]["signature_present"] is False
 
 
@@ -121,3 +123,30 @@ def test_the_shared_page_is_flagged_and_ends_the_previous_encounters_signature()
     final = {1: {**row(True), "signers": [{"name": "Dr A"}]}, 2: row(True), 3: row(False)}
     es.apply(final, {1: [1], 2: [2, 3]}, continuity, note_starts={2})
     assert final[1]["signature_present"] is False and final[2]["signature_present"] is True
+
+
+def test_a_mid_page_signature_on_the_encounters_last_page_closes_it():
+    # 2026-12-09 (user): page 6 -- signed partway down, then Additional Documentation: kept;
+    # a mid-page signature with more of its encounter after it is still dropped.
+    from modules.imaging_final import encounter_signature as es
+
+    def row(signed):
+        return {"blank_junk_flag": "not_blank_junk", "page_type": "Progress Note", "page_subtype": "Others",
+                "signature_present": signed, "provider_name": "Dr E" if signed else None,
+                "signers": [{"name": "Dr E", "mid_page": True}] if signed else None, "confidences": {}}
+
+    final = {5: row(False), 6: row(True)}
+    es.apply(final, {3: [5, 6]}, {})
+    assert final[6]["signature_present"] is True
+    final = {5: row(True), 6: row(False)}
+    counts = es.apply(final, {3: [5, 6]}, {})
+    assert final[5]["signature_present"] is False and counts["mid_page_dropped"] == 1
+
+
+def test_rerun_and_cluster_requests():
+    # 2026-12-09 (user): rerun by chart names only (the minimum), run a whole cluster
+    from apps.orchestrator_api.schemas import ClusterBatchRequest, RerunChartsRequest
+
+    rerun = RerunChartsRequest.model_validate({"chart_names": "A_1, B_2\nA_1"})
+    assert rerun.chart_names == ["A_1", "B_2"] and (rerun.from_stage, rerun.through) == ("kv_extract", "imaging_final")
+    assert ClusterBatchRequest.model_validate({"clusters": "C01, c01, C04"}).clusters == ["C01", "C04"]

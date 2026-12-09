@@ -6,6 +6,8 @@ import {
   playgroundTags,
   startPlaygroundRun,
   startPlaygroundTagRun,
+  startPlaygroundClusterRun,
+  playgroundClusters,
   type AppConfig,
   type PlaygroundRunResponse,
   type PlaygroundTagRunResponse,
@@ -214,6 +216,7 @@ export default function PlaygroundView({ config, onBack }: Props) {
       </section>
 
       <TagRunSection enabled={enabled} targets={targets} defaultTarget={defaultTarget} />
+      <ClusterRunSection enabled={enabled} targets={targets} defaultTarget={defaultTarget} />
     </div>
   );
 }
@@ -361,6 +364,136 @@ function TagRunSection({ enabled, targets, defaultTarget }: { enabled: boolean; 
       {result ? (
         <PageMessage kind="success" half onClose={() => setResult(null)}>
           Job submitted: {result.charts.length} chart(s) on {result.target_label}. Please view History when it finishes.
+        </PageMessage>
+      ) : null}
+    </section>
+  );
+}
+
+
+/** Cluster Run (2026-12-09, user: "like tag we should also have a function to trigger all with
+ * cluster"): every chart in the chosen cluster(s), each read from its recorded blob folder and
+ * written to its own Processed folder. */
+function ClusterRunSection({ enabled, targets, defaultTarget }: { enabled: boolean; targets: Target[]; defaultTarget: string }) {
+  const [target, setTarget] = useState(defaultTarget);
+  const [byCluster, setByCluster] = useState<{ cluster: string; charts: string[] }[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [skipOcr, setSkipOcr] = useState(true);
+  const [skipCompleted, setSkipCompleted] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<PlaygroundTagRunResponse | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    playgroundClusters()
+      .then((r) => live && setByCluster(r.clusters))
+      .catch((err) => live && setLoadError(errorDetail(err, "Could not read the clusters")));
+    return () => {
+      live = false;
+    };
+  }, [enabled]);
+
+  const chosenTarget = targets.some((t) => t.url === target) ? target : defaultTarget;
+  const charts = [...new Set((byCluster ?? []).filter((c) => chosen.includes(c.cluster)).flatMap((c) => c.charts))].sort();
+  const problem = !chosen.length
+    ? "Choose at least one cluster"
+    : !charts.length
+      ? "No chart is in these clusters"
+      : charts.length > MAX_CHARTS
+        ? `${charts.length} charts: at most ${MAX_CHARTS} per run`
+        : null;
+
+  function toggle(cluster: string) {
+    setChosen((now) => (now.includes(cluster) ? now.filter((c) => c !== cluster) : [...now, cluster]));
+  }
+
+  async function run() {
+    setRunning(true);
+    setError(null);
+    setResult(null);
+    try {
+      setResult(await startPlaygroundClusterRun({
+        target: chosenTarget, clusters: chosen, skip_ocr: skipOcr, skip_completed: skipCompleted,
+      }));
+    } catch (err) {
+      setError(errorDetail(err, "Could not start the run"));
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return (
+    <section className="accuracy-section" aria-label="Cluster run">
+      <h2>Cluster Run</h2>
+      <p className="accuracy-note">
+        Runs again every chart in the chosen cluster(s) (up to {MAX_CHARTS}). Each chart is read from the
+        blob folder it was read from before and written to its own Processed folder.
+      </p>
+      <div className="playground-form">
+        <label>
+          <span>Pipeline</span>
+          <select value={chosenTarget} required onChange={(e) => setTarget(e.target.value)}>
+            {targets.map((t) => (
+              <option key={t.url} value={t.url}>
+                {t.label} ({t.url})
+              </option>
+            ))}
+          </select>
+        </label>
+        <div>
+          <span>Clusters</span>
+          {loadError ? <PageMessage kind="error">{loadError}</PageMessage> : null}
+          {byCluster === null && !loadError ? <small>Loading clusters…</small> : null}
+          {byCluster !== null && !byCluster.length ? <small>No chart is clustered yet.</small> : null}
+          <div className="playground-checks">
+            {(byCluster ?? []).map(({ cluster, charts: members }) => (
+              <label key={cluster}>
+                <input type="checkbox" checked={chosen.includes(cluster)} onChange={() => toggle(cluster)} />
+                {cluster} ({members.length})
+              </label>
+            ))}
+          </div>
+        </div>
+        <label>
+          <span>Charts</span>
+          <textarea rows={3} readOnly value={charts.join(", ")} placeholder="The charts in the chosen clusters" />
+          <small className={chosen.length && problem ? "playground-error" : undefined}>
+            {chosen.length && problem ? problem : `${charts.length} of ${MAX_CHARTS}`}
+          </small>
+        </label>
+        <div className="playground-checks">
+          <label>
+            <input type="checkbox" checked={skipOcr} onChange={(e) => setSkipOcr(e.target.checked)} />
+            Skip OCR (reuse existing OCR)
+          </label>
+          <label>
+            <input type="checkbox" checked={skipCompleted} onChange={(e) => setSkipCompleted(e.target.checked)} />
+            Skip completed charts
+          </label>
+        </div>
+        <div>
+          <button
+            type="button"
+            className="landing-file-viewer-btn"
+            disabled={!enabled || running || !chosenTarget || Boolean(problem)}
+            onClick={run}
+          >
+            <Play size={14} aria-hidden="true" />
+            {running ? "Starting…" : "Start cluster run"}
+          </button>
+        </div>
+      </div>
+      {error ? (
+        <PageMessage kind="error" onClose={() => setError(null)}>
+          Could not start the run: {error}
+        </PageMessage>
+      ) : null}
+      {result ? (
+        <PageMessage kind="success" half onClose={() => setResult(null)}>
+          Job submitted successfully: {result.charts.length} chart(s). Please view History when it finishes.
         </PageMessage>
       ) : null}
     </section>

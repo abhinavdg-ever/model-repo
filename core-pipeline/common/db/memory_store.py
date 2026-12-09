@@ -1382,6 +1382,18 @@ class MemoryStore(StoreBackend):
         """common.db.member_calibration_rows: the in-memory store keeps no page ground truth."""
         return []
 
+    def charts_by(self, names: Optional[list[str]] = None, clusters: Optional[list[str]] = None) -> list[dict[str, Any]]:
+        """common.db.charts_by over the chart rows (name, or chart_cluster case-insensitive)."""
+        wanted_names = {n.strip() for n in names or [] if n and n.strip()}
+        wanted_clusters = {c.strip().casefold() for c in clusters or [] if c and c.strip()}
+        cols = ("id", "chart_name", "source", "blob_container", "blob_path", "output_path",
+                "run_id", "batch_id", "status", "page_count")
+        with self._lock:
+            return [{k: row.get(k) for k in cols}
+                    for row in sorted(self.charts.values(), key=lambda r: r["chart_name"])
+                    if row["chart_name"] in wanted_names
+                    or str(row.get("chart_cluster") or "").strip().casefold() in wanted_clusters]
+
     def charts_with_tags(self, tags: list[str], match_all: bool = False) -> list[dict[str, Any]]:
         """common.db.charts_with_tags over the chart rows' ``tags`` (a Cosmos chart doc's tags)."""
         wanted = {t.strip().casefold() for t in tags if t and t.strip()}
