@@ -153,7 +153,7 @@ def test_page_score_and_high_first():
     flagged = {1: {"dos": [{"code": "D1", "confidence": 0.2}]}, 2: {"dos": [{"code": "D1", "confidence": 0.6}]}}
     on = {m: True for m in stage.MODULES}
     got = stage.plan(flagged, on, 4, 25, high={2})  # limit 1
-    assert list(got["send"]) == [2, 1] and not got["over_budget"]  # the high page outside, the worst inside
+    assert list(got["send"]) == [2] and set(got["over_budget"]) == {1}  # the high page uses up the limit
 
 
 def test_confidence_is_the_higher_of_capped_llm_and_previous():
@@ -169,24 +169,23 @@ def test_agreement_lifts_confidence_to_at_most_95():
     assert stage.combined_confidence(0.8, None, True) == 0.8
 
 
-def test_high_pages_and_checks_go_outside_the_limit():
+def test_high_pages_always_go_and_use_up_the_limit():
     on = {m: True for m in stage.MODULES}
     h1 = [{"code": "H1", "confidence": 0.9}]
-    flagged = {1: {"dos": h1, "member": h1}, 2: {"dos": h1}, 3: {"dos": [{"code": "D1", "confidence": 0.2}]},
-               4: {"dos": h1}, 7: {"dos": [{"code": "D1", "confidence": 0.5}]}}
-    got = stage.plan(flagged, on, 4, 25, high={1, 2, 4}, averages={1: 0.85, 2: 0.97, 4: 0.88})  # limit 1
-    # 2026-12-09 (user): every page above 80% goes whatever the limit, most sure first; the limit
-    # is left for the other flagged pages, worst first
-    assert list(got["send"]) == [2, 4, 1, 3]
-    assert set(got["over_budget"]) == {7}
-    every = {pid: {"dos": h1} for pid in range(1, 9)}
-    sure = stage.plan(every, on, 8, 25, high=set(every), averages={pid: 0.85 for pid in every})
-    assert len(sure["send"]) == 8 and not sure["over_budget"]
-    # a stage's blank / junk flag and a readability flag go outside the limit too
+    worst = {"dos": [{"code": "D1", "confidence": 0.2}]}
+    # limit 2, three High pages: all three go (most sure first), no other page is added
+    flagged = {1: {"dos": h1, "member": h1}, 2: {"dos": h1}, 4: {"dos": h1}, 3: worst}
+    got = stage.plan(flagged, on, 8, 25, high={1, 2, 4}, averages={1: 0.85, 2: 0.97, 4: 0.88})
+    assert list(got["send"]) == [2, 4, 1] and set(got["over_budget"]) == {3}
+    # limit 2, one High page: the other flagged pages get what is left (1), worst first
+    flagged = {2: {"dos": h1}, 3: worst, 7: {"dos": [{"code": "D1", "confidence": 0.5}]}}
+    got = stage.plan(flagged, on, 8, 25, high={2}, averages={2: 0.97})
+    assert list(got["send"]) == [2, 3] and set(got["over_budget"]) == {7}
+    # a stage's blank / junk flag and a readability flag go too, taking no place in the limit
     flagged[5] = {"blank_junk": [{"code": "B1", "confidence": 0.7}], "dos": [{"code": "D1", "confidence": 0.1}]}
     flagged[6] = {"readability": [{"code": "Q1", "confidence": 0.5}]}
-    got = stage.plan(flagged, on, 4, 25, high={1, 2, 4}, averages={1: 0.85, 2: 0.97, 4: 0.88})
-    assert list(got["send"]) == [5, 6, 2, 4, 1, 3] and got["send"][5] == ["blank_junk", "dos"]
+    got = stage.plan(flagged, on, 8, 25, high={2}, averages={2: 0.97})
+    assert list(got["send"]) == [5, 6, 2, 3] and got["send"][5] == ["blank_junk", "dos"]
 
 
 def test_rotation_calls_are_listed():
