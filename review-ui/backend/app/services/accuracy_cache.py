@@ -241,7 +241,7 @@ _SELECT_RAW = _SELECT_TEMPLATE.format(
 # 2026-12-04 (user: the Confidence Analysis must score a page as the page view does): what the
 # page view's overlay (store/rows.py) adds that v_accuracy_page lacks -- the stage confidences
 # (Blank / Junk, the Extracted page type, codability and DOS) and the Final review fields
-# (short_page caps the page at Medium).
+# (short_page: never Very High).
 _PAGE_CONFIDENCE_INPUTS = """
 SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_blank_junk_flag') ELSE b.blank_junk_flag END), (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_junk_subtype') ELSE b.junk_subtype END),
        (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_confidence')::numeric ELSE b.confidence END),

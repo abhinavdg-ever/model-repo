@@ -1,5 +1,6 @@
-"""2026-12-02 (user): a short page, or a DOS below 75%, is never High (at most 79%); Blank / Junk is
-penalised from below 95%."""
+"""2026-12-09 (user: "don't cap it at 79% ... keep the raw % of the 7 average, penalised for lower
+than x"): no Medium cap for a short page or a DOS below 75% (2026-12-02 to 12-09); a field below 75%
+loses 5 points, Blank / Junk from below 95%."""
 import json
 import sys
 from pathlib import Path
@@ -17,14 +18,15 @@ def test_plain_page_is_high():
     assert page_level(HIGH, False)[0] == "high"
 
 
-def test_short_page_is_at_most_medium():
-    level, score, _ = page_level(HIGH, False, review_fields=["short_page"])
-    assert level == "medium" and score == 0.79
+def test_a_short_page_keeps_its_average():
+    assert page_level(HIGH, False, review_fields=["short_page"]) == page_level(HIGH, False)
 
 
-def test_low_dos_caps_at_medium():
+def test_a_low_dos_is_penalised_not_capped():
+    _, plain, _ = page_level(HIGH, False)
     level, score, _ = page_level({**HIGH, "dos": 0.70}, False)
-    assert level == "medium" and score <= 0.79
+    # the average drops by (0.95 - 0.70) / 7 and the DOS below 75% costs 5 points -- no 79% cap
+    assert level == "high" and score == round(plain - 0.25 / 7 - 0.05, 4)
 
 
 def test_blank_junk_penalised_below_95():

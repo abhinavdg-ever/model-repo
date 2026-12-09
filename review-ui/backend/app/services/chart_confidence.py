@@ -41,10 +41,6 @@ PENALTY_BELOW = 0.75
 PENALTY_EACH = 0.05
 # 2026-12-02 (user): Blank / Junk is penalised from below 95% (not 75%).
 PENALTY_BELOW_FEATURE = {"blank_junk": 0.95}
-# 2026-12-02 (user): never High -- a short page, or a DOS below 75% -- the page reads at most Medium.
-MEDIUM_CAP = 0.79
-DOS_CAP_BELOW = 0.75
-SHORT_PAGE = "short_page"
 FEATURES = ["member", "dos", "blank_junk", "page_type", "codability", "provider", "orientation"]
 BLANK_JUNK_FEATURES = {"blank_junk", "codability"}
 
@@ -135,10 +131,8 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
     # 2026-12-02 (user): Blank / Junk from below 95%.
     low = sum(1 for k, v in values.items() if v < PENALTY_BELOW_FEATURE.get(k, PENALTY_BELOW))
     score = round(max(FLOOR, sum(values.values()) / len(values) - PENALTY_EACH * low), 4)
-    # 2026-12-02 (user): a short page, or a DOS below 75%, is never High.
-    short = isinstance(review_fields, list) and SHORT_PAGE in review_fields
-    if short or (values.get("dos") is not None and values["dos"] < DOS_CAP_BELOW):
-        score = min(score, MEDIUM_CAP)
+    # 2026-12-09 (user: "don't cap it at 79% ... keep the raw % of the 7 average, penalised for
+    # lower than x"): no Medium cap for a short page or a DOS below 75% (2026-12-02 to 12-09).
     return band(score), score, is_critical(page_type)
 
 
