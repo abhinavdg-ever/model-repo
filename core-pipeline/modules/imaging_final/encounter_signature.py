@@ -11,6 +11,12 @@
    classifier: a page the classifier called Signature that is not the note end reads
    ``Progress Note / Others``.
 
+   A lab page that ``lab_in_note`` kept in its note sits inside the note by definition, so its
+   signature is dropped unless continuity marks it as the note end -- also when continuity started a
+   new document at it (a signature on a lab / instructions page in the middle of a Progress Note is
+   never the encounter's (2026-12-09, user: "provider signature in the middle of
+   the progress note for labs or instructions - not considered").
+
 4. **Duplicates and copies carry no signature of their own** (2026-12-07, user: "first take the
    signature from the last note page, if not found then first, never from the intermediate pages; keep
    in Extracted but remove in Final"): a duplicate takes its original's values but not its signature,
@@ -63,7 +69,7 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
     """Rules 1-3 on the Final rows, in place. ``documents``: document number -> its content page ids in
     order (imaging_final._documents); ``continuity``: page id -> its continuity row. Counts per rule."""
     counts = {"mid_page_dropped": 0, "encounter_dropped": 0, "kept_end": 0, "kept_first": 0,
-              "no_signature": 0, "signature_page": 0, "signature_not_note_end": 0}
+              "no_signature": 0, "signature_page": 0, "signature_not_note_end": 0, "lab_in_note_dropped": 0}
     not_found = conf.not_found()
     for row in rows.values():
         if row.get("blank_junk_flag") in SET_ASIDE:
@@ -71,6 +77,13 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
         if signed(row) and is_mid_page(row):
             clear(row, not_found)
             counts["mid_page_dropped"] += 1
+    from modules.imaging_final.lab_in_note import RULE as LAB_IN_NOTE
+
+    for pid, row in rows.items():
+        if (signed(row) and row.get("continuation_rule") == LAB_IN_NOTE
+                and not (continuity.get(pid) or {}).get("is_note_end")):
+            clear(row, not_found)
+            counts["lab_in_note_dropped"] += 1
     for pages in documents.values():
         pages = [pid for pid in pages if pid in rows and rows[pid].get("blank_junk_flag") not in SET_ASIDE]
         if not pages:

@@ -35,3 +35,34 @@ def test_junk_pages_between_are_skipped():
     rows = {1: _row("Progress Note"), 2: _row("Others", flag="junk"), 3: _row("Lab Report")}
     texts = {1: HEAD, 2: "", 3: HEAD}
     assert lab_in_note.apply(rows, [1, 2, 3], texts) == 1
+
+
+def test_signed_lab_page_in_its_own_continuity_document_is_not_the_note_signature():
+    from modules.imaging_final import encounter_signature
+
+    signed = dict(signature_present=True, provider_name="Dr A", provider_credentials="MD", signers=[{"name": "Dr A"}])
+    rows = {
+        1: dict(page_type="Progress Note", page_subtype="History", signature_present=False, blank_junk_flag="no"),
+        2: dict(page_type="Progress Note", page_subtype="Lab and Imaging Results", continuation_rule="lab_in_note",
+                blank_junk_flag="no", **signed),
+        3: dict(page_type="Progress Note", page_subtype="Plan", blank_junk_flag="no", **signed),
+    }
+    # continuity broke at the lab page: documents 1 = [1], 2 = [2, 3]
+    documents = {1: [1], 2: [2, 3]}
+    encounter_signature.apply(rows, documents, {3: {"is_note_end": True}})
+    assert rows[2]["signature_present"] is False and rows[2]["provider_name"] is None
+    assert rows[3]["signature_present"] is True
+    assert documents == {1: [1], 2: [2, 3]}
+
+
+def test_mid_note_signed_instructions_page_is_dropped():
+    from modules.imaging_final import encounter_signature
+
+    signed = dict(signature_present=True, provider_name="Dr A", signers=[{"name": "Dr A"}])
+    rows = {
+        1: dict(page_type="Progress Note", page_subtype="History", blank_junk_flag="no"),
+        2: dict(page_type="Progress Note", page_subtype="Patient Instructions", blank_junk_flag="no", **signed),
+        3: dict(page_type="Progress Note", page_subtype="Plan", blank_junk_flag="no"),
+    }
+    encounter_signature.apply(rows, {1: [1, 2, 3]}, {3: {"is_note_end": True}})
+    assert rows[2]["signature_present"] is False
