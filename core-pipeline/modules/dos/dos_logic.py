@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from typing import Any, Optional
 
@@ -87,6 +87,9 @@ class DosProfile:
     # selected it and the rules scored it at this or more (a footer 'Date: 2-14-25').
     weak_edge_rule_score: float = 0.0
     weak_edge_max_confidence: float = 0.0
+    # 2026-12-09 (user): on these page families (L1, casefolded) a DOS is kept only when its
+    # confidence is above the number (Demographics: a low model probability date is dropped).
+    min_confidence_by_family: dict[str, float] = field(default_factory=dict)
 
 
 def _letters(text: str) -> str:
@@ -135,6 +138,8 @@ def _build_profile(data: dict[str, Any]) -> DosProfile:
         old_strong_at=float((data.get("old_dates") or {}).get("strong_at", 0.5)),
         weak_edge_rule_score=float((data.get("weak_edge") or {}).get("min_rule_score", 0.0) or 0.0),
         weak_edge_max_confidence=float((data.get("weak_edge") or {}).get("max_confidence", 0.0) or 0.0),
+        min_confidence_by_family={str(k).casefold(): float(v) for k, v in
+                                  ((data.get("min_confidence_by_family") or {}).get("families") or {}).items()},
     )
 
 
@@ -986,6 +991,10 @@ def detect_dos_per_page(
                 if is_old(found.dos_from, prof):
                     found.old_rule = True
         hits = chosen_hits
+        floor = prof.min_confidence_by_family.get(((page_families or {}).get(page_name) or "").strip().casefold())
+        if found is not None and floor is not None and found.stored_confidence <= floor:
+            # 2026-12-09 (user): "Inside Demographics pages - a low model probability date - drop".
+            found = None
         if found is not None and found.dos_to in printed:
             # A written range never ends on a print date.
             found.dos_to, found.is_pair = found.dos_from, False

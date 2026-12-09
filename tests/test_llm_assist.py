@@ -82,7 +82,8 @@ def test_provider_answer_and_final_overlay():
                                  "position": "end"}, text, False, None, 1.0)
     assert got["signed"] and got["name"] == "Jane Smith" and not got["agrees"] and got["confidence"] == 1.0  # 2026-12-08: the higher of the LLM (0.8) and the previous (1.0)
     # A name not in the OCR text is dropped; the signature stands.
-    assert stage.provider_answer({"signed": True, "provider_name": "Mary Major"}, text, False, None, 1.0)["name"] is None
+    # 2026-12-09: a signature the page itself does not show (no signature words, the name not at its end) is refused.
+    assert stage.provider_answer({"signed": True, "provider_name": "Mary Major"}, text, False, None, 1.0) is None
     assert stage.provider_answer({"signed": "yes"}, text, False, None, 1.0) is None
 
     rows = {4: {"signature_present": False, "provider_name": None, "llm_method": "llm", "llm_signature_present": True,
@@ -205,10 +206,12 @@ def test_blank_junk_answer_maps_verdict_and_subtype():
 
 
 def test_dos_answer_takes_a_candidate_or_a_date_on_the_page():
-    numbered = [{"n": 1, "dos_from": "2024-03-01"}, {"n": 2, "dos_from": "2024-03-09"}]
+    numbered = [{"n": 1, "dos_from": "2024-03-01", "key": "DOS", "tier": "service"},
+                {"n": 2, "dos_from": "2024-03-09", "key": "Visit Date", "tier": "service"}]
     by_number = stage.dos_answer({"dos_from": None, "candidate": 2, "confidence": 0.8}, "2024-03-01", None, 0.3, numbered, "")
     assert by_number["from"] == "2024-03-09" and by_number["candidate"] == 2 and not by_number["agrees"]
-    on_page = stage.dos_answer({"dos_from": "2024-04-05", "confidence": 0.7}, None, None, None, numbered,
+    on_page = stage.dos_answer({"dos_from": "2024-04-05", "confidence": 0.7,
+                                "proof": {"key": "Date of Service", "line": "Date of Service: 04/05/2024"}}, None, None, None, numbered,
                                "Date of Service: 04/05/2024")
     assert on_page["from"] == "2024-04-05" and on_page["to"] == "2024-04-05"
     assert stage.dos_answer({"dos_from": "2024-04-06"}, None, None, None, numbered, "Date of Service: 04/05/2024") is None

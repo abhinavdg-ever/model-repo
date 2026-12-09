@@ -188,9 +188,13 @@ def test_high_pages_most_sure_first_and_h1_blank_junk_stays_in_limit():
     h1 = [{"code": "H1", "confidence": 0.9}]
     flagged = {1: {"dos": h1, "member": h1}, 2: {"dos": h1}, 3: {"dos": [{"code": "D1", "confidence": 0.2}]},
                4: {"blank_junk": h1}}
-    got = stage.plan(flagged, on, 8, 25, high={1, 2, 4}, averages={1: 0.85, 2: 0.97, 4: 0.9})  # limit 2
-    assert list(got["send"]) == [2, 4]  # most sure first; an H1 blank / junk check is not over the limit
-    assert set(got["over_budget"]) == {1, 3}
+    got = stage.plan(flagged, on, 8, 25, high={1, 2, 4}, averages={1: 0.85, 2: 0.97, 4: 0.88})  # limit 2
+    # 2 averages 90%+: over the limit; then most sure first; an H1 blank / junk check takes a place
+    assert list(got["send"]) == [2, 4, 1]
+    assert set(got["over_budget"]) == {3}
+    every = {pid: {"dos": h1} for pid in range(1, 9)}
+    sure = stage.plan(every, on, 8, 25, high=set(every), averages={pid: 0.95 for pid in every})
+    assert len(sure["send"]) == 8 and not sure["over_budget"]  # 90%+ pages all go, whatever the limit
     flagged[4] = {"blank_junk": [{"code": "B2", "confidence": 0.7}]}
     assert 4 in stage.plan(flagged, on, 8, 25, high={1, 2}, averages={1: 0.85, 2: 0.97})["send"]
 

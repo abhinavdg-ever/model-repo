@@ -211,5 +211,11 @@
     "before_year": 2020,
     "strong_at": 0.5,
     "note": "2026-11-23 (user): a DOS before before_year is deprioritised -- each page's chain (key/value, edge labels, keyword pass, dictation, signature) runs without such dates first; an old date is taken only when nothing recent was found, or only a recent one under strong_at and the old one is stronger. 0 switches it off."
+  },
+  "min_confidence_by_family": {
+    "families": {
+      "Demographics": 0.8
+    },
+    "note": "2026-12-09 (user): on a page of these families (page classification L1) the DOS is kept only when its confidence (the model's probability) is above the number; otherwise the page has no DOS. Demographics: 0.80, as a sure Progress Note date."
   }
 }

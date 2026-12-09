@@ -62,7 +62,8 @@ import { captureVisiblePage, composeShot, downloadCanvas, shotFileName, type Sho
 import ChartDetails from "./ChartDetails";
 import { CONFIDENCE_FIELDS, levelLabel, pageConfidence, type Level } from "./confidenceLevel";
 import { LIVE_METRICS, matchBand, scoreChart, type PageAccuracy } from "./accuracy";
-import { isScoringAdmin } from "./clientView";
+import { isClientCopy, isScoringAdmin } from "./clientView";
+import { currentExtractedMode, type ExtractedMode } from "./extractedMode";
 import PageJump from "./PageJump";
 import { blankJunkTruth } from "./groundTruth";
 import { useImagePan } from "./useImagePan";
@@ -221,6 +222,9 @@ export default function FolderViewer({
     Partial<Record<OcrKind, Record<string, OcrSectionHeader[]>>>
   >({});
   const [imagingDoc, setImagingDoc] = useState<ImagingDocumentResponse | null>(null);
+  // Admins (2026-12-09, user): the chart's imaging again in the other X-Extracted mode, for the
+  // Extracted / Extracted (LLM) / Final columns of Page Details.
+  const [otherModeDoc, setOtherModeDoc] = useState<{ mode: ExtractedMode; doc: ImagingDocumentResponse } | null>(null);
   const [loadingFolder, setLoadingFolder] = useState(true);
   const [loadingOcr, setLoadingOcr] = useState(initialMode === "ocr");
   const [loadingImaging, setLoadingImaging] = useState(initialMode === "imaging");
@@ -576,6 +580,12 @@ export default function FolderViewer({
     () => findImagingPage(displayImagingDoc, page),
     [displayImagingDoc, page],
   );
+  const extractedPages = useMemo(() => {
+    if (!otherModeDoc || !imagingPage) return null;
+    const other = findImagingPage(otherModeDoc.doc, page);
+    if (!other) return null;
+    return otherModeDoc.mode === "raw" ? { raw: other, llm: imagingPage } : { raw: imagingPage, llm: other };
+  }, [otherModeDoc, imagingPage, page]);
   const canShowCorrected = pageNeedsCorrection(imagingPage);
   // Header boxes are measured on the image the OCR read, which is the corrected page when
   // stage 1 turned or straightened it. While they are drawn, show that image, or a tilted
@@ -792,6 +802,23 @@ export default function FolderViewer({
       })
       .finally(() => {
         if (!cancelled) setLoadingImaging(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [folderId]);
+
+  useEffect(() => {
+    setOtherModeDoc(null);
+    if (!isScoringAdmin() || isClientCopy()) return;
+    const mode: ExtractedMode = currentExtractedMode() === "raw" ? "llm" : "raw";
+    let cancelled = false;
+    getFolderImaging(folderId, mode)
+      .then((doc) => {
+        if (!cancelled) setOtherModeDoc({ mode, doc });
+      })
+      .catch(() => {
+        // Without it Page Details shows the one Extracted column, as for everyone else.
       });
     return () => {
       cancelled = true;
@@ -1777,6 +1804,7 @@ export default function FolderViewer({
                         currentPage={imagingPage}
                         currentFileName={page?.filename ?? null}
                         extraction={extraction}
+                        extractedPages={extractedPages}
                         groundTruthLeave={fsGroundTruthLeave}
                         onGroundTruthSaved={keepSavedGroundTruth}
                       />
@@ -2053,6 +2081,7 @@ export default function FolderViewer({
                   sectionHeadersLoading={loadingOcr}
                   imageNaturalSize={imageNaturalSize}
                   extraction={extraction}
+                  extractedPages={extractedPages}
                   headerHighlight={headerHighlight}
                   onHeaderHighlight={setHeaderHighlight}
                   groundTruthLeave={groundTruthLeave}

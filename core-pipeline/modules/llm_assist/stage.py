@@ -363,6 +363,7 @@ def worst_confidence(flags: dict[str, list[dict[str, Any]]]) -> float:
 # average of all its metrics' confidences is above 80%. A Blank / Junk page counts Blank / Junk and
 # codability only (as review-ui's Page Confidence).
 PAGE_HIGH_ABOVE = 0.80
+PAGE_SURE_AT = 0.90
 BLANK_JUNK_FEATURES = ("blank_junk", "codability")
 
 
@@ -457,6 +458,10 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
     # takes its place in the limit.
     extra = [pid for pid in asked if "blank_junk" in asked[pid]
              and any(f.get("code") != "H1" for f in flagged[pid].get("blank_junk") or [])]
+    # 2026-12-09 (user: "All High Confidence of 90%+ pages - get it processed by this irrespective of
+    # the limit", "90% aggregated confidence"): a page averaging 90% or more goes over the limit too.
+    extra += [pid for pid in asked if pid not in extra and pid in (high or set())
+              and float((averages or {}).get(pid) or 0.0) >= PAGE_SURE_AT]
     # 2026-12-08 (user): a page whose average confidence over all its metrics is above 80% goes
     # first, then the least sure. 2026-12-09 (user: "very sure pages ... validated by LLM for sure"):
     # the High pages most sure first.
@@ -720,8 +725,49 @@ def dos_answer(found: Optional[dict[str, Any]], own_from: Optional[str], own_to:
         if dos_from not in known and dos_from != own_from and dos_from not in dates_on_page(page_text):
             return None
     agrees = dos_from == own_from and (dos_to or None) == ((own_to or own_from) or None)
+    if dos_from and not agrees:
+        why = dos_proof_missing(found, dos_from, pick, page_text)
+        if why:
+            return {"no_proof": why}
     return {"from": dos_from, "to": dos_to, "candidate": pick["n"] if pick else None, "agrees": agrees,
             "confidence": combined_confidence(stated(found), module, agrees)}
+
+
+# 2026-12-09 (user: "LLM is using page header and matching the DOS ... It needs specific proof about
+# the DOS to overturn"): a date with a time right after it ("7/10/25, 2:30 PM") or on a print line
+# is a stamp, not a date of service.
+_STAMP_RE = re.compile(r"\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4},?\s+\d{1,2}:\d{2}|\bprint(ed)?\b", re.IGNORECASE)
+PROOF_BAND_LINES = 2
+
+
+def _norm_line(line: str) -> str:
+    return re.sub(r"\s+", " ", str(line or "")).strip().casefold()
+
+
+def dos_proof_missing(found: dict[str, Any], dos_from: str, pick: Optional[dict[str, Any]], page_text: str) -> Optional[str]:
+    """Why a changed DOS has no specific proof (None when it has one). Proof is a keyed candidate of the
+    key / value extractor (not keyless, not a stamp), or the answer's ``proof``: a key and the page line
+    holding the date beside it -- a line in the page's body, not its first or last lines (the running
+    header / footer), and not a print or time stamp."""
+    if pick is not None:
+        sentence = str(pick.get("sentence") or "")
+        if str(pick.get("key") or "").strip() and pick.get("tier") != "keyless" and not _STAMP_RE.search(sentence):
+            return None
+    proof = found.get("proof") if isinstance(found.get("proof"), dict) else {}
+    key, line = str(proof.get("key") or "").strip(), _norm_line(proof.get("line") or "")
+    if not key or not line:
+        return "no proof given (a date of service key and its line)"
+    if dos_from not in dates_on_page(line) or key.casefold() not in line:
+        return "the proof line does not hold the key and the date"
+    lines = [_norm_line(ln) for ln in (page_text or "").splitlines() if ln.strip()]
+    at = [i for i, ln in enumerate(lines) if line in ln or (ln and ln in line and len(ln) >= 8)]
+    if not at:
+        return "the proof line is not on the page"
+    if len(lines) > 2 * PROOF_BAND_LINES + 1 and all(i < PROOF_BAND_LINES or i >= len(lines) - PROOF_BAND_LINES for i in at):
+        return "the proof is in the page header / footer"
+    if _STAMP_RE.search(line):
+        return "the proof is a print / time stamp"
+    return None
 
 
 def member_answer(found: Optional[dict[str, Any]], page_text: str, name: Optional[str], dob: Optional[str],
@@ -750,6 +796,24 @@ def member_answer(found: Optional[dict[str, Any]], page_text: str, name: Optiona
             "confidence": combined_confidence(stated(found), module, agrees)}
 
 
+SIGNED_WORDS = re.compile(r"\b(e-?)?sign(ed|ature|s)?\b|/s/|authenticat|attest", re.IGNORECASE)
+SIGNATURE_TAIL_SHARE = 0.35
+
+
+def signed_on_page(page_text: str, provider_name: Any) -> bool:
+    """The CURRENT page's own text shows a signature: signature wording anywhere, or the named provider
+    in its last 35% of lines (a handwritten signature beside the printed name) -- never only in the
+    header (SEEN BY ...)."""
+    if SIGNED_WORDS.search(page_text or ""):
+        return True
+    name = str(provider_name or "").strip()
+    lines = [ln for ln in (page_text or "").splitlines() if ln.strip()]
+    if not name or not lines:
+        return False
+    tail = "\n".join(lines[int(len(lines) * (1 - SIGNATURE_TAIL_SHARE)):])
+    return cases.name_on_page(name, tail)
+
+
 def provider_answer(found: Optional[dict[str, Any]], page_text: str, signed: bool, name: Optional[str],
                     module: Optional[float]) -> Optional[dict[str, Any]]:
     """{signed, name, credentials, position, confidence, agrees} or None. A signature in the middle
@@ -758,6 +822,10 @@ def provider_answer(found: Optional[dict[str, Any]], page_text: str, signed: boo
         return None
     position = str(found.get("position") or "").strip().lower() or None
     llm_signed = found["signed"] and position != "middle"
+    if llm_signed and not signed and not signed_on_page(page_text, found.get("provider_name")):
+        # 2026-12-09 (user: "Taking from previous page ... I am only interested in the current page"):
+        # a signature the CURRENT page's own text does not show is not the page's.
+        return None
     llm_name = (str(found.get("provider_name") or "").strip() or None) if llm_signed else None
     if llm_name and not cases.name_on_page(llm_name, page_text):
         llm_name = None
@@ -1119,10 +1187,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     elif got is not None:
                         checked = dos_answer(got.get("json"), own_from, own_to, module_conf,
                                              (built.get(pid) or {}).get("numbered", {}).get("dos") or [], page_text) if "error" not in got else None
-                        detail["answer"] = shown(got, "dos_from", "dos_to", "candidate", "confidence", "reason")
+                        detail["answer"] = shown(got, "dos_from", "dos_to", "candidate", "proof", "confidence", "reason")
                         if checked is None:
                             value["llm_method"] = "rejected"
                             detail.setdefault("error", "answer not usable (not a date, or not on the page)")
+                        elif checked.get("no_proof"):
+                            value["llm_method"] = "rejected"
+                            detail["error"] = f"DOS change without specific proof: {checked['no_proof']}; Extracted kept"
                         else:
                             value = {"llm_dos_from": checked["from"], "llm_dos_to": checked["to"],
                                      "llm_confidence": checked["confidence"], "llm_method": "llm"}

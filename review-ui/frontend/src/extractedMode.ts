@@ -36,6 +36,11 @@ export function setExtractedOverride(mode: ExtractedMode | null): void {
   override = mode;
 }
 
+/** The mode this browser's requests carry now. */
+export function currentExtractedMode(): ExtractedMode {
+  return override ?? readExtractedMode();
+}
+
 export function extractedModeHeader(): Record<string, string> {
-  return { "X-Extracted": override ?? readExtractedMode() };
+  return { "X-Extracted": currentExtractedMode() };
 }

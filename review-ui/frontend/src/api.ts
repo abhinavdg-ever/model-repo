@@ -1,5 +1,5 @@
 import { dbChoiceHeader, type DbBackendInfo } from "./dbBackend";
-import { extractedModeHeader } from "./extractedMode";
+import { extractedModeHeader, type ExtractedMode } from "./extractedMode";
 import { groundTruthQuery, readGroundTruthSource } from "./groundTruthSource";
 import { readSession, type Session } from "./session";
 import { setCalibration, type Calibration } from "./confidenceLevel";
@@ -787,9 +787,13 @@ export function saveQaGroundTruth(
   });
 }
 
-export function getFolderImaging(folderId: string): Promise<ImagingDocumentResponse> {
-  return api<ImagingDocumentResponse>(`/api/folders/${encodeURIComponent(folderId)}/imaging${groundTruthQuery()}`)
-    .then(withDuplicateValues);
+/** ``extracted``: ask for that X-Extracted mode instead of this browser's (the admin's second
+ * copy for the Extracted / Extracted (LLM) columns). */
+export function getFolderImaging(folderId: string, extracted?: ExtractedMode): Promise<ImagingDocumentResponse> {
+  return api<ImagingDocumentResponse>(
+    `/api/folders/${encodeURIComponent(folderId)}/imaging${groundTruthQuery()}`,
+    extracted ? { headers: { "X-Extracted": extracted } } : undefined,
+  ).then(withDuplicateValues);
 }
 
 /** What a duplicate takes from its original: every content value. Its own image values

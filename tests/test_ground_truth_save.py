@@ -212,7 +212,8 @@ def test_every_page_details_cell_is_saved():
     assert _ground_truth_from_row((4, "4.jpg", *([None] * 25), "Low (<10%)")).handwrittenPct == "Low (<10%)"
     panel = (Path(__file__).resolve().parents[1] / "review-ui/frontend/src/ImagingPanel.tsx").read_text(encoding="utf-8")
     persisted = set(re.findall(r'^  "(\w+)",$', panel.split("const PERSISTED_GT = new Set([")[1].split("]);")[0], re.M))
-    details = panel.split("function PageDetails(")[1].split("function RejectionRulesTable(")[0]
+    # The rows are built in pageCompareRows (2026-12-09: shared by the Extracted / Extracted (LLM) columns).
+    details = panel.split("function pageCompareRows(")[1].split("function RejectionRulesTable(")[0]
     rows = set(re.findall(r'id: "(\w+)"', details))
     assert rows and rows <= persisted, sorted(rows - persisted)
 

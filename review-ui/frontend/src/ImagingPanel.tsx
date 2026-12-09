@@ -154,6 +154,8 @@ type Props = {
   /** The fullscreen drawer: the manifest and the page table: Field / Extracted /
    * Final / Ground Truth, no Confidence, read-only. */
   compact?: boolean;
+  /** Admins: the current page from both X-Extracted modes, for Extracted and Extracted (LLM). */
+  extractedPages?: ExtractedPages | null;
 };
 
 export type GroundTruthLeave = {
@@ -522,6 +524,9 @@ type CompareRow = {
   id: string;
   label: string;
   extracted: string;
+  /** Admins (2026-12-09, user): Extracted as each X-Extracted mode returns it, shown as
+   * Extracted (raw) and Extracted (LLM). Display only: ``extracted`` stays what the marks read. */
+  extractedModes?: { raw: string; llm: string };
   processed: string;
   confidence: string;
   /** Ground-truth comparison; omit for fields the client sheet has no column for. */
@@ -1080,6 +1085,10 @@ function enteredMark(
  * itself and Codability (a Blank / Junk page is Non-Codable). */
 const MARKED_ON_BLANK_JUNK = new Set(["blank_junk", "codeable"]);
 
+function shownOf(row: CompareRow, value: string): string {
+  return row.shown ? row.shown(value) : value;
+}
+
 function CompareSection({
   title,
   rows,
@@ -1138,6 +1147,24 @@ function CompareSection({
   // The client's copy: no Extracted column, and Final is headed Algorithm.
   const finalOnly = useContext(ClientViewContext);
   const finalHeading = finalOnly ? "Algorithm" : "Final";
+  // Admins: Extracted (raw) and Extracted (LLM) side by side, before Final.
+  const modes = !finalOnly && rows.some((row) => row.extractedModes);
+  const extractedHeads = modes ? (
+    <>
+      <th scope="col">Extracted</th>
+      <th scope="col">Extracted (LLM)</th>
+    </>
+  ) : (
+    <th scope="col">Extracted</th>
+  );
+  const extractedCols = modes ? (
+    <>
+      <col className="col-extracted" />
+      <col className="col-extracted" />
+    </>
+  ) : (
+    <col className="col-extracted" />
+  );
   return (
     <section className={`imaging-section${compact ? "" : " is-value-section"}${finalOnly && !compact ? " is-final-only" : ""}`}>
       <div className="imaging-section-head">
@@ -1145,12 +1172,12 @@ function CompareSection({
         {toolbar}
       </div>
       <table
-        className={`imaging-detail-table imaging-value-table${compact ? " is-compact" : ""}${finalOnly ? " is-final-only" : ""}${qa ? " has-qa" : ""}`}
+        className={`imaging-detail-table imaging-value-table${compact ? " is-compact" : ""}${finalOnly ? " is-final-only" : ""}${qa ? " has-qa" : ""}${modes ? " has-llm" : ""}`}
       >
         {compact ? (
           <colgroup>
             <col className="col-field" />
-            {finalOnly ? null : <col className="col-extracted" />}
+            {finalOnly ? null : extractedCols}
             <col className="col-processed" />
             {truthColumn ? <col className="col-gt" /> : null}
             {qa ? <col className="col-qa" /> : null}
@@ -1158,7 +1185,7 @@ function CompareSection({
         ) : (
           <colgroup>
             <col className="col-field" />
-            {finalOnly ? null : <col className="col-extracted" />}
+            {finalOnly ? null : extractedCols}
             <col className="col-processed" />
             <col className="col-confidence" />
             <col className="col-gap" />
@@ -1170,7 +1197,7 @@ function CompareSection({
           {compact ? (
             <tr>
               <th scope="col">Field</th>
-              {finalOnly ? null : <th scope="col">Extracted</th>}
+              {finalOnly ? null : extractedHeads}
               <th scope="col">{finalHeading}</th>
               {truthColumn ? <th scope="col">Ground Truth</th> : null}
               {qa ? <th scope="col" className="qa-shade">QA Ground Truth</th> : null}
@@ -1178,7 +1205,7 @@ function CompareSection({
           ) : (
             <tr>
               <th scope="col">Field</th>
-              {finalOnly ? null : <th scope="col">Extracted</th>}
+              {finalOnly ? null : extractedHeads}
               <th scope="col">{finalHeading}</th>
               <th scope="col">Confidence</th>
               <th className="gt-gap" aria-hidden="true" />
@@ -1193,9 +1220,18 @@ function CompareSection({
           {rows.map((each) => (marksOff && !MARKED_ON_BLANK_JUNK.has(each.id) ? { ...each, noMark: true } : each)).map((row) => (
             <tr key={row.id}>
               <th scope="row">{row.label}</th>
-              {finalOnly ? null : (
+              {finalOnly ? null : modes ? (
+                <>
+                  <td>
+                    <ValueWithNote value={shownOf(row, row.extractedModes?.raw ?? row.extracted)} note={row.note} />
+                  </td>
+                  <td>
+                    <ValueWithNote value={shownOf(row, row.extractedModes?.llm ?? row.extracted)} note={row.note} />
+                  </td>
+                </>
+              ) : (
                 <td>
-                  <ValueWithNote value={row.shown ? row.shown(row.extracted) : row.extracted} note={row.note} />
+                  <ValueWithNote value={shownOf(row, row.extracted)} note={row.note} />
                 </td>
               )}
               <td>
@@ -2213,48 +2249,45 @@ function stagedField(
   return { value: row.extracted, confidence: row.confidence };
 }
 
-function PageDetails({
-  folderId,
-  page,
-  sections,
-  onSaved,
-  groundTruthLeave,
-  compact = false,
-  manifest,
-  extraction = null,
-}: {
-  folderId: string;
-  page: ImagingPageResult;
-  manifest?: ImagingManifestDetails | null;
-  /** Staged key/value extraction: the Member ID list (2026-11-01, user). */
-  extraction?: ExtractionReviewResponse | null;
-  sections: ImagingSectionsProcessed;
-  onSaved: (groundTruth: PageGroundTruth) => void;
-  compact?: boolean;
-  groundTruthLeave?: MutableRefObject<GroundTruthLeave | null>;
-}) {
-  const frozen = useChartFrozen();
-  // 2026-11-25 (user): the testing user sees the chart's QA ground truth beside Ground Truth
-  // (a column only when the chart has any).
-  const [qaPages, keepQaPage] = useQaPages(folderId);
-  const qaPage: QaPage | null = qaPages ? (qaPages[String(page.pageNumber)] ?? {}) : null;
-  // The testing user edits QA ground truth here; Ground Truth is read only for them.
-  const qaMode = qaPage !== null;
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [edits, setEdits] = useState<Record<string, string>>({});
-  const [verdicts, setVerdicts] = useState<Record<string, "accept" | "enter">>({});
-  useEffect(() => {
-    setEditingId(null);
-    setDraft(null);
-    setSaving(false);
-    setSaveError(null);
-    setEdits({});
-    setVerdicts({});
-  }, [page.pageNumber, page.fileName]);
+/** One page as each X-Extracted mode returns it (admins only; FolderViewer fetches the other mode). */
+export type ExtractedPages = { raw: ImagingPageResult; llm: ImagingPageResult };
 
+type PageRows = ReturnType<typeof pageCompareRows>;
+
+/** Admins (2026-12-09, user): Extracted, Extracted (LLM) and Final. Each Extracted is the row
+ * built from that mode's copy of the page, so review-ui adds no rule of its own; Final,
+ * Confidence and the marks stay the shown page's. */
+function withExtractedModes(
+  rows: PageRows,
+  sections: ImagingSectionsProcessed,
+  manifest: ImagingManifestDetails | null | undefined,
+  extraction: ExtractionReviewResponse | null,
+  pages: ExtractedPages | null | undefined,
+): PageRows {
+  if (!pages) return rows;
+  const raw = pageCompareRows(pages.raw, sections, manifest, extraction);
+  const llm = pageCompareRows(pages.llm, sections, manifest, extraction);
+  const out = { ...rows };
+  for (const key of Object.keys(rows) as (keyof PageRows)[]) {
+    out[key] = rows[key].map((row) => ({
+      ...row,
+      extractedModes: {
+        raw: raw[key].find((each) => each.id === row.id)?.extracted ?? row.extracted,
+        llm: llm[key].find((each) => each.id === row.id)?.extracted ?? row.extracted,
+      },
+    }));
+  }
+  return out;
+}
+
+/** The Page Details rows of one page as the imaging endpoint returned it. Called again on the
+ * other X-Extracted mode's copy of the page for the admin's Extracted / Extracted (LLM) columns. */
+function pageCompareRows(
+  page: ImagingPageResult,
+  sections: ImagingSectionsProcessed,
+  manifest: ImagingManifestDetails | null | undefined,
+  extraction: ExtractionReviewResponse | null,
+): Record<"member" | "quality" | "encounter" | "classification" | "provider", CompareRow[]> {
   const skipped = isBlankJunkPage(page);
   const skip = skipped ? { skipped: true } : undefined;
   const memberShownSkip = memberSkip(page);
@@ -2322,6 +2355,272 @@ function PageDetails({
     signers.length > 1
       ? numbered(signers.map((signer) => text(signer.credentials) || NOT_FOUND))
       : providerCredentials || NOT_FOUND;
+  return {
+    member: [
+        sameValue(nameConflict
+          ? `${memberDisplayName(page.memberName ?? "")} (Yes)\n${memberDisplayName(nameConflict)} (No)`
+          : withMemberMatch(fmt(page.memberName && memberDisplayName(page.memberName), sections.member, memberShownSkip), page.memberName, scoredPage.memberName), memberConfOf("member_name"), {
+          id: "name",
+          label: "Member Name",
+          truth: bits.memberName,
+          presence: true,
+          key: true,
+          compare: memberMark(scoredPage.memberName, page.memberName),
+        }),
+        sameValue(withMemberMatch(displayIsoDates(fmt(page.memberDob, sections.member, memberShownSkip)), page.memberDob, scoredPage.memberDob), memberConfOf("member_dob"), {
+          id: "dob",
+          label: "Member DOB",
+          truth: bits.memberDob,
+          presence: true,
+          key: true,
+          compare: memberMark(scoredPage.memberDob, page.memberDob),
+        }),
+        // 2026-11-01 (user): every accepted, selected Member ID scored above 0.9 in
+        // extraction.json, "Key: Value" one per line; else the member stage's own.
+        sameValue(fmt(memberIdShown, sections.member, memberShownSkip), memberConfOf("member_id"), {
+          id: "member_id",
+          label: "Member ID",
+          presence: true,
+        }),
+    ],
+    quality: [
+        sameValue(fmtHandwriting(pageTypeOf(page), sections.hw), fmtConfidence(page.handwrittenOrPrintedConfidence ?? null, sections.hw), {
+          id: "handwriting",
+          label: "Type (Printed/HW)",
+          choices: TYPE_CHOICES,
+        }),
+        sameValue(fmtHandwrittenArea(page.handwrittenAreaPct, sections.hw), fmtConfidence(page.measuredConfidences?.handwritten_area, sections.hw), {
+          id: "handwritten_area",
+          label: "Handwritten %",
+          choices: HW_AREA_CHOICES,
+        }),
+        // The confidence beside Is Readable is the readability confidence (v2), else the visibility model's.
+        sameValue(fmtReadability(page, sections.hw), fmtConfidence(
+          page.readabilityConfidence ?? page.measuredConfidences?.visibility, sections.hw), {
+          id: "visibility",
+          label: "Is Readable?",
+          choices: VISIBILITY_CHOICES,
+        }),
+        sameValue(fmtQualityTag(page.pageQualityTag, qualityKnown), fmtMeasurement(page.pageQualityConfidence, qualityKnown), {
+          id: "quality",
+          label: "Page Quality",
+          choices: QUALITY_CHOICES,
+          // A placeholder grade today (CLAUDE.md section 3): labelled, not scored.
+          noMark: true,
+        }),
+        sameValue(fmtDegrees(page.orientationAngle, sections.rotation), fmtConfidence(page.measuredConfidences?.orientation, sections.rotation), {
+          id: "orientation",
+          label: "Text Orientation",
+          truth: bits.rotation,
+          // Shown solid like DOS / Member Name (2026-11-16, user).
+          key: true,
+        }),
+        sameValue(fmtDegrees(page.tiltAngle, sections.rotation), fmtConfidence(page.measuredConfidences?.tilt, sections.rotation), {
+          id: "tilt",
+          label: "Tilt (Text)",
+          noMark: true,
+        }),
+        sameValue(fmt(page.mirrored, sections.rotation), fmtConfidence(page.measuredConfidences?.mirrored, sections.rotation), {
+          id: "mirrored",
+          label: "Mirrored (Text)",
+          choices: YES_NO_CHOICES,
+        }),
+    ],
+    encounter: [
+        sameValue(fmt(page.encounterType, encounterKnown, skip), fmtConfidence(
+          // 2026-12-01 (user): Not Found reads 90%.
+          notFoundValue(fmt(page.encounterType, encounterKnown, skip)) ? NOT_FOUND_CONFIDENCE
+            : finalOr(page, "encounter_type", page.encounterConfidence),
+          Boolean(sections.encounter), skip), {
+          id: "encounter",
+          label: "Encounter Type",
+          choices: ENCOUNTER_TYPE_CHOICES,
+        }),
+        dosCompareRow(page, "from", sections.dos, skipped, bits.dosFrom),
+        dosCompareRow(page, "to", sections.dos, skipped, bits.dosTo),
+    ],
+    classification: [
+        (() => {
+          const stored = fmtBlankOrJunk(page.blankOrJunk, sections.junk);
+          const row = sameValue(fmtBlankOrJunk(page.blankOrJunk, sections.junk, page), fmtConfidence(finalOr(page, "blank_junk", page.blankJunkConfidence), sections.junk), {
+            id: "blank_junk",
+            label: "Is Blank or Junk?",
+            truth: bits.blankJunk,
+            choices: BLANK_JUNK_CHOICES,
+            key: true,
+          });
+          // Scored on the stored verdict, as the accuracy report does. A duplicate is not part of
+          // Blank / Junk (2026-11-15, user): it is scored on the Is Duplicate row only.
+          return { ...row, compare: blankJunkCompare(stored, stored) };
+        })(),
+        sameValue(fmtDuplicate(page.isDuplicate, page.pageTypeConfidence, sections.junk, page.duplicateOf, page.isPartialDuplicate, page.isDuplicateContent), fmtConfidence(duplicateDisplayConfidence(page.isDuplicate, page.pageTypeConfidence, page.isPartialDuplicate, page.duplicateConfidence, page.isDuplicateContent), sections.junk), {
+          id: "duplicate",
+          label: "Is Duplicate",
+          choices: DUPLICATE_CHOICES,
+          shown: duplicateShown,
+          // 2026-11-16 (user): only Yes is a duplicate, as in the accuracy report; Partial
+          // counts as No on both sides.
+          compare: (truth: string) => {
+            const expected = duplicateSide(truth);
+            const actual = duplicateSide(fmtDuplicate(page.isDuplicate, page.pageTypeConfidence, sections.junk, page.duplicateOf, page.isPartialDuplicate, page.isDuplicateContent));
+            if (!expected || !actual) return null;
+            return (expected === "yes") === (actual === "yes") ? "match" : "mismatch";
+          },
+        }),
+        {
+          ...sameValue(pipelineDup ? NOT_FOUND : fmtPageType(pageParts.family, pageTypeKnown), fmtConfidence(finalOr(page, "page_type", page.pageTypeConfidence), pageTypeKnown), {
+            id: "page_type",
+            label: "Page Type",
+            truth: bits.pageType,
+            choices: PAGE_L1_CHOICES,
+            key: true,
+          }),
+          processed: pipelineDup ? NOT_FOUND : fmtPageType(finalParts.family, pageTypeKnown),
+          // A page Blank / Junk or Duplicate (Yes) on both sides is a Match whatever its type;
+          // on one side only, the types are compared (2026-12-02, user; pageTypeOut).
+          // Not Found only while empty: the reviewer can still type a type over it.
+          // Page Type / Subtype offer the Final value like every other row (2026-11-16, user);
+          // a duplicate (Yes) reads Not Found while empty.
+          // Our L1 (an older client label still scores, gtPageTypeCanon.json), with
+          // the accuracy report's rules: the better of Final and Extracted. Page
+          // Subtype lists the L2s of the L1 picked, not saved yet; Specialty has no
+          // entry yet (2026-10-26, user).
+          compare: (truth: string) => {
+            // 2026-12-02 (user): both sides out = Match; one side only: compared as any page.
+            if (typeOut.gt && typeOut.pipeline && pageTypeKnown) return "match";
+            if (!truth.trim() || !pageTypeKnown) return null;
+            const final = pageTypeVerdict(truth, finalParts.family, finalParts.subtype, page.pageTypeSemantic);
+            if (scoreFinalOnly()) return final === "match" || final === "partial" || final === "mismatch" ? final : null;
+            const own = pageTypeVerdict(truth, pageParts.family, pageParts.subtype, page.pageTypeSemantic);
+            if (scoreExtractedOnly()) return own === "match" || own === "partial" || own === "mismatch" ? own : null;
+            if (final === "match" || own === "match") return "match";
+            if (final === "partial" || own === "partial") return "partial";
+            return final === "mismatch" || own === "mismatch" ? "mismatch" : null;
+          },
+        },
+        {
+          ...sameValue(pipelineDup ? NOT_FOUND : fmtPageType(pageParts.subtype, pageTypeKnown), fmtConfidence(page.subtypeConfidence, pageTypeKnown), {
+            id: "page_subtype",
+            label: "Page Subtype",
+            choices: PAGE_L2_ALL,
+            noMark: true,
+          }),
+          processed: pipelineDup ? NOT_FOUND : fmtPageType(finalParts.subtype, pageTypeKnown),
+          l2Of: "page_type",
+        },
+        // 2026-12-06 (Overview step 11): Note / Additional / Signature (the note-end page) in a
+        // Progress Note document; the reviewer's answer is the note-end ground truth.
+        sameValue(noteSectionLabel(page), page.isNoteEnd ? fmtConfidence(page.noteEndConfidence, true) : "", {
+          id: "note_section",
+          label: "Note Section",
+          choices: NOTE_SECTION_CHOICES,
+          compare: (truth: string) => {
+            const expected = truth.trim().toLowerCase();
+            if (!expected || !page.noteSection) return null;
+            return expected === noteSectionLabel(page).toLowerCase() ? "match" : "mismatch";
+          },
+        }),
+        {
+          ...sameValue(fmtSpecialty(page.specialty, pageParts.family, pageTypeKnown), fmtConfidence(finalOr(page, "specialty", page.specialtyConfidence), pageTypeKnown && SPECIALTY_FAMILIES.has((finalParts.family ?? "").trim().toLowerCase())), {
+            id: "specialty",
+            label: "Specialty",
+            choices: SPECIALTY_CHOICES,
+            noMark: true,
+          }),
+          processed: fmtSpecialty(page.finalSpecialty ?? page.specialty, finalParts.family, pageTypeKnown),
+        },
+        {
+          ...sameValue(fmtCodeable(page.isCodeable, page.pageType, codeableKnown), fmtConfidence(finalOr(page, "codability", page.codabilityConfidence ?? finalOr(page, "page_type", page.pageTypeConfidence)), codeableKnown), {
+            id: "codeable",
+            label: "Is Codable or Not Codable?",
+            truth: bits.codeable,
+            choices: CODEABLE_CHOICES,
+            key: true,
+          }),
+          ...(page.finalCodeable ? { processed: displayCodeable(page.finalCodeable) } : {}),
+        },
+    ],
+    provider: [
+        sameValue(
+          providerNameShown,
+          fmtConfidence(page.providerSignatureConfidence, Boolean(page.providerName)),
+          { id: "provider_name", label: "Provider Name" },
+        ),
+        {
+          // The credentials on the provider the signature rows name.
+          ...sameValue(
+            credentialsShown,
+            fmtConfidence(page.providerSignatureConfidence, Boolean(providerCredentials)),
+            { id: "provider_credentials", label: "Provider Credentials", key: true, choices: CREDENTIAL_CHOICES },
+          ),
+          // Scored as the accuracy report scores it: any one credential shared
+          // ('MD | NP' against 'MD, PhD') is a match.
+          compare: (truth: string) => {
+            // The ground truth may show as "1. MD" / "2. NP": compared as "MD, NP".
+            const verdict = credentialsVerdict(signerList(truth) || truth, providerCredentials || undefined);
+            return verdict == null ? null : verdict === "no" ? "mismatch" : "match";
+          },
+        },
+        sameValue(
+          yesNo(page.providerSignature) === "yes" ? "Yes" : yesNo(page.providerSignature) === "no" ? "No" : NOT_FOUND,
+          fmtConfidence(page.providerSignatureConfidence, yesNo(page.providerSignature) != null),
+          {
+            id: "electronic_signature",
+            label: "Provider Signature",
+            presence: true,
+            key: true,
+          },
+        ),
+    ],
+  };
+}
+
+function PageDetails({
+  folderId,
+  page,
+  sections,
+  onSaved,
+  groundTruthLeave,
+  compact = false,
+  manifest,
+  extraction = null,
+  extractedPages = null,
+}: {
+  folderId: string;
+  page: ImagingPageResult;
+  /** Admins: the page from both X-Extracted modes (Extracted and Extracted (LLM) columns). */
+  extractedPages?: ExtractedPages | null;
+  manifest?: ImagingManifestDetails | null;
+  /** Staged key/value extraction: the Member ID list (2026-11-01, user). */
+  extraction?: ExtractionReviewResponse | null;
+  sections: ImagingSectionsProcessed;
+  onSaved: (groundTruth: PageGroundTruth) => void;
+  compact?: boolean;
+  groundTruthLeave?: MutableRefObject<GroundTruthLeave | null>;
+}) {
+  const frozen = useChartFrozen();
+  // 2026-11-25 (user): the testing user sees the chart's QA ground truth beside Ground Truth
+  // (a column only when the chart has any).
+  const [qaPages, keepQaPage] = useQaPages(folderId);
+  const qaPage: QaPage | null = qaPages ? (qaPages[String(page.pageNumber)] ?? {}) : null;
+  // The testing user edits QA ground truth here; Ground Truth is read only for them.
+  const qaMode = qaPage !== null;
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [verdicts, setVerdicts] = useState<Record<string, "accept" | "enter">>({});
+  useEffect(() => {
+    setEditingId(null);
+    setDraft(null);
+    setSaving(false);
+    setSaveError(null);
+    setEdits({});
+    setVerdicts({});
+  }, [page.pageNumber, page.fileName]);
+
+  const rows = withExtractedModes(pageCompareRows(page, sections, manifest, extraction), sections, manifest, extraction, extractedPages);
   const truthStored = storedGroundTruth(page.groundTruth);
   const stored: Record<string, string> = qaMode ? qaStoredValues(qaPage) : truthStored;
   // Pipeline values the untouched cells offer (filled as the cells render).
@@ -2582,240 +2881,29 @@ function PageDetails({
         {...sectionProps}
         title="Member Extraction"
         toolbar={saveBar}
-        rows={[
-          sameValue(nameConflict
-            ? `${memberDisplayName(page.memberName ?? "")} (Yes)\n${memberDisplayName(nameConflict)} (No)`
-            : withMemberMatch(fmt(page.memberName && memberDisplayName(page.memberName), sections.member, memberShownSkip), page.memberName, scoredPage.memberName), memberConfOf("member_name"), {
-            id: "name",
-            label: "Member Name",
-            truth: bits.memberName,
-            presence: true,
-            key: true,
-            compare: memberMark(scoredPage.memberName, page.memberName),
-          }),
-          sameValue(withMemberMatch(displayIsoDates(fmt(page.memberDob, sections.member, memberShownSkip)), page.memberDob, scoredPage.memberDob), memberConfOf("member_dob"), {
-            id: "dob",
-            label: "Member DOB",
-            truth: bits.memberDob,
-            presence: true,
-            key: true,
-            compare: memberMark(scoredPage.memberDob, page.memberDob),
-          }),
-          // 2026-11-01 (user): every accepted, selected Member ID scored above 0.9 in
-          // extraction.json, "Key: Value" one per line; else the member stage's own.
-          sameValue(fmt(memberIdShown, sections.member, memberShownSkip), memberConfOf("member_id"), {
-            id: "member_id",
-            label: "Member ID",
-            presence: true,
-          }),
-        ]}
+        rows={rows.member}
       />
       <CompareSection
         {...sectionProps}
         title="Page Quality & Orientation"
-        rows={[
-          sameValue(fmtHandwriting(pageTypeOf(page), sections.hw), fmtConfidence(page.handwrittenOrPrintedConfidence ?? null, sections.hw), {
-            id: "handwriting",
-            label: "Type (Printed/HW)",
-            choices: TYPE_CHOICES,
-          }),
-          sameValue(fmtHandwrittenArea(page.handwrittenAreaPct, sections.hw), fmtConfidence(page.measuredConfidences?.handwritten_area, sections.hw), {
-            id: "handwritten_area",
-            label: "Handwritten %",
-            choices: HW_AREA_CHOICES,
-          }),
-          // The confidence beside Is Readable is the readability confidence (v2), else the visibility model's.
-          sameValue(fmtReadability(page, sections.hw), fmtConfidence(
-            page.readabilityConfidence ?? page.measuredConfidences?.visibility, sections.hw), {
-            id: "visibility",
-            label: "Is Readable?",
-            choices: VISIBILITY_CHOICES,
-          }),
-          sameValue(fmtQualityTag(page.pageQualityTag, qualityKnown), fmtMeasurement(page.pageQualityConfidence, qualityKnown), {
-            id: "quality",
-            label: "Page Quality",
-            choices: QUALITY_CHOICES,
-            // A placeholder grade today (CLAUDE.md section 3): labelled, not scored.
-            noMark: true,
-          }),
-          sameValue(fmtDegrees(page.orientationAngle, sections.rotation), fmtConfidence(page.measuredConfidences?.orientation, sections.rotation), {
-            id: "orientation",
-            label: "Text Orientation",
-            truth: bits.rotation,
-            // Shown solid like DOS / Member Name (2026-11-16, user).
-            key: true,
-          }),
-          sameValue(fmtDegrees(page.tiltAngle, sections.rotation), fmtConfidence(page.measuredConfidences?.tilt, sections.rotation), {
-            id: "tilt",
-            label: "Tilt (Text)",
-            noMark: true,
-          }),
-          sameValue(fmt(page.mirrored, sections.rotation), fmtConfidence(page.measuredConfidences?.mirrored, sections.rotation), {
-            id: "mirrored",
-            label: "Mirrored (Text)",
-            choices: YES_NO_CHOICES,
-          }),
-        ]}
+        rows={rows.quality}
       />
       <CompareSection
         {...sectionProps}
         title="Encounter Info"
-        rows={[
-          sameValue(fmt(page.encounterType, encounterKnown, skip), fmtConfidence(
-            // 2026-12-01 (user): Not Found reads 90%.
-            notFoundValue(fmt(page.encounterType, encounterKnown, skip)) ? NOT_FOUND_CONFIDENCE
-              : finalOr(page, "encounter_type", page.encounterConfidence),
-            Boolean(sections.encounter), skip), {
-            id: "encounter",
-            label: "Encounter Type",
-            choices: ENCOUNTER_TYPE_CHOICES,
-          }),
-          dosCompareRow(page, "from", sections.dos, skipped, bits.dosFrom),
-          dosCompareRow(page, "to", sections.dos, skipped, bits.dosTo),
-        ]}
+        rows={rows.encounter}
       />
       <CompareSection
         {...sectionProps}
         title="Page Classification"
-        rows={[
-          (() => {
-            const stored = fmtBlankOrJunk(page.blankOrJunk, sections.junk);
-            const row = sameValue(fmtBlankOrJunk(page.blankOrJunk, sections.junk, page), fmtConfidence(finalOr(page, "blank_junk", page.blankJunkConfidence), sections.junk), {
-              id: "blank_junk",
-              label: "Is Blank or Junk?",
-              truth: bits.blankJunk,
-              choices: BLANK_JUNK_CHOICES,
-              key: true,
-            });
-            // Scored on the stored verdict, as the accuracy report does. A duplicate is not part of
-            // Blank / Junk (2026-11-15, user): it is scored on the Is Duplicate row only.
-            return { ...row, compare: blankJunkCompare(stored, stored) };
-          })(),
-          sameValue(fmtDuplicate(page.isDuplicate, page.pageTypeConfidence, sections.junk, page.duplicateOf, page.isPartialDuplicate, page.isDuplicateContent), fmtConfidence(duplicateDisplayConfidence(page.isDuplicate, page.pageTypeConfidence, page.isPartialDuplicate, page.duplicateConfidence, page.isDuplicateContent), sections.junk), {
-            id: "duplicate",
-            label: "Is Duplicate",
-            choices: DUPLICATE_CHOICES,
-            shown: duplicateShown,
-            // 2026-11-16 (user): only Yes is a duplicate, as in the accuracy report; Partial
-            // counts as No on both sides.
-            compare: (truth: string) => {
-              const expected = duplicateSide(truth);
-              const actual = duplicateSide(fmtDuplicate(page.isDuplicate, page.pageTypeConfidence, sections.junk, page.duplicateOf, page.isPartialDuplicate, page.isDuplicateContent));
-              if (!expected || !actual) return null;
-              return (expected === "yes") === (actual === "yes") ? "match" : "mismatch";
-            },
-          }),
-          {
-            ...sameValue(pipelineDup ? NOT_FOUND : fmtPageType(pageParts.family, pageTypeKnown), fmtConfidence(finalOr(page, "page_type", page.pageTypeConfidence), pageTypeKnown), {
-              id: "page_type",
-              label: "Page Type",
-              truth: bits.pageType,
-              choices: PAGE_L1_CHOICES,
-              key: true,
-            }),
-            processed: pipelineDup ? NOT_FOUND : fmtPageType(finalParts.family, pageTypeKnown),
-            // A page Blank / Junk or Duplicate (Yes) on both sides is a Match whatever its type;
-            // on one side only, the types are compared (2026-12-02, user; pageTypeOut).
-            // Not Found only while empty: the reviewer can still type a type over it.
-            // Page Type / Subtype offer the Final value like every other row (2026-11-16, user);
-            // a duplicate (Yes) reads Not Found while empty.
-            // Our L1 (an older client label still scores, gtPageTypeCanon.json), with
-            // the accuracy report's rules: the better of Final and Extracted. Page
-            // Subtype lists the L2s of the L1 picked, not saved yet; Specialty has no
-            // entry yet (2026-10-26, user).
-            compare: (truth: string) => {
-              // 2026-12-02 (user): both sides out = Match; one side only: compared as any page.
-              if (typeOut.gt && typeOut.pipeline && pageTypeKnown) return "match";
-              if (!truth.trim() || !pageTypeKnown) return null;
-              const final = pageTypeVerdict(truth, finalParts.family, finalParts.subtype, page.pageTypeSemantic);
-              if (scoreFinalOnly()) return final === "match" || final === "partial" || final === "mismatch" ? final : null;
-              const own = pageTypeVerdict(truth, pageParts.family, pageParts.subtype, page.pageTypeSemantic);
-              if (scoreExtractedOnly()) return own === "match" || own === "partial" || own === "mismatch" ? own : null;
-              if (final === "match" || own === "match") return "match";
-              if (final === "partial" || own === "partial") return "partial";
-              return final === "mismatch" || own === "mismatch" ? "mismatch" : null;
-            },
-          },
-          {
-            ...sameValue(pipelineDup ? NOT_FOUND : fmtPageType(pageParts.subtype, pageTypeKnown), fmtConfidence(page.subtypeConfidence, pageTypeKnown), {
-              id: "page_subtype",
-              label: "Page Subtype",
-              choices: PAGE_L2_ALL,
-              noMark: true,
-            }),
-            processed: pipelineDup ? NOT_FOUND : fmtPageType(finalParts.subtype, pageTypeKnown),
-            l2Of: "page_type",
-          },
-          // 2026-12-06 (Overview step 11): Note / Additional / Signature (the note-end page) in a
-          // Progress Note document; the reviewer's answer is the note-end ground truth.
-          sameValue(noteSectionLabel(page), page.isNoteEnd ? fmtConfidence(page.noteEndConfidence, true) : "", {
-            id: "note_section",
-            label: "Note Section",
-            choices: NOTE_SECTION_CHOICES,
-            compare: (truth: string) => {
-              const expected = truth.trim().toLowerCase();
-              if (!expected || !page.noteSection) return null;
-              return expected === noteSectionLabel(page).toLowerCase() ? "match" : "mismatch";
-            },
-          }),
-          {
-            ...sameValue(fmtSpecialty(page.specialty, pageParts.family, pageTypeKnown), fmtConfidence(finalOr(page, "specialty", page.specialtyConfidence), pageTypeKnown && SPECIALTY_FAMILIES.has((finalParts.family ?? "").trim().toLowerCase())), {
-              id: "specialty",
-              label: "Specialty",
-              choices: SPECIALTY_CHOICES,
-              noMark: true,
-            }),
-            processed: fmtSpecialty(page.finalSpecialty ?? page.specialty, finalParts.family, pageTypeKnown),
-          },
-          {
-            ...sameValue(fmtCodeable(page.isCodeable, page.pageType, codeableKnown), fmtConfidence(finalOr(page, "codability", page.codabilityConfidence ?? finalOr(page, "page_type", page.pageTypeConfidence)), codeableKnown), {
-              id: "codeable",
-              label: "Is Codable or Not Codable?",
-              truth: bits.codeable,
-              choices: CODEABLE_CHOICES,
-              key: true,
-            }),
-            ...(page.finalCodeable ? { processed: displayCodeable(page.finalCodeable) } : {}),
-          },
-        ]}
+        rows={rows.classification}
       />
       {/* On every page (2026-11-13, user; was hidden on blank / junk pages since 2026-11-06):
           a page the pipeline calls junk can still carry a provider the reviewer labels. */}
       {<CompareSection
         {...sectionProps}
         title="Provider Extraction"
-        rows={[
-          sameValue(
-            providerNameShown,
-            fmtConfidence(page.providerSignatureConfidence, Boolean(page.providerName)),
-            { id: "provider_name", label: "Provider Name" },
-          ),
-          {
-            // The credentials on the provider the signature rows name.
-            ...sameValue(
-              credentialsShown,
-              fmtConfidence(page.providerSignatureConfidence, Boolean(providerCredentials)),
-              { id: "provider_credentials", label: "Provider Credentials", key: true, choices: CREDENTIAL_CHOICES },
-            ),
-            // Scored as the accuracy report scores it: any one credential shared
-            // ('MD | NP' against 'MD, PhD') is a match.
-            compare: (truth: string) => {
-              // The ground truth may show as "1. MD" / "2. NP": compared as "MD, NP".
-              const verdict = credentialsVerdict(signerList(truth) || truth, providerCredentials || undefined);
-              return verdict == null ? null : verdict === "no" ? "mismatch" : "match";
-            },
-          },
-          sameValue(
-            yesNo(page.providerSignature) === "yes" ? "Yes" : yesNo(page.providerSignature) === "no" ? "No" : NOT_FOUND,
-            fmtConfidence(page.providerSignatureConfidence, yesNo(page.providerSignature) != null),
-            {
-              id: "electronic_signature",
-              label: "Provider Signature",
-              presence: true,
-              key: true,
-            },
-          ),
-        ]}
+        rows={rows.provider}
       />}
     </div>
     </QaTruthContext.Provider>
@@ -3786,6 +3874,7 @@ export default function ImagingPanel({
   onGroundTruthSaved,
   groundTruthLeave,
   compact = false,
+  extractedPages = null,
 }: Props) {
   if (tab === "additional") {
     return (
@@ -3952,6 +4041,7 @@ export default function ImagingPanel({
         page={currentPage}
         manifest={manifest}
         extraction={extraction}
+        extractedPages={extractedPages}
         sections={sections}
         compact={compact}
         groundTruthLeave={groundTruthLeave}
