@@ -311,18 +311,12 @@ function dated(page: ImagingPageResult): boolean {
 function rawValue(page: ImagingPageResult, key: string): number | null {
   const stored = num(page.finalConfidences?.[key]);
   if (stored != null) return stored;
-  // No Final confidence (an older run, or Final not written): the last stage's own number --
-  // Extracted (LLM) where the LLM answered, else Extracted (2026-12-09, user: "Confidence always
-  // based on last man!"), so every metric counts, not only four.
+  // Rows written before the Final confidences: the stage's own number.
   switch (key) {
     case "dos": return num(page.dosConfidence);
     case "page_type": return num(page.pageTypeConfidence);
     case "blank_junk": return num(page.blankJunkConfidence);
     case "orientation": return num(page.measuredConfidences?.orientation);
-    case "codability": return num(page.codabilityConfidence);
-    case "provider": return num(page.providerSignatureConfidence);
-    case "member_name":
-    case "member_dob": return num(page.memberConfidence);
     default: return null;
   }
 }
