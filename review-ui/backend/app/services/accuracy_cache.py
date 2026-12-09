@@ -246,7 +246,12 @@ _PAGE_CONFIDENCE_INPUTS = """
 SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_blank_junk_flag') ELSE b.blank_junk_flag END), (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_junk_subtype') ELSE b.junk_subtype END),
        (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_confidence')::numeric ELSE b.confidence END),
        pc.confidence, to_jsonb(pc) -> 'axes' ->> 'codeability_confidence', d.confidence,
-       to_jsonb(f) -> 'review_fields'
+       to_jsonb(f) -> 'review_fields',
+       -- 2026-12-09 (user): Final's member and encounter type, as the page view reads them
+       -- (finalView scores member / encounter / provider on these, never the extraction's).
+       f.page_id IS NOT NULL, to_jsonb(f) ->> 'member_name', to_jsonb(f) ->> 'member_dob',
+       to_jsonb(f) ->> 'member_id', to_jsonb(f) ->> 'encounter_type',
+       to_jsonb(f) ->> 'provider_confidence'
   FROM chart_list c
   JOIN page_list p ON p.chart_id = c.id
   LEFT JOIN blank_junk_classification b ON b.page_id = p.id AND b.is_final
@@ -263,7 +268,8 @@ def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, obj
     classification's page type and codability and the DOS only on a page not Blank / Junk (an
     Invoice junk page keeps its DOS)."""
     out: dict[tuple[str, str], dict[str, object]] = {}
-    for chart, page, flag, subtype, bj_conf, pt_conf, cod_conf, dos_conf, review in rows:
+    for chart, page, flag, subtype, bj_conf, pt_conf, cod_conf, dos_conf, review, *final in rows:
+        has_final, member_name, member_dob, member_id, encounter_type, provider_conf = (list(final) + [None] * 6)[:6]
         flag_text = str(flag or "").strip().lower()
         junk = flag_text in ("blank", "junk")
         invoice = flag_text == "junk" and str(subtype or "") == "Invoice"
@@ -281,6 +287,11 @@ def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, obj
             values["dosConfidence"] = float(dos_conf)
         if isinstance(review, list):
             values["reviewFields"] = [str(k) for k in review]
+        if has_final:
+            values.update(hasFinal=True, finalMemberName=_text(member_name),
+                          finalMemberDob=(str(member_dob)[:10] if member_dob else None),
+                          finalMemberId=_text(member_id), finalEncounterType=_text(encounter_type),
+                          finalProviderSignatureConfidence=_float(provider_conf))
         out[(str(chart), str(page))] = values
     return out
 
@@ -499,6 +510,11 @@ def _page(row: tuple, extra: tuple = ()) -> ImagingPageResult:
         providerName=provider_name or None,
         providerCredentials=provider_credentials or None,
         providerSignature=_signed(final_signed),
+        # 2026-12-09: the same Final provider in the final* fields finalView scores.
+        finalProviderName=provider_name or None,
+        finalProviderCredentials=provider_credentials or None,
+        finalProviderSigners=people.get("providerSigners") or None,
+        finalProviderSignature=_signed(final_signed),
         isVisible=None if algo_visible is None else algo_visible in (True, "true", "t", "1"),
         isReadable=None if algo_readable is None else algo_readable in (True, "true", "t", "1"),
         readabilityRule=_text(readability_rule),

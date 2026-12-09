@@ -40,3 +40,21 @@ def test_an_older_final_row_without_the_new_columns_still_reads():
     rows["imaging_final"] = [rows["imaging_final"][0][:15]]
     page = page_imaging_fields("c", rows)["42.jpg"]
     assert page["finalProviderSignature"] == "No" and page["finalMemberName"] is None
+
+
+def test_the_accuracy_report_carries_finals_member_encounter_and_provider():
+    # 2026-12-09 (user: "Member and provider got screwed"): the Accuracy page scores finalView,
+    # which reads only the final* fields of a page with hasFinal -- the report must send them.
+    from app.services import accuracy_cache as ac
+
+    got = ac._confidence_inputs([("C", "1.jpg", "not_blank_junk", None, 0.9, 0.8, None, 0.7, None,
+                                  True, "DOE, JOHN", "1960-01-02", "M1", "Face To Face", "0.88")])
+    page = got[("C", "1.jpg")]
+    assert page["hasFinal"] is True and page["finalMemberName"] == "DOE, JOHN"
+    assert page["finalMemberDob"] == "1960-01-02" and page["finalEncounterType"] == "Face To Face"
+    assert "hasFinal" not in ac._confidence_inputs([("C", "2.jpg", None, None, None, None, None, None, None,
+                                                     False, None, None, None, None, None)])[("C", "2.jpg")]
+    row = (("C", 1, None) + (None,) * 16 + ("1.jpg",) + (None,) * 14)
+    extra = (None, None, None, None, None, None, None, None, "Dr A", "MD", None, None, "true")
+    built = ac._page(row, extra)
+    assert built.finalProviderName and built.finalProviderSignature == "Yes"
