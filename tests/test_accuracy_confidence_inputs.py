@@ -24,3 +24,16 @@ def test_invoice_junk_page_keeps_its_dos():
     rows = [("C1", "3.jpg", "Junk", "Invoice", 0.9, None, None, 0.8, [])]
     out = _confidence_inputs(rows)[("C1", "3.jpg")]
     assert out["dosConfidence"] == 0.8 and out["pageTypeConfidence"] == 0.9 and out["reviewFields"] == []
+
+
+def test_no_final_signature_falls_back_to_extracted_llm():
+    # 2026-12-09 (user): Final missing -> score the Extracted (LLM) provider, as the chart view shows it
+    from app.core.schemas import ImagingPageResult
+    from app.services.accuracy_cache import _extracted_provider, _with_extracted_provider
+
+    extracted = _extracted_provider([("C1", "4.jpg", "Brian Mathie", True, "OD", None, 2, 0.9)])[("C1", "4.jpg")]
+    blank = ImagingPageResult(pageNumber=4, fileName="4.jpg")
+    filled = _with_extracted_provider(blank, extracted)
+    assert filled.providerSignature == "Yes" and filled.providerCredentials == "OD"
+    final_no = ImagingPageResult(pageNumber=4, fileName="4.jpg", providerSignature="No")
+    assert _with_extracted_provider(final_no, extracted).providerSignature == "No"

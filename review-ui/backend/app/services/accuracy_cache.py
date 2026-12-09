@@ -257,6 +257,38 @@ SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'll
 """
 
 
+def _extracted_provider_sql() -> str:
+    """The chart view's Extracted (LLM) provider query (store/postgres/repository.py), for every chart
+    of the report: chart name first, then page name, provider, signed, credentials, signers, version."""
+    from app.store.postgres.repository import _OVERLAY_SQL
+
+    sql = _OVERLAY_SQL["provider_signature"]
+    assert sql.count("SELECT p.page_name,") == 1 and sql.count("WHERE c.chart_name = %s") == 1
+    return (sql.replace("SELECT p.page_name,", "SELECT c.chart_name, p.page_name,")
+               .replace("WHERE c.chart_name = %s", "WHERE c.chart_name = ANY(%s)"))
+
+
+def _extracted_provider(rows: list[tuple]) -> dict[tuple[str, str], dict[str, object]]:
+    """(chart, page) -> the Extracted (LLM) provider fields, as the chart view sets them before Final."""
+    out: dict[tuple[str, str], dict[str, object]] = {}
+    for chart, page, provider, signed, credentials, signers, version, *_ in rows:
+        people = signer_fields(signers, _text(provider), credentials, version)
+        out[(str(chart), str(page))] = {
+            "providerSignature": _signed(signed),
+            "providerName": people.get("providerName") or None,
+            "providerCredentials": people.get("providerCredentials") or None,
+        }
+    return out
+
+
+def _with_extracted_provider(page: ImagingPageResult, extracted: dict[str, object] | None) -> ImagingPageResult:
+    """2026-12-09 (user: "as a back up ... use extracted ... in case Final is not available"): a page
+    with no Final signature is scored on its Extracted (LLM) provider, as the chart view shows it."""
+    if not extracted or page.providerSignature is not None:
+        return page
+    return page.model_copy(update=extracted)
+
+
 def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, object]]:
     """(chart, page) -> the page view's stage confidences and review fields, set as store/rows.py
     sets them: Blank / Junk's on every page (also the page type's on a Blank / Junk page); the
@@ -627,6 +659,8 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
             members = {str(chart): (_text(name), _iso(dob)) for chart, name, dob in cur.fetchall()}
             cur.execute(extracted_mode.sql(_PAGE_CONFIDENCE_INPUTS), (names,))
             confidence_inputs = _confidence_inputs(cur.fetchall())
+            cur.execute(extracted_mode.sql(_extracted_provider_sql()), (names,))
+            extracted_provider = _extracted_provider(cur.fetchall())
         if source == "bulk_upload":
             rows = _with_bulk_labels(
                 rows, latest_bulk_labels(conn, settings.database_url, names, settings.db_schema)
@@ -641,6 +675,7 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
         extra = confidence_inputs.get((chart_name, str(row[19])))
         if extra:
             page = page.model_copy(update=extra)
+        page = _with_extracted_provider(page, extracted_provider.get((chart_name, str(row[19]))))
         hit = duplicates.get((chart_name, page.fileName))
         if hit and hit[1]:
             page = page.model_copy(update={"isDuplicate": True, "duplicateOf": hit[0]})
