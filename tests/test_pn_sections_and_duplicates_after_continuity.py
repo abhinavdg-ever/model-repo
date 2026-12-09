@@ -300,7 +300,8 @@ class TestEncounterSignature:
         rows = {1: self.row(signed=True), 2: self.row(signed=True), 3: self.row(signed=True), 4: self.row(signed=True)}
         continuity = {3: {"is_note_end": True}}
         counts = es.apply(rows, {1: [1, 2, 3, 4]}, continuity)
-        assert [rows[p]["signature_present"] for p in (1, 2, 3, 4)] == [False, False, True, False]
+        # 2026-12-09 (user): the later of the last page and the note end -- here the last page (4)
+        assert [rows[p]["signature_present"] for p in (1, 2, 3, 4)] == [False, False, False, True]
         assert counts["kept_end"] == 1 and counts["encounter_dropped"] == 3
         assert rows[1]["confidences"]["provider"] == 0.9
         assert rows[3]["page_subtype"] == "Signature" and rows[3]["continuation_rule"] == "note_end_signature"

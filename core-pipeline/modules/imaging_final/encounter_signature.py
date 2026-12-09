@@ -2,9 +2,9 @@
 
 1. **A signature in the middle of the page is dropped** (Final signature No). Key/Value Extract marks it
    (``mid_page`` on each signer, ``modules/extraction/results.py``); Extracted keeps what was read.
-2. **One signature per encounter** (a continuity document): the end first, else the first page, else
-   none. The end is the note-end page in a Progress Note (continuity ``is_note_end``), else the
-   document's last page. Every other page of the encounter -- middle pages, Additional pages -- reads
+2. **One signature per encounter** (a continuity document): the signed one of the document's last page
+   and the note-end page (continuity ``is_note_end``), the later first (2026-12-09, user); else the
+   first (top) page's; else none. Every other page of the encounter -- middle pages, Additional pages -- reads
    Signature No (confidence ``conf.not_found()``, 0.90).
 3. **The note-end page is the Progress Note's Signature page**: Final ``Progress Note / Signature``
    (``continuation_rule`` ``note_end_signature``). It comes from continuity, not from the page
@@ -88,10 +88,14 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
         pages = [pid for pid in pages if pid in rows and rows[pid].get("blank_junk_flag") not in SET_ASIDE]
         if not pages:
             continue
-        end = next((pid for pid in pages if (continuity.get(pid) or {}).get("is_note_end")), pages[-1])
-        keep = end if signed(rows[end]) else pages[0] if signed(rows[pages[0]]) else None
-        counts["kept_end" if keep == end and keep is not None else "kept_first" if keep is not None
-               else "no_signature"] += 1
+        # 2026-12-09 (user: "final has to choose only 1 signature to survive - either the last page or
+        # note end one whichever is later or if not found the first one top one"): the signed one of
+        # the last page and the note-end page, the later first; else the first page; else none.
+        note_end = next((pid for pid in pages if (continuity.get(pid) or {}).get("is_note_end")), None)
+        ends = [pid for pid in dict.fromkeys(p for p in (pages[-1], note_end) if p is not None)
+                if signed(rows[pid])]
+        keep = ends[0] if ends else pages[0] if signed(rows[pages[0]]) else None
+        counts["kept_end" if ends else "kept_first" if keep is not None else "no_signature"] += 1
         for pid in pages:
             if pid != keep and signed(rows[pid]):
                 clear(rows[pid], not_found)
