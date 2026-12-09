@@ -1,0 +1,69 @@
+"""A new note that starts partway down a page (2026-12-09, user: "Its a new encounter"; "provider
+signature is still valid, should break the encounter")."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core-pipeline"))
+
+from modules.continuity import note_start  # noqa: E402
+
+PAGE_2 = """Johnson Timothy (MRN 00102270) DOB: 01/08/1964
+Assessment/Plan
+PLAN: Patient is s/p right patella removal of hardware.
+No follow-ups on file.
+Electronically signed by George Ochenjele, MD at 10/28/2024 4:03 PM
+Office Visit on 10/28/2024 Note shared with patient
+Visit Diagnoses
+Primary: Displaced comminuted fracture of right patella
+Johnson Timothy M MRN: 00102270
+Arminda L Lumapas, MD Progress Notes Signed Encounter Date: 7/17/2024
+Patient with osteoporosis."""
+PAGE_1 = """Johnson Timothy M MRN 00102270
+George Ochenjele, MD Progress Notes Signed Encounter Date: 10/28/2024
+Subjective
+Last Surgery Date: 2/15/2024
+Chief Complaint: POV- Right knee"""
+
+
+def test_finds_the_new_note_and_its_date():
+    found = note_start.find(PAGE_2)
+    assert found is not None and found.dos == "2024-07-17"
+    assert note_start.find(PAGE_1) is None  # a note's own header at the top is no new note
+
+
+def test_continuity_starts_a_new_document_there():
+    from modules.continuity.engine import PageInput, assign, text_lines
+
+    pages = [PageInput(page_id=i, page_name=f"{i}.jpg", page_number=i, text=t, lines=text_lines(t),
+                       page_type="Progress Note", names=("Progress Note",))
+             for i, t in ((1, PAGE_1), (2, PAGE_2))]
+    rows = assign(pages, model={(1, 2): {"break": False, "p_break": 0.1, "decided_by": "model", "score": -2.0,
+                                         "evidence": ""}})
+    assert rows[0]["document_seq"] != rows[1]["document_seq"]
+
+
+def test_the_dos_stage_takes_the_new_notes_date():
+    from modules.dos.stage import note_start_dates, page_texts
+
+    text = f"===== 1.jpg =====\n{PAGE_1}\n===== 2.jpg =====\n{PAGE_2}\n"
+    assert set(page_texts(text)) == {"1.jpg", "2.jpg"}
+    hits = [{"page_name": "2.jpg", "dos_from_iso": "2024-10-28", "llm_flags": [{"code": "D5"}]}]
+    out = {h["page_name"]: h for h in note_start_dates(hits, page_texts(text))}
+    assert out["2.jpg"]["dos_from_iso"] == "2024-07-17" and out["2.jpg"]["llm_flags"] == []
+    assert "Lumapas" not in out["2.jpg"]["keyword"]
+
+
+def test_the_signature_above_the_start_stays_in_final():
+    from modules.imaging_final import encounter_signature as es
+
+    def row():
+        return {"blank_junk_flag": "not_blank_junk", "page_type": "Progress Note", "page_subtype": "Others",
+                "signature_present": True, "provider_name": "Dr A", "signers": [{"name": "Dr A", "mid_page": True}],
+                "confidences": {}}
+
+    rows = {2: row()}
+    es.apply(rows, {1: [2]}, {}, note_starts={2})
+    assert rows[2]["signature_present"] is True
+    rows = {2: row()}
+    es.apply(rows, {1: [2]}, {})
+    assert rows[2]["signature_present"] is False

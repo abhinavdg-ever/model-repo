@@ -198,3 +198,32 @@ def test_a_procedure_label_is_not_a_signer():
                                  "position": "end", "mark": "text", "confidence": 0.65}, page, True, "YAG Capsulotomy", 0.3)
     assert got["signed"] is False and got["name"] is None and got["credentials"] is None
     assert "Capsulotomy" in PROMPTS["blocks"]["provider"] and "OD, OS, OU" in PROMPTS["blocks"]["provider"]
+
+
+def test_agreeing_with_a_keyless_date_needs_a_dos_key():
+    # 2026-12-09 (user): 4.jpg, a Past Medical History date "agreed" with proof "No Key Header"
+    page = "\n".join(["Past Medical History:", "Diagnosis Date", "Dysuria 09/21/2023"] + [f"line {n}" for n in range(30)])
+    numbered = [{"n": 2, "key": "", "tier": "keyless", "dos_from": "2023-09-21", "value": "09/21/2023"}]
+    answer = {"dos_from": "2023-09-21", "candidate": 2, "not_found": False, "confidence": 0.9,
+              "proof": {"key": "No Key Header", "line": "09/21/2023"}}
+    got = stage.dos_answer(answer, "2023-09-21", "2023-09-21", 0.3, numbered, page)
+    assert "no_proof" in got
+    keyed = [{"n": 1, "key": "Encounter Date", "tier": "service", "dos_from": "2024-07-17", "value": "7/17/2024"}]
+    ok = stage.dos_answer({"dos_from": "2024-07-17", "candidate": 1, "confidence": 0.9}, "2024-07-17", None, 0.87,
+                          keyed, "Encounter Date: 7/17/2024\n" + page)
+    assert ok["agrees"] is True
+    assert "Past Medical / Surgical History" in PROMPTS["blocks"]["dos"]
+
+
+def test_agreeing_with_a_keyless_date_needs_a_dos_key():
+    # 2026-12-09 (user): 4.jpg, a Past Medical History date "agreed" with proof "No Key Header"
+    page = "\n".join(["Past Medical History:", "Diagnosis Date", "Dysuria 09/21/2023"] + [f"line {n}" for n in range(30)])
+    numbered = [{"n": 2, "key": "", "tier": "keyless", "dos_from": "2023-09-21", "value": "09/21/2023"}]
+    answer = {"dos_from": "2023-09-21", "candidate": 2, "not_found": False, "confidence": 0.9,
+              "proof": {"key": "No Key Header", "line": "09/21/2023"}}
+    assert "no_proof" in stage.dos_answer(answer, "2023-09-21", "2023-09-21", 0.3, numbered, page)
+    keyed = [{"n": 1, "key": "Encounter Date", "tier": "service", "dos_from": "2024-07-17", "value": "7/17/2024"}]
+    ok = stage.dos_answer({"dos_from": "2024-07-17", "candidate": 1, "confidence": 0.9}, "2024-07-17", None, 0.87,
+                          keyed, "Encounter Date: 7/17/2024\n" + page)
+    assert ok["agrees"] is True
+    assert "Past Medical / Surgical History" in PROMPTS["blocks"]["dos"]

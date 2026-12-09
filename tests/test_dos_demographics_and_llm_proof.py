@@ -38,7 +38,9 @@ def test_llm_dos_change_needs_proof_not_the_header_stamp():
     assert got == {"no_proof": "no proof given (a date of service key and its line)"}
     stamp = {"dos_from": "2025-07-10", "confidence": 0.9,
              "proof": {"key": "Patient chart", "line": "7/10/25, 2:30 PM Patient chart - Patient: Rodriguez"}}
-    assert "header" in stage.dos_answer(stamp, "2024-10-07", None, 0.6, [], PAGE)["no_proof"]
+    # Refused: "Patient chart" is no date-of-service key (2026-12-09), and its line is the header.
+    why = stage.dos_answer(stamp, "2024-10-07", None, 0.6, [], PAGE)["no_proof"]
+    assert "header" in why or "not a date-of-service key" in why
     body = PAGE.replace("Visit and evaluation", "Visit and evaluation\nDate of Service: 10/08/2024")
     proved = {"dos_from": "2024-10-08", "confidence": 0.9, "proof": {"key": "Date of Service", "line": "Date of Service: 10/08/2024"}}
     got = stage.dos_answer(proved, "2024-10-07", None, 0.6, [], body)

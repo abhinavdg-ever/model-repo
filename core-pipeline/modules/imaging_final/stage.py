@@ -835,7 +835,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # the Progress Note's Signature page (encounter_signature.py).
         from modules.imaging_final import encounter_signature
 
-        signature_counts = encounter_signature.apply(rows, documents, continuity)
+        # 2026-12-09 (user: "provider signature is still valid"): on a page where a new note starts
+        # partway down, the signature above the start ends the earlier note -- not a mid-page one.
+        from modules.continuity import note_start
+
+        note_starts = {pid for pid, body in (texts or {}).items() if note_start.find(body or "")}
+        signature_counts = encounter_signature.apply(rows, documents, continuity, note_starts=note_starts)
         if any(signature_counts.values()):
             logger.info("encounter signature: %s", signature_counts)
 

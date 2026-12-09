@@ -12,6 +12,7 @@ whether it was chosen go to ``<chart>/debug/<chart>_dos_candidates.csv``.
 from __future__ import annotations
 
 import logging
+import re
 import sys
 from typing import Any, Optional
 
@@ -102,6 +103,36 @@ def invoice_dates(hits: list[dict[str, Any]], kv_dates: dict[str, list[dict[str,
             "page_source": "kv",
             "kv_backed": True,
         })
+    return out
+
+
+def page_texts(text: str) -> dict[str, str]:
+    """Page name -> its text, from the chart text's ``===== page =====`` blocks."""
+    out: dict[str, str] = {}
+    parts = re.split(r"^===== (.+?) =====\n", text or "", flags=re.MULTILINE)
+    for name, body in zip(parts[1::2], parts[2::2]):
+        out[name] = body
+    return out
+
+
+def note_start_dates(hits: list[dict[str, Any]], texts: dict[str, str]) -> list[dict[str, Any]]:
+    """2026-12-09 (user: "Its a new encounter"): a page on which a new note starts partway down
+    (modules/continuity/note_start.py) takes the new note's date -- the "Encounter Date" under its
+    banner -- whatever else the page's rules picked; the old pick's LLM flags go with it."""
+    from modules.continuity import note_start
+
+    by_name = {str(hit.get("page_name") or ""): hit for hit in hits}
+    out = [hit for hit in hits]
+    for name, body in texts.items():
+        found = note_start.find(body)
+        if found is None or not found.dos:
+            continue
+        hit = {**(by_name.get(name) or {}), "page_name": name, "dos_from": found.dos, "dos_to": found.dos,
+               "dos_from_iso": found.dos, "dos_to_iso": found.dos, "match_type": "note_start",
+               # The key only: the header line also carries the provider's and patient's names.
+               "keyword": "note start", "confidence": note_start.dos_confidence(), "page_source": "rules",
+               "kv_backed": False, "llm_flags": []}
+        out = [h for h in out if str(h.get("page_name") or "") != name] + [hit]
     return out
 
 
@@ -304,6 +335,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # whatever the model scored it.
         invoice_names = {p["page_name"] for p in ctx.pages if p["id"] in invoices}
         hits = invoice_dates(hits, kv_dates, invoice_names)
+        hits = note_start_dates(hits, page_texts(text))
         csv_rows: list[dict[str, Any]] = []
         written: set[int] = set()
         flagged: dict[int, list[dict[str, Any]]] = {}

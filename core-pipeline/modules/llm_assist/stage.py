@@ -720,6 +720,13 @@ def dates_on_page(text: str) -> set[str]:
     return out
 
 
+def _keyless(date: str, numbered: list[dict[str, Any]]) -> bool:
+    """The candidates holding ``date`` are all keyless (no key, or tier keyless). None holding it:
+    unknown, not keyless."""
+    holding = [c for c in numbered if date in (cases.iso(c.get("dos_from") or c.get("value")), cases.iso(c.get("dos_to")))]
+    return bool(holding) and not any(str(c.get("key") or "").strip() and c.get("tier") != "keyless" for c in holding)
+
+
 def dos_answer(found: Optional[dict[str, Any]], own_from: Optional[str], own_to: Optional[str],
                module: Optional[float], numbered: list[dict[str, Any]], page_text: str) -> Optional[dict[str, Any]]:
     """{from, to, candidate, confidence, agrees} or None. A date must be a date, and a numbered
@@ -756,6 +763,13 @@ def dos_answer(found: Optional[dict[str, Any]], own_from: Optional[str], own_to:
         why = dos_proof_missing(found, dos_from, pick, page_text)
         if why:
             return {"no_proof": why}
+    # 2026-12-09 (user: page 4, a Past Medical History date picked with no key and "agreed" with
+    # proof "No Key Header"): agreeing with an Extracted date that no candidate holds beside a key
+    # needs the same proof as a change -- a date-of-service key on the date's line.
+    if dos_from and agrees and _keyless(dos_from, numbered):
+        why = dos_proof_missing(found, dos_from, None, page_text)
+        if why:
+            return {"no_proof": f"agreed with a date that has no key: {why}"}
     return {"from": dos_from, "to": dos_to, "candidate": pick["n"] if pick else None, "agrees": agrees,
             "confidence": combined_confidence(stated(found), module, agrees)}
 
@@ -784,6 +798,8 @@ def dos_proof_missing(found: dict[str, Any], dos_from: str, pick: Optional[dict[
     key, line = str(proof.get("key") or "").strip(), _norm_line(proof.get("line") or "")
     if not key or not line:
         return "no proof given (a date of service key and its line)"
+    if not _dos_key_re().search(key) and not _ADMIT_KEY_RE.search(key):
+        return f"the proof key {key[:40]!r} is not a date-of-service key"
     if dos_from not in dates_on_page(line) or key.casefold() not in line:
         return "the proof line does not hold the key and the date"
     lines = [_norm_line(ln) for ln in (page_text or "").splitlines() if ln.strip()]

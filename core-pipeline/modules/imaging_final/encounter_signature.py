@@ -65,16 +65,18 @@ def _family(row: dict[str, Any]) -> str:
 
 
 def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
-          continuity: dict[int, dict[str, Any]]) -> dict[str, int]:
+          continuity: dict[int, dict[str, Any]], note_starts: frozenset[int] | set[int] = frozenset()) -> dict[str, int]:
     """Rules 1-3 on the Final rows, in place. ``documents``: document number -> its content page ids in
     order (imaging_final._documents); ``continuity``: page id -> its continuity row. Counts per rule."""
     counts = {"mid_page_dropped": 0, "encounter_dropped": 0, "kept_end": 0, "kept_first": 0,
               "no_signature": 0, "signature_page": 0, "signature_not_note_end": 0, "lab_in_note_dropped": 0}
     not_found = conf.not_found()
-    for row in rows.values():
+    for pid, row in rows.items():
         if row.get("blank_junk_flag") in SET_ASIDE:
             continue
-        if signed(row) and is_mid_page(row):
+        # 2026-12-09 (user): a page on which a new note starts partway down (note_starts) -- its
+        # mid-page signature ends the earlier note and stays.
+        if signed(row) and is_mid_page(row) and pid not in note_starts:
             clear(row, not_found)
             counts["mid_page_dropped"] += 1
     from modules.imaging_final.lab_in_note import RULE as LAB_IN_NOTE

@@ -1,0 +1,27 @@
+{
+  "about": "A new note that starts partway down a page (2026-12-09, user: 'if something in the middle of the encounter but you see the headers -- Visit Diagnosis, the patient name again -- treat the page as a new encounter and extract the date'; 'provider signature is still valid, should break the encounter'). A page holds the end of one note (an end marker) and, below it, a new note's header: a visit-date key line with a date, with a banner word on it or just above. Continuity starts a new encounter at that page, its DOS is the new note's date, and the signature above the start is the ending note's (not dropped as mid-page). Epic print-outs that run notes together.",
+  "end_markers": [
+    "electronically signed by",
+    "signed by",
+    "visit diagnoses",
+    "orders placed",
+    "office visit on",
+    "additional documentation",
+    "medications administered"
+  ],
+  "start_keys": [
+    "encounter date",
+    "date of service",
+    "visit date",
+    "dos"
+  ],
+  "banner_words": [
+    "mrn",
+    "progress note",
+    "progress notes",
+    "physician"
+  ],
+  "banner_lines_above": 4,
+  "min_lines_before": 3,
+  "dos_confidence": 0.85
+}

@@ -1135,6 +1135,7 @@ def assign(pages: Sequence[PageInput], rules: Optional[Rules] = None,
             pa_view, pb_view = pair_view(pages[prev], page)
             _join_rules(gap, pa_view, pb_view, rules, a_opens)
             _running_header_rule(gap, pa_view, pb_view, rules, a_opens)
+            _note_start_rule(gap, pages[prev], page)
             gaps[(prev, i)] = gap
             if gap.is_break:
                 segments.append(_Segment(kind, [i]))
@@ -1266,6 +1267,24 @@ def _running_header_rule(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_o
     gap.confidence = _ruled_confidence(gap, rules)
     gap.evidence["running_header"] = f"{rule}: {why}"
     gap.flags.append(f"{why}: always a {'break' if brk else 'join'}")
+
+
+def _note_start_rule(gap: Gap, a: PageInput, b: PageInput) -> None:
+    """2026-12-09 (user: "Its a new encounter"): a page on which a new note starts partway down
+    (the ending note's signed-by line / Visit Diagnoses, then the next note's banner and "Encounter
+    Date: ...", modules/continuity/note_start.py) starts a new document. Over the rules and the clue
+    model alike."""
+    if a.kind != "main" or b.kind != "main":
+        return
+    from modules.continuity import note_start
+
+    found = note_start.find(b.text)
+    if found is None:
+        return
+    gap.is_break, gap.decided_by, gap.level = True, "decisive", "high"
+    gap.confidence = max(float(gap.confidence or 0.0), 0.9)
+    gap.evidence["note_start"] = f"a new note starts on the page (line {found.line_no + 1}, date {found.dos})"
+    gap.flags.append("a new note starts partway down the page: always a break before it")
 
 
 def _apply_model(gap: Gap, decision: dict[str, Any]) -> None:
