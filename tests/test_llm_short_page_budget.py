@@ -1,4 +1,5 @@
-"""Every blank / junk page goes to the LLM over and above the limit (2026-12-08, user; was short pages only)."""
+"""Every blank / junk page goes to the LLM over and above the limit (2026-12-08, user; was short pages only),
+and so does every readability page (2026-12-09, user)."""
 from __future__ import annotations
 
 import sys
@@ -29,3 +30,13 @@ def test_short_page_with_blank_junk_off_waits():
     flagged = {1: {"blank_junk": [{"code": "B1", "confidence": 0.5, "short": True}]}}
     chosen = stage.plan(flagged, {**ON, "blank_junk": False}, total_pages=4, budget_pct=25)
     assert chosen["send"] == {} and 1 in chosen["off"]
+
+
+def test_readability_pages_go_over_the_limit():
+    flagged = {
+        1: {"readability": [{"code": "Q1", "confidence": 0.4}]},
+        2: {"dos": [{"code": "D1", "confidence": 0.2}]},
+        3: {"dos": [{"code": "D1", "confidence": 0.3}]},
+    }
+    chosen = stage.plan(flagged, ON, total_pages=4, budget_pct=25)  # limit 1
+    assert set(chosen["send"]) == {1, 2} and set(chosen["over_budget"]) == {3}

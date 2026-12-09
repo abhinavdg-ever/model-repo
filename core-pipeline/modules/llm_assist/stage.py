@@ -203,24 +203,6 @@ def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
     return {"error": last or "failed", "failed": True}
 
 
-_WORD = re.compile(r"[a-z][a-z'&-]+")
-
-
-def _words_of(text: Optional[str]) -> set[str]:
-    """Distinct words of a layout text, the position tags and numbers left out."""
-    plain = re.sub(r"\[[a-z_ -]+\]", " ", re.sub(r"\by=\d?\.\d+", " ", str(text or "").lower()))
-    return set(_WORD.findall(plain))
-
-
-def own_words(current: Optional[str], neighbours: list[Optional[str]]) -> int:
-    """How many distinct words the page has that neither the previous nor the next page has --
-    what a repeated letterhead / patient block / footer leaves once taken away."""
-    seen: set[str] = set()
-    for n in neighbours:
-        seen |= _words_of(n)
-    return len(_words_of(current) - seen)
-
-
 def missing_parts(got: dict[str, Any], modules: list[str]) -> list[str]:
     """The asked questions the answer holds no readable part for (a failed call: none -- it was retried)."""
     if got.get("failed"):
@@ -363,7 +345,6 @@ def worst_confidence(flags: dict[str, list[dict[str, Any]]]) -> float:
 # average of all its metrics' confidences is above 80%. A Blank / Junk page counts Blank / Junk and
 # codability only (as review-ui's Page Confidence).
 PAGE_HIGH_ABOVE = 0.80
-PAGE_SURE_AT = 0.90
 BLANK_JUNK_FEATURES = ("blank_junk", "codability")
 
 
@@ -419,16 +400,14 @@ def is_short_row(row: dict[str, Any]) -> bool:
 
 
 def all_metrics(asked: list[str], ready: dict[str, bool], holds: dict[str, dict[int, Any]], pid: int, *,
-                junk: bool, short: bool) -> list[str]:
+                junk: bool) -> list[str]:
     """2026-12-08 (user): a page sent whose average metric confidence is above 80% is asked every
     metric (H1), not only its flagged ones: page type, DOS, member, provider -- none on a Blank / Junk
-    page -- and blank / junk only when the page was marked Blank / Junk or is a short page. A metric
+    page. Never blank / junk (2026-12-09, user: B1 / B2 cover it, outside the limit). A metric
     switched off, or with no row for the page, is not added. Readability is not a metric."""
     out = []
     for m in MODULES:
-        if m == "readability" or m in asked or not ready.get(m) or pid not in (holds.get(m) or {}):
-            continue
-        if m == "blank_junk" and not (junk or short):
+        if m in ("readability", "blank_junk") or m in asked or not ready.get(m) or pid not in (holds.get(m) or {}):
             continue
         if m in EXTRACTION_MODULES and junk:
             continue
@@ -441,7 +420,9 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
          high: Optional[set[int]] = None, averages: Optional[dict[int, Optional[float]]] = None) -> dict[str, Any]:
     """Which pages go: {"send": {page_id: [modules]}, "off": {page_id: [modules]}, "over_budget":
     {page_id: [modules]}, "budget": n}. Only modules whose switch is on are asked; at most
-    ceil(pages x pct / 100) pages: average metric confidence above 80% first, then worst first (ties in page order)."""
+    ceil(pages x pct / 100) pages: average metric confidence above 80% first, most sure first, then
+    worst first (ties in page order). A stage's own blank / junk flag and a readability flag go
+    outside the limit (2026-12-09, user)."""
     budget = math.ceil(max(0, total_pages) * max(0.0, min(100.0, budget_pct)) / 100.0)
     asked: dict[int, list[str]] = {}
     off: dict[int, list[str]] = {}
@@ -451,17 +432,13 @@ def plan(flagged: dict[int, dict[str, list[dict[str, Any]]]], on: dict[str, bool
             off[pid] = [m for m in mods if not on.get(m)]
         if [m for m in mods if on.get(m)]:
             asked[pid] = [m for m in mods if on.get(m)]
-    # 2026-12-08 (user): a page flagged for blank / junk always goes, over and above the limit, and
-    # takes no place in it (was: short pages only); its other questions ride in the same call. Every
-    # other page shares the limit, worst first.
-    # 2026-12-09: only a stage's own blank / junk flag does; a sure page's H1 check of its blank / junk
-    # takes its place in the limit.
-    extra = [pid for pid in asked if "blank_junk" in asked[pid]
-             and any(f.get("code") != "H1" for f in flagged[pid].get("blank_junk") or [])]
-    # 2026-12-09 (user: "All High Confidence of 90%+ pages - get it processed by this irrespective of
-    # the limit", "90% aggregated confidence"): a page averaging 90% or more goes over the limit too.
-    extra += [pid for pid in asked if pid not in extra and pid in (high or set())
-              and float((averages or {}).get(pid) or 0.0) >= PAGE_SURE_AT]
+    # 2026-12-09 (user): check-type questions never compete for the limit -- a stage's own blank /
+    # junk flag (B1 / B2) and a readability flag (Q1) go over and above it and take no place in it;
+    # the page's other questions ride in the same call. (Rotation R1 has its own call.) The separate
+    # "90%+ always goes" rule is gone: those pages lead the limit, most sure first.
+    extra = [pid for pid in asked
+             if any(f.get("code") != "H1" for m in ("blank_junk", "readability") if m in asked[pid]
+                    for f in flagged[pid].get(m) or [])]
     # 2026-12-08 (user): a page whose average confidence over all its metrics is above 80% goes
     # first, then the least sure. 2026-12-09 (user: "very sure pages ... validated by LLM for sure"):
     # the High pages most sure first.
@@ -705,7 +682,9 @@ def dates_on_page(text: str) -> set[str]:
 def dos_answer(found: Optional[dict[str, Any]], own_from: Optional[str], own_to: Optional[str],
                module: Optional[float], numbered: list[dict[str, Any]], page_text: str) -> Optional[dict[str, Any]]:
     """{from, to, candidate, confidence, agrees} or None. A date must be a date, and a numbered
-    candidate's or printed on the page."""
+    candidate's or printed on the page. Removing the Extracted DOS (null, 2026-12-09, user: "a wrong
+    extracted date becomes Not Found") is {from: None, not_found: True, ...} only when the date sits
+    on no date-of-service line of the page, else {"refused": why}."""
     if not isinstance(found, dict):
         return None
     by_n = {c["n"]: c for c in numbered}
@@ -717,6 +696,13 @@ def dos_answer(found: Optional[dict[str, Any]], own_from: Optional[str], own_to:
     if dos_from is None and pick is not None:
         dos_from = cases.iso(pick.get("dos_from") or pick.get("value"))
         raw_to = raw_to or pick.get("dos_to")
+    if dos_from is None and own_from:
+        why = dos_removal_refused(own_from, page_text)
+        if why:
+            return {"refused": why}
+        because = str(found.get("wrong_because") or "").strip()[:40] or None
+        return {"from": None, "to": None, "candidate": None, "agrees": False, "not_found": True,
+                "wrong_because": because, "confidence": round(min(_canon_number("changed_max", 0.95), stated(found)), 4)}
     dos_to = (cases.iso(raw_to) if raw_to not in (None, "", "null") else None) or dos_from
     if dos_from and dos_to and dos_to < dos_from:
         dos_to = dos_from
@@ -770,6 +756,30 @@ def dos_proof_missing(found: dict[str, Any], dos_from: str, pick: Optional[dict[
     return None
 
 
+# A line that holds the Extracted date only beside one of these is not a date-of-service line.
+_NEVER_DOS_RE = re.compile(r"\b(dob|d\.o\.b|birth|born|print(ed)?|fax(ed)?|sent|received by fax|amend(ed|ment)?|"
+                           r"addendum|revised|corrected|next|follow[- ]?up|future|appointment|appt|return|recall|"
+                           r"(e-?)?sign(ed|ature)?|electronically)\b", re.IGNORECASE)
+
+
+def _dos_key_re() -> "re.Pattern[str]":
+    from modules.llm_assist import prompts
+
+    words = sorted({w.strip().casefold() for w in prompts.dos_keys() if w and w.strip()}, key=len, reverse=True)
+    return re.compile(r"(?<![a-z])(" + "|".join(re.escape(w) for w in words) + r")(?![a-z])", re.IGNORECASE)
+
+
+def dos_removal_refused(own_from: str, page_text: str) -> Optional[str]:
+    """Why the LLM may not remove the Extracted DOS (None when it may): the date is printed on the page
+    on a line with a date-of-service key (the extractor's key lists) and no never-DOS word (DOB, print,
+    fax, amended, next / follow-up visit, signature)."""
+    key_re = _dos_key_re()
+    for line in (page_text or "").splitlines():
+        if own_from in dates_on_page(line) and key_re.search(line) and not _NEVER_DOS_RE.search(line):
+            return f"the Extracted date is on the page beside a date-of-service key: {line.strip()[:120]!r}"
+    return None
+
+
 def member_answer(found: Optional[dict[str, Any]], page_text: str, name: Optional[str], dob: Optional[str],
                   module: Optional[float], known_names: tuple[str, ...] = ()) -> Optional[dict[str, Any]]:
     """{name, dob, confidence, agrees, ambiguous, names} or None (a name not on the page, a DOB that is
@@ -814,25 +824,36 @@ def signed_on_page(page_text: str, provider_name: Any) -> bool:
     return cases.name_on_page(name, tail)
 
 
+IMAGE_MARK_MIN_CONFIDENCE = 0.85
+
+
 def provider_answer(found: Optional[dict[str, Any]], page_text: str, signed: bool, name: Optional[str],
-                    module: Optional[float]) -> Optional[dict[str, Any]]:
-    """{signed, name, credentials, position, confidence, agrees} or None. A signature in the middle
-    of the page is not the page's signature; a name not in the OCR text is dropped (ink only)."""
+                    module: Optional[float], ink_at_end: bool = False) -> Optional[dict[str, Any]]:
+    """{signed, name, credentials, position, mark, confidence, agrees} or None. A signature in the middle
+    of the page is not the page's signature; a name not in the OCR text is dropped (ink only).
+    ``ink_at_end``: the handwritten-signature detector found a signature in the page's closing area."""
     if not isinstance(found, dict) or not isinstance(found.get("signed"), bool):
         return None
     position = str(found.get("position") or "").strip().lower() or None
+    mark = str(found.get("mark") or "").strip().lower() or None
+    mark = mark if mark in ("text", "image") else None
     llm_signed = found["signed"] and position != "middle"
     if llm_signed and not signed and not signed_on_page(page_text, found.get("provider_name")):
         # 2026-12-09 (user: "Taking from previous page ... I am only interested in the current page"):
-        # a signature the CURRENT page's own text does not show is not the page's.
-        return None
+        # a signature the CURRENT page's own text does not show is not the page's -- unless it is a
+        # scanned / handwritten mark at the page's end (2026-12-09, user: "a signature mark with no
+        # 'signed by' wording counts"), backed by the detector's ink there or a sure answer.
+        image_mark = (mark == "image" and position == "end"
+                      and (ink_at_end or stated(found) >= IMAGE_MARK_MIN_CONFIDENCE))
+        if not image_mark:
+            return None
     llm_name = (str(found.get("provider_name") or "").strip() or None) if llm_signed else None
     if llm_name and not cases.name_on_page(llm_name, page_text):
         llm_name = None
     credentials = (str(found.get("credentials") or "").strip()[:60] or None) if llm_signed else None
     agrees = llm_signed == signed
     return {"signed": llm_signed, "name": llm_name or (name if llm_signed and agrees else None),
-            "credentials": credentials, "position": position, "agrees": agrees,
+            "credentials": credentials, "position": position, "mark": mark if llm_signed else None, "agrees": agrees,
             "confidence": combined_confidence(stated(found), module, agrees)}
 
 
@@ -910,7 +931,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         for pid in sorted(high):
             have = flagged.setdefault(pid, {})
             added = all_metrics([m for m in MODULES if have.get(m)], ready, holds, pid,
-                                junk=bj_flag.get(pid) in ("blank", "junk"), short=is_short_row(final_bj.get(pid) or {}))
+                                junk=bj_flag.get(pid) in ("blank", "junk"))
             for m in added:
                 have[m] = [llm_flags.flag("H1", averages[pid])]
             if not have:
@@ -997,7 +1018,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                                         "value", "accepted", "selected"),
                 }
             has_text = layout.best_engine(own_raws) is not None
-            image = image_part(ctx.chart_name, page["page_name"]) if wants_image(modules, q.get("printed_or_handwritten"), has_text) else None
+            # 2026-12-09 (user): a short page asked blank / junk goes with its image (pictures are judged on it).
+            short_asked = "blank_junk" in modules and is_short_row(final_bj.get(pid) or {})
+            image = (image_part(ctx.chart_name, page["page_name"])
+                     if short_asked or wants_image(modules, q.get("printed_or_handwritten"), has_text) else None)
             text = previous = following = None
             if "blank_junk" in modules:
                 prev_p, next_p = neighbour(pid, -1), neighbour(pid, 1)
@@ -1017,12 +1041,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             elif image is None:
                 text = layout.layout_text(own_raws)
             text = text if text and text[0] else None
-            new_words = None
-            if "blank_junk" in modules and text:
-                new_words = own_words(text[0], [x[0] for x in (previous, following) if x])
-                facts["blank_junk"]["words_not_on_previous_or_next_page"] = new_words
             built[pid] = {"modules": modules, "numbered": numbered, "image": image is not None,
-                          "engine": text[1] if text else None, "new_words": new_words,
+                          "engine": text[1] if text else None,
                           "messages": messages(modules, flags_line(flagged[pid], modules), facts, image=image,
                                                text=text, previous=previous, following=following)}
 
@@ -1081,20 +1101,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     if got is not None:
                         checked = blank_junk_answer(got.get("json"), bj_flag.get(pid), cases.number(row.get("raw_confidence"))) if "error" not in got else None
                         card_kept = None
-                        new_words = (built.get(pid) or {}).get("new_words")
                         if (checked is not None and checked["flag"] == "not_blank_junk"
                                 and str(row.get("raw_junk_subtype") or row.get("junk_subtype") or "") == "Cards"):
                             # 2026-12-08 (user): a card is Blank / Junk (Junk / Cards); the LLM never makes it a normal page.
                             checked, card_kept = None, "a card stays Junk / Cards: the LLM's main not used"
-                        elif (checked is not None and checked["flag"] == "not_blank_junk"
-                                and bj_flag.get(pid) in ("blank", "junk") and new_words is not None
-                                and new_words < int(_canon_value("blank_junk_main_min_new_words", 8))):
-                            # 2026-12-08 (user, a radiology "Page 2 of 2" with only the repeated header and
-                            # footer made main): a page with next to nothing of its own stays Blank / Junk.
-                            checked, card_kept = None, (f"only {new_words} word(s) not on the previous / next page: "
-                                                        "the LLM's main not used")
                         note.update(error=got.get("error") or card_kept or (None if checked else "answer not usable (no main / junk / blank)"),
-                                    answer=shown(got, "verdict", "junk_subtype", "confidence", "reason"))
+                                    answer=shown(got, "verdict", "junk_subtype", "own_content", "confidence", "reason"))
                         if checked is not None and row:
                             # 2026-12-08 (user): raw / llm / final -- the LLM's verdict goes to llm_*,
                             # the stage's stays; later stages read the LLM's (common.db.get_blank_junk_final).
@@ -1187,10 +1199,20 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     elif got is not None:
                         checked = dos_answer(got.get("json"), own_from, own_to, module_conf,
                                              (built.get(pid) or {}).get("numbered", {}).get("dos") or [], page_text) if "error" not in got else None
-                        detail["answer"] = shown(got, "dos_from", "dos_to", "candidate", "proof", "confidence", "reason")
+                        detail["answer"] = shown(got, "dos_from", "dos_to", "candidate", "not_found", "wrong_because",
+                                                 "proof", "confidence", "reason")
                         if checked is None:
                             value["llm_method"] = "rejected"
                             detail.setdefault("error", "answer not usable (not a date, or not on the page)")
+                        elif checked.get("refused"):
+                            value["llm_method"] = "rejected"
+                            detail["error"] = f"DOS removal refused: {checked['refused']}; Extracted kept"
+                        elif checked.get("not_found"):
+                            # 2026-12-09 (user): a wrong Extracted DOS with no date of service on the page.
+                            value = {"llm_dos_from": None, "llm_dos_to": None, "llm_confidence": checked["confidence"],
+                                     "llm_method": "not_found"}
+                            detail.update(agrees=False, wrong_because=checked["wrong_because"])
+                            changed += 1
                         elif checked.get("no_proof"):
                             value["llm_method"] = "rejected"
                             detail["error"] = f"DOS change without specific proof: {checked['no_proof']}; Extracted kept"
@@ -1255,13 +1277,21 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     elif got is not None and got.get("failed"):
                         detail["review"] = "the LLM call failed: Extracted kept"
                     elif got is not None:
-                        checked = provider_answer(got.get("json"), page_text, signed, name, module_conf) if "error" not in got else None
-                        detail["answer"] = shown(got, "signed", "provider_name", "credentials", "position",
+                        # the handwritten-signature detector's find in the page's closing area
+                        ink_at_end = any(str(r.get("source") or "").startswith("handwritten")
+                                         and str(r.get("region") or "") != "mid"
+                                         for r in rows_of(page, "electronic_signature"))
+                        checked = (provider_answer(got.get("json"), page_text, signed, name, module_conf, ink_at_end)
+                                   if "error" not in got else None)
+                        detail["answer"] = shown(got, "signed", "provider_name", "credentials", "position", "mark",
                                                         "confidence", "reason")
                         if checked is None:
                             value["llm_method"] = "rejected"
-                            detail.setdefault("error", "answer not usable (no signed true / false)")
+                            detail.setdefault("error", "answer not usable (no signed true / false, or a signature the "
+                                                       "CURRENT page does not show)")
                         else:
+                            if checked["mark"]:
+                                detail["mark"] = checked["mark"]  # "image": signed by a scanned / drawn mark
                             value = {"llm_signature_present": checked["signed"], "llm_provider_name": checked["name"],
                                      "llm_provider_credentials": checked["credentials"] or (creds if checked["agrees"] else None),
                                      "llm_confidence": checked["confidence"], "llm_method": "llm"}

@@ -71,6 +71,17 @@ def vocabulary() -> dict[str, str]:
     }
 
 
+def dos_keys() -> list[str]:
+    """Every date-of-service key of the extractor (service, weak, admit, discharge, collected,
+    received; dos_canon exam keys): a line holding a date beside one of these is a DOS line."""
+    dos = _json(EXTRACTION / "dos" / "keys.json") or {}
+    dos_canon = _json(CANON_DIR / "dos_canon.json") or {}
+    out: list[str] = []
+    for group in ("service", "weak", "admit", "discharge", "collected", "received"):
+        out += [str(k) for k in dos.get(group) or []]
+    return out + [str(k) for k in dos_canon.get("exam_keys") or []]
+
+
 def page_type_paths() -> list[str]:
     """Every taxonomy path a page can take (2026-12-08, user: page type in the LLM stage): each L1
     alone, each L1 > L2 and each L1 > L2 > L3, from page_taxonomy.json."""

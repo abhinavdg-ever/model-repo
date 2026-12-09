@@ -27,7 +27,8 @@ def apply_to_dos(dos: dict[int, dict[str, Any]]) -> set[int]:
     """Replace each answered page's DOS and confidence with the LLM-assist ones; the pages changed."""
     used: set[int] = set()
     for pid, row in dos.items():
-        if (row or {}).get("llm_method") != "llm":
+        # "not_found" (2026-12-09): the LLM removed a wrong DOS; the page's own DOS is empty.
+        if (row or {}).get("llm_method") not in ("llm", "not_found"):
             continue
         based = _detail(row).get("based_on") or {}
         if based.get("from") != iso(row.get("date_of_service_from")) or based.get("to") != iso(row.get("date_of_service_to")):

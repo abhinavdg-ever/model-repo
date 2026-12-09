@@ -64,7 +64,8 @@ def test_final_reads_the_llm_page_type():
 def test_high_pages_are_asked_every_metric():
     ready = {m: True for m in stage.MODULES}
     holds = {"blank_junk": {1: {}}, "page_type": {1: {}}, "dos": {1: {}}, "member": {1: {}}, "provider": {1: {}}}
-    assert stage.all_metrics(["dos"], ready, holds, 1, junk=False, short=False) == ["page_type", "member", "provider"]
-    assert stage.all_metrics(["dos"], ready, holds, 1, junk=False, short=True) == ["blank_junk", "page_type", "member", "provider"]
-    assert stage.all_metrics(["blank_junk"], ready, holds, 1, junk=True, short=False) == []
-    assert stage.all_metrics([], {**ready, "member": False}, holds, 1, junk=False, short=False) == ["page_type", "dos", "provider"]
+    assert stage.all_metrics(["dos"], ready, holds, 1, junk=False) == ["page_type", "member", "provider"]
+    # never blank / junk (2026-12-09: B1 / B2 cover it, outside the limit)
+    assert stage.all_metrics([], ready, holds, 1, junk=True) == []
+    assert stage.all_metrics(["blank_junk"], ready, holds, 1, junk=True) == []
+    assert stage.all_metrics([], {**ready, "member": False}, holds, 1, junk=False) == ["page_type", "dos", "provider"]

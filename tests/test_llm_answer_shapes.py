@@ -126,27 +126,12 @@ def test_prompt_marks_the_back_of_a_card_junk():
     assert "BACK of a card is junk" in json.loads(canon.read_text(encoding="utf-8"))["blocks"]["blank_junk"]
 
 
-PAGE_1 = """y=0.05 [header] Radiology Ltd. - Green Valley Casa Verde
-y=0.08 [header] Patient: Watson, Joyce MRN: RL200 ACC: RA135
-y=0.10 [header] Requesting Provider: Klein, John R, MD CC Provider: Jacqueline M Gomez, NP
-y=0.20 [text] FINDINGS: A small knee joint effusion is present. Moderate Baker cyst.
-y=0.60 [text] IMPRESSION: Complex tear of the posterior horn of the medial meniscus.
-y=0.95 [footer] The information contained in this report is CONFIDENTIAL Page 1 of 2"""
-PAGE_2 = """y=0.05 [header] Radiology Ltd. - Green Valley Casa Verde
-y=0.08 [header] Patient: Watson, Joyce MRN: RL200 ACC: RA135
-y=0.10 [header] Requesting Provider: Klein, John R, MD CC Provider: Jacqueline M Gomez, NP
-y=0.95 [footer] The information contained in this report is CONFIDENTIAL Page 2 of 2"""
-
-
-def test_a_repeated_header_page_has_no_words_of_its_own():
-    assert stage.own_words(PAGE_2, [PAGE_1, None]) == 0
-    assert stage.own_words(PAGE_1, [PAGE_2]) >= 8
-
-
-def test_run_keeps_a_page_with_nothing_of_its_own_junk():
+def test_no_word_count_guard_on_blank_junk():
+    """2026-12-09 (user): the 8-word guard is gone; the verdict comes from what the page's lines are."""
     import inspect
-    assert "the LLM's main not used" in inspect.getsource(stage.run)
-    assert "words_not_on_previous_or_next_page" in inspect.getsource(stage.run)
+    source = inspect.getsource(stage.run)
+    assert "words_not_on_previous_or_next_page" not in source and "blank_junk_main_min_new_words" not in source
+    assert not hasattr(stage, "own_words")
 
 
 def test_same_request_same_answer_from_the_cache(monkeypatch):
@@ -183,20 +168,23 @@ def test_agreement_lifts_confidence_to_at_most_95():
     assert stage.combined_confidence(0.8, None, True) == 0.8
 
 
-def test_high_pages_most_sure_first_and_h1_blank_junk_stays_in_limit():
+def test_high_pages_most_sure_first_inside_the_limit_checks_outside():
     on = {m: True for m in stage.MODULES}
     h1 = [{"code": "H1", "confidence": 0.9}]
     flagged = {1: {"dos": h1, "member": h1}, 2: {"dos": h1}, 3: {"dos": [{"code": "D1", "confidence": 0.2}]},
-               4: {"blank_junk": h1}}
+               4: {"dos": h1}}
     got = stage.plan(flagged, on, 8, 25, high={1, 2, 4}, averages={1: 0.85, 2: 0.97, 4: 0.88})  # limit 2
-    # 2 averages 90%+: over the limit; then most sure first; an H1 blank / junk check takes a place
-    assert list(got["send"]) == [2, 4, 1]
-    assert set(got["over_budget"]) == {3}
+    # 2026-12-09 (user): no "90%+ always goes" -- the high pages share the limit, most sure first
+    assert list(got["send"]) == [2, 4]
+    assert set(got["over_budget"]) == {1, 3}
     every = {pid: {"dos": h1} for pid in range(1, 9)}
     sure = stage.plan(every, on, 8, 25, high=set(every), averages={pid: 0.95 for pid in every})
-    assert len(sure["send"]) == 8 and not sure["over_budget"]  # 90%+ pages all go, whatever the limit
-    flagged[4] = {"blank_junk": [{"code": "B2", "confidence": 0.7}]}
-    assert 4 in stage.plan(flagged, on, 8, 25, high={1, 2}, averages={1: 0.85, 2: 0.97})["send"]
+    assert len(sure["send"]) == 2 and len(sure["over_budget"]) == 6
+    # a stage's blank / junk flag and a readability flag go outside the limit, taking no place in it
+    flagged[5] = {"blank_junk": [{"code": "B1", "confidence": 0.7}], "dos": [{"code": "D1", "confidence": 0.1}]}
+    flagged[6] = {"readability": [{"code": "Q1", "confidence": 0.5}]}
+    got = stage.plan(flagged, on, 8, 25, high={1, 2, 4}, averages={1: 0.85, 2: 0.97, 4: 0.88})
+    assert list(got["send"]) == [5, 6, 2, 4] and got["send"][5] == ["blank_junk", "dos"]
 
 
 def test_rotation_calls_are_listed():

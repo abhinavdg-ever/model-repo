@@ -50,7 +50,7 @@ def test_pass_two_never_calls_the_llm_it_flags_the_page(monkeypatch):
             assert found["code"] in ("B1", "B2") and "text" not in found
 
 
-def test_b2_flags_a_verdict_under_80_percent_confidence(monkeypatch):
+def test_b2_flags_a_verdict_under_90_percent_confidence(monkeypatch):
     unsure = {"bert": {"p_keep": 0.35, "p_junk": 0.4, "p_blank": 0.25, "top_junk_label": "",
                        "service": {"flag": "JUNK", "subclass": "", "confidence": 0.4, "decision_reason": "argmax"}}}
     monkeypatch.setattr(stage, "model_scores", lambda text, docling=None: unsure)
@@ -63,8 +63,9 @@ def test_b2_flags_a_verdict_under_80_percent_confidence(monkeypatch):
     rows = {r["page_id"]: r for r in stage._classify(pages, texts, set(texts), inputs=inputs, signed_ids=set(),
                                                       signatures={}, find_duplicates=True, chart_id=7)}
     assert rows[2]["flag"] == "junk" and float(rows[2]["confidence"]) < 0.5
-    assert [f["code"] for f in rows[2]["votes"]["llm_flags"]] == ["B2"]
-    assert rows[2]["votes"]["llm_flags"][0]["p_junk"] == 0.4  # numbers only
+    # 2026-12-09 (user): a short page is always B1, and under 90% B2 too
+    assert [f["code"] for f in rows[2]["votes"]["llm_flags"]] == ["B1", "B2"]
+    assert rows[2]["votes"]["llm_flags"][1]["p_junk"] == 0.4  # numbers only
     # 2026-12-08 (user): B2 is under 0.80 (was 0.50), so the 0.59 note page is flagged too
     assert float(rows[1]["confidence"]) < 0.8
     assert [f["code"] for f in rows[1]["votes"]["llm_flags"]] == ["B2"]
