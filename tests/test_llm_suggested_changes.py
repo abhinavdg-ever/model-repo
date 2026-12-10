@@ -255,3 +255,27 @@ def test_an_llm_raise_is_at_most_25_points_and_95():
     assert stage.combined_confidence(0.95, 0.40, False) == 0.65
     assert stage.combined_confidence(0.95, 0.85, True) == 0.95
     assert stage.combined_confidence(0.30, 0.60, False) == 0.60  # never lowered by the cap
+
+
+PAGE_58 = """Aultman Pain Management Alliance
+Patient: Rodriguez Stephen V   Admit: 10/30/2024
+Office Notes
+What How Much When Why Instructions
+methotrexate 0.5 Milliliter Every Sunday Contact prescriber if questions
+omeprazole 1 cap by mouth Once a day
+Pharmacy Information
+GIANT EAGLE #4387
+Digitally Signed by DALLARA, ROBERT W MD on 10/30/2024 02:55 PM
+LAB LEGEND (c) = Corrected A = Abnormal
+Report Request ID: 169089714 Page 6 of 6 Print Date/Time: 5/19/2025"""
+
+
+def test_an_e_signature_with_no_new_note_below_is_kept():
+    # 2026-12-10 (user: a note's last page lost its signature, so it read Additional and kept its own type)
+    for said in ({"signed": False, "confidence": 0.9}, {"signed": True, "position": "middle", "confidence": 0.9}):
+        got = stage.provider_answer(said, PAGE_58, True, "Dallara Robert W", 0.95)
+        assert got["signed"] and got["agrees"] and got["name"] == "Dallara Robert W" and got["kept"]
+        assert got["confidence"] == 0.95
+    # a new note below the signature: the LLM's "middle" stands
+    two = PAGE_58.replace("LAB LEGEND", "PROGRESS NOTE\nDate of Service: 11/02/2024\nChief Complaint: back pain\nHPI: worse\nLAB LEGEND")
+    assert stage.e_signature_closes(PAGE_58) and not stage.e_signature_closes(two)

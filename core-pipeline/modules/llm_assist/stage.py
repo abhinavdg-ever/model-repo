@@ -937,6 +937,21 @@ def signed_on_page(page_text: str, provider_name: Any) -> bool:
 
 IMAGE_MARK_MIN_CONFIDENCE = 0.85
 
+_E_SIGN = re.compile(r"\b(?:digitally|electronically|e-)\s*signed\b", re.IGNORECASE)
+
+
+def e_signature_closes(page_text: str) -> bool:
+    """2026-12-10 (user, a note's last page "Digitally Signed by ... MD" made Additional): the page has a
+    "Digitally / Electronically signed" line and no new note starts below it (note_start)."""
+    from modules.continuity import note_start
+
+    lines = [ln.strip() for ln in (page_text or "").splitlines() if ln.strip()]
+    at = [i for i, ln in enumerate(lines) if _E_SIGN.search(ln)]
+    if not at:
+        return False
+    start = note_start.find(page_text)
+    return start is None or start.line_no < at[-1]
+
 
 def provider_answer(found: Optional[dict[str, Any]], page_text: str, signed: bool, name: Optional[str],
                     module: Optional[float], ink_at_end: bool = False) -> Optional[dict[str, Any]]:
@@ -949,6 +964,12 @@ def provider_answer(found: Optional[dict[str, Any]], page_text: str, signed: boo
     mark = str(found.get("mark") or "").strip().lower() or None
     mark = mark if mark in ("text", "image") else None
     llm_signed = found["signed"] and position != "middle"
+    if signed and not llm_signed and e_signature_closes(page_text):
+        # 2026-12-10 (user): an e-signature line no new note follows is the page's signature -- the
+        # LLM's "not signed" / "middle" does not remove it (Extracted kept, its own confidence).
+        return {"signed": True, "name": name, "credentials": None, "position": "end", "mark": None,
+                "agrees": True, "confidence": module if module is not None else stated(found),
+                "kept": "e-signature line with no new note below it"}
     if llm_signed and not signed and not signed_on_page(page_text, found.get("provider_name")):
         # 2026-12-09 (user: "Taking from previous page ... I am only interested in the current page"):
         # a signature the CURRENT page's own text does not show is not the page's -- unless it is a
@@ -1469,6 +1490,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                      "llm_provider_credentials": checked["credentials"] or (creds if checked["agrees"] else None),
                                      "llm_confidence": checked["confidence"], "llm_method": "llm"}
                             detail["agrees"] = checked["agrees"]
+                            if checked.get("kept"):
+                                detail["review"] = f"the LLM's answer not used: {checked['kept']}"
                             changed += 0 if checked["agrees"] else 1
                     if entry is not None and detail.get("cases"):
                         entry["provider"] = {**detail, "value": value}
