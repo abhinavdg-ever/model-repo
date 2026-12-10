@@ -251,13 +251,16 @@ def test_end_to_end_note_sections_and_a_duplicate_found_after_continuity(tmp_pat
                 upsert_page_classification(conn, chart_id=cid, page_id=pid, page_type=family, page_subtype=family,
                                            classification_category="codeable", keyword_title_hit=True,
                                            axes={"l1": family})
-                upsert_blank_junk(conn, chart_id=cid, page_id=pid, blank_junk_flag="not_blank_junk", pass_no=2,
-                                  ocr_source="azuredocintel", confidence=0.9, reason="R5 keep")
+                # 2026-12-10: page 2 is Blank by the stage, Main by the LLM (set below).
+                upsert_blank_junk(conn, chart_id=cid, page_id=pid, blank_junk_flag="blank" if n == 2 else "not_blank_junk",
+                                  pass_no=2, ocr_source="azuredocintel", confidence=0.9, reason="R5 keep")
                 day = "2024-05-02" if n == 2 else "2024-03-14"
                 upsert_dos(conn, chart_id=cid, page_id=pid, date_of_service_from=day,
                            date_of_service_to=day, date_of_service_from_doclevel=None,
                            date_of_service_to_doclevel=None, confidence=0.9)
             db.mark_blank_junk_final(conn, cid)
+            db.set_blank_junk_llm(conn, chart_id=cid, page_id=ids[2], blank_junk_flag="not_blank_junk",
+                                  junk_subtype=None, confidence=0.8)
 
         result = continuity_stage.run(cid, force=True)
         assert result["duplicate_check"]["duplicates"] == {str(ids[3]): ids[1]}
@@ -266,6 +269,10 @@ def test_end_to_end_note_sections_and_a_duplicate_found_after_continuity(tmp_pat
         assert final[ids[3]]["blank_junk_flag"] == "duplicate" and final[ids[3]]["duplicate_of_page_id"] == ids[1]
         assert "found after continuity" in final[ids[3]]["reason"]
         assert {row["pass_no"] for (pid, _), row in store.blank_junk.items() if pid == ids[3]} == {2, 3}
+        # 2026-12-10 (user): the pass-3 row of a page the LLM made Main keeps the stage's own Blank and
+        # the LLM's answer beside it.
+        assert final[ids[2]]["pass_no"] == 3 and final[ids[2]]["raw_blank_junk_flag"] == "blank"
+        assert final[ids[2]]["blank_junk_flag"] == "not_blank_junk" and final[ids[2]]["llm_method"] == "llm"
         grouping = {r["page_id"]: r for r in store.continuity.values()}
         assert ids[3] not in grouping  # a duplicate has no continuity row
         assert grouping[ids[1]]["pn_section"] == "note" and grouping[ids[1]]["is_note_end"] is True
