@@ -1,5 +1,5 @@
-"""B1 / B2 (2026-12-09, user): every short page (B1) and every blank / junk verdict under 90% (B2) go to
-the LLM (B2 was 80% since 2026-12-08, 50% before)."""
+"""B1 / B2: since 2026-12-10 (user) only a short page that needs debate goes to the LLM (B1, never a
+Blank verdict); B2 (a verdict under 90%) is off."""
 from __future__ import annotations
 
 import inspect
@@ -26,7 +26,9 @@ def test_boundary():
     assert not 0.90 < cut
 
 
-def test_b1_is_every_short_page():
+def test_b1_is_a_debatable_short_page_and_b2_is_off():
+    # 2026-12-10 (user: "I just want short pages that need more debate")
     source = inspect.getsource(stage)
-    assert "if page_inputs.short_verdict:\n            found.append(flag(\"B1\"" in source
-    assert 'threshold("B1", "p_junk_min"' not in source and "rule_flips_model(verdict.code" not in source
+    assert "if page_inputs.short_verdict and verdict.code != CODE_BLANK:" in source
+    assert threshold("B2", "enabled", None) is False
+    assert threshold("B1", "confidence_below", None) == 0.70

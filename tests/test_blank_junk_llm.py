@@ -63,12 +63,12 @@ def test_b2_flags_a_verdict_under_90_percent_confidence(monkeypatch):
     rows = {r["page_id"]: r for r in stage._classify(pages, texts, set(texts), inputs=inputs, signed_ids=set(),
                                                       signatures={}, find_duplicates=True, chart_id=7)}
     assert rows[2]["flag"] == "junk" and float(rows[2]["confidence"]) < 0.5
-    # 2026-12-09 (user): a short page is always B1, and under 90% B2 too
-    assert [f["code"] for f in rows[2]["votes"]["llm_flags"]] == ["B1", "B2"]
-    assert rows[2]["votes"]["llm_flags"][1]["p_junk"] == 0.4  # numbers only
-    # 2026-12-08 (user): B2 is under 0.80 (was 0.50), so the 0.59 note page is flagged too
-    assert float(rows[1]["confidence"]) < 0.8
-    assert [f["code"] for f in rows[1]["votes"]["llm_flags"]] == ["B2"]
+    # 2026-12-10 (user: only short pages that need debate): junk with p(junk) 0.40 -- the model
+    # disagrees and is unsure -- is B1; B2 is off, so the long note page goes nowhere.
+    assert [f["code"] for f in rows[2]["votes"]["llm_flags"]] == ["B1"]
+    assert rows[2]["votes"]["llm_flags"][0]["p_junk"] == 0.4  # numbers only
+    assert "model disagrees" in rows[2]["votes"]["llm_flags"][0]["debate"]
+    assert not rows[1]["votes"].get("llm_flags")
 
 
 def test_usage_is_recorded_and_the_answer_parsed(monkeypatch):

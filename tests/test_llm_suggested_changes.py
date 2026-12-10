@@ -111,7 +111,8 @@ def test_blank_junk_prompt_ordered_checks():
 def test_canon_flags():
     canon = json.loads((Path(__file__).resolve().parents[1] / "core-pipeline/resources/canon/llm_canon.json")
                        .read_text(encoding="utf-8"))
-    assert canon["flags"]["B1"] == {"every_short_page": True} and canon["flags"]["B2"]["confidence_below"] == 0.90
+    assert canon["flags"]["B1"]["unsure_min"] == 0.35 and canon["flags"]["B1"]["confidence_below"] == 0.70
+    assert canon["flags"]["B2"]["enabled"] is False
     assert "blank_junk_main_min_new_words" not in canon
 
 

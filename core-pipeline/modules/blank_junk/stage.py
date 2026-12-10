@@ -423,19 +423,29 @@ def _classify(
 
     def _llm_flags(verdict: "method.Verdict", page_inputs: "method.PageInputs") -> list[dict[str, Any]]:
         """2026-12-06 (user; Overview stage 6): only the very bad cases go to the LLM stage, which
-        asks them once (the short-page judge no longer calls the LLM here). B1: every short page
-        (2026-12-09, user; was: rule and model disagree with p(junk) 0.35-0.65); B2: any verdict under
-        0.90 confidence (2026-12-09, user; 0.80 since 12-08, 0.50 before) (llm_canon.json flags)."""
+        asks them once (the short-page judge no longer calls the LLM here).
+        2026-12-10 (user: "I just want short pages that need more debate"; simple blank pages were
+        being undone): B1 is a short page that is not Blank and is debatable -- the junk model
+        disagrees with the verdict (p(junk) on the other side of 0.50), the model is unsure (p(junk)
+        between unsure_min and unsure_max, 0.35-0.65), or the verdict is under confidence_below
+        (0.70). B2 (any verdict under 0.90) is off (enabled false) (llm_canon.json flags)."""
         from common.llm_flags import flag, threshold
 
         bert = page_inputs.bert or {}
         p_junk = bert.get("p_junk")
-        numbers = {"rule": verdict.rule, "p_junk": None if p_junk is None else float(p_junk),
-                   "short": bool(page_inputs.short_verdict)}
+        p = None if p_junk is None else float(p_junk)
+        numbers = {"rule": verdict.rule, "p_junk": p, "short": bool(page_inputs.short_verdict)}
         found = []
-        if page_inputs.short_verdict:
-            found.append(flag("B1", verdict.confidence, **numbers))
-        if verdict.confidence is not None and float(verdict.confidence) < float(threshold("B2", "confidence_below", 0.90)):
+        if page_inputs.short_verdict and verdict.code != CODE_BLANK:
+            junk = verdict.code != CODE_MAIN
+            disagree = p is not None and (p < 0.5 if junk else p > 0.5)
+            unsure = p is not None and float(threshold("B1", "unsure_min", 0.35)) <= p <= float(threshold("B1", "unsure_max", 0.65))
+            weak = verdict.confidence is not None and float(verdict.confidence) < float(threshold("B1", "confidence_below", 0.70))
+            why = [name for name, hit in (("model disagrees", disagree), ("model unsure", unsure), ("low confidence", weak)) if hit]
+            if why:
+                found.append(flag("B1", verdict.confidence, debate=", ".join(why), **numbers))
+        if (threshold("B2", "enabled", False) and verdict.confidence is not None
+                and float(verdict.confidence) < float(threshold("B2", "confidence_below", 0.90))):
             found.append(flag("B2", verdict.confidence, **numbers))
         return found
 
