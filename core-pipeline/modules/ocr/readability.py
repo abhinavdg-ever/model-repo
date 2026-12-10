@@ -314,7 +314,7 @@ def _decide_rules(p: dict[str, Any], *, blank: bool = False, blank_confidence: O
       R2  match 80%+ and gibberish 15% or less                               0.90 - 0.99 by margin
       R6  everything else                                                    0.50 - 0.90 by margin,
                                                                              under 0.70 human review
-    The very bad, unsure pages (Q1: match 25-50% and gibberish 30-60%) are Yes here and flagged for
+    The very bad, unsure pages (Q1: match 25-50%, any gibberish; 2026-12-10) are Yes here and flagged for
     the LLM stage (``llm_flag``), whose answer Final takes."""
     b, c = _bands(), _confidences()
     min_tokens = int(_canon().get("min_tokens", 20))
@@ -502,23 +502,26 @@ def write_staging(chart_name: str, pages: list[dict[str, Any]], decisions: dict[
 
 
 def llm_flag(p: dict[str, Any], decided: dict[str, Any]) -> Optional[dict[str, Any]]:
-    """Q1 (2026-12-06, user; llm_canon.json flags.Q1): a very bad, unsure page for the LLM stage --
-    the match rate across the engines 25-50% AND the best engine's gibberish rate 30-60% (both bad,
-    neither sure), or a weak edge cut with gibberish over 30%. A Sure No is never flagged (it is
-    sure). None when the page is not flagged; no page text."""
+    """Q1 (2026-12-06, user; llm_canon.json flags.Q1): an unsure page for the LLM stage -- the match
+    rate across the engines 25-50% at any gibberish rate (2026-12-10, user; was: and gibberish 30-60%),
+    or a weak edge cut with gibberish over 30%. Outside the 25-50% band a Sure No is never flagged (it
+    is sure). None when the page is not flagged; no page text."""
     from common.llm_flags import flag, threshold
 
     match, gibberish_rate = p.get("ocr_agreement"), p.get("gibberish_rate")
-    if gibberish_rate is None or decided.get("band") == "sure_no" or decided.get("rule") == "R0":
+    if decided.get("rule") == "R0":
         return None
-    gibberish_rate = float(gibberish_rate)
+    gibberish_rate = None if gibberish_rate is None else float(gibberish_rate)
     numbers = {"match": None if match is None else float(match), "gibberish": gibberish_rate,
                "tokens": int(p.get("tokens") or 0), "rule": decided.get("rule")}
     lo, hi = float(threshold("Q1", "match_min", 0.25)), float(threshold("Q1", "match_max", 0.50))
-    g_lo, g_hi = float(threshold("Q1", "gibberish_min", 0.30)), float(threshold("Q1", "gibberish_max", 0.60))
-    if match is not None and lo <= float(match) < hi and g_lo <= gibberish_rate <= g_hi:
+    if match is not None and lo <= float(match) < hi:
+        # 2026-12-10 (user: "25-50% any also send"): a Sure No by gibberish in this match band too.
         return flag("Q1", decided.get("confidence"), **numbers)
+    if decided.get("band") == "sure_no":
+        return None
     edge = p.get("edge_cut") or {}
-    if edge.get("strength") == "weak" and gibberish_rate > float(threshold("Q1", "weak_edge_gibberish_above", 0.30)):
+    if (edge.get("strength") == "weak" and gibberish_rate is not None
+            and gibberish_rate > float(threshold("Q1", "weak_edge_gibberish_above", 0.30))):
         return flag("Q1", decided.get("confidence"), **numbers, edge_cut="weak")
     return None

@@ -82,7 +82,11 @@ def test_q1_flags_the_very_bad_unsure_pages_only(monkeypatch):
     assert r.llm_flag(bad, r.decide_v2(bad))["code"] == "Q1"
     sure = {"ocr_agreement": 0.20, "gibberish_rate": 0.45, "tokens": 40}
     assert r.llm_flag(sure, r.decide_v2(sure)) is None  # a Sure No is sure
-    assert r.llm_flag({"ocr_agreement": 0.40, "gibberish_rate": 0.10, "tokens": 40}, {"rule": "R6"}) is None
+    # 2026-12-10 (user: "25-50% any also send"): any gibberish in the 25-50% match band, a Sure No too.
+    assert r.llm_flag({"ocr_agreement": 0.40, "gibberish_rate": 0.10, "tokens": 40}, {"rule": "R6"})["code"] == "Q1"
+    noisy = {"ocr_agreement": 0.40, "gibberish_rate": 0.80, "tokens": 40}
+    assert r.llm_flag(noisy, r.decide_v2(noisy))["code"] == "Q1"
+    assert r.llm_flag({"ocr_agreement": 0.60, "gibberish_rate": 0.10, "tokens": 40}, {"rule": "R6"}) is None
 
 
 def test_azure_word_confidence_and_agreement_pair():
