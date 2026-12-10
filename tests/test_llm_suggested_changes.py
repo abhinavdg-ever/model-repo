@@ -279,3 +279,16 @@ def test_an_e_signature_with_no_new_note_below_is_kept():
     # a new note below the signature: the LLM's "middle" stands
     two = PAGE_58.replace("LAB LEGEND", "PROGRESS NOTE\nDate of Service: 11/02/2024\nChief Complaint: back pain\nHPI: worse\nLAB LEGEND")
     assert stage.e_signature_closes(PAGE_58) and not stage.e_signature_closes(two)
+
+
+def test_a_non_codable_page_keeps_its_signature_until_final():
+    # 2026-12-10 (user): the LLM stage no longer clears a signature by the page's own Non-Codable type
+    # (continuity needs it for the note end); Final clears it by the FINAL codability.
+    import inspect
+
+    from modules.imaging_final import chart_codability
+
+    source = inspect.getsource(stage)
+    assert '"llm_method": NON_CODABLE_METHOD' not in source and 'pop("provider", None)' not in source
+    rows = {1: {"codability": "Non-Codable", "signature_present": True, "provider_name": "Dr A", "confidences": {}}}
+    assert chart_codability.clear_non_codable_signatures(rows) == 1 and rows[1]["signature_present"] is False

@@ -1079,11 +1079,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 have[m] = [llm_flags.flag("H1", averages[pid])]
             if not have:
                 flagged.pop(pid)
-        # Its provider question is kept only when the page type is asked in the same call (user: "if
-        # LLM turns into codable then it may be checked"): it counts only if the LLM makes it Codable.
-        for pid in non_codable:
-            if not (flagged.get(pid) or {}).get("page_type"):
-                (flagged.get(pid) or {}).pop("provider", None)
+        # 2026-12-10 (user: a note's last page, its own type Medication Record, lost its signature and so
+        # its place in the note): a page's own Non-Codable type no longer drops its provider question or
+        # its signature here -- continuity needs the signature to find the note's end, and Final clears
+        # the signature on a page whose FINAL type is Non-Codable (chart_codability).
         flagged = {pid: f for pid, f in flagged.items() if f}
         chosen = plan(flagged, ready, len(pages), s["budget_pct"], order, high=high, averages=averages)
         send: dict[int, list[str]] = chosen["send"]
@@ -1449,15 +1448,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     if entry is not None and detail.get("cases"):
                         entry["member"] = {**detail, "value": value}
                     set_member_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_detail=detail, **value)
-                if pid in signatures and pid in non_codable:
-                    sig = signatures[pid]
-                    value = {"llm_signature_present": False, "llm_provider_name": None, "llm_provider_credentials": None,
-                             "llm_confidence": cases.number((kinds.get(pid) or {}).get("confidence")),
-                             "llm_method": NON_CODABLE_METHOD}
-                    detail = {"based_on": {"signed": bool(sig.get("signature_present")), "name": sig.get("provider_name") or None},
-                              "review": "a Non-Codable page has no provider signature"}
-                    set_provider_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_detail=detail, **value)
-                elif pid in signatures:
+                if pid in signatures:
                     sig = signatures[pid]
                     signed = bool(sig.get("signature_present"))
                     name, creds = sig.get("provider_name") or None, sig.get("provider_credentials") or None
