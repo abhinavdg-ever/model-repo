@@ -1265,7 +1265,13 @@ def decide(inputs: PageInputs) -> Verdict:
         votes["fax_cover"] = fax
         return veto(ruled(CODE_LETTER_FAX, "FAX", f"FAX: cover sheet ({fax}) -> Junk / Letter/Fax"), 1)
     step("G1")
-    if found is not None and (inputs.document_type == "visual" or getattr(found, "strong", False)):
+    # 2026-12-10 (user: "Visual + Card keywords should get flagged"): a card on a page stage 1 typed
+    # visual is Junk / Cards whatever the model says (O3, p(keep) >= 99%, no longer keeps it Main);
+    # a card found on strong evidence alone may still be vetoed.
+    if found is not None and inputs.document_type == "visual":
+        votes["card_on_visual_page"] = True
+        return card_junk("strong")
+    if found is not None and getattr(found, "strong", False):
         return veto(card_junk("strong"), 1)
     # Tier 2: keeps.
     votes["tier"] = 2

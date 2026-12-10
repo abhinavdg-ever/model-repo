@@ -177,6 +177,12 @@ class TestCardOnly:
             verdict = run(text, document_type="visual", bert=bert(0.1))
             assert verdict.rule != "R3" and verdict.code == classify.CODE_MAIN, text
 
+    def test_a_card_on_a_visual_page_is_junk_even_when_the_model_is_99_percent_keep(self):
+        # 2026-12-10 (user, an insurance card page: G1 fired, O3 kept it Main at p(keep) 99.4%)
+        verdict = run(CARD_TEXT, document_type="visual", bert=bert(0.006))
+        assert verdict.code == classify.CODE_CARDS and verdict.rule != method.KEEP99_ID
+        assert verdict.votes.get("card_on_visual_page") is True
+
     def test_a_handwritten_page_is_never_read_for_a_card(self):
         assert run(CARD_TEXT, document_type="handwritten", bert=bert(0.0)).rule != "R3"
 

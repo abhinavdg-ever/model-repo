@@ -115,7 +115,7 @@ Any verdict on a short page reads **at most 90%** confidence.
 
 | ID | Check | Verdict |
 |---|---|---|
-| G1 | Card on a visual-typed page (20+ words) or strong card evidence (licence, 3+ insurance groups, card back, barcode) | Junk / Cards (Main if p(keep) ≥ 99%) |
+| G1 | Card on a visual-typed page (20+ words) or strong card evidence (licence, 3+ insurance groups, card back, barcode) | Junk / Cards: on a visual-typed page always, the model cannot keep it (2026-12-10, user); on strong evidence alone Main if p(keep) ≥ 99% |
 | G2 | Handwritten area over 30% | Main |
 | G3 | Electronic Signature, not repeated in the same spot on the previous / next page, model p(junk) < 95% | Main |
 | G4 | Lab result (Lab + Reference Range + a value) | Main |
