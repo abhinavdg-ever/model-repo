@@ -28,3 +28,21 @@ def test_page_type_and_dos_confidence_are_the_llms_where_it_answered():
 def test_a_blank_or_junk_page_has_no_codability_of_its_own():
     source = (ROOT / "review-ui/backend/app/services/accuracy_cache.py").read_text(encoding="utf-8")
     assert 'in ("blank", "junk"):' in source and "is_codeable = None" in source
+
+
+def test_history_scores_a_page_as_the_browser_does():
+    # 2026-12-10 (user): the History list's chart confidence is the one shown inside the chart.
+    from app.services.chart_confidence import view_page_level
+
+    # No Final row: the stage's own confidences, as rawValue falls back to them.
+    level = view_page_level({"blankOrJunk": "No", "pageTypeConfidence": 0.9, "blankJunkConfidence": 0.99,
+                             "dosConfidence": 0.8, "dosFrom": "2024-01-02"})
+    assert level == ("high", 0.8967, False)
+    # A Final member name not found reads 90%, whatever confidence was stored for it.
+    final = {"hasFinal": True, "finalConfidences": {"member_name": 0.4, "member_dob": 0.8}, "finalMemberName": "Not Found",
+             "finalMemberDob": "1950-01-01", "finalDosFrom": "Not Found"}
+    assert view_page_level(final)[1] == round((0.85 + 0.9) / 2, 4)  # member 0.85, DOS undated 0.90
+    # A Blank / Junk page counts Blank / Junk and Codability only; an Invoice page counts everything.
+    junk = {"blankOrJunk": "Yes (Junk)", "pageType": "Junk", "blankJunkConfidence": 0.99, "dosConfidence": 0.1}
+    assert view_page_level(junk)[1] == 0.99
+    assert view_page_level({**junk, "pageType": "Invoice"})[1] < 0.99

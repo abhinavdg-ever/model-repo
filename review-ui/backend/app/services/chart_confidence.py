@@ -124,6 +124,10 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
 
                 values[key] = apply(calibration[key], values[key])
             # 2026-11-30 (user): the Discharge Summary Codability cap (49%) is undone, as the frontend.
+    return _scored(values, page_type)
+
+
+def _scored(values: dict[str, float], page_type: Any) -> Optional[tuple[str, float, bool]]:
     if not values:
         return None
     # 2026-11-30 (user): the Page Score (the features' average) is the value; its band the level.
@@ -134,6 +138,59 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
     # 2026-12-09 (user: "don't cap it at 79% ... keep the raw % of the 7 average, penalised for
     # lower than x"): no Medium cap for a short page or a DOS below 75% (2026-12-02 to 12-09).
     return band(score), score, is_critical(page_type)
+
+
+def _found(value: Any) -> bool:
+    text = str(value or "").strip().lower()
+    return text not in ("", "not found")
+
+
+def _real_date(value: Any) -> bool:
+    return _found(value) and not str(value).strip().startswith("2222")
+
+
+def view_page_level(page: dict[str, Any], calibration: Optional[dict[str, Any]] = None) -> Optional[tuple[str, float, bool]]:
+    """One page's (level, score, critical) from a page shaped as the page view sends it
+    (ImagingPageResult field names): line for line the frontend's pageConfidence on Final
+    (confidenceLevel.ts, finalView.ts), so the History list's chart confidence is the one shown
+    inside the chart (2026-12-10, user)."""
+    final_conf = {k: float(v) for k, v in (page.get("finalConfidences") or {}).items() if _num(v) is not None}
+    has_final = page.get("hasFinal") is True
+    member_name = page.get("finalMemberName") if has_final else page.get("memberName")
+    member_dob = page.get("finalMemberDob") if has_final else page.get("memberDob")
+    final_type = page.get("finalPageType")
+    duplicate = page.get("isDuplicate") is True
+    if str(final_type or page.get("pageType") or "").strip().lower().startswith("invoice"):
+        only_bj = duplicate
+    else:
+        only_bj = duplicate or str(page.get("blankOrJunk") or "").strip().lower().startswith("yes")
+    fallback = {"dos": page.get("dosConfidence"), "page_type": page.get("pageTypeConfidence"),
+                "blank_junk": page.get("blankJunkConfidence"),
+                "orientation": (page.get("measuredConfidences") or {}).get("orientation")}
+    values: dict[str, float] = {}
+    for key in FEATURES:
+        if only_bj and key not in BLANK_JUNK_FEATURES:
+            continue
+        if key == "member":
+            raw = [final_conf.get("member_name"), final_conf.get("member_dob")]
+            if not final_conf and all(v is None for v in raw):
+                continue
+            parts = [raw[0] if _found(member_name) else None, raw[1] if _found(member_dob) else None]
+            value: Optional[float] = round(sum(MEMBER_NOT_FOUND if v is None else v for v in parts) / 2, 4)
+        elif key == "dos" and final_conf and not (_real_date(page.get("finalDosFrom")) or _real_date(page.get("dosFrom"))):
+            value = NOT_FOUND
+        else:
+            value = final_conf.get(key)
+            if value is None:
+                value = _num(fallback.get(key))
+            if value is None:
+                continue
+            value = round(value, 4)
+        if key in (calibration or {}):
+            from app.services.confidence_calibration import apply
+            value = apply(calibration[key], value)
+        values[key] = value
+    return _scored(values, final_type)
 
 
 def nps_level(counts: dict[str, int]) -> dict[str, Any]:
@@ -169,36 +226,88 @@ def chart_level(pages: Iterable[Optional[tuple]]) -> dict[str, Any]:
     return {"level": level, "value": round(value, 4), "reason": reason, "counts": counts}
 
 
+# 2026-12-10 (user: the History list's confidence must be the one shown inside the chart): each
+# page's inputs exactly as the page view reads them (store/postgres/repository.py, store/rows.py),
+# then view_page_level -- the frontend's pageConfidence.
 _PAGES_SQL = """
-SELECT c.chart_name, to_jsonb(f) -> 'confidences', b.blank_junk_flag, q.quality_detail -> 'confidences',
-       f.page_type, to_jsonb(f) -> 'review_fields'
+SELECT c.chart_name,
+       f.page_id IS NOT NULL, to_jsonb(f) -> 'confidences', f.page_type, to_jsonb(f) ->> 'page_subtype',
+       f.dos_from, to_jsonb(f) ->> 'member_name', to_jsonb(f) ->> 'member_dob',
+       q.quality_detail -> 'confidences',
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN to_jsonb(b) ->> 'llm_blank_junk_flag' ELSE b.blank_junk_flag END),
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN to_jsonb(b) ->> 'llm_junk_subtype' ELSE b.junk_subtype END),
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_confidence')::numeric ELSE b.confidence END),
+       pc.page_id IS NOT NULL,
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_type' ELSE pc.page_type END),
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_page_subtype' ELSE pc.page_subtype END),
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(pc) ->> 'llm_method' = 'llm' THEN (to_jsonb(pc) ->> 'llm_confidence')::numeric ELSE pc.confidence END),
+       d.page_id IS NOT NULL,
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_from')::date ELSE d.date_of_service_from END),
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(d) ->> 'llm_method' IN ('llm', 'not_found', 'rejected')
+             THEN (to_jsonb(d) ->> 'llm_confidence')::numeric ELSE d.confidence END),
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN to_jsonb(m) ->> 'llm_name' ELSE m.extracted_name END),
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(m) ->> 'llm_dob')::date ELSE m.extracted_dob END)
   FROM chart_list c
   JOIN page_list p ON p.chart_id = c.id
   LEFT JOIN imaging_final f ON f.page_id = p.id
   LEFT JOIN ocr_quality_results q ON q.page_id = p.id
-  LEFT JOIN v_page_blank_junk_final b ON b.page_id = p.id
+  LEFT JOIN blank_junk_classification b ON b.page_id = p.id AND b.is_final
+  LEFT JOIN page_classification pc ON pc.page_id = p.id
+  LEFT JOIN dos_extraction_results d ON d.page_id = p.id
+  LEFT JOIN member_extraction_results m ON m.page_id = p.id
  WHERE c.chart_name = ANY(%s)
 """
 
-_BLANK_JUNK_FLAGS = {"blank", "junk", "duplicate"}
+
+def view_page(row: tuple) -> dict[str, Any]:
+    """One _PAGES_SQL row as the page view's fields (store/rows.py page_imaging_fields)."""
+    from app.services.imaging_overlays import compose_page_type
+    from app.store.rows import NOT_FOUND as ROWS_NOT_FOUND, _blank_junk_ui, _fmt_date
+
+    (_chart, has_final, final_conf, final_type, final_sub, final_from, final_name, final_dob, measured,
+     flag, subtype, bj_conf, has_pc, pc_type, pc_sub, pc_conf, has_dos, dos_from, dos_conf,
+     member_name, member_dob) = row
+    page: dict[str, Any] = {}
+    flag_text = str(flag or "").strip().lower()
+    junk = flag_text in ("blank", "junk")
+    invoice = flag_text == "junk" and str(subtype or "") == "Invoice"
+    if flag:
+        blank, dup, page_type = _blank_junk_ui(flag, subtype)
+        page.update(blankOrJunk=blank, isDuplicate=dup, pageType=page_type)
+        if bj_conf is not None:
+            page.update(pageTypeConfidence=float(bj_conf), blankJunkConfidence=float(bj_conf))
+    if has_pc and not junk:
+        shown = compose_page_type(pc_type, pc_sub)
+        if shown:
+            page["pageType"] = shown
+        if pc_conf is not None:
+            page["pageTypeConfidence"] = float(pc_conf)
+    if has_dos and (not junk or invoice):
+        page["dosFrom"] = _fmt_date(dos_from)
+        if dos_conf is not None:
+            page["dosConfidence"] = float(dos_conf)
+    page.update(memberName=member_name, memberDob=_fmt_date(member_dob))
+    measured = _confidences(measured)
+    if measured:
+        page["measuredConfidences"] = {k: float(v) for k, v in measured.items() if _num(v) is not None}
+    if has_final:
+        page.update(hasFinal=True, finalConfidences=_confidences(final_conf),
+                    finalMemberName=final_name or None, finalMemberDob=(str(final_dob)[:10] if final_dob else None),
+                    finalPageType=compose_page_type(final_type, final_sub) or None,
+                    finalDosFrom=_fmt_date(final_from) or ROWS_NOT_FOUND)
+    return page
 
 
 def for_charts_postgres(database_url: str, db_schema: str, names: list[str]) -> dict[str, dict[str, Any]]:
     from app.services.db import connection
-
-    from app.services import confidence_calibration
+    from app.services import confidence_calibration, extracted_mode
 
     calibration = confidence_calibration.load(database_url, db_schema)
     pages: dict[str, list[Optional[tuple]]] = {name: [] for name in names}
     with connection(database_url, db_schema) as conn, conn.cursor() as cur:
-        cur.execute(_PAGES_SQL, (names,))
-        for chart, confidences, flag, measured, page_type, review in cur.fetchall():
-            bj = str(flag or "").strip().lower() in _BLANK_JUNK_FLAGS
-            # 2026-12-02 (user): a Junk / Invoice page counts every feature, as any other page.
-            if bj and str(flag or "").strip().lower() == "junk" and str(page_type or "").strip().lower().startswith("invoice"):
-                bj = False
-            pages.setdefault(str(chart), []).append(
-                page_level(confidences, bj, measured, page_type, calibration, review))
+        cur.execute(extracted_mode.sql(_PAGES_SQL), (names,))
+        for row in cur.fetchall():
+            pages.setdefault(str(row[0]), []).append(view_page_level(view_page(row), calibration))
     return {name: chart_level(found) for name, found in pages.items()}
 
 
@@ -219,11 +328,6 @@ def for_charts_cosmos(names: list[str]) -> dict[str, dict[str, Any]]:
             out[name] = chart_level([])
             continue
         document = summaries.document(summary)
-        out[name] = chart_level(
-            page_level(page.finalConfidences or {},
-                       page.isDuplicate is True or (str(page.blankOrJunk or "").strip().lower().startswith("yes")
-                                                    and not str(page.finalPageType or page.pageType or "").strip().lower().startswith("invoice")),
-                       page.measuredConfidences or {}, page.finalPageType, calibration, page.reviewFields)
-            for page in document.pages
-        )
+        # The chart view's own pages (2026-12-10, user): scored as the frontend scores them.
+        out[name] = chart_level(view_page_level(page.model_dump(), calibration) for page in document.pages)
     return out
