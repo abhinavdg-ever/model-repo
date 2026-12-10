@@ -271,7 +271,25 @@ def packets(documents: Sequence[Sequence[FinalPage]]) -> list[list[FinalPage]]:
     return out
 
 
+CLINICAL_SUMMARY = "Clinical Summary"
+
+
+def _summary_of_care(page: FinalPage) -> bool:
+    return _family(page) == CLINICAL_SUMMARY and (page.page_subtype or "").startswith("Summary of Care")
+
+
 def agree_document_type(document: Sequence[FinalPage]) -> tuple[Optional[str], str]:
+    """The family a document agrees on (``_agree_document_type``). 2026-12-10 (user: "prioritize
+    Progress Note over Clinical Summary - Summary of Care"): a document that would be a Clinical Summary
+    but holds both a Progress Note page and a Summary of Care page is a Progress Note."""
+    agreed, basis = _agree_document_type(document)
+    if (agreed == CLINICAL_SUMMARY and any(_family(p) == PROGRESS_NOTE for p in document)
+            and any(_summary_of_care(p) for p in document)):
+        return PROGRESS_NOTE, "progress_note_over_summary_of_care"
+    return agreed, basis
+
+
+def _agree_document_type(document: Sequence[FinalPage]) -> tuple[Optional[str], str]:
     """The family (L1) a document's pages agree on, and why: last_page (a short packet
     ending in a ``last_page_documents`` L1) / first_page (the first page's, whenever it
     has one) / vote (``(None, "")`` for no document)."""
@@ -426,6 +444,9 @@ def decide_final(
         if _family(page) == agreed:
             return _keep(page, "agreed", False, document_tag if page is not opener else None)
         page_type, page_subtype = _names_under(agreed, page)
+        if agreed == PROGRESS_NOTE and _summary_of_care(page):
+            # 2026-12-10 (user): a Summary of Care page in a Progress Note encounter is a Progress Note.
+            page_subtype = "Summary"
         codability, unsure = _final_codability(page, page_type, page_subtype, document_tag)
         return FinalResult(
             page_type=page_type,
