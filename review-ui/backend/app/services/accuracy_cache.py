@@ -245,7 +245,13 @@ _SELECT_RAW = _SELECT_TEMPLATE.format(
 _PAGE_CONFIDENCE_INPUTS = """
 SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_blank_junk_flag') ELSE b.blank_junk_flag END), (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_junk_subtype') ELSE b.junk_subtype END),
        (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'llm_method' = 'llm' THEN (to_jsonb(b) ->> 'llm_confidence')::numeric ELSE b.confidence END),
-       pc.confidence, to_jsonb(pc) -> 'axes' ->> 'codeability_confidence', d.confidence,
+       -- 2026-12-10 (user: the top's confidence and the analysis' must agree): page type and DOS
+       -- confidence as the page view reads them (repository.py): the LLM's where it answered.
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(pc) ->> 'llm_method' = 'llm'
+             THEN (to_jsonb(pc) ->> 'llm_confidence')::numeric ELSE pc.confidence END),
+       to_jsonb(pc) -> 'axes' ->> 'codeability_confidence',
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(d) ->> 'llm_method' IN ('llm', 'not_found', 'rejected')
+             THEN (to_jsonb(d) ->> 'llm_confidence')::numeric ELSE d.confidence END),
        to_jsonb(f) -> 'review_fields',
        -- 2026-12-09 (user): Final's member and encounter type, as the page view reads them
        -- (finalView scores member / encounter / provider on these, never the extraction's).
@@ -487,6 +493,11 @@ def _page(row: tuple, extra: tuple = ()) -> ImagingPageResult:
     page_type = display_page_type(subtype) if subtype else junk_type
     key = _text(category) or ""
     is_codeable = _CODEABLE.get(key, key or None) if key or subtype else None
+    if (_text(blank_flag) or "").strip().lower() in ("blank", "junk"):
+        # 2026-12-10 (user: the page's confidence on top and in the analysis must match): a Blank /
+        # Junk page has no codability of its own, as the page view (store/rows.py skips its
+        # classification) -- else a differing Final codability capped it at 90% here only.
+        is_codeable = None
     (
         orientation, _rotation_known,
         final_type, final_subtype, final_category, final_from, final_to,
