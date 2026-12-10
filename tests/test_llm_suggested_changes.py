@@ -227,3 +227,17 @@ def test_agreeing_with_a_keyless_date_needs_a_dos_key():
                           keyed, "Encounter Date: 7/17/2024\n" + page)
     assert ok["agrees"] is True
     assert "Past Medical / Surgical History" in PROMPTS["blocks"]["dos"]
+
+
+def test_a_header_only_page_is_not_made_main():
+    # 2026-12-10 (user): page 7 -- the banner, MRN, Admit / Discharge dates and an empty "Progress Notes"
+    # title, all repeated on the next page: the LLM's main is not used. A page with its own line is.
+    banner = ("y=0.05 [text] Southwest General\ny=0.10 [text] Name: Young Stephen MRN: 003081043\n"
+              "y=0.14 [text] Admit Date: 5/17/2024 Discharge Date: 5/31/2024\ny=0.20 [section_header] Progress Notes\n")
+    foot = "y=0.95 [text] L=Low, H=High, *=Abnormal, C=Critical\ny=0.97 [text] Print Date/Time: 5/16/2025 Page {n} of 3\n"
+    page = banner + foot.format(n=2)
+    following = banner + "y=0.30 [text] Assessment: stable, continue current medications\n" + foot.format(n=3)
+    assert stage.only_repeated_lines(page, None, following) is True
+    own = banner + "y=0.40 [text] BP 137/80 pulse 66 weight 68 kg\n" + foot.format(n=2)
+    assert stage.only_repeated_lines(own, None, following) is False
+    assert stage.only_repeated_lines(page, None, None) is False  # no neighbour: nothing to compare

@@ -685,6 +685,36 @@ def readability_answer(found: Optional[dict[str, Any]], extracted: Optional[bool
             "review": False, "agrees": agrees, "confidence": combined_confidence(stated(found), module, agrees)}
 
 
+_LAYOUT_PREFIX = re.compile(r"^(?:y=\d+(?:\.\d+)?\s+)?(?:\[[a-z_]+\]\s*)?")
+
+
+def _line_tokens(text: Optional[str]) -> list[frozenset[str]]:
+    """Each layout line's words (lower case, digits masked: page numbers, dates and ids differ page to
+    page), lines with no letters left out."""
+    out = []
+    for line in (text or "").splitlines():
+        body = _LAYOUT_PREFIX.sub("", line.strip())
+        words = frozenset(re.sub(r"\d+", "#", w) for w in re.findall(r"[a-z0-9]+", body.lower()))
+        if any(re.search(r"[a-z]", w) for w in words):
+            out.append(words)
+    return out
+
+
+def only_repeated_lines(text: Optional[str], previous: Optional[str], following: Optional[str],
+                        overlap: float = 0.7) -> bool:
+    """Every line of the page (with words) is also on the previous or next page -- its running header /
+    footer -- (2026-12-10, user: layout, no word list). False with no neighbour or no line."""
+    own = _line_tokens(text)
+    others = _line_tokens(previous) + _line_tokens(following)
+    if not own or not others:
+        return False
+
+    def repeated(words: frozenset[str]) -> bool:
+        return any(len(words & o) >= overlap * len(words | o) for o in others)
+
+    return all(repeated(words) for words in own)
+
+
 def blank_junk_answer(found: Optional[dict[str, Any]], extracted_flag: Optional[str],
                       module: Optional[float]) -> Optional[dict[str, Any]]:
     """{flag, junk_subtype, confidence, agrees} or None. ``flag``: not_blank_junk / junk / blank."""
@@ -1126,6 +1156,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 text = layout.layout_text(own_raws)
             text = text if text and text[0] else None
             built[pid] = {"modules": modules, "numbered": numbered, "image": image is not None,
+                          # What the blank / junk question read: the page and its neighbours (one engine).
+                          "bj_texts": ((text or (None,))[0] if "blank_junk" in modules else None,
+                                       (previous or (None,))[0] if "blank_junk" in modules else None,
+                                       (following or (None,))[0] if "blank_junk" in modules else None),
                           "engine": text[1] if text else None,
                           "messages": messages(modules, flags_line(flagged[pid], modules), facts, image=image,
                                                text=text, previous=previous, following=following)}
@@ -1206,6 +1240,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                 and str(row.get("raw_junk_subtype") or row.get("junk_subtype") or "") == "Cards"):
                             # 2026-12-08 (user): a card is Blank / Junk (Junk / Cards); the LLM never makes it a normal page.
                             checked, card_kept = None, "a card stays Junk / Cards: the LLM's main not used"
+                        if (checked is not None and checked["flag"] == "not_blank_junk"
+                                and bj_flag.get(pid) in ("junk", "blank") and pid in built
+                                and only_repeated_lines(*built[pid]["bj_texts"])):
+                            # 2026-12-10 (user): a header-only page (the banner, MRN, an empty section title, the
+                            # legend -- every line also on the page before or after) is no main page.
+                            checked, card_kept = None, ("the LLM's main not used: every line on the page repeats on "
+                                                        "the previous / next page (header / footer only)")
                         note.update(error=got.get("error") or card_kept or (None if checked else "answer not usable (no main / junk / blank)"),
                                     answer=shown(got, "verdict", "junk_subtype", "own_content", "confidence", "reason"))
                         if checked is not None and row:
