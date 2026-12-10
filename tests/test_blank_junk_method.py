@@ -182,6 +182,7 @@ class TestCardOnly:
         verdict = run(CARD_TEXT, document_type="visual", bert=bert(0.006))
         assert verdict.code == classify.CODE_CARDS and verdict.rule != method.KEEP99_ID
         assert verdict.votes.get("card_on_visual_page") is True
+        assert verdict.confidence == 0.95  # the rule's, not the model's doubt
 
     def test_a_handwritten_page_is_never_read_for_a_card(self):
         assert run(CARD_TEXT, document_type="handwritten", bert=bert(0.0)).rule != "R3"

@@ -1270,7 +1270,10 @@ def decide(inputs: PageInputs) -> Verdict:
     # a card found on strong evidence alone may still be vetoed.
     if found is not None and inputs.document_type == "visual":
         votes["card_on_visual_page"] = True
-        return card_junk("strong")
+        # The model cannot keep it, so its doubt is not the verdict's confidence: the rule's own.
+        verdict = card_junk("strong")
+        verdict.confidence = conf.pass1_rule()
+        return verdict
     if found is not None and getattr(found, "strong", False):
         return veto(card_junk("strong"), 1)
     # Tier 2: keeps.
