@@ -1152,7 +1152,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # the B1 / B2 flags carry the stage's short verdict.
             short_asked = "blank_junk" in modules and (
                 is_short_row(final_bj.get(pid) or {})
-                or any(f.get("short") for f in flagged[pid].get("blank_junk") or [] if isinstance(f, dict)))
+                or any(f.get("short") or f.get("code") == "B3" for f in flagged[pid].get("blank_junk") or [] if isinstance(f, dict)))
             image = (image_part(ctx.chart_name, page["page_name"])
                      if short_asked or wants_image(modules, q.get("printed_or_handwritten"), has_text) else None)
             text = previous = following = None
@@ -1262,9 +1262,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     if got is not None:
                         checked = blank_junk_answer(got.get("json"), bj_flag.get(pid), cases.number(row.get("raw_confidence"))) if "error" not in got else None
                         card_kept = None
-                        if (checked is not None and checked["flag"] == "not_blank_junk"
+                        card_checked = any(isinstance(f, dict) and f.get("code") == "B3"
+                                           for f in flagged[pid].get("blank_junk") or [])
+                        if (checked is not None and checked["flag"] == "not_blank_junk" and not card_checked
                                 and str(row.get("raw_junk_subtype") or row.get("junk_subtype") or "") == "Cards"):
                             # 2026-12-08 (user): a card is Blank / Junk (Junk / Cards); the LLM never makes it a normal page.
+                            # 2026-12-10 (user): unless the card rule was unsure (B3): then the LLM's answer counts.
                             checked, card_kept = None, "a card stays Junk / Cards: the LLM's main not used"
                         if (checked is not None and checked["flag"] == "not_blank_junk"
                                 and bj_flag.get(pid) in ("junk", "blank") and pid in built

@@ -5,6 +5,7 @@
     "Q1": {"match_min": 0.25, "match_max": 0.50, "weak_edge_gibberish_above": 0.30},
     "B1": {"about": "2026-12-10, user: a short page that is not Blank and needs debate -- the junk model disagrees with the verdict, or is unsure (p_junk unsure_min-unsure_max), or the verdict is under confidence_below", "unsure_min": 0.35, "unsure_max": 0.65, "confidence_below": 0.70},
     "B2": {"enabled": false, "confidence_below": 0.90},
+    "B3": {"about": "2026-12-10, user: a card the card rule found but is not sure of -- the model disagrees with Junk / Cards, the verdict is under confidence_below, or the model's p(keep) >= 99% kept the page Main; sent with its image, and the LLM's answer is used either way", "enabled": true, "confidence_below": 0.70},
     "D1": {"confidence_below": 0.40},
     "D2": {"confidence_below": 0.30, "weak_sources": ["edge", "edge_tesseract", "dictation", "signature", "keyword_pass"], "weak_tiers": ["weak", "weak_last", "keyless"]},
     "D5": {"min_dates": 2, "confidence_below": 0.50},

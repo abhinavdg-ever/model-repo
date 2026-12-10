@@ -105,3 +105,37 @@ def test_a_gpt5_deployment_gets_the_reasoning_parameters():
     assert body["max_completion_tokens"] >= 1000 and body["reasoning_effort"] == "minimal"
     old = llm_judge.request_body([], "gpt-4o-mini")
     assert old["temperature"] == 0 and old["max_tokens"] == 200 and "reasoning_effort" not in old
+
+
+CARD = ("Benefit Award Card # 8101 3360 3004 6207 Name: Jane Q Sample For Pharmacist: 1-877-889-6510 "
+        "Rx Claims: OptumRx UnitedHealthcare UCard Member ID 903710875-00 "
+        "RxBIN 610097 RxPCN 9999 RxGRP COS Optum Health Networks")
+
+
+def test_b3_an_unsure_card_goes_to_the_llm(monkeypatch):
+    # 2026-12-10 (user: "all card junk hits but not sure should go to LLM for check"): the card rule
+    # junks the visual page, the model says 99.4% keep -- B3, though the page is not short.
+    keep = {"bert": {"p_keep": 0.994, "p_junk": 0.006, "p_blank": 0.0, "top_junk_label": "",
+                     "service": {"flag": "KEEP", "subclass": "", "confidence": 0.994, "decision_reason": "argmax"}}}
+    monkeypatch.setattr(stage, "model_scores", lambda text, docling=None: keep)
+    monkeypatch.setattr(llm_judge, "judge", lambda *a, **k: (_ for _ in ()).throw(AssertionError("called")))
+    pages = [{"id": i, "page_name": f"{i}.jpg", "page_number": i} for i in (1, 2)]
+    texts = {1: NOTE, 2: CARD}
+    inputs = {1: method.PageInputs(text="", pass_no=2), 2: method.PageInputs(text="", pass_no=2, document_type="visual")}
+    for i in texts:
+        inputs[i].content_bottom = 0.9
+    rows = {r["page_id"]: r for r in stage._classify(pages, texts, set(texts), inputs=inputs, signed_ids=set(),
+                                                      signatures={}, find_duplicates=True, chart_id=7)}
+    assert rows[2]["flag"] == "junk" and rows[2]["code"] == 10  # Junk / Cards
+    flags = rows[2]["votes"]["llm_flags"]
+    assert [f["code"] for f in flags] == ["B3"] and flags[0]["debate"] == "model disagrees" and not flags[0]["short"]
+    assert not rows[1]["votes"].get("llm_flags")
+
+
+def test_b3_sends_the_image_and_lets_the_llm_answer_count():
+    import inspect
+    from modules.llm_assist import stage as llm_stage
+
+    source = inspect.getsource(llm_stage)
+    assert 'f.get("short") or f.get("code") == "B3"' in source  # the image goes with it
+    assert 'and not card_checked' in source  # an unsure card may be made main

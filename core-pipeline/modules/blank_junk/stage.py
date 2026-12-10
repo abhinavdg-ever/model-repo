@@ -76,6 +76,7 @@ if str(_JUNK_LIB) not in sys.path:
 from classify import (  # noqa: E402
     CLASSIFICATION_LABELS,
     CODE_BLANK,
+    CODE_CARDS,
     CODE_DUPLICATE,
     CODE_JUNK,
     CODE_MAIN,
@@ -444,6 +445,22 @@ def _classify(
             why = [name for name, hit in (("model disagrees", disagree), ("model unsure", unsure), ("low confidence", weak)) if hit]
             if why:
                 found.append(flag("B1", verdict.confidence, debate=", ".join(why), **numbers))
+        # B3 (2026-12-10, user: "all card junk hits but not sure should go to LLM for check"): the card
+        # rule found a card but is not sure -- the model disagrees with Junk / Cards, the verdict is
+        # under confidence_below (0.70), or the model's p(keep) >= 99% kept the page Main. Short or not;
+        # the page goes with its image.
+        card = (verdict.votes or {}).get("card")
+        if card and not any(f["code"] == "B1" for f in found):
+            cards = verdict.code == CODE_CARDS
+            vetoed = verdict.code == CODE_MAIN and bool((verdict.votes or {}).get("vetoed_by_model"))
+            disagree = cards and p is not None and p < 0.5
+            weak = (cards and verdict.confidence is not None
+                    and float(verdict.confidence) < float(threshold("B3", "confidence_below", 0.70)))
+            why = [name for name, hit in (("model disagrees", disagree), ("low confidence", weak),
+                                          ("model kept it Main", vetoed)) if hit]
+            if why and threshold("B3", "enabled", True):
+                found.append(flag("B3", verdict.confidence, debate=", ".join(why), card=str(card.get("type") or "card"),
+                                  **numbers))
         if (threshold("B2", "enabled", False) and verdict.confidence is not None
                 and float(verdict.confidence) < float(threshold("B2", "confidence_below", 0.90))):
             found.append(flag("B2", verdict.confidence, **numbers))
