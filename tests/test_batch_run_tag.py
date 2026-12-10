@@ -124,3 +124,11 @@ def test_batch_run_tag_unknown_tag_is_404(api):
     client, _sent, _reg = api
     r = client.post("/api/charts/batch-run-tag", json={"tags": "nope"})
     assert r.status_code == 404 and "nope" in r.json()["detail"]
+
+
+def test_a_tag_run_reuses_ocr_unless_asked_not_to():
+    # 2026-12-10 (user): skip_ocr defaults to true, as the Playground's Tag Run.
+    from apps.orchestrator_api import schemas
+
+    assert schemas.TagBatchRequest(tags=["Pilot-Nov"]).skip_ocr is True
+    assert schemas.TagBatchRequest(tags=["Pilot-Nov"], skip_ocr=False).skip_ocr is False

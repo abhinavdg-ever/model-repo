@@ -270,10 +270,13 @@ class TagBatchRequest(BaseModel):
     )
     only: Optional[list[str]] = Field(None, description=f"Run only these stages. {_STAGE_HELP}")
     run_through: Optional[str] = Field(None, description=f"Stop after this stage. {_STAGE_HELP}")
+    # 2026-12-10 (user): True by default, as the Playground's Tag Run -- a tag run reruns charts run
+    # before, so it reuses their OCR unless asked not to.
     skip_ocr: bool = Field(
-        False,
+        True,
         description="Reuse existing OCR instead of re-running the OCR engines (no Azure billing "
-                    "except pages the routing now sends there that have none).",
+                    "except pages the routing now sends there that have none). Default true; "
+                    "send false to re-OCR.",
     )
     skip_completed: bool = Field(False, description="Skip charts already finished.")
     only_completed: bool = Field(False, description="Run only charts already finished.")
