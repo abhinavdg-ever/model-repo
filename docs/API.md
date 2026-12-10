@@ -310,7 +310,9 @@ Only chart names: each chart from its recorded Blob folder into its own Processe
 reused (no Azure charge), page images reused, and only the stages `from_stage` .. `through`
 (default `kv_extract` .. `imaging_final`: everything after OCR). Name an earlier or later
 `from_stage` (e.g. `dos_extract`, `continuity`, `imaging_final`) to run less or more. Unknown names
-come back in `charts_unknown`.
+come back in `charts_unknown`. A range with no OCR-side stage (rotation .. section_headers) leaves
+quality and OCR alone (2026-12-10: it used to re-measure quality and reopen OCR pages it then
+skipped, so the chart stayed `processing`).
 
 Command Prompt (cmd.exe):
 

@@ -70,3 +70,26 @@ def test_the_run_is_processing_from_its_start(chain):
     runner, _calls, statuses, _jobs = chain
     runner.run_pipeline_for_chart(1, force=False, skip_ocr=False)
     assert statuses[0] == "processing"
+
+
+def test_a_rerun_without_ocr_stages_leaves_quality_and_ocr_alone(chain, monkeypatch):
+    # 2026-12-10 (user: "rerun makes the status in progress and doesn't complete it"): the rerun API
+    # (skip_ocr, force off, only kv_extract .. imaging_final) re-measured quality, gate-delta reopened
+    # OCR pages, the OCR stages were filtered out and their pending rows held the chart processing.
+    runner, calls, _statuses, _jobs = chain
+    import apps.worker.stages.utilities.gate_delta as gate_delta
+
+    forces: dict[str, bool] = {}
+
+    def stage(name):
+        def fn(chart_id, force=True):
+            calls.append(name)
+            forces[name] = force
+            return {"ok": True}
+        return fn
+
+    monkeypatch.setattr(runner, "STAGE_CHAIN", [(n, 1, stage(n)) for n in ("ocr_quality", "ocr_prelim", "kv_extract", "imaging_final")])
+    monkeypatch.setattr(gate_delta, "snapshot_gates", lambda *a, **k: (_ for _ in ()).throw(AssertionError("gates")))
+    out = runner.run_pipeline_for_chart(1, force=False, skip_ocr=True, only=["kv_extract", "imaging_final"])
+    assert calls == ["kv_extract", "imaging_final"] and out["status"] == "completed"
+    assert forces == {"kv_extract": True, "imaging_final": True}  # every page reprocessed

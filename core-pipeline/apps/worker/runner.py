@@ -322,6 +322,15 @@ def run_pipeline_for_chart(
         from modules.ocr.reuse import apply_skip_ocr, should_skip_ocr_stages
 
         skip_requested = (SKIP_OCR if skip_ocr is None else bool(skip_ocr)) and not force
+        # 2026-12-10 (user: "rerun makes the status in progress and doesn't complete it"): an `only`
+        # run with no OCR-side stage in it (the rerun API: kv_extract .. imaging_final) leaves quality
+        # and OCR alone. It used to re-measure quality anyway, gate-delta reopened OCR pages, the OCR
+        # stages were filtered out, and their pending rows held the chart "processing" for good.
+        # Its own stages still reprocess every page, as under skip_ocr.
+        ocr_side = {"rotation", "ocr_quality", "ocr_prelim", "ocr_final1", "ocr_final2", "section_headers"}
+        reprocess_all = False
+        if skip_requested and wanted and not any(token.split(":", 1)[0] in ocr_side for token in wanted):
+            skip_requested, skip_ocr, reprocess_all = False, False, True
         will_reuse_ocr = should_skip_ocr_stages(
             chart_name=chart["chart_name"],
             chart_id=chart_id,
@@ -501,7 +510,7 @@ def run_pipeline_for_chart(
 
                 # skip_ocr skips OCR engines only — blank/junk and every later
                 # stage re-run (force=True). Plain resume keeps force as passed.
-                stage_force = True if skip_requested else force
+                stage_force = True if (skip_requested or reprocess_all) else force
                 force_note = ""
                 if skip_requested and stage_force:
                     force_note = " — skip_ocr: force non-OCR"
