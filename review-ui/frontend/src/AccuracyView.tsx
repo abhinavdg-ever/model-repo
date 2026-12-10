@@ -2304,7 +2304,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
               }),
             };
           }
-          const row = scoreChart(chart.chartId, chart.chartName, document);
+          const row = scoreChart(chart.chartId, chart.chartName, document, chart.confidencePages ?? []);
           row.lastUpdatedAt = chart.lastUpdatedAt ?? null;
           row.lastVerifiedAt = chart.lastVerifiedAt ?? null;
           row.runId = chart.runId ?? null;

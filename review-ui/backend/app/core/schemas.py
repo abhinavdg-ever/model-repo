@@ -607,6 +607,9 @@ class AccuracyChartPayload(BaseModel):
     metrics: dict[str, AccuracyTally] | None = None
     overall: AccuracyTally | None = None
     document: ImagingDocumentResponse | None = None
+    # 2026-12-10 (user: the analysis' chart confidence is the bar's, over all pages): the chart's
+    # pages with no ground truth, as the page view's fields -- scored for confidence only.
+    confidencePages: list[ImagingPageResult] | None = None
 
 
 class AccuracyReportResponse(BaseModel):

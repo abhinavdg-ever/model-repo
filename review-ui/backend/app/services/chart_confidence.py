@@ -246,7 +246,12 @@ SELECT c.chart_name,
        (CASE WHEN /*LLM*/TRUE AND to_jsonb(d) ->> 'llm_method' IN ('llm', 'not_found', 'rejected')
              THEN (to_jsonb(d) ->> 'llm_confidence')::numeric ELSE d.confidence END),
        (CASE WHEN /*LLM*/TRUE AND to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN to_jsonb(m) ->> 'llm_name' ELSE m.extracted_name END),
-       (CASE WHEN /*LLM*/TRUE AND to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(m) ->> 'llm_dob')::date ELSE m.extracted_dob END)
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(m) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(m) ->> 'llm_dob')::date ELSE m.extracted_dob END),
+       -- The page, and what the No LLM / LLM basis compares (Final vs Extracted: confidenceLevel.ts finalDiffers).
+       p.page_name, p.page_number,
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(pc) ->> 'llm_method' = 'llm' THEN to_jsonb(pc) ->> 'llm_classification_category' ELSE pc.classification_category END),
+       (CASE WHEN /*LLM*/TRUE AND to_jsonb(d) ->> 'llm_method' IS NOT NULL THEN (to_jsonb(d) ->> 'llm_dos_to')::date ELSE d.date_of_service_to END),
+       f.classification_category, f.dos_to
   FROM chart_list c
   JOIN page_list p ON p.chart_id = c.id
   LEFT JOIN imaging_final f ON f.page_id = p.id
@@ -256,18 +261,19 @@ SELECT c.chart_name,
   LEFT JOIN dos_extraction_results d ON d.page_id = p.id
   LEFT JOIN member_extraction_results m ON m.page_id = p.id
  WHERE c.chart_name = ANY(%s)
+ ORDER BY c.chart_name, p.page_number NULLS LAST, p.id
 """
 
 
 def view_page(row: tuple) -> dict[str, Any]:
     """One _PAGES_SQL row as the page view's fields (store/rows.py page_imaging_fields)."""
     from app.services.imaging_overlays import compose_page_type
-    from app.store.rows import NOT_FOUND as ROWS_NOT_FOUND, _blank_junk_ui, _fmt_date
+    from app.store.rows import NOT_FOUND as ROWS_NOT_FOUND, _CODEABLE_DISPLAY, _blank_junk_ui, _fmt_date
 
     (_chart, has_final, final_conf, final_type, final_sub, final_from, final_name, final_dob, measured,
      flag, subtype, bj_conf, has_pc, pc_type, pc_sub, pc_conf, has_dos, dos_from, dos_conf,
-     member_name, member_dob) = row
-    page: dict[str, Any] = {}
+     member_name, member_dob, page_name, page_number, pc_category, dos_to, final_category, final_to) = row
+    page: dict[str, Any] = {"fileName": str(page_name), "pageNumber": int(page_number or 0)}
     flag_text = str(flag or "").strip().lower()
     junk = flag_text in ("blank", "junk")
     invoice = flag_text == "junk" and str(subtype or "") == "Invoice"
@@ -280,10 +286,15 @@ def view_page(row: tuple) -> dict[str, Any]:
         shown = compose_page_type(pc_type, pc_sub)
         if shown:
             page["pageType"] = shown
+        key = str(pc_category or "").strip()
+        page["isCodeable"] = _CODEABLE_DISPLAY.get(key, key or "Not Sure")
         if pc_conf is not None:
             page["pageTypeConfidence"] = float(pc_conf)
+    if str(page.get("pageType") or "").strip() == "Not Available" and not page.get("isCodeable"):
+        page["isCodeable"] = "Not Sure"
     if has_dos and (not junk or invoice):
         page["dosFrom"] = _fmt_date(dos_from)
+        page["dosTo"] = _fmt_date(dos_to)
         if dos_conf is not None:
             page["dosConfidence"] = float(dos_conf)
     page.update(memberName=member_name, memberDob=_fmt_date(member_dob))
@@ -294,21 +305,31 @@ def view_page(row: tuple) -> dict[str, Any]:
         page.update(hasFinal=True, finalConfidences=_confidences(final_conf),
                     finalMemberName=final_name or None, finalMemberDob=(str(final_dob)[:10] if final_dob else None),
                     finalPageType=compose_page_type(final_type, final_sub) or None,
-                    finalDosFrom=_fmt_date(final_from) or ROWS_NOT_FOUND)
+                    finalDosFrom=_fmt_date(final_from) or ROWS_NOT_FOUND,
+                    finalDosTo=_fmt_date(final_to) if final_from else ROWS_NOT_FOUND,
+                    finalCodeable=_CODEABLE_DISPLAY.get(final_category or ""))
     return page
 
 
-def for_charts_postgres(database_url: str, db_schema: str, names: list[str]) -> dict[str, dict[str, Any]]:
+def view_pages(database_url: str, db_schema: str, names: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """Every page of each chart, as the page view's fields (view_page), in page order."""
     from app.services.db import connection
-    from app.services import confidence_calibration, extracted_mode
+    from app.services import extracted_mode
 
-    calibration = confidence_calibration.load(database_url, db_schema)
-    pages: dict[str, list[Optional[tuple]]] = {name: [] for name in names}
+    out: dict[str, list[dict[str, Any]]] = {name: [] for name in names}
     with connection(database_url, db_schema) as conn, conn.cursor() as cur:
         cur.execute(extracted_mode.sql(_PAGES_SQL), (names,))
         for row in cur.fetchall():
-            pages.setdefault(str(row[0]), []).append(view_page_level(view_page(row), calibration))
-    return {name: chart_level(found) for name, found in pages.items()}
+            out.setdefault(str(row[0]), []).append(view_page(row))
+    return out
+
+
+def for_charts_postgres(database_url: str, db_schema: str, names: list[str]) -> dict[str, dict[str, Any]]:
+    from app.services import confidence_calibration
+
+    calibration = confidence_calibration.load(database_url, db_schema)
+    pages = view_pages(database_url, db_schema, names)
+    return {name: chart_level(view_page_level(page, calibration) for page in pages.get(name, [])) for name in names}
 
 
 def for_charts_cosmos(names: list[str]) -> dict[str, dict[str, Any]]:

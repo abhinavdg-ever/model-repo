@@ -46,3 +46,17 @@ def test_history_scores_a_page_as_the_browser_does():
     junk = {"blankOrJunk": "Yes (Junk)", "pageType": "Junk", "blankJunkConfidence": 0.99, "dosConfidence": 0.1}
     assert view_page_level(junk)[1] == 0.99
     assert view_page_level({**junk, "pageType": "Invoice"})[1] < 0.99
+
+
+def test_the_report_sends_the_pages_without_ground_truth_for_the_chart_confidence():
+    # 2026-12-10 (user: the analysis' chart confidence counts all pages, like the bar).
+    from app.core.schemas import ImagingPageResult
+    from app.services.accuracy_cache import _other_pages
+
+    scored = [ImagingPageResult(pageNumber=1, fileName="1.jpg")]
+    every = [{"fileName": "1.JPG", "pageNumber": 1}, {"fileName": "2.jpg", "pageNumber": 2, "hasFinal": True,
+                                                       "finalConfidences": {"blank_junk": 0.99}}]
+    other = _other_pages(every, scored)
+    assert [p.fileName for p in other] == ["2.jpg"] and other[0].finalConfidences == {"blank_junk": 0.99}
+    view = (ROOT / "review-ui/frontend/src/accuracy.ts").read_text(encoding="utf-8")
+    assert "chartConfidence([...(doc.pages ?? []), ...confidencePages]" in view

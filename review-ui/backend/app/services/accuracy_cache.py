@@ -662,6 +662,9 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
             members = {str(chart): (_text(name), _iso(dob)) for chart, name, dob in cur.fetchall()}
             cur.execute(extracted_mode.sql(_PAGE_CONFIDENCE_INPUTS), (names,))
             confidence_inputs = _confidence_inputs(cur.fetchall())
+        from app.services.chart_confidence import view_pages
+
+        every_page = view_pages(settings.database_url, settings.db_schema, names)
         if source == "bulk_upload":
             rows = _with_bulk_labels(
                 rows, latest_bulk_labels(conn, settings.database_url, names, settings.db_schema)
@@ -722,10 +725,18 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
                 pages=pages.get(folder.id, []),
                 sectionsProcessed=sections.get(folder.id, ImagingSectionsProcessed()),
             ),
+            confidencePages=_other_pages(every_page.get(folder.id, []), pages.get(folder.id, [])),
         )
         for folder in eligible
     ]
     return AccuracyReportResponse(charts=charts)
+
+
+def _other_pages(every: list[dict], scored: list[ImagingPageResult]) -> list[ImagingPageResult]:
+    """The chart's pages the report has no ground-truth row for (2026-12-10, user): the chart
+    confidence counts every page, as the chart view's bar."""
+    have = {page.fileName.lower() for page in scored}
+    return [ImagingPageResult(**page) for page in every if str(page.get("fileName") or "").lower() not in have]
 
 
 def _build_report_cosmos(settings: Settings, source: GroundTruthSource) -> AccuracyReportResponse:

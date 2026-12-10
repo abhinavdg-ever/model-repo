@@ -1165,6 +1165,9 @@ export function scoreChart(
   chartId: string,
   chartName: string,
   doc: ImagingDocumentResponse,
+  /** 2026-12-10 (user): the chart's pages with no ground truth -- its confidence counts every page,
+   * as the chart view's bar does; accuracy stays on the scored pages. */
+  confidencePages: ImagingPageResult[] = [],
 ): ChartAccuracy {
   // 2026-12-09 (user: "the final UI should just show db values"): member, encounter type and
   // provider are scored on the page's imaging_final values (finalView), never the extraction's.
@@ -1261,7 +1264,7 @@ export function scoreChart(
     dosRates,
     pages,
     extra,
-    confidence: chartConfidence(doc.pages ?? []),
+    confidence: chartConfidence([...(doc.pages ?? []), ...confidencePages].sort((a, b) => a.pageNumber - b.pageNumber)),
   };
 }
 

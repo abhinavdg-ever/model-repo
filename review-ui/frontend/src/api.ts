@@ -864,6 +864,8 @@ export type AccuracyChartPayload = {
   metrics?: Record<string, { correct: number; wrong: number; scored: number }> | null;
   overall?: { correct: number; wrong: number; scored: number } | null;
   document?: ImagingDocumentResponse | null;
+  /** The chart's pages with no ground truth (2026-12-10): counted in its confidence only. */
+  confidencePages?: ImagingPageResult[] | null;
 };
 
 /** ``fresh`` skips the backend's minute-long reuse of the report (Refresh). */
