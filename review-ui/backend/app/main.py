@@ -86,8 +86,18 @@ class ExtractedSwitch:
             if key.decode("latin-1").lower() == extracted_mode.HEADER:
                 wanted = value.decode("latin-1").strip().lower()
         token = extracted_mode.use(wanted)
+
+        async def send_vary(message):
+            # 2026-12-10: the same URL answers per X-Extracted -- a cache must keep the two apart
+            # (the admin's Extracted and Extracted (LLM) columns fetch both).
+            if message.get("type") == "http.response.start":
+                headers = list(message.get("headers") or [])
+                headers.append((b"vary", extracted_mode.HEADER.encode("latin-1")))
+                message = {**message, "headers": headers}
+            await send(message)
+
         try:
-            await self.inner(scope, receive, send)
+            await self.inner(scope, receive, send_vary)
         finally:
             extracted_mode.reset(token)
 

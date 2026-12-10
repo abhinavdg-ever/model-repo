@@ -157,7 +157,8 @@ def test_page_score_and_high_first():
 
 
 def test_confidence_is_the_higher_of_capped_llm_and_previous():
-    assert stage.combined_confidence(0.99, 0.5, False) == 0.95
+    assert stage.combined_confidence(0.99, 0.5, False) == 0.75  # +0.25 at most (2026-12-10)
+    assert stage.combined_confidence(0.99, 0.8, False) == 0.95
     assert stage.combined_confidence(0.6, 0.9, False) == 0.9
     assert stage.combined_confidence(0.7, 0.98, True) == 0.98
 

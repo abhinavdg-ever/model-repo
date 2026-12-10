@@ -192,8 +192,8 @@ def test_split_answer_per_module():
 def test_confidence_agree_and_change():
     assert stage.combined_confidence(0.6, 0.8, True) == 0.92
     assert stage.combined_confidence(0.99, 0.8, True) == 0.95
-    assert stage.combined_confidence(0.99, 0.2, False) == 0.95
-    assert stage.combined_confidence(0.7, 0.2, False) == 0.7
+    assert stage.combined_confidence(0.99, 0.2, False) == 0.45  # +0.25 at most (2026-12-10)
+    assert stage.combined_confidence(0.7, 0.2, False) == 0.45  # +0.25 at most (2026-12-10)
     assert stage.stated({}) == 0.5
 
 
@@ -209,7 +209,7 @@ def test_readability_no_needs_a_visible_cause():
 
 def test_blank_junk_answer_maps_verdict_and_subtype():
     got = stage.blank_junk_answer({"verdict": "junk", "junk_subtype": "fax", "confidence": 0.8}, "not_blank_junk", 0.4)
-    assert got == {"flag": "junk", "junk_subtype": "Letter/Fax", "agrees": False, "confidence": 0.8}
+    assert got == {"flag": "junk", "junk_subtype": "Letter/Fax", "agrees": False, "confidence": 0.65}  # 0.40 + 0.25
     assert stage.blank_junk_answer({"verdict": "junk", "junk_subtype": "made up"}, "junk", 0.4)["junk_subtype"] == "Others"
     main = stage.blank_junk_answer({"verdict": "main", "confidence": 0.3}, None, 0.45)
     assert main["flag"] == "not_blank_junk" and main["agrees"] and main["confidence"] == 0.45  # agrees with an unsure 0.45: no compounding (2026-12-09)

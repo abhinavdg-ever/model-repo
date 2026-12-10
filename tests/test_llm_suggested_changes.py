@@ -171,8 +171,8 @@ def test_a_medication_end_date_may_be_removed():
 
 def test_agreeing_with_an_unsure_pick_does_not_raise_it_to_high():
     # 2026-12-09 (user: page 19, Extracted 0.30, LLM agreed at 0.88 -> 0.916)
-    assert stage.combined_confidence(0.88, 0.30, True) == 0.70
-    assert stage.combined_confidence(0.60, 0.30, True) == 0.60
+    assert stage.combined_confidence(0.88, 0.30, True) == 0.55  # agreed_low_max 0.70, then +0.25 over 0.30
+    assert stage.combined_confidence(0.60, 0.30, True) == 0.55  # +0.25 at most (2026-12-10)
     assert stage.combined_confidence(0.80, 0.75, True) == 0.95  # a sure pick still compounds
 
 
@@ -241,3 +241,16 @@ def test_a_header_only_page_is_not_made_main():
     own = banner + "y=0.40 [text] BP 137/80 pulse 66 weight 68 kg\n" + foot.format(n=2)
     assert stage.only_repeated_lines(own, None, following) is False
     assert stage.only_repeated_lines(page, None, None) is False  # no neighbour: nothing to compare
+
+
+def test_blank_junk_prompt_explains_the_pipeline_facts():
+    # 2026-12-10 (user: "is the algo status not passed to LLM?")
+    block = PROMPTS["blocks"]["blank_junk"]
+    assert "rule_reason" in block and "model_p_junk" in block and "short_page" in block
+
+
+def test_an_llm_raise_is_at_most_25_points_and_95():
+    # 2026-12-10 (user: "cap to like 95% or +25% whichever is lower")
+    assert stage.combined_confidence(0.95, 0.40, False) == 0.65
+    assert stage.combined_confidence(0.95, 0.85, True) == 0.95
+    assert stage.combined_confidence(0.30, 0.60, False) == 0.60  # never lowered by the cap

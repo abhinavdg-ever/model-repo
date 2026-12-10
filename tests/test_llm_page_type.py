@@ -29,7 +29,7 @@ def test_answer_must_be_a_taxonomy_path():
     numbered = [{"n": 1, "path": "Progress Note > Vitals"}, {"n": 2, "path": "Lab Report > Lab Result > Hematology Report"}]
     got = stage.page_type_answer({"candidate": 2, "confidence": 0.9}, numbered, "Progress Note > Vitals", "codeable", 0.5)
     assert got["page_type"] == "Lab Report (Lab Result)" and got["page_subtype"] == "Hematology Report" and not got["agrees"]
-    assert got["confidence"] == 0.9
+    assert got["confidence"] == 0.75  # at most the previous 0.50 + 0.25 (2026-12-10, user)
     same = stage.page_type_answer({"path": "progress note >  vitals", "confidence": 0.7}, numbered,
                                   "Progress Note > Vitals", "codeable", 0.8)
     assert same["agrees"] and same["confidence"] == 0.94  # agreeing: 1 - (1 - LLM) x (1 - previous)
