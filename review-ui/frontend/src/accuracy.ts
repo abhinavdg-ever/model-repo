@@ -77,7 +77,7 @@ export const METRICS: {
     id: "signature",
     label: "Provider Signature",
     binary: true,
-    rule: "Provider Signature Yes / No (blank = No) equals whether the pipeline found a signature. Cred. M: of the pages whose ground truth has credentials, those sharing at least one with the pipeline. Not scored on a page the ground truth and the pipeline both call Blank / Junk (as Member).",
+    rule: "Provider Signature Yes / No (blank = No) equals whether the pipeline found a signature. Cred. M: of the pages whose ground truth says Provider Signature Yes and gives credentials, those sharing at least one with the pipeline. Not scored on a page the ground truth and the pipeline both call Blank / Junk (as Member).",
   },
   {
     id: "orientation",
@@ -1097,12 +1097,16 @@ type SignatureCall = { expected: boolean; predicted: boolean; credCase: boolean;
 function signatureCall(page: ImagingPageResult): SignatureCall {
   // Cred. M (2026-11-14, user): only pages whose ground truth has credentials; a match is
   // any one credential shared. A ground truth of Not Found is not a Cred. M case.
+  // 2026-12-10 (user): and only where the ground truth's Provider Signature is Yes -- credentials
+  // on a page the reviewer marked unsigned are no recall case.
   const verdict = credentialsVerdict(gtCredentials(page.groundTruth), page.providerCredentials);
+  const expected = gtSignature(page.groundTruth) === "Yes";
+  const credCase = expected && verdict != null;
   return {
-    expected: gtSignature(page.groundTruth) === "Yes",
+    expected,
     predicted: yesNo(page.providerSignature) === "yes",
-    credCase: verdict != null,
-    credMatch: verdict === "yes" || verdict === "maybe",
+    credCase,
+    credMatch: credCase && (verdict === "yes" || verdict === "maybe"),
   };
 }
 
