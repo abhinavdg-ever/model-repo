@@ -684,7 +684,8 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
             for (page_name, final_type, category, final_from, final_to, final_sub,
                  final_specialty, provider, signed, credentials, signers, version,
                  provider_confidence, confidences, review, *later) in rows.get("imaging_final") or []:
-                member_name, member_dob, member_id, encounter_type = (list(later) + [None] * 4)[:4]
+                (member_name, member_dob, member_id, encounter_type,
+                 final_flag, final_readable, final_rule) = (list(later) + [None] * 7)[:7]
                 fields = _ensure(str(page_name))
                 fields["hasFinal"] = True
                 if isinstance(confidences, dict):
@@ -712,6 +713,12 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 key = str(encounter_type or "").strip().lower()
                 fields["finalEncounterType"] = (_ENCOUNTER_DISPLAY.get(key, encounter_type) or None) if key else None
                 fields["finalSpecialty"] = final_specialty or None
+                # 2026-12-10 (user): Final's blank / junk and readability, as stored (the browser's
+                # LLM / No LLM switch never changes them).
+                fields["finalBlankOrJunk"] = _blank_junk_ui(final_flag, None)[0] if final_flag else None
+                readable = str(final_readable).strip().lower() if final_readable is not None else ""
+                fields["finalReadable"] = True if readable in ("true", "t", "1") else False if readable in ("false", "f", "0") else None
+                fields["finalReadabilityRule"] = final_rule or None
                 fields["finalPageType"] = compose_page_type(final_type, final_sub) or None
                 fields["finalCodeable"] = _CODEABLE_DISPLAY.get(category or "")
                 fields["finalDosFrom"] = _fmt_date(final_from) or NOT_FOUND

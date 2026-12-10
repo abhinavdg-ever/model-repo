@@ -199,7 +199,11 @@ _OVERLAY_SQL: dict[str, str] = {
                                        to_jsonb(f) ->> 'member_name',
                                        to_jsonb(f) ->> 'member_dob',
                                        to_jsonb(f) ->> 'member_id',
-                                       to_jsonb(f) ->> 'encounter_type'
+                                       to_jsonb(f) ->> 'encounter_type',
+                                       -- 2026-12-10 (user: Extracted, LLM, Final for every metric).
+                                       to_jsonb(f) ->> 'blank_junk_flag',
+                                       to_jsonb(f) ->> 'is_readable',
+                                       to_jsonb(f) ->> 'readability_rule'
                                 FROM imaging_final f
                                 JOIN page_list p ON p.id = f.page_id
                                 JOIN chart_list c ON c.id = f.chart_id

@@ -373,6 +373,11 @@ class ImagingPageResult(BaseModel):
     # 2026-12-09 (user): page_continuity_results.is_shared_start -- a new note starts partway down
     # this page; it starts its encounter and also ends the previous one.
     sharedStart: bool | None = None
+    # 2026-12-10 (user): imaging_final's blank / junk ("Yes (Junk)" / "Yes (Blank)" / "No") and
+    # readability, for the Final column.
+    finalBlankOrJunk: str | None = None
+    finalReadable: bool | None = None
+    finalReadabilityRule: str | None = None
     noteEndReason: str | None = None
     noteEndConfidence: float | None = None
     # Final values (imaging_final / <chart>_final.csv). On a page inside a

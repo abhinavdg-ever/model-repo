@@ -62,3 +62,12 @@ def test_the_accuracy_report_carries_finals_member_encounter_and_provider():
     extra = (None, None, None, None, None, None, None, None, "Dr A", "MD", None, None, "true")
     built = ac._page(row, extra)
     assert built.finalProviderName and built.finalProviderSignature == "Yes"
+
+
+def test_final_blank_junk_and_readability_come_from_imaging_final():
+    # 2026-12-10 (user: Extracted, LLM and Final for every metric)
+    rows = _rows()
+    rows["imaging_final"] = [tuple(rows["imaging_final"][0]) + ("junk", "false", "R4")]
+    page = page_imaging_fields("c", rows)["42.jpg"]
+    assert page["finalBlankOrJunk"] == "Yes (Junk)" and page["finalReadable"] is False
+    assert page["finalReadabilityRule"] == "R4"

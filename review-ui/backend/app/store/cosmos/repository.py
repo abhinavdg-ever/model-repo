@@ -528,6 +528,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                 jt(f.get("provider_credentials")), f.get("signers"), jt(f.get("provider_version")),
                 jt(f.get("provider_confidence")), f.get("confidences"), f.get("review_fields"),
                 jt(f.get("member_name")), jt(f.get("member_dob")), jt(f.get("member_id")), jt(f.get("encounter_type")),
+                jt(f.get("blank_junk_flag")), jt(f.get("is_readable")), jt(f.get("readability_rule")),
             ))
         # 2026-12-09 (user): per page, the questions the LLM assist checked (as the other store).
         for section, module in (("member_extraction", "member"), ("dos", "dos"), ("classification", "page_type"),

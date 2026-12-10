@@ -232,6 +232,10 @@ export type ImagingPageResult = {
   isNoteEnd?: boolean | null;
   /** A new note starts partway down this page: it starts its encounter and ends the previous one. */
   sharedStart?: boolean | null;
+  /** imaging_final's blank / junk ("Yes (Junk)" / "Yes (Blank)" / "No") and readability (2026-12-10). */
+  finalBlankOrJunk?: string | null;
+  finalReadable?: boolean | null;
+  finalReadabilityRule?: string | null;
   noteEndReason?: string | null;
   noteEndConfidence?: number | null;
   /** "First (Doc 3)", "Continue (Doc 3)", "Last (Doc 3)", "Single (Doc 3)" */

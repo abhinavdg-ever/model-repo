@@ -2434,12 +2434,19 @@ function pageCompareRows(
           choices: HW_AREA_CHOICES,
         }),
         // The confidence beside Is Readable is the readability confidence (v2), else the visibility model's.
-        sameValue(fmtReadability(page, sections.hw), fmtConfidence(
-          page.readabilityConfidence ?? page.measuredConfidences?.visibility, sections.hw), {
-          id: "visibility",
-          label: "Is Readable?",
-          choices: VISIBILITY_CHOICES,
-        }),
+        {
+          ...sameValue(fmtReadability(page, sections.hw), fmtConfidence(
+            page.readabilityConfidence ?? page.measuredConfidences?.visibility, sections.hw), {
+            id: "visibility",
+            label: "Is Readable?",
+            choices: VISIBILITY_CHOICES,
+          }),
+          // 2026-12-10 (user): Final is imaging_final's, else the page's own (LLM, else Extracted).
+          ...(page.finalReadable === true || page.finalReadable === false
+            ? { processed: fmtReadability({ ...page, isReadable: page.finalReadable,
+                                            readabilityRule: page.finalReadabilityRule ?? page.readabilityRule }, sections.hw) }
+            : {}),
+        },
         sameValue(fmtQualityTag(page.pageQualityTag, qualityKnown), fmtMeasurement(page.pageQualityConfidence, qualityKnown), {
           id: "quality",
           label: "Page Quality",
@@ -2490,7 +2497,9 @@ function pageCompareRows(
           });
           // Scored on the stored verdict, as the accuracy report does. A duplicate is not part of
           // Blank / Junk (2026-11-15, user): it is scored on the Is Duplicate row only.
-          return { ...row, compare: blankJunkCompare(stored, stored) };
+          // 2026-12-10 (user): Final is imaging_final's, else the page's own (LLM, else Extracted).
+          const final = page.finalBlankOrJunk ? fmtBlankOrJunk(page.finalBlankOrJunk, sections.junk) : row.processed;
+          return { ...row, processed: final, compare: blankJunkCompare(stored, stored) };
         })(),
         sameValue(fmtDuplicate(page.isDuplicate, page.pageTypeConfidence, sections.junk, page.duplicateOf, page.isPartialDuplicate, page.isDuplicateContent), fmtConfidence(duplicateDisplayConfidence(page.isDuplicate, page.pageTypeConfidence, page.isPartialDuplicate, page.duplicateConfidence, page.isDuplicateContent), sections.junk), {
           id: "duplicate",
