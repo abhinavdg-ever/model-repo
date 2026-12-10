@@ -770,7 +770,7 @@ function rateLines(rates: ClassRates, classLabel: string): string[] {
     `F1 = ${f1} (${classLabel}: TP ${tp} · FP ${fp} · FN ${fn} · TN ${tn})`,
   ];
   if (rates.credCases != null) {
-    lines.push(`Cred. M = matching credentials / pages with credentials = ${share(rates.credMatch ?? 0, rates.credCases)}`);
+    lines.push(`Cred. M = matching credentials / pages signed in both (ground truth and pipeline) with ground-truth credentials = ${share(rates.credMatch ?? 0, rates.credCases)}`);
   }
   return lines;
 }
@@ -798,12 +798,13 @@ function metricInfo(rule: string, tally: Tally, binary: boolean, rates?: ClassRa
 }
 
 /** Provider Signature (2026-11-14, user): Credentials match on the pages whose ground truth has
- * credentials (any one shared is a match), the last section, one row. */
+ * credentials (any one shared is a match), the last section, one row. Since 2026-12-10 (user) only
+ * pages both the ground truth and the pipeline call signed. */
 function credentialSection(rates: ClassRates): InfoSection {
   const cases = rates.credCases ?? 0;
   const match = rates.credMatch ?? 0;
   return {
-    title: "Credentials match (pages where the ground truth has credentials)",
+    title: "Credentials match (pages signed in both the ground truth and the pipeline, ground truth with credentials)",
     lines: [],
     tables: [{
       caption: "Any one credential shared is a Match",

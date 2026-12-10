@@ -1101,13 +1101,14 @@ function signatureCall(page: ImagingPageResult): SignatureCall {
   // on a page the reviewer marked unsigned are no recall case.
   const verdict = credentialsVerdict(gtCredentials(page.groundTruth), page.providerCredentials);
   const expected = gtSignature(page.groundTruth) === "Yes";
-  // 2026-12-10 (user: "Provider Signature = Yes and credentials exist"): the Signature cell itself
-  // says Yes -- credentials alone (read as Yes for the signature's own score) are no Cred. M case.
+  // 2026-12-10 (user: "provider signature = Yes and matching across both"): both the ground truth
+  // and the pipeline found the signature; of those pages, how many credentials match.
   const signedInGt = yesNo(page.groundTruth?.providerSignature) === "yes";
-  const credCase = signedInGt && verdict != null;
+  const predicted = yesNo(page.providerSignature) === "yes";
+  const credCase = signedInGt && predicted && verdict != null;
   return {
     expected,
-    predicted: yesNo(page.providerSignature) === "yes",
+    predicted,
     credCase,
     credMatch: credCase && (verdict === "yes" || verdict === "maybe"),
   };
