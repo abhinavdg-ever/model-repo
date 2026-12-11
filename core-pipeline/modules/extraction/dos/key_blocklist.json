@@ -1,6 +1,8 @@
 {
   "Date": {
     "before": [
+      "effective",
+      "on",
       "print",
       "printed"
     ]
@@ -14,6 +16,11 @@
       "follow",
       "followup",
       "first"
+    ]
+  },
+  "Encounter": {
+    "after": [
+      "level"
     ]
   }
 }

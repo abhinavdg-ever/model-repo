@@ -23,9 +23,13 @@ def not_name_words() -> frozenset[str]:
     return frozenset(words)
 
 
-# A long listed word is still recognised with this many OCR slips ('Transcnption').
+# A long listed word is still recognised with this many OCR slips ('Transcnption'), or by its
+# first letters when OCR garbled its end ('Transcnplon', 'Transonption').
 _LONG = 9
 _LONG_SLIPS = 2
+_PREFIX = 6
+# Listed words this long (transcription, interpretation) take one slip more.
+_VERY_LONG = 12
 
 
 def _distance(left: str, right: str) -> int:
@@ -54,6 +58,10 @@ def is_not_name(text: str) -> bool:
     if len(word) < _LONG or not word.isalpha():
         return False
     return any(
-        abs(len(word) - len(listed)) <= _LONG_SLIPS and _distance(word, listed) <= _LONG_SLIPS
+        abs(len(word) - len(listed)) <= _LONG_SLIPS + 1
+        and (
+            _distance(word, listed) <= _LONG_SLIPS + (len(listed) >= _VERY_LONG)
+            or word[:_PREFIX] == listed[:_PREFIX]
+        )
         for listed in _long_words()
     )

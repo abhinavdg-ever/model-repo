@@ -90,14 +90,15 @@ def extract_page_all(page: dict) -> PageResult:
     page_w, page_h = page_size(page, words)
     hits = find_key_hits(words, page_w, page_h)
     provider = extract_provider_hits(hits, words, page_w, page_h)
+    dob_rows = dob_page(hits, words, page_w, page_h)
     rows = {
-        "dob": dob_page(hits, words, page_w, page_h),
+        "dob": dob_rows,
         "member_id": id_page(hits, words),
         "name": name_page(hits, words, page_w, page_h, role_hints=role_member_hints(provider)),
         "provider_name": provider,
         "provider_credentials": credential_page(words),
         "electronic_signature": esig_page(hits, words),
-        "dos": dos_page(hits, words, page_h),
+        "dos": dos_page(hits, words, page_h, dob_rows),
         "page_no": page_no_page(words, page_h),
     }
     for name in REPEAT_FIELDS:

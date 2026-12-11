@@ -416,3 +416,63 @@ def mark_selected(rows: list[DobHit]) -> None:
     tied = [row for row in pool if counts[row.value.casefold()] == best_count]
     winner = max(tied, key=lambda row: (region_priority(row.region), row.score, -len(row.value)))
     winner.selected = True
+
+
+def _name_parts(value: str) -> list[str]:
+    return [part for part in re.findall(r"[a-z]+", value.casefold()) if len(part) >= 3]
+
+
+def _same_person(left: str, right: str) -> bool:
+    """Two name readings share a name word (one OCR letter apart): 'Grant Albert' / 'Gran, Albert'."""
+    return any(edit_distance(a, b) <= 1 for a in _name_parts(left) for b in _name_parts(right))
+
+
+def follow_patient(log):
+    """After a trained model's pick, on a page that shows two people (two accepted names that share
+    no name word): the page's patient is the one whose name the model is most confident of, and its
+    DOB is that person's. When the model's DOB is printed nearer the other person's name ('Client:
+    Paulette K... DOB: 03/03/1945' in the footer, 'Legal Name: Kimberly A...' with her 'BirthDate'
+    in the body), the accepted DOB printed nearest the chosen name is taken instead."""
+    import pandas as pd
+
+    needed = {"model_selected", "model_accepted", "value_x0", "value_y0", "value_x1", "value_y1"}
+    if not needed.issubset(log.columns):
+        return log
+    yes = {"1", "True", "true", "1.0"}
+    rows = log[
+        log["field"].isin(["name", "dob"])
+        & (log["is_placeholder"].astype(str) != "1")
+        & (log["value"].astype(str) != "")
+        & log["model_accepted"].astype(str).isin(yes)
+    ]
+    if rows.empty:
+        return log
+    box = rows[["value_x0", "value_y0", "value_x1", "value_y1"]].apply(pd.to_numeric, errors="coerce")
+    aspect = pd.to_numeric(rows.get("page_h"), errors="coerce") / pd.to_numeric(rows.get("page_w"), errors="coerce")
+    cx = (box["value_x0"] + box["value_x1"]) / 2.0
+    cy = (box["value_y0"] + box["value_y1"]) / 2.0 * aspect.fillna(1.0)
+    score = pd.to_numeric(rows["model_score"], errors="coerce").fillna(0.0)
+    for _, page in rows.groupby(["record_id", "file_name", "page_number"], sort=False):
+        names = page[(page["field"] == "name") & cx[page.index].notna()]
+        dobs = page[(page["field"] == "dob") & cx[page.index].notna()]
+        chosen = names.index[names["model_selected"].astype(str).isin(yes)]
+        picked = dobs.index[dobs["model_selected"].astype(str).isin(yes)]
+        if chosen.empty or picked.empty or dobs["value"].map(canonical_date).nunique() < 2:
+            continue
+        winner = str(names.at[chosen[0], "value"])
+        if not _name_parts(winner) or all(_same_person(winner, str(value)) for value in names["value"]):
+            continue
+
+        def owner(index) -> str:
+            nearest = min(names.index, key=lambda name: hypot(cx[name] - cx[index], cy[name] - cy[index]))
+            return str(names.at[nearest, "value"])
+
+        if _same_person(winner, owner(picked[0])):
+            continue
+        mine = [index for index in dobs.index if _same_person(winner, owner(index))]
+        if not mine:
+            continue
+        keep = max(mine, key=lambda index: score[index])
+        log.loc[dobs.index, "model_selected"] = "0"
+        log.loc[keep, "model_selected"] = "1"
+    return log

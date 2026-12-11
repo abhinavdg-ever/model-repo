@@ -491,11 +491,31 @@ def _key_letters(key: str) -> str:
     return re.sub(r"[^a-z]", "", key.casefold())
 
 
+# An age printed by the patient's name ('Tenney, Rick 83Y, M').
+_AGE = re.compile(r"(?i)^\d{1,3}\s?y$")
+_STATES = frozenset(
+    "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ "
+    "NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split()
+)
+
+
+def _zip_code(value: str, sentence: str) -> bool:
+    """A ZIP code after its city and state ('Provo, UT 84604', 'Coeur d Alene, ID 83814', where
+    Idaho's 'ID' was read as the key)."""
+    if not re.fullmatch(r"\d{5}(?:-\d{4})?", value):
+        return False
+    return any(
+        match.group(1) in _STATES
+        for match in re.finditer(rf"[A-Za-z],\s*([A-Z]{{2}})\.?,?\s+{re.escape(value)}(?!\d)", sentence or "")
+    )
+
+
 def _not_a_member_id(row: IdHit) -> bool:
     """A value that is no member's ID: a date, or a piece of one ('Prescribed on 23 Dec 2025' ->
-    '2025', 'Start/End Date 26-Mar-2026-26-Mar-2026'), or a provider's NPI."""
+    '2025', 'Start/End Date 26-Mar-2026-26-Mar-2026'), a provider's NPI, an age ('83Y') or a ZIP
+    code after its city and state."""
     value = row.value
-    if find_dates(value) or _NPI.match(value):
+    if find_dates(value) or _NPI.match(value) or _AGE.match(value) or _zip_code(value, row.sentence):
         return True
     if re.search(rf"(?i)\bNP[ILP1|]\W*{re.escape(value)}", row.sentence or ""):
         return True
@@ -505,11 +525,30 @@ def _not_a_member_id(row: IdHit) -> bool:
     return False
 
 
-def drop_non_member_ids(rows: list[IdHit]) -> list[IdHit]:
-    """Clear values that are not a member's ID (_not_a_member_id), and an SSN when the page also
-    has a patient ID, MRN or chart number: the SSN is then not the record's member ID."""
+def _state_key(row: IdHit, words: list[Word] | None) -> bool:
+    """The key is a state printed after its city ('Coeur d Alene, ID 83814': Idaho, not a label)
+    and the value is that address's ZIP code. (Extraction drop 2026-12-11.)"""
+    hit = getattr(row, "key_hit", None)
+    if hit is None or not words or not re.fullmatch(r"\d{5}(?:-\d{4})?", row.value):
+        return False
+    key_words = [word for word in words if word.index in set(hit.word_indexes)]
+    if len(key_words) != 1 or key_words[0].content.strip(":#") not in _STATES:
+        return False
+    key = key_words[0]
+    height = max(key.box.height(), 1.0)
+    left = [
+        word for word in words
+        if word.index != key.index and abs(word.box.cy - key.box.cy) < 0.6 * height
+        and 0 <= key.box.left - word.box.right <= 2.0 * height
+    ]
+    return bool(left) and max(left, key=lambda word: word.box.right).content.rstrip().endswith(",")
+
+
+def drop_non_member_ids(rows: list[IdHit], words: list[Word] | None = None) -> list[IdHit]:
+    """Clear values that are not a member's ID (_not_a_member_id, _state_key), and an SSN when the
+    page also has a patient ID, MRN or chart number: the SSN is then not the record's member ID."""
     for row in rows:
-        if row.accepted and row.value and _not_a_member_id(row):
+        if row.accepted and row.value and (_not_a_member_id(row) or _state_key(row, words)):
             row.accepted, row.value = False, ""
     others = [row for row in rows if row.accepted and row.value and _key_letters(row.key) not in _SSN_KEYS]
     if others:
@@ -521,4 +560,4 @@ def drop_non_member_ids(rows: list[IdHit]) -> list[IdHit]:
 
 def extract_page(hits: list[KeyHit], words: list[Word] | None = None) -> list[IdHit]:
     rows = extract_field_keys(hits, "member_id", lambda hit: extract_box(hit, hits, words))
-    return one_per_value(select_per_key(drop_non_member_ids(rows + confirmed_repeats(hits, rows, words))))
+    return one_per_value(select_per_key(drop_non_member_ids(rows + confirmed_repeats(hits, rows, words), words)))

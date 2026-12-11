@@ -1,10 +1,12 @@
 {
   "ID": {
     "before": [
+      "charge",
       "dea",
       "ein",
       "encounter",
       "license",
+      "log",
       "npi",
       "order",
       "request",

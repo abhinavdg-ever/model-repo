@@ -61,6 +61,8 @@ _PATTERNS: list[tuple[str, float, re.Pattern[str]]] = [
 _INLINE_OF = re.compile(rf"(?i)(?<![\d/.\-])\b(?P<n>{_NUM})\s+{_OF}\s+(?P<t>{_NUM})\b(?!\s*[A-Za-z])")
 _INLINE_SLASH = re.compile(r"(?<![\d/.\-])\b(?P<n>\d{1,3})\s*/\s*(?P<t>\d{1,3})\b(?![\d/\-])(?!\s*[A-Za-z/])")
 _INLINE_SOURCES = frozenset({"inline_of", "inline_slash"})
+# A fax transmission line: its page counter counts the fax, not the document.
+_FAX_LINE = re.compile(r"(?i)\bfax\b|\bfrom\s*:|\bto\s*[:.]|[+~±-]1?\d{10}(?!\d)")
 _BARE_NUMBER = re.compile(r"^\s*(?P<n>\d{1,3})\s*$")
 _EDGE_PUNCT = " :;,.|#"
 
@@ -258,4 +260,70 @@ def extract_page(words: list[Word], page_h: float) -> list[PageHit]:
                 continue
             seen.add(marker)
             rows.append(hit)
+    # Extraction drop 2026-12-11: a full label mid-page when neither band has one (a sheet
+    # photographed on a desk), and a fax counter gives way to the document's own label.
+    if not any(row.source != "bare_number" for row in rows):
+        rows = _labels_inside(words, page_h, line_h) or rows
+    return _drop_fax_counters(rows)
+
+def _labels_inside(words: list[Word], page_h: float, line_h: float) -> list[PageHit]:
+    """Full page labels with their total ('Page 2 of 2', 'Page: 3/5') anywhere on the page: the
+    footer of a sheet photographed on a desk sits well inside the image."""
+    rows: list[PageHit] = []
+    seen: set[str] = set()
+    _, _, pattern = _PATTERNS[0]
+    for segment in _segments(sorted(words, key=lambda item: item.index), line_h):
+        for match in pattern.finditer(segment.text):
+            if not match.group("t") or not _valid(match.group("n"), match.group("t")):
+                continue
+            box = _span_box(segment, *match.span())
+            if box is None:
+                continue
+            region = "header" if box.cy < page_h / 2.0 else "footer"
+            hit = _hit(region, segment, match.group(0), match.group("n"), match.group("t"), 0.9, "label_inside", box)
+            if hit.value.casefold() not in seen:
+                seen.add(hit.value.casefold())
+                rows.append(hit)
     return rows
+
+
+def is_fax_counter(sentence: str) -> bool:
+    return bool(_FAX_LINE.search(sentence or ""))
+
+
+def _drop_fax_counters(rows: list[PageHit]) -> list[PageHit]:
+    """A fax transmission's counter is not selected when the document's own label is on the page."""
+    if any(not is_fax_counter(row.sentence) for row in rows if row.source != "bare_number"):
+        for row in rows:
+            if is_fax_counter(row.sentence):
+                row.selected = False
+    return rows
+
+
+def prefer_document_page(log):
+    """After a trained model's pick: when the model took a fax transmission's counter and the
+    document's own page label is on the page and accepted too, the page number is the document's."""
+    import pandas as pd
+
+    if "model_selected" not in log.columns:
+        return log
+    yes = {"1", "True", "true", "1.0"}
+    rows = log[
+        (log["field"] == "page_no")
+        & (log["is_placeholder"].astype(str) != "1")
+        & (log["value"].astype(str) != "")
+    ]
+    if rows.empty:
+        return log
+    fax = rows["sentence"].astype(str).map(is_fax_counter)
+    score = pd.to_numeric(rows["model_score"], errors="coerce").fillna(0.0)
+    for _, page in rows.groupby(["record_id", "file_name", "page_number"], sort=False):
+        chosen = page.index[page["model_selected"].astype(str).isin(yes)]
+        if chosen.empty or not fax[chosen].all():
+            continue
+        own = page.index[~fax[page.index] & page["model_accepted"].astype(str).isin(yes)]
+        if own.empty:
+            continue
+        log.loc[page.index, "model_selected"] = "0"
+        log.loc[score[own].idxmax(), "model_selected"] = "1"
+    return log

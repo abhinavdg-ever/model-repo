@@ -71,7 +71,7 @@ _NOT_NAME = frozenset(
         "patient", "name", "ptnt", "pt", "the", "dob", "mrn", "date", "birth", "male",
         "female", "legal", "account", "acct", "record", "number", "member", "chart",
         "policy", "insurance", "insured", "id", "demographics", "gender", "identity",
-        "admit", "discharge", "phone", "sex", "age", "old", "year", "years", "page", "refer", "doctor", "visit",
+        "admit", "discharge", "phone", "sex", "age", "page", "refer", "doctor", "visit",
         "note", "notes", "of", "and", "for", "a", "an", "preferred", "fin", "har",
         "location", "position", "time", "status", "information", "service", "document",
         "primary", "care", "office", "perform", "auth", "result", "verified", "client",

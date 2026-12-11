@@ -214,3 +214,11 @@ authorization
 authorizations
 referral
 referrals
+
+# license / role words after a signer name (Licensed Clinical Social Worker, Associate)
+licensed
+licenced
+license
+social
+worker
+associate

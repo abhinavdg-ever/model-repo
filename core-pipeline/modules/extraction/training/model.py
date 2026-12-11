@@ -310,6 +310,8 @@ def apply_models(log: pd.DataFrame, version: str, heading_version: str | None = 
     heading_version, when set, ranks headings from that version while `version` still ranks the
     key-value fields. The two are usually the same number. (The pipeline itself runs
     engine.py, which loads every folder of its pinned version at once.)"""
+    from ..page_no.extract import prefer_document_page
+    from ..member_dob.extract import follow_patient
     log = log.copy()
     for column in ("model_score", "model_accepted", "model_selected", "model_level"):
         if column not in log.columns:
@@ -327,4 +329,7 @@ def apply_models(log: pd.DataFrame, version: str, heading_version: str | None = 
     from ..electronic_signature.handwritten import fill_after_model
 
     # A page where the version picked no signer takes the handwritten signer the rules found.
-    return fill_after_model(prefer_service_label(pair_admit_discharge(log)))
+    # A page showing two people gives the DOB of the person whose name the version picked.
+    # A fax counter gives way to the document's own page label.
+    log = fill_after_model(prefer_service_label(pair_admit_discharge(log)))
+    return prefer_document_page(follow_patient(log))
