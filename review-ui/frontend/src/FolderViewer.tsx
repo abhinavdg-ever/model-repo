@@ -1864,14 +1864,14 @@ export default function FolderViewer({
                       if (tag === "Not Applicable" || !pnPage) return null;
                       // 2026-12-11 (user): Main Section / Sign Page / Additional, with the page's place
                       // in its encounter (an Additional page has none).
-                      const section = encounterSection(pnPage) ?? tag;
+                      const section = encounterSection(pnPage, displayImagingDoc?.pages ?? []) ?? tag;
                       const role = encounterRole(pnPage, displayImagingDoc?.pages ?? []);
                       const title = role
                         ? `Encounter #${pnPage.documentSeq} – ${role} · ${section}`
                         : `Encounter #${pnPage.documentSeq} · ${section}`;
                       return (
-                        <span className={`thumb-pn-tag thumb-pn-${tag.toLowerCase()}`} title={title}>
-                          {tag === "Signature" ? "Sign" : tag === "Additional" ? "Add" : "Main"}
+                        <span className={`thumb-pn-tag thumb-pn-${section === "Sign Page" ? "signature" : section === "Additional" ? "additional" : "note"}`} title={title}>
+                          {section === "Sign Page" ? "Sign" : section === "Additional" ? "Add" : "Main"}
                         </span>
                       );
                     })()}

@@ -509,13 +509,25 @@ export function encounterRole(
   return first ? "Start" : last ? "End" : "Continue";
 }
 
-/** Inside a Progress Note (or Operative Note) encounter: Main Section, Sign Page (the note-end page)
- * or Additional (2026-12-11, user). Null outside one. */
-export function encounterSection(page: Pick<ImagingPageResult, "noteSection" | "isNoteEnd">): string | null {
+/** The encounter's one Sign Page (2026-12-11, user: "every encounter should have exactly one sign.
+ * End first, first next"): the page whose Final signature survived (imaging_final keeps one per
+ * encounter, the end first, else the first page); with none, continuity's note-end page. */
+function isSignPage(page: ImagingPageResult, pages: readonly ImagingPageResult[]): boolean {
+  if (page.documentSeq == null) return Boolean(page.isNoteEnd);
+  const own = pages.filter((p) => p.documentSeq === page.documentSeq && !p.isDuplicate);
+  const signed = own.filter((p) => p.finalProviderSignature === "Yes");
+  if (signed.length) return signed.some((p) => p.pageNumber === page.pageNumber) && !page.isDuplicate;
+  return Boolean(page.isNoteEnd);
+}
+
+/** Inside a Progress Note (or Operative Note) encounter: Main Section, Sign Page (the encounter's one
+ * signed page, isSignPage) or Additional (2026-12-11, user). Null outside one. The Sign Page wins over
+ * Additional: the signature that survives may sit on the encounter's last page. */
+export function encounterSection(page: ImagingPageResult, pages: readonly ImagingPageResult[] = []): string | null {
   const section = (page.noteSection ?? "").trim().toLowerCase();
   if (!section) return null;
-  if (section === "additional") return "Additional";
-  return page.isNoteEnd ? "Sign Page" : "Main Section";
+  if (isSignPage(page, pages.length ? pages : [page])) return "Sign Page";
+  return section === "additional" ? "Additional" : "Main Section";
 }
 
 /** Additional Details' Continuation (2026-12-11, user): "Encounter #3 – Start · Main Section ·
@@ -526,7 +538,7 @@ function fmtContinuation(page: ImagingPageResult, pages: readonly ImagingPageRes
   if (page.documentSeq == null) return doc;
   if ((page.documentLabel ?? "").includes("(Junk ")) return doc;
   const role = encounterRole(page, pages.length ? pages : [page]);
-  const section = encounterSection(page);
+  const section = encounterSection(page, pages);
   const parts = [role ? `Encounter #${page.documentSeq} – ${role}` : `Encounter #${page.documentSeq}`];
   if (section) parts.push(section);
   const type = (page.finalPageType || page.pageType || "").trim();

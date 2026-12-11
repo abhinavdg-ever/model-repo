@@ -37,3 +37,35 @@ def test_the_first_page_when_neither_end_is_signed():
 def test_a_middle_page_never_survives():
     assert _kept({2}, note_end=3) == []
     assert _kept({2, 3}) == []  # no note end: the last page (4) unsigned, the first (1) unsigned
+
+
+def _apply(signed_pages, pages=(1, 2, 3, 4), note_end=None):
+    rows = _rows(signed_pages, pages)
+    continuity = {note_end: {"is_note_end": True}} if note_end else {}
+    counts = encounter_signature.apply(rows, {1: list(pages)}, continuity)
+    return rows, counts
+
+
+def test_the_sign_page_is_the_page_whose_signature_survived():
+    # 2026-12-11 (user: "every encounter should have exactly one sign. End first, first next")
+    rows, _ = _apply({1}, note_end=3)
+    assert [pid for pid, row in rows.items() if row["page_subtype"] == "Signature"] == [1]
+    rows, _ = _apply({1, 4}, note_end=3)
+    assert [pid for pid, row in rows.items() if row["page_subtype"] == "Signature"] == [4]
+
+
+def test_a_short_unsigned_progress_note_is_a_non_codable_summary():
+    # 2026-12-11 (user: "a short progress note with no signature become Summary and not codable ... upto 5")
+    rows, counts = _apply(set(), pages=(1, 2, 3, 4, 5), note_end=5)
+    assert counts["unsigned_short_note"] == 1
+    assert all(r["page_type"] == "Clinical Summary" and r["page_subtype"] == "Summary"
+               and r["codability"] == "Non-Codable" and r["continuation_rule"] == "unsigned_short_note"
+               for r in rows.values())
+
+
+def test_a_long_or_signed_note_stays_a_progress_note():
+    rows, counts = _apply(set(), pages=(1, 2, 3, 4, 5, 6), note_end=6)
+    assert counts["unsigned_short_note"] == 0 and rows[6]["page_subtype"] == "Signature"
+    # A signature anywhere (here mid-encounter, dropped by the one-per-encounter rule) keeps it a note.
+    rows, counts = _apply({2}, note_end=4)
+    assert counts["unsigned_short_note"] == 0 and rows[1]["page_type"] == "Progress Note"

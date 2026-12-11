@@ -309,7 +309,8 @@ and flagged. `imaging_final` then applies, in this order:
 | F3 | Blank / Junk page | Non-Codable, no page type |
 | F4 | `lab_in_note` (2026-12-09): a Lab Report page right after an unsigned Progress Note page with the same note title line and no differing DOS | Progress Note / Lab and Imaging Results, Codable |
 | F5 | `chart_codability` (2026-12-05) | the chart's first Demographics page Codable, every other Demographics page Non-Codable; a visual EKG / ECG tracing Non-Codable |
-| F6 | `encounter_signature` | continuity's note-end page is Progress Note / Signature; a page the classifier called Signature that is not the note end becomes Progress Note / Others |
+| F6 | `encounter_signature` | one signature per encounter (the end page first, else the first page); that page is Progress Note / Signature (2026-12-11; with no surviving signature, continuity's note-end page); a page the classifier called Signature that is not it becomes Progress Note / Others |
+| F6b | `unsigned_short_note` (2026-12-11) | an encounter that is mostly Progress Note, at most **5** content pages, no page signed anywhere: its Progress Note pages become **Clinical Summary / Summary, Non-Codable** (`page_final_rules.json` → `unsigned_short_note`) |
 | F7 | `pn_subtype` (2026-12-07) | a Progress Note page (by its classifier family) keeps its sub-type only when the page heads it (`page_final_rules.json` headers); else the previous page's in the same document; else Summary. Summary, Others, Signature need no header |
 | F8 | duplicates | take the original page's Final values |
 

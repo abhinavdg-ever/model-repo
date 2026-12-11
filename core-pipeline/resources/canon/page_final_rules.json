@@ -17,19 +17,127 @@
   "progress_note_subtype_headers": {
     "comment": "A Progress Note page (the classifier's L1) keeps its Final sub-type only when the page heads it: a line that starts with one of its headers followed by ':' or nothing else (arbitration.heading_regex). Else the previous page's sub-type in the same document is carried (a section running over the page break), else the fallback. exempt sub-types need no header (Signature is the note-end page's, set by continuity).",
     "fallback": "Summary",
-    "exempt": ["Summary", "Others", "Signature"],
+    "exempt": [
+      "Summary",
+      "Others",
+      "Signature"
+    ],
     "headers": {
-      "CC/HPI": ["Chief Complaint", "CC", "History of Present Illness", "HPI", "Reason for Visit", "Reason for Appointment", "Presenting Complaint", "Subjective", "Interval History"],
-      "Visit Diagnosis": ["Visit Diagnosis", "Visit Diagnoses", "Encounter Diagnosis", "Encounter Diagnoses", "Diagnosis", "Diagnoses", "Diagnoses this Visit", "ICD-10", "ICD Codes"],
-      "Assessment and Plan": ["Assessment", "Assessment and Plan", "Assessment & Plan", "Assessment/Plan", "A/P", "A&P", "Impression", "Impression and Plan", "Plan", "Plan of Care", "Treatment Plan"],
-      "Problem List": ["Problem List", "Problems", "Active Problems", "Active Problem List", "Past Medical History", "PMH", "Medical History"],
-      "Medication List": ["Medications", "Medication List", "Current Medications", "Active Medications", "Medication Reconciliation", "Meds", "Current Outpatient Medications", "Prescriptions"],
-      "Lab and Imaging Results": ["Results", "Lab Results", "Labs", "Laboratory", "Laboratory Data", "Laboratory Results", "Imaging", "Imaging Results", "Radiology", "Diagnostic Results", "Data Reviewed"],
-      "Procedure List": ["Procedures", "Procedure", "Procedures Performed", "Procedure Note", "Procedure Performed", "Orders"],
-      "Vitals": ["Vitals", "Vital Signs", "VS"],
-      "Physical Exam": ["Physical Exam", "Physical Examination", "Exam", "Examination", "Objective", "Review of Systems", "ROS"],
-      "Questionnaire": ["Questionnaire", "Screening", "Screenings", "PHQ-9", "PHQ-2", "GAD-7", "Health Risk Assessment", "Depression Screening"],
-      "Patient Instructions": ["Patient Instructions", "Instructions", "Patient Education", "Care Instructions", "Discharge Instructions", "Follow Up", "Follow-up", "Follow Up Instructions"]
+      "CC/HPI": [
+        "Chief Complaint",
+        "CC",
+        "History of Present Illness",
+        "HPI",
+        "Reason for Visit",
+        "Reason for Appointment",
+        "Presenting Complaint",
+        "Subjective",
+        "Interval History"
+      ],
+      "Visit Diagnosis": [
+        "Visit Diagnosis",
+        "Visit Diagnoses",
+        "Encounter Diagnosis",
+        "Encounter Diagnoses",
+        "Diagnosis",
+        "Diagnoses",
+        "Diagnoses this Visit",
+        "ICD-10",
+        "ICD Codes"
+      ],
+      "Assessment and Plan": [
+        "Assessment",
+        "Assessment and Plan",
+        "Assessment & Plan",
+        "Assessment/Plan",
+        "A/P",
+        "A&P",
+        "Impression",
+        "Impression and Plan",
+        "Plan",
+        "Plan of Care",
+        "Treatment Plan"
+      ],
+      "Problem List": [
+        "Problem List",
+        "Problems",
+        "Active Problems",
+        "Active Problem List",
+        "Past Medical History",
+        "PMH",
+        "Medical History"
+      ],
+      "Medication List": [
+        "Medications",
+        "Medication List",
+        "Current Medications",
+        "Active Medications",
+        "Medication Reconciliation",
+        "Meds",
+        "Current Outpatient Medications",
+        "Prescriptions"
+      ],
+      "Lab and Imaging Results": [
+        "Results",
+        "Lab Results",
+        "Labs",
+        "Laboratory",
+        "Laboratory Data",
+        "Laboratory Results",
+        "Imaging",
+        "Imaging Results",
+        "Radiology",
+        "Diagnostic Results",
+        "Data Reviewed"
+      ],
+      "Procedure List": [
+        "Procedures",
+        "Procedure",
+        "Procedures Performed",
+        "Procedure Note",
+        "Procedure Performed",
+        "Orders"
+      ],
+      "Vitals": [
+        "Vitals",
+        "Vital Signs",
+        "VS"
+      ],
+      "Physical Exam": [
+        "Physical Exam",
+        "Physical Examination",
+        "Exam",
+        "Examination",
+        "Objective",
+        "Review of Systems",
+        "ROS"
+      ],
+      "Questionnaire": [
+        "Questionnaire",
+        "Screening",
+        "Screenings",
+        "PHQ-9",
+        "PHQ-2",
+        "GAD-7",
+        "Health Risk Assessment",
+        "Depression Screening"
+      ],
+      "Patient Instructions": [
+        "Patient Instructions",
+        "Instructions",
+        "Patient Education",
+        "Care Instructions",
+        "Discharge Instructions",
+        "Follow Up",
+        "Follow-up",
+        "Follow Up Instructions"
+      ]
     }
+  },
+  "unsigned_short_note": {
+    "comment": "2026-12-11 (user): a Progress Note encounter of at most max_pages content pages with no page signed anywhere becomes this page type, Non-Codable (imaging_final/encounter_signature.py rule 7).",
+    "max_pages": 5,
+    "page_type": "Clinical Summary",
+    "page_subtype": "Summary"
   }
 }

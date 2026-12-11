@@ -25,6 +25,17 @@
    ``is_shared_start``) is read as the previous encounter's last page, and not as the new encounter's
    first page (``_overlapped``).
 
+6. **The Sign Page follows the surviving signature** (2026-12-11, user: "every encounter should have
+   exactly one sign. End first, first next"): a Progress Note's Signature page is the page whose
+   signature rule 2 kept, not continuity's note-end page; an encounter with no surviving signature
+   falls back to the note-end page, so it still has exactly one.
+
+7. **A short unsigned Progress Note is a Summary** (2026-12-11, user: "a short progress note with no
+   signature become Summary and not codable ... upto 5"): an encounter that is mostly Progress Note,
+   has at most ``unsigned_short_note.max_pages`` (5) content pages and no page signed anywhere (before
+   any rule dropped one) becomes Clinical Summary / Summary, Non-Codable, on its Progress Note pages
+   (``continuation_rule`` ``unsigned_short_note``; ``page_final_rules.json``).
+
 Runs on the Final rows after chart codability (a Non-Codable page already has no signature).
 provider_signature_results is never changed.
 """
@@ -39,6 +50,7 @@ PROGRESS_NOTE = "Progress Note"
 SIGNATURE_SUBTYPE = "Signature"
 NOTE_END_RULE = "note_end_signature"
 NOT_FROM_CLASSIFIER_RULE = "signature_not_note_end"
+UNSIGNED_SHORT_RULE = "unsigned_short_note"
 # The Final values that make up a page's provider signature.
 SIGNATURE_KEYS = frozenset(("provider_name", "provider_credentials", "signers", "provider_version",
                             "provider_confidence", "signature_present"))
@@ -59,6 +71,24 @@ def clear(row: dict[str, Any], confidence: Optional[float]) -> None:
     confidences = row.get("confidences")
     if isinstance(confidences, dict) and confidence is not None:
         confidences["provider"] = confidence
+
+
+def _unsigned_short_settings() -> dict[str, Any]:
+    from modules.imaging_final.pn_subtype import _RULES
+
+    got = (_RULES.get() or {}).get("unsigned_short_note")
+    return got if isinstance(got, dict) else {}
+
+
+def _to_summary(row: dict[str, Any], settings: dict[str, Any]) -> None:
+    """An unsigned short Progress Note page: Clinical Summary / Summary, Non-Codable (rule 7)."""
+    from modules.imaging_final.chart_codability import CATEGORY, NON_CODABLE
+
+    page_type = str(settings.get("page_type") or "Clinical Summary")
+    subtype = str(settings.get("page_subtype") or "Summary")
+    row.update(page_type=page_type, page_subtype=subtype, model_type=f"{page_type} > {subtype}",
+               codability=NON_CODABLE, continuation_rule=UNSIGNED_SHORT_RULE, codability_rule=UNSIGNED_SHORT_RULE)
+    row["classification_category"] = CATEGORY.get(NON_CODABLE) or row.get("classification_category")
 
 
 def _family(row: dict[str, Any]) -> str:
@@ -87,8 +117,11 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
     """Rules 1-3 on the Final rows, in place. ``documents``: document number -> its content page ids in
     order (imaging_final._documents); ``continuity``: page id -> its continuity row. Counts per rule."""
     counts = {"mid_page_dropped": 0, "encounter_dropped": 0, "kept_end": 0, "kept_first": 0,
-              "no_signature": 0, "signature_page": 0, "signature_not_note_end": 0, "lab_in_note_dropped": 0}
+              "no_signature": 0, "signature_page": 0, "signature_not_note_end": 0, "lab_in_note_dropped": 0,
+              "unsigned_short_note": 0}
     not_found = conf.not_found()
+    # Rule 7 asks whether a page was signed anywhere, before any rule here dropped a signature.
+    signed_at_start = {pid for pid, row in rows.items() if signed(row)}
     # 2026-12-09 (user: "the sign before the end of the encounter should be considered ... using layout,
     # not hardcoding"): a mid-page signature on its encounter's last page or note-end page closes the
     # encounter -- nothing of it comes after; what is below is the note's tail (Additional
@@ -114,6 +147,9 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
                 and not (continuity.get(pid) or {}).get("is_note_end")):
             clear(row, not_found)
             counts["lab_in_note_dropped"] += 1
+    sign_pages: set[int] = set()
+    settings = _unsigned_short_settings()
+    max_pages = int(settings.get("max_pages", 5))
     for pages in _overlapped(documents, continuity).values():
         pages = [pid for pid in pages if pid in rows and rows[pid].get("blank_junk_flag") not in SET_ASIDE]
         if not pages:
@@ -130,11 +166,20 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
             if pid != keep and signed(rows[pid]):
                 clear(rows[pid], not_found)
                 counts["encounter_dropped"] += 1
+        notes = [pid for pid in pages if _family(rows[pid]) == PROGRESS_NOTE]
+        if keep is not None:
+            sign_pages.add(keep)
+        elif (notes and 2 * len(notes) > len(pages) and len(pages) <= max_pages
+              and not any(pid in signed_at_start for pid in pages)):
+            for pid in notes:
+                _to_summary(rows[pid], settings)
+            counts["unsigned_short_note"] += 1
+        elif note_end is not None:
+            sign_pages.add(note_end)
     for pid, row in rows.items():
         if row.get("blank_junk_flag") in SET_ASIDE or _family(row) != PROGRESS_NOTE:
             continue
-        note_end = bool((continuity.get(pid) or {}).get("is_note_end"))
-        if note_end:
+        if pid in sign_pages:
             if row.get("page_subtype") != SIGNATURE_SUBTYPE:
                 counts["signature_page"] += 1
             row["page_subtype"] = SIGNATURE_SUBTYPE

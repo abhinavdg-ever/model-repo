@@ -311,7 +311,10 @@ class TestEncounterSignature:
         assert [rows[p]["signature_present"] for p in (1, 2, 3, 4)] == [False, False, False, True]
         assert counts["kept_end"] == 1 and counts["encounter_dropped"] == 3
         assert rows[1]["confidences"]["provider"] == 0.9
-        assert rows[3]["page_subtype"] == "Signature" and rows[3]["continuation_rule"] == "note_end_signature"
+        # 2026-12-11 (user: "every encounter should have exactly one sign"): the Sign Page follows the
+        # signature that survived (4), not continuity's note end (3).
+        assert rows[4]["page_subtype"] == "Signature" and rows[4]["continuation_rule"] == "note_end_signature"
+        assert rows[3]["page_subtype"] != "Signature"
 
     def test_unsigned_end_falls_back_to_the_first_page_else_none(self):
         from modules.imaging_final import encounter_signature as es
@@ -374,7 +377,9 @@ class TestEncounterSignature:
     def test_signature_subtype_comes_from_continuity_not_the_classifier(self):
         from modules.imaging_final import encounter_signature as es
 
-        rows = {1: self.row(), 2: self.row(subtype="Signature")}
-        es.apply(rows, {1: [1, 2]}, {1: {"is_note_end": True}})
+        # Six unsigned pages (not a short unsigned note): no signature survives, so the note end is
+        # the Sign Page (2026-12-11).
+        rows = {1: self.row(), 2: self.row(subtype="Signature"), **{p: self.row() for p in (3, 4, 5, 6)}}
+        es.apply(rows, {1: [1, 2, 3, 4, 5, 6]}, {1: {"is_note_end": True}})
         assert rows[1]["page_subtype"] == "Signature"
         assert rows[2]["page_subtype"] == "Others" and rows[2]["continuation_rule"] == "signature_not_note_end"
