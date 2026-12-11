@@ -39,6 +39,8 @@ import {
   type OutputMode,
 } from "./api";
 import ImagingPanel, {
+  encounterRole,
+  encounterSection,
   noteSectionLabel,
   additionalSectionHeaders,
   fillDocDosForDownload,
@@ -1859,9 +1861,17 @@ export default function FolderViewer({
                       // 2026-12-06 (Overview step 11): a Progress Note page's tag, with Show Encounters.
                       const pnPage = showEncounters ? findImagingPage(displayImagingDoc, p) : null;
                       const tag = pnPage ? noteSectionLabel(pnPage) : "Not Applicable";
-                      return tag === "Not Applicable" ? null : (
-                        <span className={`thumb-pn-tag thumb-pn-${tag.toLowerCase()}`} title={`Progress Note: ${tag}`}>
-                          {tag === "Signature" ? "Sig" : tag === "Additional" ? "Add" : "Note"}
+                      if (tag === "Not Applicable" || !pnPage) return null;
+                      // 2026-12-11 (user): Main Section / Sign Page / Additional, with the page's place
+                      // in its encounter (an Additional page has none).
+                      const section = encounterSection(pnPage) ?? tag;
+                      const role = encounterRole(pnPage, displayImagingDoc?.pages ?? []);
+                      const title = role
+                        ? `Encounter #${pnPage.documentSeq} – ${role} · ${section}`
+                        : `Encounter #${pnPage.documentSeq} · ${section}`;
+                      return (
+                        <span className={`thumb-pn-tag thumb-pn-${tag.toLowerCase()}`} title={title}>
+                          {tag === "Signature" ? "Sign" : tag === "Additional" ? "Add" : "Main"}
                         </span>
                       );
                     })()}

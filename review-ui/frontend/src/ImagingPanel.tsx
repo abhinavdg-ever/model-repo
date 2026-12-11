@@ -489,17 +489,51 @@ function fmtDocument(page: ImagingPageResult): string {
   return page.documentLabel || `${position} (Doc ${page.documentSeq})`;
 }
 
-/** Additional Details' Continuation (2026-12-07, user): the page's place in its document, the
- * Final type, and inside a Progress Note its section -- "First (Doc 3) · Progress Note (CC/HPI) ·
- * Note". */
-function fmtContinuation(page: ImagingPageResult): string {
+/** The page's place in its encounter (2026-12-11, user): Start / Continue / End, counted over the
+ * encounter's own pages -- an Additional page (after the note end) has none, so a note's End is its
+ * last main page, not a trailing Additional page. A one-page encounter is "Start and End". */
+export function encounterRole(
+  page: ImagingPageResult,
+  pages: readonly ImagingPageResult[],
+): "Start" | "Continue" | "End" | "Start and End" | null {
+  if (page.documentSeq == null) return null;
+  if ((page.noteSection ?? "").trim().toLowerCase() === "additional") return null;
+  const own = pages
+    .filter((p) => p.documentSeq === page.documentSeq && (p.noteSection ?? "").trim().toLowerCase() !== "additional")
+    .map((p) => p.pageNumber)
+    .sort((a, b) => a - b);
+  if (own.length === 0) return null;
+  const first = own[0] === page.pageNumber;
+  const last = own[own.length - 1] === page.pageNumber;
+  if (first && last) return "Start and End";
+  return first ? "Start" : last ? "End" : "Continue";
+}
+
+/** Inside a Progress Note (or Operative Note) encounter: Main Section, Sign Page (the note-end page)
+ * or Additional (2026-12-11, user). Null outside one. */
+export function encounterSection(page: Pick<ImagingPageResult, "noteSection" | "isNoteEnd">): string | null {
+  const section = (page.noteSection ?? "").trim().toLowerCase();
+  if (!section) return null;
+  if (section === "additional") return "Additional";
+  return page.isNoteEnd ? "Sign Page" : "Main Section";
+}
+
+/** Additional Details' Continuation (2026-12-11, user): "Encounter #3 – Start · Main Section ·
+ * Progress Note (CC/HPI)"; an Additional page reads "Encounter #3 · Additional · ..." with no
+ * Start / Continue / End. A junk group keeps its own label ("New (Junk 4)"). */
+function fmtContinuation(page: ImagingPageResult, pages: readonly ImagingPageResult[] = []): string {
   const doc = fmtDocument(page);
-  if (page.documentSeq == null && !page.documentLabel) return doc;
-  const parts = [doc];
+  if (page.documentSeq == null) return doc;
+  if ((page.documentLabel ?? "").includes("(Junk ")) return doc;
+  const role = encounterRole(page, pages.length ? pages : [page]);
+  const section = encounterSection(page);
+  const parts = [role ? `Encounter #${page.documentSeq} – ${role}` : `Encounter #${page.documentSeq}`];
+  if (section) parts.push(section);
   const type = (page.finalPageType || page.pageType || "").trim();
   if (type) parts.push(type);
-  if ((page.noteSection ?? "").trim()) parts.push(noteSectionLabel(page));
-  return parts.join(" · ");
+  let text = parts.join(" · ");
+  if (page.sharedStart && role) text += " (also ends the previous encounter)";
+  return text;
 }
 
 function fmtPageType(value: string | null | undefined, processed = true): string {
@@ -3951,6 +3985,7 @@ export default function ImagingPanel({
         <ExtractedList
           extraction={extraction}
           page={currentPage}
+          pages={document?.pages ?? []}
           skipped={sectionHeadersSkipped}
           loading={sectionHeadersLoading}
           headerHighlight={headerHighlight}
@@ -4552,6 +4587,7 @@ export function additionalSectionHeaders(
 function ExtractedList({
   extraction,
   page,
+  pages,
   skipped,
   loading,
   headerHighlight,
@@ -4559,6 +4595,8 @@ function ExtractedList({
 }: {
   extraction: ExtractionReviewResponse | null | undefined;
   page: ImagingPageResult | null;
+  /** Every page of the chart, to place the page in its encounter (Start / Continue / End). */
+  pages: readonly ImagingPageResult[];
   skipped: boolean;
   loading: boolean;
   headerHighlight: "all" | number | null;
@@ -4581,7 +4619,7 @@ function ExtractedList({
           </div>
           <div className="section-coords-row">
             <span className="section-coords-text">Continuation</span>
-            <span>{page ? fmtContinuation(page) : "—"}</span>
+            <span>{page ? fmtContinuation(page, pages) : "—"}</span>
           </div>
           <div className="section-coords-row section-headers-row">
             <div className="section-headers-label">
