@@ -81,7 +81,10 @@ All numbers are in `core-pipeline/resources/canon/confidence_canon.json` and rel
 | **Continuity** (document break) | rules engine (live): a points score through `1 / (1 + exp(-score / 2))`, `abs(2P - 1)`; a decisive rule at least 0.90. Continuity clue model (shadow until switched on): its **calibrated** P(break): confidence `max(p, 1 - p)` |
 | **Page sequence** | printed "page x of y" 1.0, "page x" 0.85; a held page 0.48; other pages: the share of numbered pages that kept their place (>= 3), else 0.60. Not part of the Final confidences |
 
-**Final vs Extracted (review-ui, 2026-12-03, user).** Page Type, Codability and DOS each have a Final and an Extracted value. Where only the Extracted value matches the ground truth, the metric reads the Extracted value's own confidence. Where the Final value differs from the Extracted one, the metric reads at most 0.90 (`FINAL_DIFFERS_CAP`, confidenceLevel.ts). In the pipeline a carried value already reads the anchor's × 0.90. On Final only (the client's copy) neither applies: the Final value's own confidence.
+**Final vs Extracted (review-ui, 2026-12-03, user).** Page Type, Codability and DOS each have a Final and an Extracted value. Where only the Extracted value matches the ground truth, the metric reads the Extracted value's own confidence. Where the Final value differs from the Extracted one, the metric reads at most 0.90 (`FINAL_DIFFERS_CAP`, confidenceLevel.ts). In the pipeline a carried value already reads the anchor's × 0.90. On Final only neither applies: the Final value's own confidence. **Final is the default everywhere**
+(the chart view's strip and bar, the History list, the Accuracy page as it opens, and always on the
+client's copy); the cap and the Extracted substitution apply only while the Accuracy page's toggle is
+on No LLM or LLM (`scoringMode()`, clientView.ts).
 
 **Final DOS (pipeline, 2026-12-03/04, user; `core-pipeline/modules/imaging_final/final_dos.py`).** imaging_final writes it; review-ui shows what it stores.
 1. Final = the page's own (Extracted) DOS, a date or none (Not Found). The document's date continuity carries is no longer the Final.
@@ -132,8 +135,9 @@ Low as in section 1.
 
 **Page** (2026-11-30, user): the **Page Score** -- the plain average of the counted features'
 confidences (a feature with no confidence is left out; at least 20%), **less 5 points for each feature
-below 75%** (2026-12-01, user; Blank / Junk: below 95%, 2026-12-02), **at most 79% (Medium) on a short page (pipeline review field `short_page`, from blank / junk pass 2) or with a DOS below 75%** (2026-12-02, user) -- is the page's %, and its level
-is that score banded (High 80%+, Medium 50-80%, Low under 50%). Shown as Page Confidence only (no
+below 75%** (2026-12-01, user; Blank / Junk: below 95%, 2026-12-02) -- is the page's %, and its level
+is that score banded (no Medium cap: the 79% cap on a short page or a DOS below 75%, 2026-12-02, was
+removed 2026-12-09, user: "keep the raw % of the 7 average, penalised for lower than x"); (High 80%+, Medium 50-80%, Low under 50%). Shown as Page Confidence only (no
 separate Page Score since 2026-11-30). (2026-11-22 to 11-29 the level came from (High - Low) / features.)
 
 **Very High** (2026-12-04, user): a High page, not a short page, whose every counted feature reaches
@@ -169,6 +173,13 @@ ground-truth Codable is a Match), so its own confidence stands.
 Examples (100 pages): 75 High, 25 Medium -> 90%, **High**. 82 High, 12 Medium, 6 Low -> 89.2%, **High**.
 40 High, 15 Medium, 45 Low -> 49%, **Low**.
 Code: `review-ui/frontend/src/confidenceLevel.ts`, twin `review-ui/backend/app/services/chart_confidence.py`.
+
+**One number everywhere** (2026-12-10, user): the chart view's bar, the History list and the Accuracy
+view's chart confidence are the same number. The History list's twin reads each page exactly as the
+chart view does (`view_page_level`: the LLM's answers where it gave them, the stage's own confidences on
+a page with no Final row, a Final member / DOS not found 90%) and the Accuracy report sends every page
+of a chart, so its chart confidence counts all pages like the bar; the page-level tables and the
+accuracy stay on the pages with ground truth. Checked against the frontend code on every dev chart.
 
 **Filters** (2026-11-25, user): History and the Accuracy view filter on the **Confidence** column (levels
 High / Medium / Low / (Blank) = not scored, and a Min / Max % on the shown, rounded value) and the **Pages**
@@ -207,9 +218,28 @@ Summary's Codability at most 49%, a member field not found 90%). Shown on the sc
 compared; an uploaded pipeline sheet has none. Code: `excel_compare/database_system.py`
 (`Confidence: <field>` columns), `ManualReviewView.tsx`.
 
+## 5b. An LLM assist answer (2026-12-08 to 12-10, user)
+
+Where the LLM assist stage answers a page, the value's confidence is (`combined_confidence`,
+`llm_assist/stage.py`; numbers in `llm_canon.json` -> `confidence`):
+
+| Case | Confidence |
+|---|---|
+| LLM agrees, previous confidence above 0.50 | two readers: 1 - (1 - LLM) x (1 - previous), at most **0.95** (0.80 and 0.75 -> 0.95) |
+| LLM agrees with an unsure pick (previous 0.50 or less) | the higher of the LLM's own (at most **0.70**) and the previous |
+| LLM changes the value | the higher of the LLM's own (at most **0.95**) and the previous |
+| Any raise | at most **+0.25** over the previous confidence (2026-12-10) |
+| LLM gave no confidence | reads **0.50** |
+| Readability No with no cause given | **0.70** |
+| Member, two names and unclear which | at most **0.60** |
+
+An answer the stage rejects or drops keeps the Extracted value and its own confidence. The rules for
+which pages go to the LLM: `docs/specials/LLM_ASSIST_LOGIC.md`.
+
 ## 6. Confidence Analysis (review-ui, Accuracy)
 
-Over the filtered charts' pages with ground truth, by confidence band (**95-100, 90-95, 85-90,
+Over the filtered charts' pages with ground truth (the chart confidence over all of each chart's
+pages, 2026-12-10), by confidence band (**95-100, 90-95, 85-90,
 80-85, 75-80, 70-75, 60-70, 50-60, 40-50, 30-40, <30%**). Header: the average chart confidence, charts
 and pages. Overview (2026-11-25, user): three groups, set apart, each with two tables: **Chart
 Confidence** (pages under their chart's band), **Page Confidence** (basis level) and **Page Score**
