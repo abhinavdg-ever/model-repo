@@ -157,14 +157,14 @@ def test_page_score_and_high_first():
 
 
 def test_confidence_is_the_higher_of_capped_llm_and_previous():
-    assert stage.combined_confidence(0.99, 0.5, False) == 0.75  # +0.25 at most (2026-12-10)
-    assert stage.combined_confidence(0.99, 0.8, False) == 0.95
+    assert stage.combined_confidence(0.99, 0.5, False) == 0.7  # +0.20 at most (2026-12-11)
+    assert stage.combined_confidence(0.99, 0.8, False) == 0.9  # at most 0.90 unless it was over (2026-12-11)
     assert stage.combined_confidence(0.6, 0.9, False) == 0.9
     assert stage.combined_confidence(0.7, 0.98, True) == 0.98
 
 
 def test_agreement_lifts_confidence_to_at_most_95():
-    assert stage.combined_confidence(0.8, 0.75, True) == 0.95  # 1 - 0.2 x 0.25 = 0.95
+    assert stage.combined_confidence(0.8, 0.75, True) == 0.9  # 1 - 0.2 x 0.25 = 0.95, at most 0.90 (2026-12-11)
     assert stage.combined_confidence(0.6, 0.5, True) == 0.6  # an unsure pick (<= 0.50) does not compound (2026-12-09)
     assert stage.combined_confidence(0.8, 0.75, False) == 0.8  # a change is not lifted
     assert stage.combined_confidence(0.8, None, True) == 0.8

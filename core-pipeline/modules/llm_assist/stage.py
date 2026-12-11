@@ -669,10 +669,26 @@ def combined_confidence(llm: float, module: Optional[float], agrees: bool) -> fl
 
 def _raised(value: float, module: Optional[float]) -> float:
     """2026-12-10 (user: "when LLM improves a lower confidence - cap to 95% or +25% whichever is lower"):
-    a confidence the LLM raises goes up at most ``raise_max`` (0.25) over the page's previous one."""
+    a confidence the LLM raises goes up at most ``raise_max`` over the page's previous one.
+    2026-12-11 (user: "not increase the confidence by more than 20% and also not make it >90% if the
+    original wasn't"): raise_max 0.20, and the LLM never takes a confidence over ``high_ceiling``
+    (0.90) unless the previous one was already over it (no previous one: not over it)."""
     if module is not None and value > module:
-        value = min(value, module + _canon_number("raise_max", 0.25))
+        value = min(value, module + _canon_number("raise_max", 0.20))
+    ceiling = _canon_number("high_ceiling", 0.90)
+    if (module is None or module <= ceiling) and value > ceiling:
+        value = ceiling
     return round(value, 4)
+
+
+def _distinct_dos(numbered: list[dict[str, Any]]) -> int:
+    """How many different dates (a range counts once) the DOS candidates offered the LLM hold."""
+    seen = set()
+    for c in numbered:
+        start = cases.iso(c.get("dos_from") or c.get("value"))
+        if start:
+            seen.add((start, cases.iso(c.get("dos_to")) or start))
+    return len(seen)
 
 
 def readability_answer(found: Optional[dict[str, Any]], extracted: Optional[bool],
@@ -808,8 +824,13 @@ def dos_answer(found: Optional[dict[str, Any]], own_from: Optional[str], own_to:
         why = dos_proof_missing(found, dos_from, None, page_text)
         if why:
             return {"no_proof": f"agreed with a date that has no key: {why}"}
+    confidence = combined_confidence(stated(found), module, agrees)
+    # 2026-12-11 (user: "LLM if it finds multiple DOS candidates lowers the confidence even if it picks
+    # the answer"): two or more different dates on offer take dos_multiple_candidates_penalty (0.10) off.
+    if dos_from and _distinct_dos(numbered) >= 2:
+        confidence = round(max(0.0, confidence - _canon_number("dos_multiple_candidates_penalty", 0.10)), 4)
     return {"from": dos_from, "to": dos_to, "candidate": pick["n"] if pick else None, "agrees": agrees,
-            "confidence": combined_confidence(stated(found), module, agrees)}
+            "confidence": confidence}
 
 
 # 2026-12-09 (user: "LLM is using page header and matching the DOS ... It needs specific proof about

@@ -228,7 +228,9 @@ Where the LLM assist stage answers a page, the value's confidence is (`combined_
 | LLM agrees, previous confidence above 0.50 | two readers: 1 - (1 - LLM) x (1 - previous), at most **0.95** (0.80 and 0.75 -> 0.95) |
 | LLM agrees with an unsure pick (previous 0.50 or less) | the higher of the LLM's own (at most **0.70**) and the previous |
 | LLM changes the value | the higher of the LLM's own (at most **0.95**) and the previous |
-| Any raise | at most **+0.25** over the previous confidence (2026-12-10) |
+| Any raise | at most **+0.20** over the previous confidence (2026-12-11; was +0.25) |
+| 90% ceiling | never over **0.90** unless the previous was already over 0.90 (no previous: 0.90 at most) (2026-12-11) |
+| DOS with several different dates on offer | **-0.10** after the above, even when the LLM picks one (2026-12-11) |
 | LLM gave no confidence | reads **0.50** |
 | Readability No with no cause given | **0.70** |
 | Member, two names and unclear which | at most **0.60** |

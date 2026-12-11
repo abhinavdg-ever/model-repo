@@ -276,19 +276,22 @@ The **module's** confidence is the stage's own confidence for the value. The **L
 | LLM **agrees**, module above 0.50 | Both readers back the value: `1 − (1 − LLM) × (1 − module)`, capped at **0.95** (`agreed_max`), and never below the module's |
 | LLM **agrees**, module **at or under 0.50** | The LLM's own, capped at **0.70** (`agreed_low_max`), never below the module's. Agreeing with an unsure pick is not a second reader |
 | LLM **changes** the value | The higher of the LLM's own (capped at **0.95**, `changed_max`) and the module's |
-| **Raise cap** (always last, 2026-12-10) | A confidence the LLM raises goes up at most **+0.25** (`raise_max`) over the module's |
-| No module confidence | The LLM's own, capped at 0.95, with no raise cap |
+| **Raise cap** (2026-12-11; +0.25 before) | A confidence the LLM raises goes up at most **+0.20** (`raise_max`) over the module's |
+| **90% ceiling** (always last, 2026-12-11) | Never over **0.90** (`high_ceiling`) unless the module's was already over 0.90 |
+| No module confidence | The LLM's own, at most 0.90 |
+| **DOS, several dates on offer** (2026-12-11) | Two or more different dates among the DOS candidates: **−0.10** (`dos_multiple_candidates_penalty`) off the result, even when the LLM picks one |
 
 Worked examples:
 
-- LLM 0.80 agrees with module 0.75: 0.95.
-- LLM 0.60 agrees with module 0.80: 0.92.
-- LLM 0.90 agrees with module 0.40: min(0.70, 0.90) = 0.70, then the raise cap gives 0.40 + 0.25 =
-  **0.65**.
+- LLM 0.80 agrees with module 0.75: 0.95, then the ceiling: **0.90**.
+- LLM 0.80 agrees with module 0.93: **0.95** (already over 0.90).
+- LLM 0.90 agrees with module 0.40: min(0.70, 0.90) = 0.70, then the raise cap gives 0.40 + 0.20 =
+  **0.60**.
+- DOS: LLM 0.90 agrees with module 0.60 on a page offering two different dates: 0.80, less 0.10 = **0.70**.
 
 Two things follow from these rules:
 
-- Because the result is never below the module's, a module confidence above 0.95 stays as it is.
+- Because the result is never below the module's (the DOS penalty aside), a module confidence above 0.90 stays as it is.
 - When the LLM **changes** a value, the module's confidence for the *old* value can still win.
 
 Fixed values outside the table:

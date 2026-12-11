@@ -172,9 +172,9 @@ def test_a_medication_end_date_may_be_removed():
 
 def test_agreeing_with_an_unsure_pick_does_not_raise_it_to_high():
     # 2026-12-09 (user: page 19, Extracted 0.30, LLM agreed at 0.88 -> 0.916)
-    assert stage.combined_confidence(0.88, 0.30, True) == 0.55  # agreed_low_max 0.70, then +0.25 over 0.30
-    assert stage.combined_confidence(0.60, 0.30, True) == 0.55  # +0.25 at most (2026-12-10)
-    assert stage.combined_confidence(0.80, 0.75, True) == 0.95  # a sure pick still compounds
+    assert stage.combined_confidence(0.88, 0.30, True) == 0.5  # agreed_low_max 0.70, then +0.20 over 0.30
+    assert stage.combined_confidence(0.60, 0.30, True) == 0.5  # +0.20 at most (2026-12-11)
+    assert stage.combined_confidence(0.80, 0.75, True) == 0.9  # a sure pick still compounds, to 0.90 at most (2026-12-11)
 
 
 def test_the_admission_header_is_proof():
@@ -250,10 +250,25 @@ def test_blank_junk_prompt_explains_the_pipeline_facts():
     assert "rule_reason" in block and "model_p_junk" in block and "short_page" in block
 
 
-def test_an_llm_raise_is_at_most_25_points_and_95():
-    # 2026-12-10 (user: "cap to like 95% or +25% whichever is lower")
-    assert stage.combined_confidence(0.95, 0.40, False) == 0.65
-    assert stage.combined_confidence(0.95, 0.85, True) == 0.95
+def test_an_llm_raise_is_at_most_20_points_and_never_over_90_unless_it_was():
+    # 2026-12-11 (user: "not increase the confidence by more than 20% and also not make it >90% if
+    # the original wasn't"; was +0.25 and 0.95 on 2026-12-10)
+    assert stage.combined_confidence(0.95, 0.40, False) == 0.6
+    assert stage.combined_confidence(0.95, 0.85, True) == 0.9
+    assert stage.combined_confidence(0.95, 0.90, True) == 0.9
+    assert stage.combined_confidence(0.99, None, False) == 0.9  # no previous one: not over 90%
+    assert stage.combined_confidence(0.95, 0.93, True) == 0.95  # already over 90%: may go to 0.95
+    assert stage.combined_confidence(0.50, 0.93, False) == 0.93  # never lowered by the cap
+
+
+def test_several_dos_candidates_lower_the_llm_dos_confidence_even_when_it_picks():
+    # 2026-12-11 (user: "LLM if it finds multiple DOS candidates lowers the confidence even if it picks")
+    one = [{"n": 1, "key": "DOS", "value": "03/01/2024", "dos_from": "2024-03-01"},
+           {"n": 2, "key": "Date of Service", "value": "03/01/2024", "dos_from": "2024-03-01"}]
+    two = one + [{"n": 3, "key": "Order Date", "value": "02/20/2024", "dos_from": "2024-02-20"}]
+    alone = stage.dos_answer({"dos_from": "2024-03-01", "confidence": 0.9}, "2024-03-01", None, 0.6, one, "")
+    several = stage.dos_answer({"dos_from": "2024-03-01", "confidence": 0.9}, "2024-03-01", None, 0.6, two, "")
+    assert alone["confidence"] == 0.8 and several["confidence"] == 0.7
     assert stage.combined_confidence(0.30, 0.60, False) == 0.60  # never lowered by the cap
 
 

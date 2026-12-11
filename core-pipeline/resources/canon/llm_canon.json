@@ -18,7 +18,7 @@
     "T1": {"confidence_below": 0.60},
     "T2": {}
   },
-  "confidence": {"agreed_max": 0.95, "agreed_low_max": 0.70, "raise_max": 0.25, "changed_max": 0.95, "missing_confidence": 0.50, "readability_no_without_cause": 0.70, "member_unclear_max": 0.60},
+  "confidence": {"agreed_max": 0.95, "agreed_low_max": 0.70, "raise_max": 0.20, "high_ceiling": 0.90, "dos_multiple_candidates_penalty": 0.10, "changed_max": 0.95, "missing_confidence": 0.50, "readability_no_without_cause": 0.70, "member_unclear_max": 0.60},
   "image_side": 2048,
   "workers": 2,
   "cache_answers": true,
