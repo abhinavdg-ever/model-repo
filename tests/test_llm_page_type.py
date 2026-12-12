@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core-pipeline"))
 
-from modules.llm_assist import prompts, stage, values  # noqa: E402
+from modules.llm_assist import prompts, stage  # noqa: E402
 from modules.page_classify import result as page_result  # noqa: E402
 from modules.page_classify import stage as pc_stage  # noqa: E402
 
@@ -46,26 +46,3 @@ def test_flags_t1_and_t2():
     assert pc_stage.llm_flags_of({"confidence": 0.1}, None) == []  # blank / junk / duplicate: not classified
 
 
-def test_final_reads_the_llm_page_type():
-    row = {"page_type": "Progress Note", "page_subtype": "Vitals", "classification_category": "codeable",
-           "confidence": 0.5, "axes": {"l1": "Progress Note", "l2": "Vitals", "decision_confidence": 0.5},
-           "llm_method": "llm", "llm_page_type": "Lab Report (Lab Result)", "llm_page_subtype": "Hematology Report",
-           "llm_classification_category": "codeable", "llm_confidence": 0.9,
-           "llm_detail": {"based_on": {"page_type": "Progress Note", "page_subtype": "Vitals"},
-                          "answer": {"path": "Lab Report > Lab Result > Hematology Report"}}}
-    stale = {**row, "page_subtype": "Physical Exam"}  # classified again since the LLM checked it
-    rows = {1: row, 2: stale}
-    assert values.apply_to_classification(rows) == {1}
-    assert rows[1]["page_type"] == "Lab Report (Lab Result)" and rows[1]["confidence"] == 0.9
-    assert page_result.family_of(rows[1]) == "Lab Report" and page_result.l2_of(rows[1]) == "Lab Result"
-    assert rows[2]["page_type"] == "Progress Note"
-
-
-def test_high_pages_are_asked_every_metric():
-    ready = {m: True for m in stage.MODULES}
-    holds = {"blank_junk": {1: {}}, "page_type": {1: {}}, "dos": {1: {}}, "member": {1: {}}, "provider": {1: {}}}
-    assert stage.all_metrics(["dos"], ready, holds, 1, junk=False) == ["page_type", "member", "provider"]
-    # never blank / junk (2026-12-09: B1 / B2 cover it, outside the limit)
-    assert stage.all_metrics([], ready, holds, 1, junk=True) == []
-    assert stage.all_metrics(["blank_junk"], ready, holds, 1, junk=True) == []
-    assert stage.all_metrics([], {**ready, "member": False}, holds, 1, junk=False) == ["page_type", "dos", "provider"]

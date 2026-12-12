@@ -4,20 +4,9 @@
 -- would make a re-run fail); readers that need llm_* read the table WHERE is_final.
 
 ALTER TABLE blank_junk_classification
-    ADD COLUMN IF NOT EXISTS duplicate_confidence NUMERIC(5,4),
-    ADD COLUMN IF NOT EXISTS llm_blank_junk_flag VARCHAR(20),
-    ADD COLUMN IF NOT EXISTS llm_junk_subtype VARCHAR(50),
-    ADD COLUMN IF NOT EXISTS llm_confidence NUMERIC(5,4),
-    ADD COLUMN IF NOT EXISTS llm_method VARCHAR(20);
+    ADD COLUMN IF NOT EXISTS duplicate_confidence NUMERIC(5,4);
 
--- 2026-12-08 (user): the LLM assist's page type on page_classification.
-ALTER TABLE page_classification
-    ADD COLUMN IF NOT EXISTS llm_page_type             VARCHAR(200),
-    ADD COLUMN IF NOT EXISTS llm_page_subtype          VARCHAR(200),
-    ADD COLUMN IF NOT EXISTS llm_classification_category VARCHAR(20),
-    ADD COLUMN IF NOT EXISTS llm_confidence            NUMERIC(5,4),
-    ADD COLUMN IF NOT EXISTS llm_method                VARCHAR(20),
-    ADD COLUMN IF NOT EXISTS llm_detail                JSONB;
+-- (The LLM columns once added here were dropped 2026-12-12: schema/tools/drop_stage_llm_columns.sql.)
 
 -- v_accuracy_page: Extracted blank / junk = the LLM's verdict when it answered; raw_* = the stage's.
 CREATE OR REPLACE VIEW v_accuracy_page AS

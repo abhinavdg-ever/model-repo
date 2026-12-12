@@ -197,13 +197,13 @@ def ready() -> bool:
 
 def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[dict[str, Any]],
         headers_by_id: dict[int, tuple[str, ...]]) -> dict[str, Any]:
-    """Find each page's case, ask the LLM (no budget, no database connection held), write the usable
-    answers as the page's LLM verdict and clear an earlier run's on a page not asked. Rows in
-    staging/llm_checks.csv."""
+    """Find each page's case and ask the LLM (no budget, no database connection held). 2026-12-12 (user):
+    the stage's own verdict stays Extracted and Final; a usable answer is kept for Final (LLM) in
+    staging/llm_answers.json (common/llm_answers). Rows in staging/llm_checks.csv."""
     from concurrent.futures import ThreadPoolExecutor
 
-    from common import llm_checks, llm_flags, llm_usage
-    from common.db import connect, get_blank_junk_final, get_ocr_texts, set_blank_junk_llm
+    from common import llm_answers, llm_checks, llm_flags, llm_usage
+    from common.db import connect, get_ocr_texts
     from modules.llm_assist import caller, layout
     from modules.llm_assist.stage import _canon_value
 
@@ -212,7 +212,6 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
     by_row = {int(r["page_id"]): r for r in rows}
     with connect() as conn:
         raws = {e: get_ocr_texts(conn, chart_id, e) for e in layout.ENGINES}
-        final = get_blank_junk_final(conn, chart_id)
 
     def page_raws(pid: int) -> dict[str, Any]:
         return {e: raws[e].get(pid) for e in layout.ENGINES}
@@ -263,38 +262,34 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         answers = {pid: f.result() for pid, f in futures.items()}
 
     log, changed, made_main = [], 0, []
-    with connect() as conn:
-        for page in ordered:
-            pid = page["id"]
-            row = by_row.get(pid) or {}
-            had = (final.get(pid) or {}).get("llm_method")
-            based_on = {"verdict": _verdict(row), "subtype": row.get("subtype"), "confidence": row.get("confidence")}
-            if pid not in answers:
-                if had:
-                    set_blank_junk_llm(conn, chart_id=chart_id, page_id=pid, blank_junk_flag=None, junk_subtype=None,
-                                       confidence=None, method=None)
-                if pid in cases:
-                    log.append(llm_checks.row("blank_junk", page, cases[pid].task, case=cases[pid].task, sent=False,
-                                              not_sent_why="BLANK_JUNK_LLM off or not configured", extracted=based_on))
-                continue
-            got = answers[pid]
-            value = checked(cases[pid].task, got.get("json")) if "error" not in got else None
-            agrees = None
-            if value is not None:
-                set_blank_junk_llm(conn, chart_id=chart_id, page_id=pid, blank_junk_flag=value["flag"],
-                                   junk_subtype=value["junk_subtype"], confidence=value["confidence"])
-                agrees = value["flag"] == row.get("flag") and (value["flag"] != "junk" or value["junk_subtype"] == row.get("subtype"))
-                changed += 0 if agrees else 1
-                if value["flag"] == "not_blank_junk" and row.get("flag") in ("blank", "junk"):
-                    made_main.append(pid)
-            elif had:
-                set_blank_junk_llm(conn, chart_id=chart_id, page_id=pid, blank_junk_flag=None, junk_subtype=None,
-                                   confidence=None, method=None)
-            log.append(llm_checks.row(
-                "blank_junk", page, cases[pid].task, case=cases[pid].task, sent=True, answer=got, extracted=based_on,
-                kept=None if value is None else {"verdict": _verdict({"flag": value["flag"]}), "subtype": value["junk_subtype"]},
-                method="llm" if value else "rejected", confidence=None if value is None else value["confidence"],
-                agrees=agrees, error=None if value is not None else (got.get("error") or "answer not usable")))
+    kept: dict[int, dict[str, Any]] = {}
+    for page in ordered:
+        pid = page["id"]
+        row = by_row.get(pid) or {}
+        based_on = {"verdict": _verdict(row), "subtype": row.get("subtype"), "confidence": row.get("confidence")}
+        if pid not in answers:
+            if pid in cases:
+                log.append(llm_checks.row("blank_junk", page, cases[pid].task, case=cases[pid].task, sent=False,
+                                          not_sent_why="BLANK_JUNK_LLM off or not configured", extracted=based_on))
+            continue
+        got = answers[pid]
+        value = checked(cases[pid].task, got.get("json")) if "error" not in got else None
+        agrees = None
+        if value is not None:
+            kept[pid] = {"flag": value["flag"], "junk_subtype": value["junk_subtype"],
+                         "confidence": value["confidence"], "task": cases[pid].task,
+                         "model": got.get("model"), "prompt_version": got.get("prompt_version"),
+                         "reason": str(((got.get("json") or {}).get("reason")) or "")[:200]}
+            agrees = value["flag"] == row.get("flag") and (value["flag"] != "junk" or value["junk_subtype"] == row.get("subtype"))
+            changed += 0 if agrees else 1
+            if value["flag"] == "not_blank_junk" and row.get("flag") in ("blank", "junk"):
+                made_main.append(pid)
+        log.append(llm_checks.row(
+            "blank_junk", page, cases[pid].task, case=cases[pid].task, sent=True, answer=got, extracted=based_on,
+            kept=None if value is None else {"verdict": _verdict({"flag": value["flag"]}), "subtype": value["junk_subtype"]},
+            method="llm" if value else "rejected", confidence=None if value is None else value["confidence"],
+            agrees=agrees, error=None if value is not None else (got.get("error") or "answer not usable")))
+    llm_answers.record(chart_name, "blank_junk", kept)
     llm_checks.record(chart_name, "blank_junk", log)
     llm_usage.record(chart_name, MODULE, "blank_junk", llm_checks.usage_rows(log, MODULE, "blank_junk"))
     return {"cases": {t: sum(1 for c in cases.values() if c.task == t) for t in sorted({c.task for c in cases.values()})},

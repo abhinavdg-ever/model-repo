@@ -98,7 +98,7 @@ CONTENT_MARK = "duplicate_content_of_page_id:"
 DOS_NOTE = "blocked by date of service"
 
 FINAL_COLS = ["chart_name", "page_name", "page_number",
-              *(c for c in IMAGING_FINAL_COLUMNS if c != "readability_rule" and not c.startswith("final_llm_"))]
+              *(c for c in IMAGING_FINAL_COLUMNS if c != "readability_rule")]
 
 # What a duplicate page takes from the page it duplicates. Every stage after
 # blank/junk skips duplicates, so these are empty on the duplicate itself. It
@@ -466,46 +466,43 @@ def _final_page(page_id: int, kind: dict[str, Any], link: dict[str, Any], *,
     )
 
 
-def member_and_quality(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: dict[int, dict[str, Any]],
-                       members: dict[int, dict[str, Any]], blank_junk: dict[int, dict[str, Any]],
-                       llm_member_fields: dict[int, set[str]], quality: dict[int, Any]) -> tuple[str, Optional[float]]:
-    """Overview stage 13 (2026-12-06, user): the chart's member decision from the Final member values
-    of its Main pages (replaces the member stage's summary) and the chart quality share
-    (modules/member/chart_decision.py). Returns (member final_status, chart quality)."""
-    from common.db import list_manifest_members, set_chart_quality, upsert_member_summary
-    from modules.member import ner_status
+def chart_quality_from_final(chart_id: int, rows: dict[int, dict[str, Any]], pages: list[dict[str, Any]],
+                             quality: dict[int, Any]) -> Optional[float]:
+    """The chart quality share from Final's readability (modules/member/chart_decision.chart_quality)."""
+    from common.db import set_chart_quality
     from modules.member import chart_decision
-    from modules.member.stage import MEMBER_SUMMARY_COLS, _pick_manifest_row
 
-    with connect() as conn:
-        manifest = _pick_manifest_row(list_manifest_members(conn, chart_id=chart_id))
-    ner_ready = bool(ner_status()["ready"])
-    decision = chart_decision.decide(pages=pages, members=members, blank_junk=blank_junk, manifest=manifest,
-                                     llm_changed=llm_member_fields, ner_ready=ner_ready)
     reasons = {
-        pid: chart_decision.readability_reason(quality.get(pid) or {}, readability_llm(quality.get(pid) or {}),
-                                               row.get("readability_rule"))
+        pid: chart_decision.readability_reason(quality.get(pid) or {}, {}, row.get("readability_rule"))
         for pid, row in rows.items() if row.get("is_readable") is False
     }
     share, detail = chart_decision.chart_quality(pages, rows, reasons)
     with connect() as conn:
-        upsert_member_summary(
-            conn, chart_id=chart_id,
-            matched_member_list_id=(manifest or {}).get("id"), matched_name=(manifest or {}).get("member_name"),
-            **decision.summary_fields(),
-        )
         set_chart_quality(conn, chart_id, chart_quality=share, chart_quality_detail=detail)
-    write_csv(imaging_csv(chart_name, "member_verification"), MEMBER_SUMMARY_COLS, [{
-        "chart_name": chart_name, **decision.summary_fields(),
-        "confidence": "" if decision.confidence is None else decision.confidence,
-        "decision_reason": decision.decision_reason,
-        "matched_name": (manifest or {}).get("member_name") or "", "ner_enabled": ner_ready,
-    }])
-    logger.info("imaging_final chart=%s member=%s (%s) pages_checked=%d verified=%d wrong_member=%d "
-                "chart_quality=%s (%d of %d readable)", chart_name, decision.final_status, decision.decision_reason,
-                decision.pages_checked, decision.pages_verified, decision.pages_wrong_member, share,
-                detail["readable"], detail["answered"])
-    return decision.final_status, share
+    return share
+
+
+def write_final_csv(chart_id: int, chart_name: str, pages: list[dict[str, Any]]) -> Any:
+    """2026-12-12 (user): ``imaging/<chart>_final.csv`` (the deliverable) from Final (LLM),
+    imaging_final_llm; Final's rows where a page has none (the chain stopped before llm_final)."""
+    from common.db import get_imaging_final_llm_map, get_imaging_final_map
+
+    with connect() as conn:
+        final_llm = get_imaging_final_llm_map(conn, chart_id)
+        final = get_imaging_final_map(conn, chart_id) if len(final_llm) < len(pages) else {}
+    out = []
+    for page in sorted(pages, key=lambda p: (int(p.get("page_number") or 0), p["id"])):
+        row = final_llm.get(page["id"]) or final.get(page["id"])
+        if row is None:
+            continue
+        values = {}
+        for column in FINAL_COLS[3:]:
+            v = row.get(column)
+            if isinstance(v, (date,)):
+                v = v.isoformat()
+            values[column] = "" if v is None else json.dumps(v, ensure_ascii=False, default=str) if isinstance(v, (list, dict)) else v
+        out.append({"chart_name": chart_name, "page_name": page["page_name"], "page_number": page.get("page_number"), **values})
+    return write_csv(imaging_csv(chart_name, "final"), FINAL_COLS, out)
 
 
 def _page_layouts(chart_name: str, pages: list[dict[str, Any]]) -> dict[int, tuple[list[Any], list[dict[str, Any]]]]:
@@ -534,15 +531,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             sequencing = get_sequencing_map(conn, chart_id)
             continuity = get_continuity_map(conn, chart_id)
             texts = page_texts(conn, chart_id, ctx.pages, quality)
-        # 2026-12-05 (user): Final is built from Extracted (LLM assist) -- where the LLM answered,
-        # its DOS / member name / DOB / provider signature replace Extracted before any rule below reads them.
-        from modules.llm_assist.values import apply_to_classification, apply_to_dos, apply_to_members, apply_to_signatures
-
-        llm_dos_pages = apply_to_dos(dos)
-        # 2026-12-08 (user): the LLM's page type is the page's Extracted page type for the Final vote.
-        apply_to_classification(classification)
-        llm_member_fields = apply_to_members(members)
-        apply_to_signatures(provider_rows)
+        # 2026-12-12 (user): Final reads only Extracted (the stage tables); every LLM answer goes to Final
+        # (LLM), imaging_final_llm (llm_final). Was: Extracted (LLM assist) replaced them (2026-12-05).
+        llm_dos_pages: set[int] = set()
+        llm_member_fields: dict[int, set[str]] = {}
         signatures = _signatures(provider_rows)
         from modules.extraction import staging as extraction_staging
         from modules.member.stage import member_field_confidences, member_field_raw
@@ -692,8 +684,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             blank_or_junk = flag in ("blank", "junk")
             if blank_or_junk:
                 codability = "Non-Codable"
-            # 2026-12-06 (user; Overview stage 9): the LLM stage's readability answer for a Q1 page.
-            readable = readability_llm(q)
+            # 2026-12-12 (user): Final's readability is the rules'; the LLM's goes to Final (LLM).
+            readable: dict[str, Any] = {}
             row = {
                 "member_name": member.get("extracted_name") or None,
                 "member_dob": _iso(member.get("extracted_dob")),
@@ -930,9 +922,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 )
 
         path = write_csv(imaging_csv(ctx.chart_name, "final"), FINAL_COLS, csv_rows)
-        # 2026-12-06 (user; Overview stage 13): the member decision and chart quality, from Final.
-        member_decision, quality_share = member_and_quality(
-            chart_id, ctx.chart_name, ctx.pages, rows, members, blank_junk, llm_member_fields, quality)
+        # Chart quality from Final; the member decision runs last, on Final (LLM) (2026-12-12, user:
+        # modules/member/decision_stage.py).
+        quality_share = chart_quality_from_final(chart_id, rows, ctx.pages, quality)
+        member_decision = None
         changed = sum(
             1 for r in csv_rows
             if r["page_type_source"] in ("continuation", "embedded")

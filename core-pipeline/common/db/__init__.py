@@ -1093,12 +1093,7 @@ def page_blocks_prelim(
 # Databases created before duplicate_confidence (2026-10-22) gain it on the first write.
 _ADD_DUPLICATE_CONFIDENCE = (
     "ALTER TABLE blank_junk_classification "
-    "ADD COLUMN IF NOT EXISTS duplicate_confidence NUMERIC(5,4), "
-    # 2026-12-08 (user): raw / llm / final, as DOS and member -- the LLM assist's verdict.
-    "ADD COLUMN IF NOT EXISTS llm_blank_junk_flag VARCHAR(20), "
-    "ADD COLUMN IF NOT EXISTS llm_junk_subtype VARCHAR(50), "
-    "ADD COLUMN IF NOT EXISTS llm_confidence NUMERIC(5,4), "
-    "ADD COLUMN IF NOT EXISTS llm_method VARCHAR(20)"
+    "ADD COLUMN IF NOT EXISTS duplicate_confidence NUMERIC(5,4)"
 )
 _duplicate_confidence_ready = False
 
@@ -1128,8 +1123,7 @@ def upsert_blank_junk(
 ) -> None:
     """Write one pass's verdict. `is_final` is set separately by mark_final()
     so that exactly one row per page carries it. ``duplicate_confidence`` is the
-    page's highest duplicate similarity (None when it was never compared). A new verdict clears the
-    row's LLM answer (``llm_*``, 2026-12-08): it was given on the verdict this one replaces."""
+    page's highest duplicate similarity (None when it was never compared)."""
     _blank_junk_columns_ready(conn)
     conn.execute(
         """
@@ -1146,10 +1140,6 @@ def upsert_blank_junk(
             confidence           = EXCLUDED.confidence,
             reason               = EXCLUDED.reason,
             duplicate_confidence = EXCLUDED.duplicate_confidence,
-            llm_blank_junk_flag  = NULL,
-            llm_junk_subtype     = NULL,
-            llm_confidence       = NULL,
-            llm_method           = NULL,
             updated_at           = now()
         """,
         (
@@ -1273,7 +1263,7 @@ def revise_blank_junk_final(
     duplicate a Main page with duplicate content; its short-page check
     (modules/continuity/short_pages.py) makes a Main page Junk / Others.
     ``junk_subtype`` / ``confidence`` change only when given; a page that is no longer
-    junk loses its subtype. A revision comes after the LLM assist and clears its answer (2026-12-08)."""
+    junk loses its subtype."""
     _blank_junk_columns_ready(conn)
     conn.execute(
         """
@@ -1281,7 +1271,6 @@ def revise_blank_junk_final(
            SET blank_junk_flag = %s, duplicate_of_page_id = %s, reason = %s,
                junk_subtype = CASE WHEN %s = 'junk' THEN COALESCE(%s, junk_subtype) END,
                confidence = COALESCE(%s, confidence),
-               llm_blank_junk_flag = NULL, llm_junk_subtype = NULL, llm_confidence = NULL, llm_method = NULL,
                updated_at = now()
          WHERE page_id = %s AND is_final
         """,
@@ -1293,17 +1282,12 @@ def revise_blank_junk_final(
 def get_blank_junk_final(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
     """The verdict every later stage reads, per page: flag, junk_subtype, confidence, reason.
 
-    2026-12-08 (user): raw / llm / final. Where the LLM assist answered (``llm_method`` 'llm') the
-    flag, sub-type and confidence are the LLM's; the blank / junk stage's own stay in the table and
-    come back as ``raw_blank_junk_flag`` / ``raw_junk_subtype`` / ``raw_confidence``."""
+    2026-12-12 (user): the blank / junk stage's own verdict; the LLM's answer goes to Final (LLM) only
+    (imaging_final_llm). ``raw_*`` keys kept for readers (the same values)."""
     rows = conn.execute(
         """
         SELECT page_id, blank_junk_flag, junk_subtype, confidence, duplicate_of_page_id, reason,
-               pass_no, ocr_source, to_jsonb(b) ->> 'duplicate_confidence' AS duplicate_confidence,
-               to_jsonb(b) ->> 'llm_method' AS llm_method,
-               to_jsonb(b) ->> 'llm_blank_junk_flag' AS llm_blank_junk_flag,
-               to_jsonb(b) ->> 'llm_junk_subtype' AS llm_junk_subtype,
-               to_jsonb(b) ->> 'llm_confidence' AS llm_confidence
+               pass_no, ocr_source, to_jsonb(b) ->> 'duplicate_confidence' AS duplicate_confidence
           FROM blank_junk_classification b
          WHERE chart_id = %s AND is_final
         """,
@@ -1320,30 +1304,9 @@ def _number(value: Any) -> Optional[float]:
 
 
 def blank_junk_effective(row: dict[str, Any]) -> dict[str, Any]:
-    """A blank_junk_classification row as later stages read it: the LLM's verdict when it answered."""
-    out = {**row, "raw_blank_junk_flag": row.get("blank_junk_flag"), "raw_junk_subtype": row.get("junk_subtype"),
-           "raw_confidence": row.get("confidence"), "duplicate_confidence": _number(row.get("duplicate_confidence"))}
-    if row.get("llm_method") == "llm" and row.get("llm_blank_junk_flag"):
-        out.update(blank_junk_flag=row["llm_blank_junk_flag"], junk_subtype=row.get("llm_junk_subtype"),
-                   confidence=_number(row.get("llm_confidence")))
-    return out
-
-
-@_dispatch
-def set_blank_junk_llm(conn: Any, *, chart_id: int, page_id: int, blank_junk_flag: str,
-                       junk_subtype: Optional[str], confidence: Optional[float], method: str = "llm") -> None:
-    """The LLM assist's blank / junk verdict on the page's final row (2026-12-08, user: llm_* columns,
-    as DOS and member; the stage's own verdict is left as it is)."""
-    _blank_junk_columns_ready(conn)
-    conn.execute(
-        """
-        UPDATE blank_junk_classification
-           SET llm_blank_junk_flag = %s, llm_junk_subtype = %s, llm_confidence = %s, llm_method = %s,
-               updated_at = now()
-         WHERE chart_id = %s AND page_id = %s AND is_final
-        """,
-        (blank_junk_flag, junk_subtype, confidence, method, chart_id, page_id),
-    )
+    """A blank_junk_classification row as later stages read it (the stage's own verdict)."""
+    return {**row, "raw_blank_junk_flag": row.get("blank_junk_flag"), "raw_junk_subtype": row.get("junk_subtype"),
+            "raw_confidence": row.get("confidence"), "duplicate_confidence": _number(row.get("duplicate_confidence"))}
 
 
 # ---------------------------------------------------------------------------
@@ -1382,7 +1345,6 @@ def upsert_dos(
         }
         for seq, item in enumerate(all_dates or [], start=1)
     ]
-    _llm_assist_columns(conn, "dos_extraction_results")
     conn.execute(
         """
         INSERT INTO dos_extraction_results (
@@ -1399,8 +1361,6 @@ def upsert_dos(
             dates                         = EXCLUDED.dates,
             extraction_method             = EXCLUDED.extraction_method,
             confidence                    = EXCLUDED.confidence,
-            -- A new Extracted value: the LLM assist value is stale until llm_assist runs again.
-            llm_method                    = NULL,
             updated_at                    = now()
         """,
         (
@@ -1409,53 +1369,6 @@ def upsert_dos(
             date_of_service_from_doclevel, date_of_service_to_doclevel,
             json.dumps(dates), extraction_method, confidence,
         ),
-    )
-
-
-# LLM assist (2026-12-05, user): Extracted (LLM assist), the llm_* columns beside Extracted.
-# The columns come with schema/migrations/2026-12-05.sql; an older database gets them on first write.
-_LLM_ASSIST_COLUMNS = {
-    "dos_extraction_results": ("llm_dos_from DATE", "llm_dos_to DATE"),
-    "member_extraction_results": ("llm_name VARCHAR(255)", "llm_dob DATE"),
-    "provider_signature_results": ("llm_signature_present BOOLEAN", "llm_provider_name TEXT",
-                                   "llm_provider_credentials TEXT"),
-}
-_LLM_ASSIST_READY: set[str] = set()
-
-
-def _llm_assist_columns(conn: Any, table: str) -> None:
-    if table in _LLM_ASSIST_READY:
-        return
-    for column in _LLM_ASSIST_COLUMNS[table] + ("llm_confidence NUMERIC(5,4)", "llm_method VARCHAR(20)",
-                                                "llm_detail JSONB"):
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column}")
-    _LLM_ASSIST_READY.add(table)
-
-
-@_dispatch
-def set_dos_llm_assist(
-    conn: Any,
-    *,
-    chart_id: int,
-    page_id: int,
-    llm_dos_from: Optional[str],
-    llm_dos_to: Optional[str],
-    llm_confidence: Optional[float],
-    llm_method: str,
-    llm_detail: Optional[dict[str, Any]] = None,
-) -> None:
-    """A page's Extracted (LLM assist) DOS (modules/llm_assist): ``llm_method`` 'llm' when the LLM
-    answered, 'extracted' when the page was not sent (or the call failed): a copy of Extracted."""
-    _llm_assist_columns(conn, "dos_extraction_results")
-    conn.execute(
-        """
-        UPDATE dos_extraction_results
-           SET llm_dos_from = %s, llm_dos_to = %s, llm_confidence = %s, llm_method = %s,
-               llm_detail = %s::jsonb, updated_at = now()
-         WHERE chart_id = %s AND page_id = %s
-        """,
-        (llm_dos_from, llm_dos_to, llm_confidence, llm_method, json.dumps(llm_detail or {}, default=str),
-         chart_id, page_id),
     )
 
 
@@ -1471,59 +1384,6 @@ def set_readability_llm(conn: Any, *, chart_id: int, page_id: int, value: dict[s
          WHERE chart_id = %s AND page_id = %s
         """,
         (json.dumps(value, default=str), chart_id, page_id),
-    )
-
-
-@_dispatch
-def set_member_llm_assist(
-    conn: Any,
-    *,
-    chart_id: int,
-    page_id: int,
-    llm_name: Optional[str],
-    llm_dob: Optional[str],
-    llm_confidence: Optional[float],
-    llm_method: str,
-    llm_detail: Optional[dict[str, Any]] = None,
-) -> None:
-    """A page's Extracted (LLM assist) member name / DOB (as set_dos_llm_assist)."""
-    _llm_assist_columns(conn, "member_extraction_results")
-    conn.execute(
-        """
-        UPDATE member_extraction_results
-           SET llm_name = %s, llm_dob = %s, llm_confidence = %s, llm_method = %s,
-               llm_detail = %s::jsonb, updated_at = now()
-         WHERE chart_id = %s AND page_id = %s
-        """,
-        (llm_name, llm_dob, llm_confidence, llm_method, json.dumps(llm_detail or {}, default=str),
-         chart_id, page_id),
-    )
-
-
-@_dispatch
-def set_provider_llm_assist(
-    conn: Any,
-    *,
-    chart_id: int,
-    page_id: int,
-    llm_signature_present: Optional[bool],
-    llm_provider_name: Optional[str],
-    llm_provider_credentials: Optional[str],
-    llm_confidence: Optional[float],
-    llm_method: str,
-    llm_detail: Optional[dict[str, Any]] = None,
-) -> None:
-    """A page's Extracted (LLM assist) provider signature (as set_dos_llm_assist)."""
-    _llm_assist_columns(conn, "provider_signature_results")
-    conn.execute(
-        """
-        UPDATE provider_signature_results
-           SET llm_signature_present = %s, llm_provider_name = %s, llm_provider_credentials = %s,
-               llm_confidence = %s, llm_method = %s, llm_detail = %s::jsonb, updated_at = now()
-         WHERE chart_id = %s AND page_id = %s
-        """,
-        (llm_signature_present, llm_provider_name, llm_provider_credentials, llm_confidence, llm_method,
-         json.dumps(llm_detail or {}, default=str), chart_id, page_id),
     )
 
 
@@ -1581,53 +1441,10 @@ def upsert_page_classification(
         INSERT INTO page_classification (chart_id, page_id, {", ".join(PAGE_CLASSIFICATION_FIELDS)})
         VALUES (%s, %s, {", ".join(["%s"] * len(PAGE_CLASSIFICATION_FIELDS))})
         ON CONFLICT (page_id) DO UPDATE SET
-            {", ".join(f"{c} = EXCLUDED.{c}" for c in PAGE_CLASSIFICATION_FIELDS)},{_PAGE_TYPE_LLM_CLEAR if _page_type_llm_ready(conn) else ""}
+            {", ".join(f"{c} = EXCLUDED.{c}" for c in PAGE_CLASSIFICATION_FIELDS)},
             updated_at = now()
         """,
         (chart_id, page_id, *values),
-    )
-
-
-# 2026-12-08 (user): the LLM assist's page type (raw / llm / final, as DOS and blank / junk). A new
-# classification of the page clears it (the LLM checked the old one).
-_ADD_PAGE_TYPE_LLM = (
-    "ALTER TABLE page_classification "
-    "ADD COLUMN IF NOT EXISTS llm_page_type VARCHAR(200), "
-    "ADD COLUMN IF NOT EXISTS llm_page_subtype VARCHAR(200), "
-    "ADD COLUMN IF NOT EXISTS llm_classification_category VARCHAR(20), "
-    "ADD COLUMN IF NOT EXISTS llm_confidence NUMERIC(5,4), "
-    "ADD COLUMN IF NOT EXISTS llm_method VARCHAR(20), "
-    "ADD COLUMN IF NOT EXISTS llm_detail JSONB"
-)
-_PAGE_TYPE_LLM_CLEAR = """
-            llm_page_type = NULL, llm_page_subtype = NULL, llm_classification_category = NULL,
-            llm_confidence = NULL, llm_method = NULL, llm_detail = NULL,"""
-_page_type_llm_columns = False
-
-
-def _page_type_llm_ready(conn: Any) -> bool:
-    global _page_type_llm_columns
-    if not _page_type_llm_columns:
-        conn.execute(_ADD_PAGE_TYPE_LLM)
-        _page_type_llm_columns = True
-    return True
-
-
-@_dispatch
-def set_page_type_llm(conn: Any, *, chart_id: int, page_id: int, llm_page_type: Optional[str],
-                      llm_page_subtype: Optional[str], llm_classification_category: Optional[str],
-                      llm_confidence: Optional[float], llm_method: str, llm_detail: Optional[dict[str, Any]]) -> None:
-    """The LLM assist's page type on the page's classification row; the stage's own stays."""
-    _page_type_llm_ready(conn)
-    conn.execute(
-        """
-        UPDATE page_classification
-           SET llm_page_type = %s, llm_page_subtype = %s, llm_classification_category = %s,
-               llm_confidence = %s, llm_method = %s, llm_detail = %s, updated_at = now()
-         WHERE chart_id = %s AND page_id = %s
-        """,
-        (llm_page_type, llm_page_subtype, llm_classification_category, llm_confidence, llm_method,
-         json.dumps(llm_detail, default=str) if llm_detail is not None else None, chart_id, page_id),
     )
 
 
@@ -1797,8 +1614,6 @@ def upsert_provider_signature(conn: Any, *, chart_id: int, page_id: int, fields:
                 ", ".join(missing),
             )
     columns = _PROVIDER_SIGNATURE_PRESENT
-    # A new Extracted signature: the LLM assist value is stale until llm_assist runs again.
-    _llm_assist_columns(conn, "provider_signature_results")
     row = {**fields, "signature_present": bool(fields.get("signature_present"))}
     values = [
         json.dumps(row.get(c) or [], default=str) if c == "signers" else row.get(c)
@@ -1810,7 +1625,6 @@ def upsert_provider_signature(conn: Any, *, chart_id: int, page_id: int, fields:
         VALUES (%s, %s, {", ".join(["%s"] * len(columns))})
         ON CONFLICT (page_id) DO UPDATE SET
             {", ".join(f"{c} = EXCLUDED.{c}" for c in columns)},
-            llm_method = NULL,
             updated_at = now()
         """,
         (chart_id, page_id, *values),
@@ -1934,17 +1748,17 @@ IMAGING_FINAL_COLUMNS = (
     "is_readable",
     "readability_confidence",
     "readability_rule",
-    # 2026-12-12 (overhaul): Final (LLM), written by llm_final / llm_encounter (set_final_llm); listed
-    # here so imaging_final clears them (a new Final is not the one the LLM checked). Not in the CSV.
-    *("final_llm_page_type", "final_llm_page_subtype", "final_llm_dos_from", "final_llm_dos_to",
-      "final_llm_signature_present", "final_llm_provider_name", "final_llm_provider_credentials",
-      "final_llm_member_match", "final_llm_detail"),
 )
-FINAL_LLM_COLUMNS = tuple(c for c in IMAGING_FINAL_COLUMNS if c.startswith("final_llm_"))
+
+# 2026-12-12 (user): Final (LLM) is its own table, imaging_final_llm -- one row per page with Final's
+# columns: a copy of the page's imaging_final row (llm_final makes it), the LLM's values where it
+# answered (llm_final, llm_encounter). Extracted = the stage tables, Final = imaging_final.
+IMAGING_FINAL_LLM_COLUMNS = (*IMAGING_FINAL_COLUMNS, "member_match", "llm_detail")
+_IMAGING_FINAL_LLM_JSON = ("signers", "confidences", "review_fields", "llm_detail")
 
 
 _IMAGING_FINAL_PRESENT: Optional[tuple[str, ...]] = None
-_IMAGING_FINAL_JSON = ("signers", "confidences", "review_fields", "final_llm_detail")
+_IMAGING_FINAL_JSON = ("signers", "confidences", "review_fields")
 
 
 def _imaging_final_columns(conn: Any) -> tuple[str, ...]:
@@ -1974,16 +1788,45 @@ def get_imaging_final_map(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]
 
 
 @_dispatch
-def set_final_llm(conn: Any, *, chart_id: int, page_id: int, values: dict[str, Any]) -> None:
-    """2026-12-12 (overhaul): a page's Final (LLM) values -- only the final_llm_* columns named in
-    ``values`` change (llm_final writes its fields, llm_encounter the page type)."""
-    columns = [c for c in FINAL_LLM_COLUMNS if c in values and c in _imaging_final_columns(conn)]
+def replace_imaging_final_llm(conn: Any, chart_id: int) -> int:
+    """2026-12-12 (user): the chart's imaging_final_llm = a copy of its imaging_final rows (a page the
+    LLM is not asked about keeps Final's values). Returns the rows copied."""
+    columns = ", ".join(_imaging_final_columns(conn))
+    conn.execute("DELETE FROM imaging_final_llm WHERE chart_id = %s", (chart_id,))
+    cur = conn.execute(
+        f"INSERT INTO imaging_final_llm (chart_id, page_id, {columns}) "
+        f"SELECT chart_id, page_id, {columns} FROM imaging_final WHERE chart_id = %s",
+        (chart_id,),
+    )
+    return int(getattr(cur, "rowcount", 0) or 0)
+
+
+@_dispatch
+def set_final_seq(conn: Any, *, chart_id: int, page_id: int, seq: Optional[int]) -> None:
+    """2026-12-12 (user): page sequencing runs last, on Final (LLM) values; its one sequence goes on
+    both imaging_final and imaging_final_llm."""
+    for table in ("imaging_final", "imaging_final_llm"):
+        conn.execute(f"UPDATE {table} SET seq = %s, updated_at = now() WHERE chart_id = %s AND page_id = %s",
+                     (seq, chart_id, page_id))
+
+
+@_dispatch
+def get_imaging_final_llm_map(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
+    """page_id -> the page's imaging_final_llm row (Final (LLM))."""
+    return _by_page(conn, "SELECT * FROM imaging_final_llm WHERE chart_id = %s", chart_id)
+
+
+@_dispatch
+def set_imaging_final_llm(conn: Any, *, chart_id: int, page_id: int, values: dict[str, Any]) -> None:
+    """A page's Final (LLM) values: only the columns named in ``values`` change (llm_final writes its
+    fields, llm_encounter the page type)."""
+    columns = [c for c in IMAGING_FINAL_LLM_COLUMNS if c in values]
     if not columns:
         return
-    params = [json.dumps(values[c], default=str) if c == "final_llm_detail" and values[c] is not None else values[c]
-              for c in columns]
+    params = [json.dumps(values[c], default=str) if c in _IMAGING_FINAL_LLM_JSON and values[c] is not None
+              else values[c] for c in columns]
     conn.execute(
-        f"UPDATE imaging_final SET {', '.join(f'{c} = %s' for c in columns)}, updated_at = now() "
+        f"UPDATE imaging_final_llm SET {', '.join(f'{c} = %s' for c in columns)}, updated_at = now() "
         "WHERE chart_id = %s AND page_id = %s",
         (*params, chart_id, page_id),
     )
@@ -2163,7 +2006,6 @@ def upsert_member_extraction(
 ) -> None:
     """One page's member row. ``other_names``: the people the page names who are not the
     manifest member (2026-10-27), written when the table has the column."""
-    _llm_assist_columns(conn, "member_extraction_results")
     conn.execute(
         """
         INSERT INTO member_extraction_results (
@@ -2195,7 +2037,6 @@ def upsert_member_extraction(
             provided_dob               = EXCLUDED.provided_dob,
             provided_external_member_id = EXCLUDED.provided_external_member_id,
             matched_member_list_id     = EXCLUDED.matched_member_list_id,
-            llm_method                 = NULL,
             updated_at                 = now()
         """,
         (

@@ -24,15 +24,10 @@ PARTS = ("none", "top", "bottom", "left", "right", "most", "all")
 
 
 def edge_note(profile: dict[str, Any], edges: Optional[dict[str, Any]]) -> Optional[str]:
-    """Which edge is broken, in words, or None: a first / last line missing, a weak side cut."""
-    notes = []
-    for side, word in (("top", "first"), ("bottom", "last")):
-        if (edges or {}).get(side) == "missing":
-            notes.append(f"the {word} line is missing in one engine")
-    cut = (profile or {}).get("edge_cut") or {}
-    if cut.get("strength") == "weak":
-        sides = cut.get("sides") or cut.get("side")
-        notes.append(f"text may be cut at the {sides if isinstance(sides, str) else 'left / right'} edge")
+    """Which edge is broken, in words, or None: the first / last line missing in one engine. A weak side
+    cut no longer counts (2026-12-12, user: never a rule that sends every page)."""
+    notes = [f"the {word} line is missing in one engine"
+             for side, word in (("top", "first"), ("bottom", "last")) if (edges or {}).get(side) == "missing"]
     return "; ".join(notes) or None
 
 
@@ -53,8 +48,12 @@ def needs_llm(profile: dict[str, Any], decided: dict[str, Any], edges: Optional[
         return None  # Sure No (R1): sure, never asked
     if match is not None and lo <= float(match) < hi:
         return flag(CODE, decided.get("confidence"), **numbers)
+    # 2026-12-12 (user: "I dont want something that sends every page to LLM"): a broken edge sends the
+    # page only when it also reads poorly -- match under edge_match_below (0.70); a well-read page with
+    # one engine missing a header or footer line is not asked.
     note = edge_note(profile, edges)
-    if note and decided.get("rule") != "E1":
+    edge_below = float(threshold(CODE, "edge_match_below", 0.70))
+    if note and decided.get("rule") != "E1" and match is not None and float(match) < edge_below:
         return flag(CODE, decided.get("confidence"), **numbers, edge=note)
     return None
 

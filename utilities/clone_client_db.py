@@ -70,6 +70,7 @@ CHART_TABLES = (
     "additional_page_details",
     "page_continuity_results",
     "imaging_final",
+    "imaging_final_llm",
     "member_extraction_results",
     "member_verification_summary",
 )
@@ -353,6 +354,7 @@ def main() -> int:
 _DELETE_INDEXES = (
     ("idx_blank_junk_classification_duplicate_of_page_id", "blank_junk_classification", "duplicate_of_page_id"),
     ("idx_imaging_final_duplicate_of_page_id", "imaging_final", "duplicate_of_page_id"),
+    ("idx_imaging_final_llm_duplicate_of_page_id", "imaging_final_llm", "duplicate_of_page_id"),
 )
 
 

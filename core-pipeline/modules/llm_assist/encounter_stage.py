@@ -7,18 +7,19 @@ A chart over ``encounter_check.max_pages`` (300) pages is split into parts at en
 
 The LLM returns only the pages whose type breaks their encounter, each with its new type and a reason.
 A change is kept only when the new type is a leaf of the taxonomy and stays in the page's own family
-or its encounter's (never an unrelated family). Kept changes go to ``imaging_final.final_llm_page_type``
-/ ``final_llm_page_subtype`` (``final_llm_detail.page_type``); the confidence is unchanged.
+or its encounter's (never an unrelated family). Kept changes go to ``imaging_final_llm.page_type``
+/ ``page_subtype`` (``llm_detail.encounter_page_type``); the confidence is unchanged. It reads Final (LLM)
+as llm_final left it (2026-12-12, user).
 """
 from __future__ import annotations
 
 import logging
 from collections import Counter
-from typing import Any, Optional
+from typing import Any
 
 from apps.worker.stages._support import mark_completed, stage_run
 from common import llm_checks, llm_usage
-from common.db import connect, get_continuity_map, get_imaging_final_map, set_final_llm
+from common.db import connect, get_continuity_map, get_imaging_final_llm_map, set_imaging_final_llm
 from modules.llm_assist import caller, cases
 
 logger = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ def family(path: str) -> str:
 
 
 def changed_by_final(row: dict[str, Any]) -> bool:
-    detail = row.get("final_llm_detail")
+    detail = row.get("llm_detail")
     if isinstance(detail, str):
         import json
 
@@ -129,7 +130,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
-            finals = get_imaging_final_map(conn, chart_id)
+            finals = get_imaging_final_llm_map(conn, chart_id)
             cont = get_continuity_map(conn, chart_id)
         pages = sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))
         numbers = {p["id"]: p.get("page_number") for p in pages}
@@ -164,25 +165,27 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 kept[pid] = {**change, "model": got.get("model"), "prompt_version": got.get("prompt_version")}
             first = {"id": part[0][0], "page_name": "", "page_number": numbers.get(part[0][0])}
             check_rows.append(llm_checks.row(STAGE, first, "encounter_consistency", case=f"{sum(map(len, part))} pages",
-                                             sent=True, answer={**got, "json": None},
-                                             kept={"changes": len(ok), "refused": len(refused)},
+                                             sent=True, answer=got,
+                                             kept={"changes": len(ok), "refused": len(refused),
+                                                   "refused_why": [r.get("why") for r in refused]},
                                              method="llm" if found is not None else "rejected", error=got.get("error")))
         with connect() as conn:
             for p in pages:
                 pid = p["id"]
                 if pid not in finals:
                     continue
-                detail = finals[pid].get("final_llm_detail")
-                detail = dict(detail) if isinstance(detail, dict) else {}
                 change = kept.get(pid)
                 if change:
+                    detail = finals[pid].get("llm_detail")
+                    if isinstance(detail, str):
+                        import json
+
+                        detail = json.loads(detail or "{}")
+                    detail = dict(detail) if isinstance(detail, dict) else {}
                     l1, l2 = page_type_names(change["to"])
-                    detail["page_type"] = {"method": "llm", **change}
-                    values = {"final_llm_page_type": l1, "final_llm_page_subtype": l2}
-                else:
-                    detail.pop("page_type", None)
-                    values = {"final_llm_page_type": None, "final_llm_page_subtype": None}
-                set_final_llm(conn, chart_id=chart_id, page_id=pid, values={**values, "final_llm_detail": detail or None})
+                    detail["encounter_page_type"] = {"method": "llm", **change}
+                    set_imaging_final_llm(conn, chart_id=chart_id, page_id=pid,
+                                          values={"page_type": l1, "page_subtype": l2, "llm_detail": detail})
                 if pid in ctx.todo:
                     mark_completed(conn, ctx, pid)
         llm_checks.record(ctx.chart_name, STAGE, check_rows)

@@ -444,7 +444,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
     from common.config import page_image_path
     from common.db import (
         connect, get_ocr_texts, list_manifest_members, mark_blank_junk_final, non_printed_page_ids,
-        set_blank_junk_llm, upsert_blank_junk,
+        upsert_blank_junk,
     )
     from apps.worker.stages._support import unwrap_ocr_content
     from modules import confidence as conf
@@ -505,7 +505,6 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
     # keeps the blank / junk stage's own verdict on its pass-3 row and the LLM's answer beside it
     # (llm_*), as on pass 2 -- the row was written "not_blank_junk" with no LLM answer, so Extracted,
     # Extracted (LLM) and Final all read No.
-    keep_llm: dict[int, dict[str, Any]] = {}
     with connect() as conn:
         for page_id, out in outcomes.items():
             page = page_by_id[page_id]
@@ -519,8 +518,6 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
             flag, original, reason = own_flag, None, str(final.get("reason") or "")
             confidence = final.get("raw_confidence", final.get("confidence"))
             subtype = final.get("raw_junk_subtype") if own_flag == "junk" else None
-            if final.get("llm_method") == "llm" and final.get("llm_blank_junk_flag"):
-                keep_llm[page_id] = final
             if page_id in follows_junk:
                 source = bj.get(follows_junk[page_id]) or {}
                 flag, original = str(source.get("blank_junk_flag")), follows_junk[page_id]
@@ -551,14 +548,6 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
                 **out.closest, "page_name": (page_by_id.get(out.closest["page_id"]) or {}).get("page_name")},
                 "flag": flag, "reason": reason, "confidence": confidence}
         mark_blank_junk_final(conn, chart_id)
-        for page_id, final in keep_llm.items():
-            if page_id in duplicates or page_id in follows_junk:
-                continue
-            set_blank_junk_llm(conn, chart_id=chart_id, page_id=page_id,
-                               blank_junk_flag=str(final["llm_blank_junk_flag"]),
-                               junk_subtype=final.get("llm_junk_subtype"),
-                               confidence=None if final.get("llm_confidence") in (None, "")
-                               else float(final["llm_confidence"]))
         try:
             bj_stage._rewrite_csv(conn, chart_id, chart_name)
         except Exception:  # noqa: BLE001 - the CSV is a convenience; the database is the record

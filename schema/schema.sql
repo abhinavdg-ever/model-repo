@@ -163,12 +163,13 @@ INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
     ('continuity',       1,  87, 'Continuity + Encounter Type',               TRUE),
     -- 2026-12-12 (overhaul 6a): duplicates in their own stage, after continuity.
     ('duplicates',       1,  90, 'Duplicates',                                TRUE),
-    ('page_sequencing',  1,  95, 'Page Sequencing',                           TRUE),
-    ('imaging_final',    1, 100, 'Final + Member Decision + Chart Quality',   TRUE),
+    ('imaging_final',    1, 100, 'Final + Chart Quality',                     TRUE),
     -- 2026-12-12 (overhaul stages 8-9): Final (LLM) -- one call per page in doubt, then one text
     -- call per chart for page types that break their encounter.
     ('llm_final',        1, 105, 'LLM: Final checks (Final (LLM))',           TRUE),
-    ('llm_encounter',    1, 110, 'LLM: Encounter consistency',                TRUE);
+    ('llm_encounter',    1, 110, 'LLM: Encounter consistency',                TRUE),
+    ('page_sequencing',  1, 115, 'Page Sequencing',                           TRUE),
+    ('member_decision',  1, 120, 'Member Decision (on Final (LLM))',          TRUE);
 -- rejection_logic (seq 120, is_phase1 = FALSE) is registered in Part 2.
 
 -- ---------------------------------------------------------------------
@@ -728,14 +729,6 @@ CREATE TABLE blank_junk_classification (
     duplicate_confidence NUMERIC(5,4),
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    -- LLM (2026-12-08, user: raw / llm / final in every table, as dos_extraction_results.llm_*).
-    -- The columns above are the blank / junk stage's (raw); the LLM assist's verdict is llm_*
-    -- (llm_method 'llm' when it answered, else NULL); Final is imaging_final.blank_junk_flag.
-    -- Later stages read the LLM's when it answered (common.db.get_blank_junk_final).
-    llm_blank_junk_flag VARCHAR(20),
-    llm_junk_subtype  VARCHAR(50),
-    llm_confidence    NUMERIC(5,4),
-    llm_method        VARCHAR(20),
     UNIQUE (page_id, pass_no)
 );
 CREATE INDEX idx_blank_junk_classification_chart_id ON blank_junk_classification(chart_id);
@@ -797,15 +790,6 @@ CREATE TABLE dos_extraction_results (
                                     CHECK (extraction_method IS NULL OR extraction_method IN
                                           ('rules','llm','rules+llm','kv')),
     confidence                      NUMERIC(5,4),
-    -- Extracted (LLM assist), 2026-12-05 (modules/llm_assist): the page's DOS after the LLM
-    -- checked it. llm_method 'llm' = the LLM answered; 'extracted' = not sent (or the call
-    -- failed): a copy of the columns above. llm_detail: why it was sent, the answer, the
-    -- Extracted values it was based on (Final uses it only while they still match).
-    llm_dos_from                    DATE,
-    llm_dos_to                      DATE,
-    llm_confidence                  NUMERIC(5,4),
-    llm_method                      VARCHAR(20),
-    llm_detail                      JSONB,
     created_at                      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at                      TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id)
@@ -852,14 +836,6 @@ CREATE TABLE page_classification (
     -- (model/canon/- per level), canon_page_type, and the model's raw
     -- prediction. NULL for blank / junk / duplicate pages.
     axes                      JSONB,
-    -- 2026-12-08 (user): the LLM assist's page type (T1-T2 pages, and every metric of a page
-    -- averaging over 80%); llm_method 'llm' when it answered. Final (imaging_final) reads it.
-    llm_page_type             VARCHAR(200),
-    llm_page_subtype          VARCHAR(200),
-    llm_classification_category VARCHAR(20),
-    llm_confidence            NUMERIC(5,4),
-    llm_method                VARCHAR(20),
-    llm_detail                JSONB,
     created_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id)
@@ -953,13 +929,6 @@ CREATE TABLE provider_signature_results (
     signature_date        DATE,
     confidence            NUMERIC(5,4),
     source                VARCHAR(20),
-    -- Extracted (LLM assist), 2026-12-05: as dos_extraction_results.llm_* (signature, provider).
-    llm_signature_present BOOLEAN,
-    llm_provider_name     TEXT,
-    llm_provider_credentials TEXT,
-    llm_confidence        NUMERIC(5,4),
-    llm_method            VARCHAR(20),
-    llm_detail            JSONB,
     created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id)
@@ -1143,19 +1112,6 @@ CREATE TABLE imaging_final (
     signature_present        BOOLEAN,
     seq                      INT,
     duplicate_of_page_id     BIGINT REFERENCES page_list(id) ON DELETE SET NULL,
-    -- 2026-12-12 (user; overhaul doc stages 8-9): Final (LLM), the third value layer after Extracted
-    -- and Final: llm_final's answers per page (member, signature, DOS) and llm_encounter's page-type
-    -- changes. NULL = not asked (Final stands). final_llm_detail: per field {method, model,
-    -- prompt_version, confidence, reason, proof} (method llm / rejected / not_sent).
-    final_llm_page_type            VARCHAR(100),
-    final_llm_page_subtype         VARCHAR(200),
-    final_llm_dos_from             DATE,
-    final_llm_dos_to               DATE,
-    final_llm_signature_present    BOOLEAN,
-    final_llm_provider_name        TEXT,
-    final_llm_provider_credentials TEXT,
-    final_llm_member_match         BOOLEAN,
-    final_llm_detail               JSONB,
     created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id)
@@ -1167,6 +1123,73 @@ CREATE INDEX idx_imaging_final_duplicate_of_page_id ON imaging_final(duplicate_o
 
 CREATE TRIGGER trg_imaging_final_updated_at
     BEFORE UPDATE ON imaging_final
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+
+-- 2026-12-12 (user; overhaul doc stages 8-9): Final (LLM), the third value layer -- Extracted is the
+-- stage tables, Final is imaging_final, Final (LLM) is this table. One row per page with imaging_final's
+-- columns: llm_final copies each page's imaging_final row here, then writes the LLM's values where it
+-- answered (member, signature, DOS); llm_encounter then its page-type changes. A page the LLM was not
+-- asked about keeps Final's values. member_match: the LLM's member answer (NULL = not asked).
+-- llm_detail: per field {method, model, prompt_version, confidence, reason, flags} (method llm /
+-- rejected / not_sent / non_codable / not_found).
+CREATE TABLE imaging_final_llm (
+    id                       BIGSERIAL PRIMARY KEY,
+    chart_id                 BIGINT NOT NULL REFERENCES chart_list(id) ON DELETE CASCADE,
+    page_id                  BIGINT NOT NULL REFERENCES page_list(id) ON DELETE CASCADE,
+    member_name              VARCHAR(255),
+    member_dob               DATE,
+    member_id                VARCHAR(100),
+    printed_or_handwritten   VARCHAR(20),
+    handwritten_area_pct     NUMERIC(5,2),
+    is_visible               BOOLEAN,
+    quality_tag              VARCHAR(10),
+    orientation_angle        NUMERIC(6,2),
+    tilt_angle               NUMERIC(6,2),
+    mirrored                 BOOLEAN,
+    blank_junk_flag          VARCHAR(30),
+    is_duplicate             BOOLEAN,
+    document_seq             INT,
+    page_type                VARCHAR(100),
+    page_subtype             VARCHAR(200),
+    specialty                VARCHAR(100),
+    model_type               VARCHAR(100),
+    codability               VARCHAR(20),
+    classification_category  VARCHAR(20),
+    page_type_source         VARCHAR(20) CHECK (page_type_source IS NULL OR
+                                                page_type_source IN ('page','continuation','embedded','duplicate','progress_note')),
+    continuation_rule        VARCHAR(30),
+    needs_review             BOOLEAN NOT NULL DEFAULT FALSE,
+    dos_from                 DATE,
+    dos_to                   DATE,
+    dos_source               VARCHAR(10) CHECK (dos_source IS NULL OR
+                                                dos_source IN ('page','document','duplicate')),
+    encounter_type           VARCHAR(30),
+    provider_name            TEXT,
+    provider_credentials     TEXT,
+    signers                  JSONB,
+    provider_version         SMALLINT,
+    provider_confidence      NUMERIC(5,4),
+    confidences              JSONB,
+    review_fields            JSONB,
+    is_readable              BOOLEAN,
+    readability_confidence   NUMERIC(5,4),
+    readability_rule         VARCHAR(8),
+    signature_present        BOOLEAN,
+    seq                      INT,
+    duplicate_of_page_id     BIGINT REFERENCES page_list(id) ON DELETE SET NULL,
+    member_match             BOOLEAN,
+    llm_detail               JSONB,
+    created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (page_id)
+);
+CREATE INDEX idx_imaging_final_llm_chart_id ON imaging_final_llm(chart_id);
+CREATE INDEX idx_imaging_final_llm_page_id ON imaging_final_llm(page_id);
+CREATE INDEX idx_imaging_final_llm_duplicate_of_page_id ON imaging_final_llm(duplicate_of_page_id);
+
+CREATE TRIGGER trg_imaging_final_llm_updated_at
+    BEFORE UPDATE ON imaging_final_llm
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 
@@ -1209,12 +1232,6 @@ CREATE TABLE member_extraction_results (
     other_names                    JSONB NOT NULL DEFAULT '[]'::jsonb,
 
     confidence                     NUMERIC(5,4),
-    -- Extracted (LLM assist), 2026-12-05: as dos_extraction_results.llm_* (name and DOB).
-    llm_name                       VARCHAR(255),
-    llm_dob                        DATE,
-    llm_confidence                 NUMERIC(5,4),
-    llm_method                     VARCHAR(20),
-    llm_detail                     JSONB,
     provided_name                  VARCHAR(255),
     provided_dob                   DATE,
     provided_external_member_id    VARCHAR(100),

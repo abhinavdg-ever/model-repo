@@ -90,10 +90,13 @@ def test_the_readability_llm_takes_20_to_50_percent_and_broken_edges(monkeypatch
     assert rl.needs_llm(noisy, r.decide_v2(noisy))["code"] == "Q1"
     good = {"ocr_agreement": 0.90, "gibberish_rate": 0.05, "tokens": 40}
     assert rl.needs_llm(good, {"rule": "R2"}) is None
-    edge = rl.needs_llm(good, {"rule": "R2"}, {"top": "missing", "bottom": "match"})
+    # 2026-12-12 (user: never a rule that sends every page): a broken edge on a well-read page is not
+    # asked; only under 70% match; a weak side cut never counts.
+    assert rl.needs_llm(good, {"rule": "R2"}, {"top": "missing", "bottom": "match"}) is None
+    fair = {"ocr_agreement": 0.60, "gibberish_rate": 0.05, "tokens": 40}
+    edge = rl.needs_llm(fair, {"rule": "R2"}, {"top": "missing", "bottom": "match"})
     assert edge["code"] == "Q1" and "first line" in edge["edge"]
-    cut = rl.needs_llm({**good, "edge_cut": {"strength": "weak", "side": "right"}}, {"rule": "R2"})
-    assert "right" in cut["edge"]
+    assert rl.needs_llm({**fair, "edge_cut": {"strength": "weak", "side": "right"}}, {"rule": "R2"}) is None
     assert rl.needs_llm(good, {"rule": "R0"}, {"top": "missing"}) is None  # blank: never
 
 

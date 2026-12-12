@@ -62,5 +62,3 @@ def test_failed_call_is_marked_failed(monkeypatch):
                                                     "api_version": "v", "key": "k", "reasoning_effort": "minimal"})
     got = stage.call([{"role": "user", "content": "x"}])
     assert got == {"error": "HTTP 400", "failed": True}
-    parts = stage.split_answer(got, ["dos", "provider"])
-    assert all(p.get("failed") and p["error"] == "HTTP 400" for p in parts.values())

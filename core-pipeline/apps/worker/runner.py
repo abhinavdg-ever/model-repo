@@ -43,6 +43,7 @@ from modules.page_classify import stage as page_subtype
 from modules.continuity import stage as continuity
 from modules.continuity import dup_stage
 from modules.imaging_final import stage as imaging_final
+from modules.member import decision_stage as member_decision
 from modules.llm_assist import encounter_stage as llm_encounter
 from modules.llm_assist import final_stage as llm_final
 from modules.llm_assist import page_type_stage as llm_page_type
@@ -91,15 +92,18 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     # After page type, DOS and LLM assist: it reads them and carries them across a document.
     ("continuity", 1, continuity.run),
     # 2026-12-12 (user; overhaul doc 6a): duplicates after continuity, in their own stage; a
-    # duplicate joins its original's document. Then page sequencing (6b).
+    # duplicate joins its original's document.
     ("duplicates", 1, dup_stage.run),
-    ("page_sequencing", 1, page_sequencing.run),
-    # Last: reads every stage above and writes each field's Final value.
+    # Reads every stage above and writes each field's Final value (no LLM answer, 2026-12-12).
     ("imaging_final", 1, imaging_final.run),
     # 2026-12-12 (user; overhaul doc stages 8-9): Final (LLM) -- one call per page in doubt (the held
     # cart and the final checks), then one text call per chart for page types that break their encounter.
     ("llm_final", 1, llm_final.run),
     ("llm_encounter", 1, llm_encounter.run),
+    # 2026-12-12 (user: "Chart member decision and Page sequence should run on final_llm values"): both
+    # last, on Final (LLM); one sequence and one decision shared by Final and Final (LLM).
+    ("page_sequencing", 1, page_sequencing.run),
+    ("member_decision", 1, member_decision.run),
 ]
 
 STAGE_NAMES = [f"{name}:{pass_no}" for name, pass_no, _ in STAGE_CHAIN]

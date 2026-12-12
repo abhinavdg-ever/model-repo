@@ -533,7 +533,7 @@ def _llm_assist_line(assist: dict[str, Any]) -> str:
     if assist.get("ready"):
         on = [name for name, m in modules.items() if m.get("ready")]
         off = [name for name, m in modules.items() if not m.get("ready")]
-        line = f"ON — {assist.get('deployment')} (budget {assist.get('budget_pct')}% of pages); questions: {', '.join(on)}"
+        line = f"ON — {assist.get('deployment')}; questions: {', '.join(on)}"
         return line + (f"; off: {', '.join(off)}" if off else "")
     if not assist.get("enabled"):
         return "off — LLM_ENABLED is off" if any(m.get("reason") == "LLM_ENABLED is off" for m in modules.values()) else "off"

@@ -16,7 +16,8 @@ Documents (database ``COSMOS_DATABASE``; containers created 2026-11-07):
            {id: "counters", chart_name: "_meta", next_id}             (id allocation)
   pages    {id: "page-<page_id>", chart_name, page_id, page, stages, ocr, quality,
             blank_junk, dos, classification, encounter, sequencing, continuity,
-            additional_details, imaging_final, provider_signature, member_extraction}
+            additional_details, imaging_final, imaging_final_llm, provider_signature,
+            member_extraction}
   runs     {id: "job-<id>", chart_name, type: "job", job}   (chart_name "_service" when none)
            {id: "usage-<run>", chart_name, type: "usage", usage}
   manifest {id: "m-<id>", chart_name: <record_id>, member}
@@ -53,6 +54,7 @@ PAGE_FIELDS = {
     "continuity": "continuity",
     "additional_details": "additional_details",
     "imaging_final": "imaging_final",
+    "imaging_final_llm": "imaging_final_llm",
     "provider_signatures": "provider_signature",
     "member_extractions": "member_extraction",
 }
@@ -225,7 +227,8 @@ class CosmosStore(MemoryStore):
             ids.append(pid)
         for attr, field in PAGE_FIELDS.items():
             if doc.get(field) is not None:
-                getattr(self, attr)[pid] = final_from_cosmos(doc[field]) if field == "imaging_final" else doc[field]
+                getattr(self, attr)[pid] = (final_from_cosmos(doc[field]) if field in ("imaging_final", "imaging_final_llm")
+                                             else doc[field])
         for key, row in (doc.get("ocr") or {}).items():
             self.ocr[(pid, key)] = row
         for key, row in (doc.get("blank_junk") or {}).items():
@@ -251,6 +254,7 @@ class CosmosStore(MemoryStore):
         for attr, field in PAGE_FIELDS.items():
             doc[field] = getattr(self, attr).get(page_id)
         doc["imaging_final"] = final_to_cosmos(doc.get("imaging_final"))
+        doc["imaging_final_llm"] = final_to_cosmos(doc.get("imaging_final_llm"))
         for attr, field in TUPLE_FIELDS.items():
             doc[field] = {_tuple_key(k): v for k, v in getattr(self, attr).items() if k[0] == page_id}
         return _json(doc)

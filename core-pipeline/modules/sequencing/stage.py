@@ -24,9 +24,11 @@ from common.db import (
     connect,
     get_additional_page_details_map,
     get_blank_junk_flags,
+    get_imaging_final_llm_map,
     get_continuity_map,
     get_ocr_texts,
     get_quality_map,
+    set_final_seq,
     upsert_sequencing,
 )
 from common.db.paths import imaging_csv, write_csv
@@ -107,7 +109,12 @@ def junk_sequences(pages: list[dict[str, Any]], verdicts: dict[int, str]) -> dic
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
-            bj = get_blank_junk_flags(conn, chart_id, final_only=True)
+            # 2026-12-12 (user: page sequence runs on Final (LLM) values): the blank / junk / duplicate
+            # verdict of imaging_final_llm (the LLM's where it answered), else the stage's own.
+            bj = {pid: str(row.get("blank_junk_flag") or "not_blank_junk")
+                  for pid, row in get_imaging_final_llm_map(conn, chart_id).items()}
+            if not bj:
+                bj = get_blank_junk_flags(conn, chart_id, final_only=True)
             drop = [
                 pid
                 for pid in ctx.todo
@@ -182,6 +189,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         sequence_method=method or None,
                         review_flag=review,
                     )
+                # One sequence, shared by Final and Final (LLM).
+                set_final_seq(conn, chart_id=chart_id, page_id=page_id,
+                              seq=int(actual) if actual is not None else None)
                 if page_id in todo:
                     mark_completed(conn, ctx, page_id)
 

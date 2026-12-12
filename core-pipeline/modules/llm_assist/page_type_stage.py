@@ -8,13 +8,13 @@ the same place in the chain.
   image INSTEAD when it is handwritten, mixed, a form, visual or read Low -- with the top leaves and
   their probabilities, the previous and next pages' types, the previous page's encounter type and the
   encounter model's. The LLM keeps the encounter: never an unrelated family at random inside a note.
-* The answer: a taxonomy leaf -> ``page_classification.llm_*`` (Final's vote reads it,
-  ``values.apply_to_classification``); its encounter type (from the page alone, null when not stated)
-  updates the page's Extracted encounter type (``llm_detail.encounter``, read by continuity). Each
+* The answer (2026-12-12, user: Extracted = the stage tables, Final = imaging_final, Final (LLM) =
+  imaging_final_llm): a taxonomy leaf and the page's encounter type, kept in
+  ``staging/llm_answers.json`` (common/llm_answers) for llm_final, which writes them on the page's
+  imaging_final_llm row. Continuity and Final read the model's page type and encounter. Each
   confidence = min(original + 0.20, the LLM's) (``confidence.after_llm``).
 * Member, DOS and signature questions are NOT asked here: they stay in the page's cart
-  (``staging/llm_flags.csv``) for ``llm_final`` (stage 8). Their ``llm_*`` columns get a copy of
-  Extracted on every page (method ``extracted``), so no earlier run's answer is read as this run's.
+  (``staging/llm_flags.csv``) for ``llm_final``.
 """
 from __future__ import annotations
 
@@ -23,20 +23,13 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
 
 from apps.worker.stages._support import mark_completed, stage_run
-from common import llm_checks, llm_flags, llm_usage
+from common import llm_answers, llm_checks, llm_flags, llm_usage
 from common.db import (
     connect,
     get_blank_junk_final,
-    get_dos_map,
-    get_member_extraction_map,
     get_ocr_texts,
     get_page_classification_map,
-    get_provider_signature_map,
     get_quality_map,
-    set_dos_llm_assist,
-    set_member_llm_assist,
-    set_page_type_llm,
-    set_provider_llm_assist,
 )
 from modules.llm_assist import caller, cases, layout
 
@@ -64,22 +57,11 @@ def encounter_types() -> list[str]:
 
 
 def encounter_of(kind: dict[str, Any]) -> Optional[dict[str, Any]]:
-    """The page's Extracted encounter answer: the LLM's (``llm_detail.encounter``) when it gave one,
-    else the encounter model's (``axes.encounter_model``)."""
+    """The page's Extracted encounter: the encounter model's (``axes.encounter_model``). The LLM's
+    answer goes to Final (LLM) only (2026-12-12, user)."""
     from modules.continuity import encounter
     from modules.page_classify import result as page_result
 
-    detail = kind.get("llm_detail")
-    if isinstance(detail, str):
-        import json
-
-        try:
-            detail = json.loads(detail)
-        except ValueError:
-            detail = None
-    found = (detail or {}).get("encounter") if isinstance(detail, dict) else None
-    if isinstance(found, dict) and found.get("class"):
-        return found
     return encounter.model_answer(page_result.stored(kind))
 
 
@@ -140,9 +122,6 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             final_bj = get_blank_junk_final(conn, chart_id)
             kinds = get_page_classification_map(conn, chart_id)
             quality = get_quality_map(conn, chart_id)
-            dos = get_dos_map(conn, chart_id)
-            members = get_member_extraction_map(conn, chart_id)
-            signatures = get_provider_signature_map(conn, chart_id)
             raws = {e: get_ocr_texts(conn, chart_id, e) for e in layout.ENGINES}
         pages = sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))
         flag = {pid: str((row or {}).get("blank_junk_flag") or "") for pid, row in final_bj.items()}
@@ -178,16 +157,15 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 futures = {pid: pool.submit(ask, pid) for pid in flagged}
             answers = {pid: f.result() for pid, f in futures.items()}
 
-        rows, changed = [], 0
+        rows, changed, kept = [], 0, {}
+        for page in pages:
+            kind = kinds.get(page["id"])
+            if kind is not None:
+                changed += _page_type_answer(page, kind, flagged.get(page["id"]), answers.get(page["id"]), rows, kept)
+        llm_answers.record(ctx.chart_name, STAGE, kept)
         with connect() as conn:
-            for page in pages:
-                pid = page["id"]
-                kind = kinds.get(pid)
-                if kind is not None:
-                    changed += _write_page_type(conn, chart_id, page, kind, flagged.get(pid), answers.get(pid), rows)
-                _copy_extracted(conn, chart_id, pid, dos.get(pid), members.get(pid), signatures.get(pid))
-                if pid in ctx.todo:
-                    mark_completed(conn, ctx, pid)
+            for pid in list(ctx.todo):
+                mark_completed(conn, ctx, pid)
         llm_checks.record(ctx.chart_name, STAGE, rows)
         llm_usage.record(ctx.chart_name, MODULE, STAGE, llm_checks.usage_rows(rows, MODULE, STAGE))
         # The one-stage files of runs before the overhaul: no stale rows.
@@ -198,25 +176,18 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         return summary
 
 
-def _write_page_type(conn: Any, chart_id: int, page: dict[str, Any], kind: dict[str, Any],
-                     page_flags: Optional[list[dict[str, Any]]], got: Optional[dict[str, Any]],
-                     rows: list[dict[str, Any]]) -> int:
-    """The page's page-type answer on its classification row (or the row cleared of an earlier run's);
-    1 when the LLM changed the page type."""
+def _page_type_answer(page: dict[str, Any], kind: dict[str, Any], page_flags: Optional[list[dict[str, Any]]],
+                      got: Optional[dict[str, Any]], rows: list[dict[str, Any]], kept: dict[int, dict[str, Any]]) -> int:
+    """The page's checked answer into ``kept`` (page_id -> value for llm_answers.json) and a row in
+    ``rows``; 1 when the LLM changed the page type."""
     from modules.llm_assist.stage import page_type_path
 
     pid = page["id"]
     own = {"path": page_type_path(kind), "confidence": cases.number(kind.get("confidence"))}
     if not page_flags:
-        if kind.get("llm_method"):
-            set_page_type_llm(conn, chart_id=chart_id, page_id=pid, llm_page_type=None, llm_page_subtype=None,
-                              llm_classification_category=None, llm_confidence=None, llm_method=None, llm_detail=None)
         return 0
     codes = " ".join(str(f.get("code")) for f in page_flags)
     if got is None:
-        if kind.get("llm_method"):
-            set_page_type_llm(conn, chart_id=chart_id, page_id=pid, llm_page_type=None, llm_page_subtype=None,
-                              llm_classification_category=None, llm_confidence=None, llm_method=None, llm_detail=None)
         rows.append(llm_checks.row(STAGE, page, "page_type", case=codes, sent=False,
                                    not_sent_why="LLM_PAGE_TYPE off or not configured", extracted=own))
         return 0
@@ -227,42 +198,14 @@ def _write_page_type(conn: Any, chart_id: int, page: dict[str, Any], kind: dict[
                                                          "page_subtype": kind.get("page_subtype"), "path": own["path"]})
     if checked is None:
         detail.setdefault("error", "answer not usable (not a leaf of the taxonomy)")
-        set_page_type_llm(conn, chart_id=chart_id, page_id=pid, llm_page_type=kind.get("page_type"),
-                          llm_page_subtype=kind.get("page_subtype"), llm_classification_category=kind.get("classification_category"),
-                          llm_confidence=own["confidence"], llm_method="rejected", llm_detail=detail)
         rows.append(llm_checks.row(STAGE, page, "page_type", case=codes, sent=True, answer=got, extracted=own,
                                    method="rejected", error=detail["error"]))
         return 0
     detail.update(answer={"path": checked["path"]}, agrees=checked["agrees"])
-    if checked.get("encounter"):
-        detail["encounter"] = checked["encounter"]
-    set_page_type_llm(conn, chart_id=chart_id, page_id=pid, llm_page_type=checked["page_type"],
-                      llm_page_subtype=checked["page_subtype"], llm_classification_category=checked["category"],
-                      llm_confidence=checked["confidence"], llm_method="llm", llm_detail=detail)
+    kept[pid] = {"page_type": checked["page_type"], "page_subtype": checked["page_subtype"],
+                 "classification_category": checked["category"], "confidence": checked["confidence"],
+                 "encounter": checked.get("encounter"), "detail": detail}
     rows.append(llm_checks.row(STAGE, page, "page_type", case=codes, sent=True, answer=got, extracted=own,
                                kept={"path": checked["path"], "encounter": (checked.get("encounter") or {}).get("class")},
                                method="llm", confidence=checked["confidence"], agrees=checked["agrees"]))
     return 0 if checked["agrees"] else 1
-
-
-def _copy_extracted(conn: Any, chart_id: int, pid: int, dos_row: Optional[dict[str, Any]],
-                    member_row: Optional[dict[str, Any]], sig_row: Optional[dict[str, Any]]) -> None:
-    """Member, DOS and signature are asked in llm_final (their cart): here their llm_* columns get a
-    copy of Extracted (method ``extracted``), so an earlier run's answer is never read as this run's."""
-    if dos_row is not None:
-        own_from, own_to = cases.iso(dos_row.get("date_of_service_from")), cases.iso(dos_row.get("date_of_service_to"))
-        set_dos_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_dos_from=own_from, llm_dos_to=own_to,
-                           llm_confidence=cases.number(dos_row.get("confidence")), llm_method="extracted",
-                           llm_detail={"based_on": {"from": own_from, "to": own_to}, "held_for": "llm_final"})
-    if member_row is not None:
-        name, dob = member_row.get("extracted_name") or None, cases.iso(member_row.get("extracted_dob"))
-        set_member_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_name=name, llm_dob=dob,
-                              llm_confidence=cases.number(member_row.get("confidence")), llm_method="extracted",
-                              llm_detail={"based_on": {"name": name, "dob": dob}, "held_for": "llm_final"})
-    if sig_row is not None:
-        signed = bool(sig_row.get("signature_present"))
-        name = sig_row.get("provider_name") or None
-        set_provider_llm_assist(conn, chart_id=chart_id, page_id=pid, llm_signature_present=signed, llm_provider_name=name,
-                                llm_provider_credentials=sig_row.get("provider_credentials") or None,
-                                llm_confidence=cases.number(sig_row.get("confidence")), llm_method="extracted",
-                                llm_detail={"based_on": {"signed": signed, "name": name}, "held_for": "llm_final"})

@@ -1043,15 +1043,9 @@ def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
         signatures = get_provider_signature_map(conn, chart_id) if post_llm else {}
         details = get_additional_page_details_map(conn, chart_id)
 
-    # 2026-12-05 (user): "continuity to take post llm inputs only" -- the date of service and the
-    # provider signature as LLM assist left them (Extracted (LLM assist)), when it ran on the page.
+    # 2026-12-12 (user): continuity reads the stages' own DOS and signatures; LLM answers on them go to
+    # Final (LLM) only (was: post-LLM inputs, 2026-12-05).
     llm_signed: dict[int, bool] = {}
-    if post_llm:
-        from modules.llm_assist import values as llm_values
-
-        llm_values.apply_to_dos(dos)
-        for pid in llm_values.apply_to_signatures(signatures):
-            llm_signed[pid] = bool(signatures[pid].get("signature_present"))
     from modules.extraction.stage import ensure_staging
 
     staging = ensure_staging(chart_id, chart_name)

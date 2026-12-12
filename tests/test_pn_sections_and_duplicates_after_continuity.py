@@ -261,8 +261,6 @@ def test_end_to_end_note_sections_and_a_duplicate_found_after_continuity(tmp_pat
                            date_of_service_to=day, date_of_service_from_doclevel=None,
                            date_of_service_to_doclevel=None, confidence=0.9)
             db.mark_blank_junk_final(conn, cid)
-            db.set_blank_junk_llm(conn, chart_id=cid, page_id=ids[2], blank_junk_flag="not_blank_junk",
-                                  junk_subtype=None, confidence=0.8)
 
         # 2026-12-12 (overhaul 6a): continuity groups, then the duplicates stage finds the duplicate.
         assert continuity_stage.run(cid, force=True)["duplicate_check"] is None
@@ -273,10 +271,8 @@ def test_end_to_end_note_sections_and_a_duplicate_found_after_continuity(tmp_pat
         assert final[ids[3]]["blank_junk_flag"] == "duplicate" and final[ids[3]]["duplicate_of_page_id"] == ids[1]
         assert "found after continuity" in final[ids[3]]["reason"]
         assert {row["pass_no"] for (pid, _), row in store.blank_junk.items() if pid == ids[3]} == {2, 3}
-        # 2026-12-10 (user): the pass-3 row of a page the LLM made Main keeps the stage's own Blank and
-        # the LLM's answer beside it.
-        assert final[ids[2]]["pass_no"] == 3 and final[ids[2]]["raw_blank_junk_flag"] == "blank"
-        assert final[ids[2]]["blank_junk_flag"] == "not_blank_junk" and final[ids[2]]["llm_method"] == "llm"
+        # 2026-12-12 (user): the stage's own verdict stands in Extracted (the LLM's goes to Final (LLM)).
+        assert final[ids[2]]["pass_no"] == 3 and final[ids[2]]["blank_junk_flag"] == "blank"
         grouping = {r["page_id"]: r for r in store.continuity.values()}
         assert ids[3] not in grouping  # a duplicate has no continuity row
         assert grouping[ids[1]]["pn_section"] == "note" and grouping[ids[1]]["is_note_end"] is True

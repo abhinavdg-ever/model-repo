@@ -69,6 +69,7 @@ PAGE_TABLES: dict[str, tuple[str, Any]] = {
     "page_continuity_results": ("continuity", lambda r: r["page_id"]),
     "additional_page_details": ("additional_details", lambda r: r["page_id"]),
     "imaging_final": ("imaging_final", lambda r: r["page_id"]),
+    "imaging_final_llm": ("imaging_final_llm", lambda r: r["page_id"]),
     "provider_signature_results": ("provider_signatures", lambda r: r["page_id"]),
     "member_extraction_results": ("member_extractions", lambda r: r["page_id"]),
 }

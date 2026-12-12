@@ -1,7 +1,7 @@
 """2026-12-09 (user): no provider signature on a Non-Codable page -- Final (last step) and the
 LLM-assist Extracted value."""
 from modules.imaging_final import chart_codability
-from modules.llm_assist import stage, values
+from modules.llm_assist import stage
 
 
 def test_final_clears_non_codable_signature_whatever_ran_before():
@@ -17,17 +17,3 @@ def test_final_clears_non_codable_signature_whatever_ran_before():
     assert chart_codability.clear_non_codable_signatures(rows) == 0  # nothing left to clear
 
 
-def test_non_codable_reads_llm_answer_first():
-    assert stage.is_non_codable({"classification_category": "non_codeable"})
-    assert not stage.is_non_codable({"classification_category": "codeable"})
-    assert not stage.is_non_codable({"classification_category": "non_codeable", "llm_method": "llm",
-                                     "llm_classification_category": "codeable"})
-    assert not stage.is_non_codable({})
-
-
-def test_non_codable_llm_row_clears_extracted_signature():
-    rows = {1: {"signature_present": True, "provider_name": "A B", "signers": [{"name": "A B"}], "confidence": 0.9,
-                "llm_method": "non_codable", "llm_signature_present": False, "llm_provider_name": None,
-                "llm_confidence": 0.6, "llm_detail": {"based_on": {"signed": True, "name": "A B"}}}}
-    assert values.apply_to_signatures(rows) == {1}
-    assert rows[1]["signature_present"] is False and rows[1]["provider_name"] is None and rows[1]["signers"] == []

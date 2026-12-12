@@ -15,10 +15,14 @@ Junk pages and very bad pages (readability Sure No) are never sent. At most ``fi
 page's text, or its image when it is handwritten, mixed, a form, visual or read Low; with the previous
 page's Final type, DOS, signature and last lines (context only: no value is taken from it).
 
-Answers are checked as llm_assist's were (a DOS change needs its proof line on the page; a signer on
-the page; a name on the page) and stored in ``imaging_final.final_llm_*`` with ``final_llm_detail``
-{field: {method, model, prompt_version, confidence, reason}}. Confidence min(the Final one + 0.20, the
-LLM's). Not asked: NULL (Final stands).
+2026-12-12 (user: "Extracted do the tables. Final -> imaging_final, Final_LLM -> imaging_final_llm"):
+the stage first copies every page's imaging_final row into imaging_final_llm (a page the LLM is not
+asked about keeps Final's values), then applies the answers the stages already got (readability from
+``quality_detail.readability_llm``; blank / junk and page type from ``staging/llm_answers.json``), and
+decides which pages to send from those values. Its own answers are checked as llm_assist's were (a
+DOS change needs its proof line on the page; a signer on the page; a name on the page) and written on
+the same row, with ``llm_detail`` {field: {method, model, prompt_version, confidence, reason}}.
+Confidence min(the Final one + 0.20, the LLM's).
 """
 from __future__ import annotations
 
@@ -36,8 +40,11 @@ from common.db import (
     get_imaging_final_map,
     get_member_extraction_map,
     get_ocr_texts,
+    get_page_classification_map,
     get_provider_signature_map,
-    set_final_llm,
+    get_quality_map,
+    replace_imaging_final_llm,
+    set_imaging_final_llm,
 )
 from modules.llm_assist import caller, cases, layout
 
@@ -48,8 +55,55 @@ MODULE = "final"
 SET_ASIDE = ("blank", "junk", "duplicate")
 SURE_NO = ("R1", "R3", "R4", "R5")
 DEFAULTS = {"max_pct": 50.0, "prev_last_lines": 3}
-FIELDS = ("final_llm_dos_from", "final_llm_dos_to", "final_llm_signature_present", "final_llm_provider_name",
-          "final_llm_provider_credentials", "final_llm_member_match")
+FIELDS = ("dos_from", "dos_to", "signature_present", "provider_name", "provider_credentials", "member_name",
+          "member_dob", "member_match")
+
+
+def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: dict[int, Any],
+                  kinds: dict[int, dict[str, Any]], dos: dict[int, dict[str, Any]]
+                  ) -> dict[int, tuple[dict[str, Any], dict[str, Any]]]:
+    """page_id -> (values, detail): the answers the stages' own LLM checks gave (readability, blank /
+    junk, page type), as changes to the page's Final row."""
+    from common import llm_answers
+    from modules.imaging_final.stage import readability_llm
+
+    blank_junk = llm_answers.read(chart_name, "blank_junk")
+    page_type = llm_answers.read(chart_name, "llm_page_type")
+    out: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
+    for pid, row in finals.items():
+        values: dict[str, Any] = {}
+        detail: dict[str, Any] = {}
+        flag = str(row.get("blank_junk_flag") or "")
+        readable = readability_llm(quality.get(pid) or {})
+        if readable and flag != "blank":
+            values.update(is_readable=readable["is_readable"], readability_confidence=readable.get("confidence"),
+                          readability_rule="LLM")
+            detail["readability"] = {"method": "llm", **readable}
+        bj = blank_junk.get(pid)
+        if bj and flag != "duplicate" and bj.get("flag") and bj["flag"] != flag:
+            new = str(bj["flag"])
+            values["blank_junk_flag"] = new
+            if new in ("blank", "junk"):
+                values.update(codability="Non-Codable", page_type=None, page_subtype=None, dos_from=None, dos_to=None)
+            elif flag in ("blank", "junk"):
+                kind, date_row = kinds.get(pid) or {}, dos.get(pid) or {}
+                values.update(page_type=kind.get("page_type"), page_subtype=kind.get("page_subtype"),
+                              codability=kind.get("codability"),
+                              dos_from=cases.iso(date_row.get("date_of_service_from")),
+                              dos_to=cases.iso(date_row.get("date_of_service_to")))
+            flag = new
+        if bj:
+            detail["blank_junk"] = {"method": "llm", **bj, "agrees": bj.get("flag") == row.get("blank_junk_flag")}
+        pt = page_type.get(pid)
+        if pt and flag not in SET_ASIDE:
+            values.update(page_type=pt.get("page_type"), page_subtype=pt.get("page_subtype"))
+            if pt.get("classification_category"):
+                values["classification_category"] = pt["classification_category"]
+            detail["page_type"] = {"method": "llm", **{k: v for k, v in pt.items() if k != "detail"},
+                                   **(pt.get("detail") or {})}
+        if values or detail:
+            out[pid] = (values, detail)
+    return out
 
 
 def settings() -> dict[str, Any]:
@@ -236,7 +290,10 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     name_ok = bool(member_name) and any(not names_conflict(n, member_name) for n in names)
     dob_ok = bool(member_dob) and member_dob in dobs
     match = found.get("matches_member") is True and name_ok and dob_ok and not two_people
-    return {"method": "llm", "match": match, "names": len(names), "dobs": len(dobs), "two_people": two_people,
+    name = next((n for n in names if member_name and not names_conflict(n, member_name)), names[0] if names else None)
+    dob = member_dob if dob_ok else (sorted(dobs)[0] if dobs else None)
+    return {"method": "llm", "match": match, "name": name, "dob": dob, "names": len(names), "dobs": len(dobs),
+            "two_people": two_people,
             "confidence": conf.after_llm(_conf(final_row, "member"), found.get("confidence")),
             "reason": "two patient names or DOBs" if two_people else str(found.get("reason") or "")[:300]}
 
@@ -248,12 +305,19 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
+            replace_imaging_final_llm(conn, chart_id)
             finals = get_imaging_final_map(conn, chart_id)
             cont = get_continuity_map(conn, chart_id)
             dos = get_dos_map(conn, chart_id)
             members = get_member_extraction_map(conn, chart_id)
             signatures = get_provider_signature_map(conn, chart_id)
+            quality = get_quality_map(conn, chart_id)
+            kinds = get_page_classification_map(conn, chart_id)
             raws = {e: get_ocr_texts(conn, chart_id, e) for e in layout.ENGINES}
+        # The stages' own LLM answers first: Final (LLM) starts from Final with them applied, and the
+        # pages sent below are chosen on those values.
+        from_stages = stage_answers(ctx.chart_name, finals, quality, kinds, dos)
+        finals = {pid: {**row, **(from_stages.get(pid) or ({}, {}))[0]} for pid, row in finals.items()}
         staged = extraction_staging.read(ctx.chart_name)
         pages = sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))
         by_id = {p["id"]: p for p in pages}
@@ -326,10 +390,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                                                               else "LLM off or not configured"))
                 changed += int(any(d.get("method") in ("llm", "not_found", "non_codable") and d.get("agrees") is False
                                    for d in detail.values() if isinstance(d, dict)))
-                old = finals[pid].get("final_llm_detail")
-                if isinstance(old, dict) and old.get("page_type"):
-                    detail["page_type"] = old["page_type"]
-                set_final_llm(conn, chart_id=chart_id, page_id=pid, values={**values, "final_llm_detail": detail or None})
+                own_values, own_detail = from_stages.get(pid) or ({}, {})
+                merged = {**own_values, **values}
+                full_detail = {**own_detail, **detail}
+                if merged or full_detail:
+                    set_imaging_final_llm(conn, chart_id=chart_id, page_id=pid,
+                                          values={**merged, "llm_detail": full_detail or None})
                 if pid in ctx.todo:
                     mark_completed(conn, ctx, pid)
         llm_checks.record(ctx.chart_name, STAGE, check_rows)
@@ -343,10 +409,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: dict[str, list[str]],
            got: Optional[dict[str, Any]], page_text: str, member_row: dict[str, Any], staged_rows: Any,
            check_rows: list[dict[str, Any]], *, not_sent: Optional[str]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The page's final_llm_* values and detail; a row per question in ``check_rows`` (no names, no DOB)."""
+    """The page's Final (LLM) values and detail; a row per question in ``check_rows`` with the LLM's whole answer for that question (2026-12-12, user: no
+    output reduced -- names, DOBs and signers included, as the member and DOS rows carry them)."""
     from modules.llm_assist.stage import candidates
 
-    values: dict[str, Any] = {f: None for f in FIELDS}
+    values: dict[str, Any] = {}
     detail: dict[str, Any] = {}
     if not blocks:
         return values, detail
@@ -364,24 +431,32 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
             numbered = candidates(staged_rows("dos"), "key", "tier", "sentence", "value", "dos_from", "dos_to")
             res = check_dos(part, final_row, page_text, numbered)
             if res["method"] in ("llm", "not_found"):
-                values["final_llm_dos_from"], values["final_llm_dos_to"] = res.get("from"), res.get("to")
+                values["dos_from"], values["dos_to"] = res.get("from"), res.get("to")
             kept = {"method": res["method"], "from": res.get("from"), "to": res.get("to")}
             extracted = {"final_from": cases.iso(final_row.get("dos_from")), "final_to": cases.iso(final_row.get("dos_to"))}
         elif b == "signature":
             res = check_signature(part, final_row, page_text)
             if res["method"] in ("llm", "non_codable"):
-                values.update(final_llm_signature_present=res["signed"], final_llm_provider_name=res.get("name"),
-                              final_llm_provider_credentials=res.get("credentials"))
-            kept = {"method": res["method"], "signed": res.get("signed")}
-            extracted = {"final_signed": bool(final_row.get("signature_present"))}
+                values.update(signature_present=res["signed"], provider_name=res.get("name"),
+                              provider_credentials=res.get("credentials"))
+            kept = {"method": res["method"], "signed": res.get("signed"), "name": res.get("name"),
+                    "credentials": res.get("credentials")}
+            extracted = {"final_signed": bool(final_row.get("signature_present")),
+                         "final_provider": final_row.get("provider_name")}
         else:
             res = check_member(part, final_row, member_row, page_text)
             if res["method"] == "llm":
-                values["final_llm_member_match"] = res["match"]
+                values["member_match"] = res["match"]
+                if res.get("name"):
+                    values["member_name"] = res["name"]
+                if res.get("dob"):
+                    values["member_dob"] = res["dob"]
             kept = {"method": res["method"], "match": res.get("match"), "names": res.get("names"), "dobs": res.get("dobs")}
-            extracted = None
-        detail[b] = {**{k: v for k, v in res.items() if k not in ("name", "credentials")}, **stamp, "flags": blocks[b]}
-        check_rows.append(llm_checks.row(STAGE, page, b, case=case, sent=True, answer={**got, "json": None},
+            extracted = {"member_name": member_row.get("provided_name"),
+                         "member_dob": cases.iso(member_row.get("provided_dob"))}
+        detail[b] = {**res, **stamp, "flags": blocks[b]}
+        answer = {**got, "json": part if isinstance(part, dict) else None}
+        check_rows.append(llm_checks.row(STAGE, page, b, case=case, sent=True, answer=answer,
                                          extracted=extracted, kept=kept, method=res["method"],
                                          confidence=res.get("confidence"), agrees=res.get("agrees"),
                                          error=got.get("error") or (res.get("reason") if res["method"] == "rejected" else None)))

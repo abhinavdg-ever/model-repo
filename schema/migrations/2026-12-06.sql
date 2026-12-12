@@ -9,24 +9,8 @@
 --  * v_accuracy_page's Extracted DOS / member name / DOB read Extracted (LLM assist) when it is there.
 -- Re-runnable.
 
-ALTER TABLE dos_extraction_results ADD COLUMN IF NOT EXISTS llm_dos_from DATE;
-ALTER TABLE dos_extraction_results ADD COLUMN IF NOT EXISTS llm_dos_to DATE;
-ALTER TABLE dos_extraction_results ADD COLUMN IF NOT EXISTS llm_confidence NUMERIC(5,4);
-ALTER TABLE dos_extraction_results ADD COLUMN IF NOT EXISTS llm_method VARCHAR(20);
-ALTER TABLE dos_extraction_results ADD COLUMN IF NOT EXISTS llm_detail JSONB;
 
-ALTER TABLE member_extraction_results ADD COLUMN IF NOT EXISTS llm_name VARCHAR(255);
-ALTER TABLE member_extraction_results ADD COLUMN IF NOT EXISTS llm_dob DATE;
-ALTER TABLE member_extraction_results ADD COLUMN IF NOT EXISTS llm_confidence NUMERIC(5,4);
-ALTER TABLE member_extraction_results ADD COLUMN IF NOT EXISTS llm_method VARCHAR(20);
-ALTER TABLE member_extraction_results ADD COLUMN IF NOT EXISTS llm_detail JSONB;
 
-ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_signature_present BOOLEAN;
-ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_provider_name TEXT;
-ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_provider_credentials TEXT;
-ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_confidence NUMERIC(5,4);
-ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_method VARCHAR(20);
-ALTER TABLE provider_signature_results ADD COLUMN IF NOT EXISTS llm_detail JSONB;
 
 INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
     ('llm_assist', 1, 85, 'LLM Assist (DOS + Member)', TRUE)

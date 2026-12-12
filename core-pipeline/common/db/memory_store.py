@@ -77,14 +77,16 @@ DEFAULT_PIPELINE_STAGES: list[dict[str, Any]] = [
      "label": "Continuity + Encounter Type", "is_phase1": True},
     {"stage_name": "duplicates", "pass_no": 1, "seq": 90,
      "label": "Duplicates", "is_phase1": True},
-    {"stage_name": "page_sequencing", "pass_no": 1, "seq": 95,
-     "label": "Page Sequencing", "is_phase1": True},
     {"stage_name": "imaging_final", "pass_no": 1, "seq": 100,
-     "label": "Final + Member Decision + Chart Quality", "is_phase1": True},
+     "label": "Final + Chart Quality", "is_phase1": True},
     {"stage_name": "llm_final", "pass_no": 1, "seq": 105,
      "label": "LLM: Final checks (Final (LLM))", "is_phase1": True},
     {"stage_name": "llm_encounter", "pass_no": 1, "seq": 110,
      "label": "LLM: Encounter consistency", "is_phase1": True},
+    {"stage_name": "page_sequencing", "pass_no": 1, "seq": 115,
+     "label": "Page Sequencing", "is_phase1": True},
+    {"stage_name": "member_decision", "pass_no": 1, "seq": 120,
+     "label": "Member Decision (on Final (LLM))", "is_phase1": True},
 ]
 
 DONE_STATUSES = frozenset({"completed", "skipped"})
@@ -186,6 +188,7 @@ class MemoryStore(StoreBackend):
         self.continuity: dict[int, dict[str, Any]] = {}
         self.additional_details: dict[int, dict[str, Any]] = {}
         self.imaging_final: dict[int, dict[str, Any]] = {}
+        self.imaging_final_llm: dict[int, dict[str, Any]] = {}
         self.provider_signatures: dict[int, dict[str, Any]] = {}
         self.member_extractions: dict[int, dict[str, Any]] = {}
         self.member_summaries: dict[int, dict[str, Any]] = {}
@@ -999,22 +1002,12 @@ class MemoryStore(StoreBackend):
                     best[pid] = row
             return {pid: r["blank_junk_flag"] for pid, r in best.items()}
 
-    def set_blank_junk_llm(self, *, chart_id: int, page_id: int, blank_junk_flag: str,
-                           junk_subtype: Optional[str], confidence: Optional[float], method: str = "llm") -> None:
-        """common.db.set_blank_junk_llm: the LLM's verdict on the page's final row."""
-        with self._lock:
-            for row in self.blank_junk.values():
-                if row["chart_id"] == chart_id and int(row["page_id"]) == int(page_id) and row.get("is_final"):
-                    row.update(llm_blank_junk_flag=blank_junk_flag, llm_junk_subtype=junk_subtype,
-                               llm_confidence=confidence, llm_method=method, updated_at=_now())
-
     def get_blank_junk_final(self, chart_id: int) -> dict[int, dict[str, Any]]:
         from common.db import blank_junk_effective
 
         return {pid: blank_junk_effective(row) for pid, row in self._blank_junk_final(chart_id).items()}
 
     def _blank_junk_final(self, chart_id: int) -> dict[int, dict[str, Any]]:
-        llm_keys = ("llm_method", "llm_blank_junk_flag", "llm_junk_subtype", "llm_confidence")
         with self._lock:
             out: dict[int, dict[str, Any]] = {}
             for row in self.blank_junk.values():
@@ -1029,7 +1022,6 @@ class MemoryStore(StoreBackend):
                         "pass_no": row.get("pass_no"),
                         "ocr_source": row.get("ocr_source"),
                         "duplicate_confidence": row.get("duplicate_confidence"),
-                        **{k: row.get(k) for k in llm_keys},
                     }
             if out:
                 return out
@@ -1053,7 +1045,6 @@ class MemoryStore(StoreBackend):
                     "pass_no": r.get("pass_no"),
                     "ocr_source": r.get("ocr_source"),
                     "duplicate_confidence": r.get("duplicate_confidence"),
-                    **{k: r.get(k) for k in llm_keys},
                 }
                 for pid, r in best.items()
             }
@@ -1075,7 +1066,6 @@ class MemoryStore(StoreBackend):
                         blank_junk_flag=blank_junk_flag,
                         duplicate_of_page_id=duplicate_of_page_id,
                         reason=reason,
-                        llm_blank_junk_flag=None, llm_junk_subtype=None, llm_confidence=None, llm_method=None,
                         updated_at=_now(),
                     )
                     if blank_junk_flag != "junk":
@@ -1165,13 +1155,6 @@ class MemoryStore(StoreBackend):
                 "updated_at": _now(),
             }
 
-    def set_dos_llm_assist(self, *, chart_id: int, page_id: int, **fields: Any) -> None:
-        """common.db.set_dos_llm_assist: the llm_* fields on the page's DOS row."""
-        with self._lock:
-            row = self.dos.get(page_id)
-            if row is not None and row.get("chart_id") == chart_id:
-                row.update(fields, updated_at=_now())
-
     def set_readability_llm(self, *, chart_id: int, page_id: int, value: dict[str, Any]) -> None:
         """common.db.set_readability_llm: quality_detail.readability_llm on the page's quality row."""
         with self._lock:
@@ -1182,20 +1165,6 @@ class MemoryStore(StoreBackend):
                     detail = json.loads(detail or "{}")
                 row["quality_detail"] = {**detail, "readability_llm": copy.deepcopy(value)}
                 row["updated_at"] = _now()
-
-    def set_page_type_llm(self, *, chart_id: int, page_id: int, **fields: Any) -> None:
-        """common.db.set_page_type_llm: the llm_* fields on the page's classification row."""
-        with self._lock:
-            row = self.page_classifications.get(page_id)
-            if row is not None and row.get("chart_id") == chart_id:
-                row.update(copy.deepcopy(fields), updated_at=_now())
-
-    def set_member_llm_assist(self, *, chart_id: int, page_id: int, **fields: Any) -> None:
-        """common.db.set_member_llm_assist: the llm_* fields on the page's member row."""
-        with self._lock:
-            row = self.member_extractions.get(page_id)
-            if row is not None and row.get("chart_id") == chart_id:
-                row.update(fields, updated_at=_now())
 
     def get_dos_map(self, chart_id: int) -> dict[int, dict[str, Any]]:
         with self._lock:
@@ -1311,13 +1280,6 @@ class MemoryStore(StoreBackend):
         with self._lock:
             self.provider_signatures[page_id] = {**fields, "chart_id": chart_id, "page_id": page_id, "updated_at": _now()}
 
-    def set_provider_llm_assist(self, *, chart_id: int, page_id: int, **fields: Any) -> None:
-        """common.db.set_provider_llm_assist: the llm_* fields on the page's signature row."""
-        with self._lock:
-            row = self.provider_signatures.get(page_id)
-            if row is not None and row.get("chart_id") == chart_id:
-                row.update(fields, updated_at=_now())
-
     def get_provider_signature_map(self, chart_id: int) -> dict[int, dict[str, Any]]:
         return self._chart_rows(self.provider_signatures, chart_id)
 
@@ -1346,11 +1308,32 @@ class MemoryStore(StoreBackend):
     def get_imaging_final_map(self, chart_id: int) -> dict[int, dict[str, Any]]:
         return self._chart_rows(self.imaging_final, chart_id)
 
-    def set_final_llm(self, *, chart_id: int, page_id: int, values: dict[str, Any]) -> None:
+    def replace_imaging_final_llm(self, chart_id: int) -> int:
         with self._lock:
-            row = self.imaging_final.get(page_id)
+            for pid in [p for p, r in self.imaging_final_llm.items() if r.get("chart_id") == chart_id]:
+                del self.imaging_final_llm[pid]
+            rows = {pid: {**dict(r), "member_match": None, "llm_detail": None, "updated_at": _now()}
+                    for pid, r in self.imaging_final.items() if r.get("chart_id") == chart_id}
+            self.imaging_final_llm.update(rows)
+            return len(rows)
+
+    def set_final_seq(self, *, chart_id: int, page_id: int, seq: Optional[int]) -> None:
+        with self._lock:
+            for table in (self.imaging_final, self.imaging_final_llm):
+                row = table.get(page_id)
+                if row is not None and row.get("chart_id") == chart_id:
+                    row.update(seq=seq, updated_at=_now())
+
+    def get_imaging_final_llm_map(self, chart_id: int) -> dict[int, dict[str, Any]]:
+        return self._chart_rows(self.imaging_final_llm, chart_id)
+
+    def set_imaging_final_llm(self, *, chart_id: int, page_id: int, values: dict[str, Any]) -> None:
+        from common.db import IMAGING_FINAL_LLM_COLUMNS
+
+        with self._lock:
+            row = self.imaging_final_llm.get(page_id)
             if row is not None and row.get("chart_id") == chart_id:
-                row.update({k: v for k, v in values.items() if k.startswith("final_llm_")}, updated_at=_now())
+                row.update({k: v for k, v in values.items() if k in IMAGING_FINAL_LLM_COLUMNS}, updated_at=_now())
 
     def upsert_imaging_final(self, *, chart_id: int, page_id: int, row: dict[str, Any]) -> None:
         with self._lock:
@@ -1602,6 +1585,7 @@ class MemoryStore(StoreBackend):
             _purge(self.additional_details, "additional_page_details")
             _purge(self.provider_signatures, "provider_signature_results")
             _purge(self.imaging_final, "imaging_final")
+            _purge(self.imaging_final_llm, "imaging_final_llm")
             bj_keys = [k for k, r in self.blank_junk.items() if r["chart_id"] == chart_id]
             if bj_keys:
                 deleted["blank_junk_classification"] = len(bj_keys)
@@ -1659,6 +1643,7 @@ class MemoryStore(StoreBackend):
             _purge(self.additional_details, "additional_page_details")
             _purge(self.provider_signatures, "provider_signature_results")
             _purge(self.imaging_final, "imaging_final")
+            _purge(self.imaging_final_llm, "imaging_final_llm")
             _purge(self.blank_junk, "blank_junk_classification")
             if not keep_quality:
                 _purge(self.quality, "ocr_quality_results")
