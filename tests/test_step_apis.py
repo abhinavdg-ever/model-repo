@@ -37,7 +37,7 @@ class TestTargets:
         assert stages_for("page-type") == OCR + ["kv_extract:1", "blank_junk:2", "page_subtype:1"]
         assert stages_for("member-verify") == OCR + ["kv_extract:1", "blank_junk:2", "member_verify:1"]
         assert stages_for("dos") == DOS
-        assert stages_for("full") == list(CHAIN) and len(CHAIN) == 18  # 2026-12-12: duplicates, llm_final, llm_encounter
+        assert stages_for("full") == list(CHAIN) and len(CHAIN) == 19  # 2026-12-12: duplicates, llm_final, llm_encounter, member_decision
         with pytest.raises(KeyError, match="known"):
             stages_for("nope")
 
@@ -300,7 +300,7 @@ def test_the_chain_follows_the_14_stage_flow():
     assert names.index("kv_extract:1") < names.index("blank_junk:2") < names.index("member_verify:1")
     assert names.index("page_subtype:1") < names.index("dos_extract:1") < names.index("llm_page_type:1")
     assert names.index("llm_page_type:1") < names.index("continuity:1") < names.index("page_sequencing:1")
-    assert names[-3:] == ["imaging_final:1", "llm_final:1", "llm_encounter:1"]  # 2026-12-12 overhaul
+    assert names[-5:] == ["imaging_final:1", "llm_final:1", "llm_encounter:1", "page_sequencing:1", "member_decision:1"]  # 2026-12-12
     from common.db.memory_store import DEFAULT_PIPELINE_STAGES
     seeded = [f"{r['stage_name']}:{r['pass_no']}" for r in sorted(DEFAULT_PIPELINE_STAGES, key=lambda r: r["seq"])]
     assert seeded == names

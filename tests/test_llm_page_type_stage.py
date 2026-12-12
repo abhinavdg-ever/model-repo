@@ -40,9 +40,9 @@ def test_the_answers_encounter_type_is_the_pages_extracted_encounter():
                                   "encounter_type": "inpatient", "encounter_confidence": 0.9}, KIND)
     assert got["encounter"]["class"] == "Inpatient" and got["encounter"]["p"] == 0.75  # min(0.55 + 0.20, 0.9)
     assert got["encounter"]["model_class"] == "Outpatient (F2F)"
-    # Continuity reads it before the model's answer.
+    # 2026-12-12 (user): continuity reads the model's encounter; the LLM's goes to Final (LLM) only.
     stored = {**KIND, "llm_detail": {"encounter": got["encounter"]}}
-    assert page_type_stage.encounter_of(stored)["class"] == "Inpatient"
+    assert page_type_stage.encounter_of(stored)["class"] == "Outpatient (F2F)"
     assert page_type_stage.encounter_of(KIND)["class"] == "Outpatient (F2F)"
     # Not one of the encounter types: no encounter.
     assert page_type_stage.answer({"leaf": "Progress Note > Vitals", "confidence": 0.8,

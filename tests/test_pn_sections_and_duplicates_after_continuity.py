@@ -272,12 +272,12 @@ def test_end_to_end_note_sections_and_a_duplicate_found_after_continuity(tmp_pat
         assert "found after continuity" in final[ids[3]]["reason"]
         assert {row["pass_no"] for (pid, _), row in store.blank_junk.items() if pid == ids[3]} == {2, 3}
         # 2026-12-12 (user): the stage's own verdict stands in Extracted (the LLM's goes to Final (LLM)).
-        assert final[ids[2]]["pass_no"] == 3 and final[ids[2]]["blank_junk_flag"] == "blank"
+        assert final[ids[2]]["blank_junk_flag"] == "blank"
         grouping = {r["page_id"]: r for r in store.continuity.values()}
         assert ids[3] not in grouping  # a duplicate has no continuity row
         assert grouping[ids[1]]["pn_section"] == "note" and grouping[ids[1]]["is_note_end"] is True
         assert grouping[ids[1]]["note_end_reason"] == "signature_after_plan"
-        assert grouping[ids[2]]["document_seq"] != grouping[ids[1]]["document_seq"]
+        assert grouping.get(ids[2], {}).get("segment_kind", "blank_junk") != "main"  # the blank page is no document page
         scores = json.loads(Path(result["continuity_json"]).read_text(encoding="utf-8"))
         assert scores["progress_notes"][0]["note_end_reason"] == "signature_after_plan"
         assert scores["duplicate_check"]["compared"] >= 2

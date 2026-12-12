@@ -24,7 +24,7 @@ def test_the_stages_run_last_in_order():
     from apps.worker import runner
 
     names = [s[0] for s in runner.STAGE_CHAIN]
-    assert names[-3:] == ["imaging_final", "llm_final", "llm_encounter"]
+    assert names[-5:] == ["imaging_final", "llm_final", "llm_encounter", "page_sequencing", "member_decision"]
 
 
 def test_questions_signature_dos_member():
