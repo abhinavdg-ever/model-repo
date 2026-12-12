@@ -164,7 +164,12 @@ def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
                 out["error"] = "the answer was not the JSON asked for"
             return out
         if attempt + 1 < attempts:
+            logger.warning("LLM call chart=%s attempt %d of %d failed (%s); retrying in %.0fs",
+                           chart_id, attempt + 1, attempts, last, wait)
             time.sleep(wait)
+    # 2026-12-12 (user: "Don't try more than once"): attempts 1 in llm_canon.json; a failure is logged
+    # and the page keeps its rules' value.
+    logger.warning("LLM call chart=%s failed after %d attempt(s): %s", chart_id, attempts, last or "failed")
     return {"error": last or "failed", "failed": True}
 
 

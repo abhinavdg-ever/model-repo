@@ -33,7 +33,7 @@ REVIEWABLE = ("S7", "S8", "S9", "S11", "S12", "S13", "S14", "S15", "O1")
 PREVIOUS_CHARS = 4000
 PAGE_CHARS = 2500
 TIMEOUT_SECONDS = 60
-ATTEMPTS = 3
+ATTEMPTS = 1  # 2026-12-12 (user): one try, no retries
 
 SYSTEM = (
     "You review pages of scanned medical records. You are given the PREVIOUS page (a full clinical "

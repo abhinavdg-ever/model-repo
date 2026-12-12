@@ -30,7 +30,7 @@
   "cache_answers": true,
   "low_confidence_always_at_or_below": 0.50,
   "dos_rejected_keep_above": 0.80,
-  "attempts": 6,
+  "attempts": 1,
   "max_candidates": 8,
   "sentence_chars": 240
 }

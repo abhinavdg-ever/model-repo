@@ -34,7 +34,8 @@ def test_retry_after_read_from_headers():
     assert stage.retry_after(_http(429)) is None
 
 
-def test_429_waits_then_succeeds(monkeypatch):
+def test_one_try_only_a_429_fails_at_once(monkeypatch):
+    """2026-12-12 (user: "Don't try more than once"): llm_canon attempts 1 -- no retry, no wait."""
     from modules.blank_junk import llm_judge
 
     calls, slept = [], []
@@ -50,8 +51,8 @@ def test_429_waits_then_succeeds(monkeypatch):
                                                     "api_version": "v", "key": "k", "reasoning_effort": "minimal"})
     monkeypatch.setattr("time.sleep", lambda s: slept.append(s))
     got = stage.call([{"role": "user", "content": "x"}])
-    assert got.get("json") == {"dos": {}} and len(calls) == 3
-    assert slept == [7.5, 7.5]
+    assert got == {"error": "HTTP 429", "failed": True} and len(calls) == 1
+    assert slept == []
 
 
 def test_failed_call_is_marked_failed(monkeypatch):
