@@ -44,7 +44,7 @@ def test_the_profile_carries_the_best_engines_gibberish_rate():
 
 
 def test_sure_no_bands():
-    for out, rule in ((decide(match=0.20, gib=0.10), "R1"), (decide(match=0.70, gib=0.65), "R4"),
+    for out, rule in ((decide(match=0.15, gib=0.10), "R1"), (decide(match=0.70, gib=0.65), "R4"),
                       (decide(match=None, gib=None, tokens=5, pnv=0.95), "R3"),
                       (decide(match=None, gib=None, tokens=5, sharp=12, contrast=80, ink=2.0), "R5")):
         assert (out["is_readable"], out["rule"], out["band"], out["review"]) == (False, rule, "sure_no", True)
@@ -74,19 +74,39 @@ def test_yes_at_the_top_and_by_margin():
     assert (nothing["is_readable"], nothing["rule"], nothing["confidence"], nothing["review"]) == (True, "R6", 0.5, True)
 
 
-def test_q1_flags_the_very_bad_unsure_pages_only(monkeypatch):
+def test_the_readability_llm_takes_20_to_50_percent_and_broken_edges(monkeypatch):
+    # 2026-12-12 (user; overhaul doc stage 2): asked in the OCR stage, no budget.
     from common import llm_flags
+    from modules.ocr import readability_llm as rl
 
     monkeypatch.setattr(llm_flags, "canon", lambda: {"flags": {}})
     bad = {"ocr_agreement": 0.40, "gibberish_rate": 0.45, "tokens": 40}
-    assert r.llm_flag(bad, r.decide_v2(bad))["code"] == "Q1"
-    sure = {"ocr_agreement": 0.20, "gibberish_rate": 0.45, "tokens": 40}
-    assert r.llm_flag(sure, r.decide_v2(sure)) is None  # a Sure No is sure
-    # 2026-12-10 (user: "25-50% any also send"): any gibberish in the 25-50% match band, a Sure No too.
-    assert r.llm_flag({"ocr_agreement": 0.40, "gibberish_rate": 0.10, "tokens": 40}, {"rule": "R6"})["code"] == "Q1"
+    assert rl.needs_llm(bad, r.decide_v2(bad))["code"] == "Q1"
+    low = {"ocr_agreement": 0.22, "gibberish_rate": 0.10, "tokens": 40}
+    assert rl.needs_llm(low, r.decide_v2(low))["code"] == "Q1"  # 20-25%: was Sure No, now asked
+    sure = {"ocr_agreement": 0.15, "gibberish_rate": 0.45, "tokens": 40}
+    assert r.decide_v2(sure)["rule"] == "R1" and rl.needs_llm(sure, r.decide_v2(sure)) is None  # under 20%: sure
     noisy = {"ocr_agreement": 0.40, "gibberish_rate": 0.80, "tokens": 40}
-    assert r.llm_flag(noisy, r.decide_v2(noisy))["code"] == "Q1"
-    assert r.llm_flag({"ocr_agreement": 0.60, "gibberish_rate": 0.10, "tokens": 40}, {"rule": "R6"}) is None
+    assert rl.needs_llm(noisy, r.decide_v2(noisy))["code"] == "Q1"
+    good = {"ocr_agreement": 0.90, "gibberish_rate": 0.05, "tokens": 40}
+    assert rl.needs_llm(good, {"rule": "R2"}) is None
+    edge = rl.needs_llm(good, {"rule": "R2"}, {"top": "missing", "bottom": "match"})
+    assert edge["code"] == "Q1" and "first line" in edge["edge"]
+    cut = rl.needs_llm({**good, "edge_cut": {"strength": "weak", "side": "right"}}, {"rule": "R2"})
+    assert "right" in cut["edge"]
+    assert rl.needs_llm(good, {"rule": "R0"}, {"top": "missing"}) is None  # blank: never
+
+
+def test_the_readability_llm_answer_is_capped_at_90():
+    from modules.ocr import readability_llm as rl
+
+    yes = rl.checked({"readable": True, "unreadable_part": "none", "cut_at_edge": False, "confidence": 0.99})
+    assert (yes["is_readable"], yes["confidence"], yes["method"], yes["review"]) == (True, 0.9, "llm", False)
+    no = rl.checked({"readable": False, "unreadable_part": "bottom", "confidence": 0.7})
+    assert (no["is_readable"], no["cause"], no["confidence"], no["review"]) == (False, "bottom", 0.7, True)
+    cut = rl.checked({"readable": True, "cut_at_edge": True, "cut_matters": True, "confidence": 0.8})
+    assert cut["review"] is True and cut["is_readable"] is True
+    assert rl.checked({"readable": "yes"}) is None
 
 
 def test_azure_word_confidence_and_agreement_pair():

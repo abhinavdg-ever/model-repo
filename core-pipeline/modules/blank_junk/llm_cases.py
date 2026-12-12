@@ -1,0 +1,301 @@
+"""The blank / junk LLM, asked inside the blank / junk stage (2026-12-12, user; overhaul doc stage 3).
+
+The model and rules run first; six doubtful cases then go to the LLM, each with the images it needs to
+compare (one case per page, in this order):
+
+  bj_card             the card rule found a card clue but is not sure (was B3)           this page's image
+  bj_blank_with_text  verdict Blank, but more than 10 characters of text                 this + previous page
+  bj_spill_over       a short page junked because its text is on the previous page       this + previous page
+  bj_header_only      a kept short page whose only new text (beyond the previous page,
+                      the header / footer bands and the stamp lines) is 1-2 lines, one
+                      of them a header                                                  previous, this, next page
+  bj_fax_cover        the word "fax" or "cover" on a kept page                           its text (image only with no text)
+  bj_overturned       the rules' verdict goes against the model's top class, or the
+                      model is unsure (p(junk) 35-65%)                                  this + previous page
+
+Duplicates are not decided here (the duplicates step after continuity). The answer is the page's LLM
+verdict (``blank_junk_classification.llm_*``), its confidence the LLM's at most 0.90
+(``confidence.after_llm_capped``); later stages read it (``common.db.get_blank_junk_final``).
+Switch: BLANK_JUNK_LLM (under LLM_ENABLED); no budget. No page text is logged.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+MODULE = "blank_junk"
+SUBTYPES = ("Cards", "Continuation", "Cover Page", "Letter/Fax", "Record Request/Transmittal", "Invoice", "Others")
+# Short-page rules that junk a page because its text is on the previous / next page (stage.short_verdict).
+SPILL_RULES = ("S5", "SR", "S17", "S18")
+MIN_BLANK_CHARS = 10
+HEADER_BAND = 0.15
+FOOTER_BAND = 0.92
+HEADER_ONLY_MAX_LINES = 2
+TITLE_MAX_WORDS = 5
+UNSURE = (0.35, 0.65)
+_FAX_WORD = re.compile(r"\b(fax|cover)\b", re.IGNORECASE)
+_LAYOUT_LINE = re.compile(r"^y=(\d+(?:\.\d+)?)\s+(?:\[([a-z_]+)\]\s*)?(.*)$")
+
+
+@dataclass
+class Case:
+    task: str
+    images: tuple[str, ...]           # which pages go as images: "previous", "this", "next"
+    values: dict[str, Any] = field(default_factory=dict)
+    send_text: bool = False           # bj_fax_cover: the page's text instead of its image
+
+
+def _norm(line: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", re.sub(r"\d+", "#", (line or "").lower())))
+
+
+def layout_lines(layout: Optional[str]) -> list[tuple[Optional[float], str, str]]:
+    """(y, label, text) per line of the layout text (``modules/llm_assist/layout.py``)."""
+    out = []
+    for raw in (layout or "").splitlines():
+        if not raw.strip():
+            continue
+        found = _LAYOUT_LINE.match(raw.strip())
+        if found:
+            out.append((float(found.group(1)), found.group(2) or "text", found.group(3).strip()))
+        else:
+            out.append((None, "text", raw.strip()))
+    return out
+
+
+def new_lines(layout: Optional[str], previous_layout: Optional[str]) -> list[tuple[str, str]]:
+    """The page's own lines (label, text): the header band (top 15%) and footer band (bottom 8%), the
+    stamp lines (``short_page.ignore_line_patterns``) and lines the previous page also has, left out."""
+    from modules.blank_junk import method
+
+    ignore = method.canon().ignore_lines
+    previous = {_norm(t) for _y, _l, t in layout_lines(previous_layout)}
+    out = []
+    for y, label, text in layout_lines(layout):
+        if y is not None and (y < HEADER_BAND or y > FOOTER_BAND):
+            continue
+        if not re.search(r"[A-Za-z]", text) or any(p.search(text) for p in ignore):
+            continue
+        if _norm(text) in previous:
+            continue
+        out.append((label, text))
+    return out
+
+
+def _title_like(text: str) -> bool:
+    words = re.findall(r"[A-Za-z]+", text)
+    return 0 < len(words) <= TITLE_MAX_WORDS and not re.search(r"\d", text)
+
+
+def header_line(lines: list[tuple[str, str]], headers: tuple[str, ...]) -> Optional[tuple[str, bool]]:
+    """(the header text, whether it is a recognised section header) when 1-2 own lines hold a header:
+    a recognised section header (stage 6), a note-start title (note_start_canon.json banner words) or
+    a short title-style line (at most 5 words, no digits)."""
+    if not 1 <= len(lines) <= HEADER_ONLY_MAX_LINES:
+        return None
+    from modules.continuity import note_start
+
+    known = {_norm(h) for h in headers if h}
+    titles = note_start._words("banner_words")
+    for label, text in lines:
+        if label == "section_header" or _norm(text) in known:
+            return text, True
+        if note_start._has(text, titles) or _title_like(text):
+            return text, False
+    return None
+
+
+def _verdict(row: Optional[dict[str, Any]]) -> str:
+    flag = str((row or {}).get("flag") or "")
+    return {"not_blank_junk": "main", "": "unknown"}.get(flag, flag)
+
+
+def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_row: Optional[dict[str, Any]],
+           previous_layout: Optional[str], next_row: Optional[dict[str, Any]], headers: tuple[str, ...]) -> Optional[Case]:
+    """The page's one case, or None. ``row``: the stage's classified row (flag, subtype, confidence,
+    reason, votes with rule / p_junk / short_rule / card)."""
+    from common.llm_flags import threshold
+
+    flag = str(row.get("flag") or "")
+    if flag == "duplicate":
+        return None
+    votes = row.get("votes") or {}
+    p_junk = votes.get("p_junk")
+    p = None if p_junk is None else float(p_junk)
+    main = flag == "not_blank_junk"
+    prev_verdict = _verdict(previous_row)
+    model_conf = "unknown" if p is None else f"p(junk) {p:.2f}"
+    card = votes.get("card")
+    if card:
+        cards = row.get("subtype") == "Cards"
+        weak = cards and row.get("confidence") is not None and float(row["confidence"]) < float(threshold("B3", "confidence_below", 0.70))
+        disagree = cards and p is not None and p < 0.5
+        vetoed = main and bool(votes.get("vetoed_by_model"))
+        if weak or disagree or vetoed:
+            clues = card.get("type") if isinstance(card, dict) else card
+            return Case("bj_card", ("this",), {"card_clues": clues or "card"})
+    if flag == "blank" and len(re.findall(r"[A-Za-z0-9]", text or "")) > MIN_BLANK_CHARS:
+        return Case("bj_blank_with_text", ("this", "previous"),
+                    {"char_count": len((text or "").strip()), "model_conf": model_conf,
+                     "prev_verdict": prev_verdict, "subtypes": list(SUBTYPES)})
+    if flag == "junk" and votes.get("short_rule") in SPILL_RULES:
+        return Case("bj_spill_over", ("this", "previous"), {"prev_verdict": prev_verdict})
+    if main and votes.get("is_short"):
+        found = header_line(new_lines(layout, previous_layout), headers)
+        if found:
+            return Case("bj_header_only", ("previous", "this", "next"),
+                        {"header_text": found[0][:80], "is_known": found[1], "model_verdict": "main",
+                         "model_conf": model_conf, "prev_verdict": prev_verdict, "prev_type": "unknown",
+                         "next_verdict": _verdict(next_row), "next_type": "unknown"})
+    if main:
+        word = _FAX_WORD.search(text or "")
+        if word:
+            return Case("bj_fax_cover", ("this",), {"matched_word": word.group(1).lower(), "model_verdict": "main",
+                                                    "model_conf": model_conf, "next_verdict": _verdict(next_row),
+                                                    "next_type": "unknown"}, send_text=True)
+    if p is not None:
+        model_side = "junk" if p > 0.5 else "main"
+        rule_side = "main" if main else "junk"
+        if model_side != rule_side or UNSURE[0] <= p <= UNSURE[1]:
+            return Case("bj_overturned", ("this", "previous"),
+                        {"model_class": model_side, "model_prob": round(p if model_side == "junk" else 1 - p, 2),
+                         "rule_code": votes.get("rule") or "rules", "rule_verdict": _verdict(row) if not row.get("subtype")
+                         else f"junk / {row['subtype']}", "rule_reason": str(row.get("reason") or "")[:160],
+                         "prev_verdict": prev_verdict, "subtypes": list(SUBTYPES)})
+    return None
+
+
+def checked(task: str, found: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """{flag, junk_subtype, confidence} from the answer, or None when it is not usable. A card answer:
+    card front / back -> Junk / Cards, not a card -> Main. Confidence: the LLM's, at most 0.90."""
+    from modules import confidence as conf
+    from modules.blank_junk.stage import SUBTYPE_DB
+
+    if not isinstance(found, dict):
+        return None
+    verdict = str(found.get("verdict") or "").strip().lower()
+    if task == "bj_card":
+        verdict = {"card_front": "junk", "card_back": "junk", "not_card": "main"}.get(verdict, "")
+        subtype = "Cards" if verdict == "junk" else None
+    else:
+        subtype = None
+    flag = {"main": "not_blank_junk", "junk": "junk", "blank": "blank"}.get(verdict)
+    if flag is None:
+        return None
+    if flag == "junk" and subtype is None:
+        # The doc's subtypes onto the stored ones ("Continuation" has none of its own: Others).
+        subtype = SUBTYPE_DB.get(str(found.get("junk_subtype") or "").strip().casefold(), "Others")
+    return {"flag": flag, "junk_subtype": subtype, "confidence": conf.after_llm_capped(found.get("confidence"))}
+
+
+def ready() -> bool:
+    from modules.llm_assist.stage import status
+
+    return bool(status(MODULE)["ready"])
+
+
+def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[dict[str, Any]],
+        headers_by_id: dict[int, tuple[str, ...]]) -> dict[str, Any]:
+    """Find each page's case, ask the LLM (no budget, no database connection held), write the usable
+    answers as the page's LLM verdict and clear an earlier run's on a page not asked. Rows in
+    staging/llm_checks.csv."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from common import llm_checks, llm_flags, llm_usage
+    from common.db import connect, get_blank_junk_final, get_ocr_texts, set_blank_junk_llm
+    from modules.llm_assist import caller, layout
+    from modules.llm_assist.stage import _canon_value
+
+    llm_flags.record(chart_name, MODULE, {}, {})  # the old LLM stage's B rows (asked here now)
+    ordered = sorted(pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))
+    by_row = {int(r["page_id"]): r for r in rows}
+    with connect() as conn:
+        raws = {e: get_ocr_texts(conn, chart_id, e) for e in layout.ENGINES}
+        final = get_blank_junk_final(conn, chart_id)
+
+    def page_raws(pid: int) -> dict[str, Any]:
+        return {e: raws[e].get(pid) for e in layout.ENGINES}
+
+    cases: dict[int, Case] = {}
+    for i, page in enumerate(ordered):
+        pid = page["id"]
+        row = by_row.get(pid)
+        if row is None:
+            continue
+        prev_p = ordered[i - 1] if i > 0 else None
+        next_p = ordered[i + 1] if i + 1 < len(ordered) else None
+        engine = layout.shared_engine([page_raws(pid)] + ([page_raws(prev_p["id"])] if prev_p else []))
+        own_layout = layout.layout_text(page_raws(pid), engine)[0]
+        prev_layout = layout.layout_text(page_raws(prev_p["id"]), engine)[0] if prev_p else None
+        case = detect(row, text=layout.plain_text(page_raws(pid)), layout=own_layout,
+                      previous_row=by_row.get(prev_p["id"]) if prev_p else None, previous_layout=prev_layout,
+                      next_row=by_row.get(next_p["id"]) if next_p else None, headers=headers_by_id.get(pid) or ())
+        if case is not None:
+            cases[pid] = case
+
+    on = ready()
+    position = {p["id"]: i for i, p in enumerate(ordered)}
+
+    def ask(pid: int) -> dict[str, Any]:
+        case = cases[pid]
+        i = position[pid]
+        neighbours = {"previous": ordered[i - 1] if i > 0 else None, "this": ordered[i],
+                      "next": ordered[i + 1] if i + 1 < len(ordered) else None}
+        text = None
+        if case.send_text:
+            text = layout.layout_text(page_raws(pid))[0]
+        images = []
+        if not case.send_text or not (text or "").strip():
+            text = None
+            labels = {"previous": "the previous page", "this": "this page", "next": "the next page"}
+            for which in case.images:
+                page = neighbours[which]
+                if page is not None:
+                    images.append((labels[which], caller.page_image(chart_name, page["page_name"])))
+        return caller.ask(case.task, case.values, module=MODULE, text=text, images=images, chart_id=chart_id,
+                          page_id=pid, codes=(case.task,))
+
+    answers: dict[int, dict[str, Any]] = {}
+    if on and cases:
+        with ThreadPoolExecutor(max_workers=max(1, int(_canon_value("workers", 2)))) as pool:
+            futures = {pid: pool.submit(ask, pid) for pid in cases}
+        answers = {pid: f.result() for pid, f in futures.items()}
+
+    log, changed, made_main = [], 0, []
+    with connect() as conn:
+        for page in ordered:
+            pid = page["id"]
+            row = by_row.get(pid) or {}
+            had = (final.get(pid) or {}).get("llm_method")
+            based_on = {"verdict": _verdict(row), "subtype": row.get("subtype"), "confidence": row.get("confidence")}
+            if pid not in answers:
+                if had:
+                    set_blank_junk_llm(conn, chart_id=chart_id, page_id=pid, blank_junk_flag=None, junk_subtype=None,
+                                       confidence=None, method=None)
+                if pid in cases:
+                    log.append(llm_checks.row("blank_junk", page, cases[pid].task, case=cases[pid].task, sent=False,
+                                              not_sent_why="BLANK_JUNK_LLM off or not configured", extracted=based_on))
+                continue
+            got = answers[pid]
+            value = checked(cases[pid].task, got.get("json")) if "error" not in got else None
+            agrees = None
+            if value is not None:
+                set_blank_junk_llm(conn, chart_id=chart_id, page_id=pid, blank_junk_flag=value["flag"],
+                                   junk_subtype=value["junk_subtype"], confidence=value["confidence"])
+                agrees = value["flag"] == row.get("flag") and (value["flag"] != "junk" or value["junk_subtype"] == row.get("subtype"))
+                changed += 0 if agrees else 1
+                if value["flag"] == "not_blank_junk" and row.get("flag") in ("blank", "junk"):
+                    made_main.append(pid)
+            elif had:
+                set_blank_junk_llm(conn, chart_id=chart_id, page_id=pid, blank_junk_flag=None, junk_subtype=None,
+                                   confidence=None, method=None)
+            log.append(llm_checks.row(
+                "blank_junk", page, cases[pid].task, case=cases[pid].task, sent=True, answer=got, extracted=based_on,
+                kept=None if value is None else {"verdict": _verdict({"flag": value["flag"]}), "subtype": value["junk_subtype"]},
+                method="llm" if value else "rejected", confidence=None if value is None else value["confidence"],
+                agrees=agrees, error=None if value is not None else (got.get("error") or "answer not usable")))
+    llm_checks.record(chart_name, "blank_junk", log)
+    llm_usage.record(chart_name, MODULE, "blank_junk", llm_checks.usage_rows(log, MODULE, "blank_junk"))
+    return {"cases": {t: sum(1 for c in cases.values() if c.task == t) for t in sorted({c.task for c in cases.values()})},
+            "asked": len(answers), "changed": changed, "made_main_page_ids": made_main, "llm_on": on}

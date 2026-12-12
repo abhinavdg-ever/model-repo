@@ -367,3 +367,50 @@ def _out(value: float) -> float:
 
 def _clip(value: float) -> float:
     return max(0.0, min(1.0, float(value)))
+
+
+# --- after an LLM check (2026-12-12, user; overhaul doc "Confidence and LLM rules") ------------------
+# Every LLM-checked value takes the lower of its original confidence + raise_max (0.20) and the LLM's.
+# Rotation, readability and blank / junk use a high_ceiling (0.90) cut instead. The numbers are
+# llm_canon.json confidence.raise_max / high_ceiling / missing_confidence.
+
+
+def _llm_number(name: str, default: float) -> float:
+    try:
+        from common import llm_flags
+
+        value = (llm_flags.canon().get("confidence") or {}).get(name)
+        return default if value is None else float(value)
+    except Exception:  # noqa: BLE001 - a missing canon reads the defaults
+        return default
+
+
+def llm_stated(value: Any) -> float:
+    """The LLM's own confidence in [0, 1]; missing or unreadable -> missing_confidence (0.50)."""
+    try:
+        n = float(value) if value not in (None, "") and not isinstance(value, bool) else None
+    except (TypeError, ValueError):
+        n = None
+    return _llm_number("missing_confidence", 0.5) if n is None else _clip(n)
+
+
+def after_llm(original: Optional[float], llm: Any) -> float:
+    """min(original + raise_max, LLM). No original: the LLM's, at most high_ceiling."""
+    stated = llm_stated(llm)
+    if original is None:
+        return round(min(stated, _llm_number("high_ceiling", 0.90)), 4)
+    return round(min(_clip(float(original)) + _llm_number("raise_max", 0.20), stated), 4)
+
+
+def after_llm_capped(llm: Any) -> float:
+    """Readability and blank / junk: the LLM's, at most high_ceiling (0.90)."""
+    return round(min(llm_stated(llm), _llm_number("high_ceiling", 0.90)), 4)
+
+
+def rotation_after_llm(tesseract: Optional[float], opencv: Optional[float], llm: Any) -> float:
+    """min(lower of the two algorithms + raise_max, LLM, high_ceiling)."""
+    algo = weakest([tesseract, opencv])
+    values = [llm_stated(llm), _llm_number("high_ceiling", 0.90)]
+    if algo is not None:
+        values.append(_clip(algo) + _llm_number("raise_max", 0.20))
+    return round(min(values), 4)

@@ -1,4 +1,4 @@
-"""Rotation as its own stage, the 5-degree tilt cap, the rotation LLM for R1 pages, the 25% handwritten
+"""Rotation as its own stage, the 5-degree tilt cap, the rotation LLM when a turn is suggested, the 25% handwritten
 band and the grade-flip score cap (2026-12-06, user; Overview step 6). No model, no LLM call."""
 from __future__ import annotations
 
@@ -36,48 +36,67 @@ def _detect(monkeypatch, tmp_path, osd_turn, cv_turn, english, ask=None):
     return rotation_stage._detect_rotation(path, ask=ask)
 
 
-def test_r1_is_a_disagreement_with_a_weak_read():
-    assert rotation_llm.is_r1(90, 0, english_words=10, english_share=0.9)
-    assert rotation_llm.is_r1(90, 0, english_words=30, english_share=0.3)
-    assert not rotation_llm.is_r1(90, 0, english_words=30, english_share=0.6)  # the read is good
-    assert not rotation_llm.is_r1(90, 90, english_words=3, english_share=0.1)  # they agree
-    assert not rotation_llm.is_r1(None, 90, english_words=3, english_share=0.1)  # one did not answer
+def test_the_llm_is_asked_when_either_algorithm_suggests_a_turn():
+    # 2026-12-12 (user; overhaul doc stage 1): either one, not 0 degrees.
+    assert rotation_llm.needs_llm(90, 0) and rotation_llm.needs_llm(0, 180) and rotation_llm.needs_llm(90, 90)
+    assert rotation_llm.needs_llm(None, 270)
+    assert not rotation_llm.needs_llm(0, 0) and not rotation_llm.needs_llm(None, None) and not rotation_llm.needs_llm(0, None)
 
 
-def test_an_r1_page_takes_the_llm_turn_at_its_stated_confidence(monkeypatch, tmp_path):
+def test_the_llm_turn_wins_and_its_confidence_is_capped(monkeypatch, tmp_path):
     seen = {}
 
     def ask(path, candidates):
         seen.update(candidates)
-        return {"rotation": 270, "confidence": 0.83, "reason": "text lines run upward"}
+        return {"rotation": 270, "confidence": 0.97, "reason": "text lines run upward"}
 
     out = _detect(monkeypatch, tmp_path, 90, 0, english=6, ask=ask)
-    assert (out["orientation_angle"], out["method"], out["orientation_confidence"]) == (270.0, "llm", 0.83)
+    assert (out["orientation_angle"], out["method"]) == (270.0, "llm")
+    # min(the algorithm's + 0.20, the LLM's 0.97, 0.90)
+    assert out["orientation_confidence"] <= 0.90
     assert out["r1"]["answer"]["rotation"] == 270 and out["debug"]["r1"]["code"] == "R1"
-    assert (seen["tesseract_deg"], seen["opencv_deg"], seen["english_words"]) == (90, 0, 6)
+    assert (seen["tesseract_deg"], seen["opencv_deg"]) == (90, 0)
+    assert set(seen) == {"tesseract_deg", "tesseract_conf", "opencv_deg", "opencv_conf"}
 
 
-def test_an_llm_error_keeps_the_reading_rule_turn(monkeypatch, tmp_path):
+def test_agreed_turns_are_checked_too(monkeypatch, tmp_path):
+    asked = []
+    out = _detect(monkeypatch, tmp_path, 90, 90, english=30,
+                  ask=lambda p, c: asked.append(c) or {"rotation": 90, "confidence": 0.6, "reason": "ok"})
+    assert asked and out["orientation_angle"] == 90.0 and out["method"] == "llm_agrees"
+
+
+def test_an_llm_error_keeps_the_algorithm_turn(monkeypatch, tmp_path):
     out = _detect(monkeypatch, tmp_path, 90, 0, english=6, ask=lambda p, c: {"error": "HTTP 500"})
     assert out["method"] == "readability" and out["orientation_angle"] == 0.0
     assert out["r1"]["answer"] == {"error": "HTTP 500"}
 
 
-def test_no_llm_when_the_readers_agree_or_the_read_is_good(monkeypatch, tmp_path):
+def test_no_llm_when_both_algorithms_say_upright(monkeypatch, tmp_path):
     def never(path, candidates):
         raise AssertionError("asked")
 
-    assert _detect(monkeypatch, tmp_path, 90, 90, english=6, ask=never)["r1"] is None
-    assert _detect(monkeypatch, tmp_path, 90, 0, english=35, ask=never)["r1"] is None
+    monkeypatch.setattr(rotation, "orientation_that_reads", lambda small, proposed: (0, False, None))
+    assert _detect(monkeypatch, tmp_path, 0, 0, english=6, ask=never)["r1"] is None
     off = _detect(monkeypatch, tmp_path, 90, 0, english=6, ask=None)  # LLM_ROTATION off: recorded only
     assert off["r1"]["asked"] is False and off["method"] == "readability"
 
 
 def test_the_llm_answer_must_be_a_quarter_turn():
-    assert rotation_llm.answer({"rotation": 90, "confidence": 0.7})["rotation"] == 90
-    assert rotation_llm.answer({"rotation": 45, "confidence": 0.7}) is None
-    assert rotation_llm.answer({"rotation": 180})["confidence"] == 0.5  # missing: 0.50
+    assert rotation_llm.answer({"degrees": 90, "confidence": 0.7})["rotation"] == 90
+    assert rotation_llm.answer({"rotation": 180, "confidence": 0.7})["rotation"] == 180
+    assert rotation_llm.answer({"degrees": 45, "confidence": 0.7}) is None
+    assert rotation_llm.answer({"degrees": 180})["confidence"] == 0.5  # missing: 0.50
     assert rotation_llm.answer("90") is None
+
+
+def test_rotation_confidence_after_the_llm():
+    from modules import confidence as conf
+
+    assert conf.rotation_after_llm(0.5, None, 0.95) == 0.7
+    assert conf.rotation_after_llm(0.8, None, 0.95) == 0.9
+    assert conf.rotation_after_llm(0.8, None, 0.6) == 0.6
+    assert conf.rotation_after_llm(None, None, 0.95) == 0.9
 
 
 def test_any_tilt_makes_a_corrected_copy(monkeypatch, tmp_path):

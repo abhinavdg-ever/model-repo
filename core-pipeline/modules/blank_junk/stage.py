@@ -76,7 +76,6 @@ if str(_JUNK_LIB) not in sys.path:
 from classify import (  # noqa: E402
     CLASSIFICATION_LABELS,
     CODE_BLANK,
-    CODE_CARDS,
     CODE_DUPLICATE,
     CODE_JUNK,
     CODE_MAIN,
@@ -422,50 +421,6 @@ def _classify(
                              repeated=_repeated_signature(pid) is not None, words=_words,
                              engine_texts=engine_texts)
 
-    def _llm_flags(verdict: "method.Verdict", page_inputs: "method.PageInputs") -> list[dict[str, Any]]:
-        """2026-12-06 (user; Overview stage 6): only the very bad cases go to the LLM stage, which
-        asks them once (the short-page judge no longer calls the LLM here).
-        2026-12-10 (user: "I just want short pages that need more debate"; simple blank pages were
-        being undone): B1 is a short page that is not Blank and is debatable -- the junk model
-        disagrees with the verdict (p(junk) on the other side of 0.50), the model is unsure (p(junk)
-        between unsure_min and unsure_max, 0.35-0.65), or the verdict is under confidence_below
-        (0.70). B2 (any verdict under 0.90) is off (enabled false) (llm_canon.json flags)."""
-        from common.llm_flags import flag, threshold
-
-        bert = page_inputs.bert or {}
-        p_junk = bert.get("p_junk")
-        p = None if p_junk is None else float(p_junk)
-        numbers = {"rule": verdict.rule, "p_junk": p, "short": bool(page_inputs.short_verdict)}
-        found = []
-        if page_inputs.short_verdict and verdict.code != CODE_BLANK:
-            junk = verdict.code != CODE_MAIN
-            disagree = p is not None and (p < 0.5 if junk else p > 0.5)
-            unsure = p is not None and float(threshold("B1", "unsure_min", 0.35)) <= p <= float(threshold("B1", "unsure_max", 0.65))
-            weak = verdict.confidence is not None and float(verdict.confidence) < float(threshold("B1", "confidence_below", 0.70))
-            why = [name for name, hit in (("model disagrees", disagree), ("model unsure", unsure), ("low confidence", weak)) if hit]
-            if why:
-                found.append(flag("B1", verdict.confidence, debate=", ".join(why), **numbers))
-        # B3 (2026-12-10, user: "all card junk hits but not sure should go to LLM for check"): the card
-        # rule found a card but is not sure -- the model disagrees with Junk / Cards, the verdict is
-        # under confidence_below (0.70), or the model's p(keep) >= 99% kept the page Main. Short or not;
-        # the page goes with its image.
-        card = (verdict.votes or {}).get("card")
-        if card and not any(f["code"] == "B1" for f in found):
-            cards = verdict.code == CODE_CARDS
-            vetoed = verdict.code == CODE_MAIN and bool((verdict.votes or {}).get("vetoed_by_model"))
-            disagree = cards and p is not None and p < 0.5
-            weak = (cards and verdict.confidence is not None
-                    and float(verdict.confidence) < float(threshold("B3", "confidence_below", 0.70)))
-            why = [name for name, hit in (("model disagrees", disagree), ("low confidence", weak),
-                                          ("model kept it Main", vetoed)) if hit]
-            if why and threshold("B3", "enabled", True):
-                found.append(flag("B3", verdict.confidence, debate=", ".join(why), card=str(card.get("type") or "card"),
-                                  **numbers))
-        if (threshold("B2", "enabled", False) and verdict.confidence is not None
-                and float(verdict.confidence) < float(threshold("B2", "confidence_below", 0.90))):
-            found.append(flag("B2", verdict.confidence, **numbers))
-        return found
-
     by_id: dict[int, dict[str, Any]] = {}
     for page in pages:
         page_id = page["id"]
@@ -508,9 +463,13 @@ def _classify(
                 verdict.votes["short_page_confidence_cap"] = f"{verdict.confidence:.4f} -> {cap}"
                 verdict.confidence = cap
         if page_inputs.pass_no == 2:
-            found_flags = _llm_flags(verdict, page_inputs)
-            if found_flags:
-                verdict.votes["llm_flags"] = found_flags
+            # 2026-12-12 (user; overhaul doc stage 3): what the LLM's case detection reads
+            # (modules/blank_junk/llm_cases.py): the deciding rule, the model's p(junk), the short rule.
+            verdict.votes["rule"] = verdict.rule
+            if (page_inputs.bert or {}).get("p_junk") is not None:
+                verdict.votes["p_junk"] = round(float(page_inputs.bert["p_junk"]), 4)
+            if page_inputs.short_verdict:
+                verdict.votes["short_rule"] = page_inputs.short_verdict.get("rule")
         if repeated_sig is not None:
             verdict.votes["signature_repeated"] = (
                 f"same signature spot as page {page_by_number.get(repeated_sig, repeated_sig)}")
@@ -923,7 +882,9 @@ def short_verdict(
     def check_S5() -> Optional[dict[str, Any]]:
         edge = edge_only(own, text)
         if edge and unsigned:
-            return out(CODE_OTHERS, "SH", f"only a running header / footer at the page edges ({edge}) -> Junk / Others", 1.0)
+            # 2026-12-12 (user; overhaul doc stage 3): a header page empty below its header band is a
+            # cover (Junk / Cover Page), not Others.
+            return out(method.CODE_COVER_PAGE, "SH", f"only a running header / footer at the page edges ({edge}) -> Junk / Cover Page", 1.0)
         # S1: the previous page's last headers, one of its last 3 in its bottom third -- for a page
         # with content of its own (2026-11-21, user: a page with only the running header and the
         # page number carries nothing on).
@@ -2526,6 +2487,7 @@ def _run_pass(
                 page_inputs.patient_signed = phrase
         details = signature_details(ctx.chart_name)
         signatures = {page["id"]: details[page["page_name"]] for page in ctx.pages if page["page_name"] in details}
+        headers_by_id = _headers_by_id(ctx)
         classified = _classify(
             ctx.pages, texts, ctx.todo, prior_main_ids=prior_mains,
             inputs=inputs, docling_pages=docling_pages, best_matches=best_matches,
@@ -2535,7 +2497,7 @@ def _run_pass(
             exact_near=False,
             # 2026-12-05 (user): duplicates are found after continuity unless DUPLICATE_CHECK_AT=blank_junk.
             duplicates=duplicate_check_here(),
-            headers_by_id=_headers_by_id(ctx),
+            headers_by_id=headers_by_id,
             engine_texts=engine_texts,
             chart_id=chart_id,
         )
@@ -2572,11 +2534,15 @@ def _run_pass(
             mark_blank_junk_final(conn, chart_id)
             path = _rewrite_csv(conn, chart_id, ctx.chart_name)
         votes_file = _write_votes(ctx.chart_name, pass_no, classified, best_matches, skipped_why)
-        from common import llm_flags
+        # 2026-12-12 (user; overhaul doc stage 3): the six doubtful cases go to the LLM here, in the
+        # stage, with the page images they compare (modules/blank_junk/llm_cases.py); no budget.
+        try:
+            from modules.blank_junk import llm_cases
 
-        llm_flags.record(ctx.chart_name, "blank_junk", {
-            int(row["page_id"]): (row.get("votes") or {}).get("llm_flags") or []
-            for row in classified if row.get("flag") != "duplicate"}, {p["id"]: p.get("page_number") for p in ctx.pages})
+            llm_result = llm_cases.run(chart_id, ctx.chart_name, ctx.pages, classified, headers_by_id)
+        except Exception as exc:  # noqa: BLE001 - the LLM never sinks the stage: the rules' verdicts stand
+            logger.warning("blank/junk LLM not run: %s", exc)
+            llm_result = {"error": str(exc)[:200]}
         # 2026-12-05 (user): no duplicate_similarity_pass<N>.csv any more -- each page's top 3
         # matches are in blank_junk.json; an old file from an earlier run is removed.
         for old in (1, 2):
@@ -2594,6 +2560,7 @@ def _run_pass(
             "classified": len(classified),
             "skipped": ctx.skipped,
             "counts": counts,
+            "llm": llm_result,
         }
 
 

@@ -596,6 +596,87 @@ def _routing_csv(chart_name: str, pages: list[dict[str, Any]], decisions: dict[i
     return out
 
 
+def _write_readability(conn: Any, chart_id: int, by_id: dict[int, dict[str, Any]], cases: dict[int, dict[str, Any]],
+                       answers: dict[int, dict[str, Any]], decisions: dict[int, dict[str, Any]],
+                       quality: dict[int, dict[str, Any]], rows: list[dict[str, Any]]) -> int:
+    """Store the readability LLM's answers (and clear an earlier run's on a page not asked); add the
+    staging rows. Returns how many pages the LLM changed."""
+    from common import llm_checks
+    from common.db import set_readability_llm
+    from modules.ocr import readability_llm
+
+    changed = 0
+    for pid, page in by_id.items():
+        q = quality.get(pid) or {}
+        old = _detail(q).get("readability_llm") if q else None
+        v2 = (decisions.get(pid) or {}).get("readability") or {}
+        if pid not in answers:
+            if isinstance(old, dict) and old.get("method"):
+                set_readability_llm(conn, chart_id=chart_id, page_id=pid, value={})
+            if pid in cases:
+                rows.append(llm_checks.row("ocr_final2", page, "readability", case=readability_llm.CODE, sent=False,
+                                           not_sent_why="LLM_READABILITY off or not configured",
+                                           extracted={"readable": v2.get("is_readable"), "rule": v2.get("rule")}))
+            continue
+        got = answers[pid]
+        value = readability_llm.checked(got.get("json")) if "error" not in got else None
+        if value is not None:
+            value.update(model=got.get("model"), prompt_version=got.get("prompt_version"))
+            set_readability_llm(conn, chart_id=chart_id, page_id=pid, value=value)
+            changed += 0 if value["is_readable"] == v2.get("is_readable") else 1
+        else:
+            set_readability_llm(conn, chart_id=chart_id, page_id=pid, value={})
+        rows.append(llm_checks.row(
+            "ocr_final2", page, "readability", case=readability_llm.CODE, sent=True, answer=got,
+            extracted={"readable": v2.get("is_readable"), "rule": v2.get("rule"),
+                       "match": cases[pid].get("match"), "edge": cases[pid].get("edge")},
+            kept=None if value is None else {"readable": value["is_readable"], "cause": value["cause"]},
+            method="llm" if value else "rejected", confidence=None if value is None else value["confidence"],
+            agrees=None if value is None else value["is_readable"] == v2.get("is_readable"),
+            error=None if value is not None else (got.get("error") or "answer not usable (no readable true / false)")))
+    return changed
+
+
+def _ask_readability(chart_id: int, chart_name: str, pages: list[dict[str, Any]],
+                     decisions: dict[int, dict[str, Any]], quality: dict[int, dict[str, Any]]) -> dict[str, int]:
+    """The readability LLM on this chart's unsure pages, in the stage (2026-12-12, user; overhaul doc
+    stage 2): 20-50% match or a broken edge. Each answer goes to ``quality_detail.readability_llm``; a
+    page not asked this run has an earlier answer cleared. Rows in staging/llm_checks.csv."""
+    from common import llm_checks, llm_flags
+    from modules.ocr import readability_llm
+
+    llm_flags.record(chart_name, "readability", {}, {})  # the old LLM stage's Q1 rows (asked here now)
+    by_id = {p["id"]: p for p in pages}
+    cases: dict[int, dict[str, Any]] = {}
+    for page_id, decision in decisions.items():
+        v2 = decision.get("readability") or {}
+        if page_id in by_id and "rule" in v2:
+            found = readability_llm.needs_llm(v2.get("profile") or {}, v2, decision.get("edges"))
+            if found:
+                cases[page_id] = found
+    on = readability_llm.ready()
+    answers: dict[int, dict[str, Any]] = {}
+    if on and cases:
+        from modules.llm_assist.stage import _canon_value
+
+        with ThreadPoolExecutor(max_workers=max(1, int(_canon_value("workers", 2)))) as pool:
+            futures = {pid: pool.submit(readability_llm.ask, chart_id, chart_name, by_id[pid],
+                                        (decisions[pid].get("readability") or {}).get("profile") or {},
+                                        decisions[pid].get("edges")) for pid in cases}
+        answers = {pid: f.result() for pid, f in futures.items()}
+    rows, changed = [], 0
+    with connect() as conn:
+        changed = _write_readability(conn, chart_id, by_id, cases, answers, decisions, quality, rows)
+    llm_checks.record(chart_name, "ocr_final2", rows)
+    from common import llm_usage
+
+    llm_usage.record(chart_name, readability_llm.MODULE, "ocr_final2", llm_checks.usage_rows(rows, readability_llm.MODULE, "ocr_final2"))
+    if cases:
+        logger.info("readability LLM: %d page(s) unsure (20-50%% match or a broken edge), %d asked, %d changed%s",
+                    len(cases), len(answers), changed, "" if on else " (LLM_READABILITY off)")
+    return {"cases": len(cases), "asked": len(answers), "changed": changed}
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     use_azure = _azure_configured()
     if not use_azure:
@@ -761,22 +842,15 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 row = quality.get(page_id)
                 if row is not None:
                     _store_route(conn, page_id, row, _detail(row), decision)
-            # 2026-12-06 (user): Q1, the very bad, unsure pages, flagged for the LLM stage.
-            from common import llm_flags
-
-            q1: dict[int, list[dict[str, Any]]] = {}
-            for page_id, decision in decisions.items():
-                v2 = decision.get("readability") or {}
-                if "rule" in v2 and v2.get("rule") != "R0":
-                    found = readability_mod.llm_flag(v2.get("profile") or {}, v2)
-                    if found:
-                        q1[page_id] = [found]
-            llm_flags.record(ctx.chart_name, "readability", q1, {p["id"]: p.get("page_number") for p in ctx.pages})
             # 2026-11-29 (user): staging/readability.json, one plain-English row per page.
             try:
                 readability_mod.write_staging(ctx.chart_name, ctx.pages, decisions, get_quality_map(conn, chart_id))
             except Exception as exc:  # noqa: BLE001 - a debugging file must never stop the stage
                 logger.warning("staging/readability.json not written: %s", exc)
+        # 2026-12-12 (user; overhaul doc stage 2): the readability LLM inside this stage, no budget --
+        # 20-50% match and every broken edge (modules/ocr/readability_llm.py). Asked with no database
+        # connection open; the answers are written after.
+        llm_readability = _ask_readability(chart_id, ctx.chart_name, ctx.pages, decisions, quality)
         by_row = Counter(d["row"] for d in decisions.values())
         logger.info(
             "Final2: Doc Intel %d page(s) sent (%d failed); %d page(s) routed to Doc Intel, "
@@ -803,6 +877,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             "azure_failed": azure_failed,
             "routing_rows": {str(r): n for r, n in sorted(by_row.items())},
             "routing_csv": routing_csv,
+            "readability_llm": llm_readability,
             "skipped": ctx.skipped,
             "errors": ctx.errors,
         }

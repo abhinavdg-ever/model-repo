@@ -50,7 +50,7 @@ def test_pass_two_never_calls_the_llm_it_flags_the_page(monkeypatch):
             assert found["code"] in ("B1", "B2") and "text" not in found
 
 
-def test_b2_flags_a_verdict_under_90_percent_confidence(monkeypatch):
+def test_a_debatable_short_page_is_a_case_for_the_stage_llm(monkeypatch):
     unsure = {"bert": {"p_keep": 0.35, "p_junk": 0.4, "p_blank": 0.25, "top_junk_label": "",
                        "service": {"flag": "JUNK", "subclass": "", "confidence": 0.4, "decision_reason": "argmax"}}}
     monkeypatch.setattr(stage, "model_scores", lambda text, docling=None: unsure)
@@ -63,12 +63,15 @@ def test_b2_flags_a_verdict_under_90_percent_confidence(monkeypatch):
     rows = {r["page_id"]: r for r in stage._classify(pages, texts, set(texts), inputs=inputs, signed_ids=set(),
                                                       signatures={}, find_duplicates=True, chart_id=7)}
     assert rows[2]["flag"] == "junk" and float(rows[2]["confidence"]) < 0.5
-    # 2026-12-10 (user: only short pages that need debate): junk with p(junk) 0.40 -- the model
-    # disagrees and is unsure -- is B1; B2 is off, so the long note page goes nowhere.
-    assert [f["code"] for f in rows[2]["votes"]["llm_flags"]] == ["B1"]
-    assert rows[2]["votes"]["llm_flags"][0]["p_junk"] == 0.4  # numbers only
-    assert "model disagrees" in rows[2]["votes"]["llm_flags"][0]["debate"]
-    assert not rows[1]["votes"].get("llm_flags")
+    # 2026-12-12 (user; overhaul doc stage 3): the stage records what the LLM's cases read -- the
+    # deciding rule and the model's p(junk), numbers only -- and the case goes to the LLM in the stage.
+    from modules.blank_junk import llm_cases
+
+    assert rows[2]["votes"]["p_junk"] == 0.4 and rows[2]["votes"].get("rule")
+    case = llm_cases.detect(rows[2], text=SHORT, layout=None, previous_row=rows[1], previous_layout=None,
+                            next_row=None, headers=())
+    assert case is not None and case.task in ("bj_spill_over", "bj_overturned")
+    assert "llm_flags" not in rows[2]["votes"]
 
 
 def test_usage_is_recorded_and_the_answer_parsed(monkeypatch):
@@ -127,15 +130,9 @@ def test_b3_an_unsure_card_goes_to_the_llm(monkeypatch):
     rows = {r["page_id"]: r for r in stage._classify(pages, texts, set(texts), inputs=inputs, signed_ids=set(),
                                                       signatures={}, find_duplicates=True, chart_id=7)}
     assert rows[2]["flag"] == "junk" and rows[2]["code"] == 10  # Junk / Cards
-    flags = rows[2]["votes"]["llm_flags"]
-    assert [f["code"] for f in flags] == ["B3"] and flags[0]["debate"] == "model disagrees" and not flags[0]["short"]
-    assert not rows[1]["votes"].get("llm_flags")
+    from modules.blank_junk import llm_cases
 
-
-def test_b3_sends_the_image_and_lets_the_llm_answer_count():
-    import inspect
-    from modules.llm_assist import stage as llm_stage
-
-    source = inspect.getsource(llm_stage)
-    assert 'f.get("short") or f.get("code") == "B3"' in source  # the image goes with it
-    assert 'and not card_checked' in source  # an unsure card may be made main
+    case = llm_cases.detect(rows[2], text=CARD, layout=None, previous_row=rows[1], previous_layout=None,
+                            next_row=None, headers=())
+    assert case.task == "bj_card" and case.images == ("this",)
+    assert llm_cases.checked("bj_card", {"verdict": "not_card", "confidence": 0.8})["flag"] == "not_blank_junk"

@@ -271,7 +271,7 @@ def apply_edge_cut(out: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
 def _bands() -> dict[str, Any]:
     cfg = _canon().get("bands") or {}
     return {
-        "match_below": float((cfg.get("sure_no") or {}).get("match_below", 0.25)),
+        "match_below": float((cfg.get("sure_no") or {}).get("match_below", 0.20)),
         "gibberish_above": float((cfg.get("sure_no") or {}).get("gibberish_above", 0.60)),
         "not_visible_at": float((cfg.get("sure_no") or {}).get("not_visible_at", 0.90)),
         "sharpness_below": float((cfg.get("sure_no") or {}).get("sharpness_below", 30)),
@@ -305,7 +305,7 @@ def _decide_rules(p: dict[str, Any], *, blank: bool = False, blank_confidence: O
 
       R0  blank page (after blank / junk)                                    Not Applicable
       Sure No (red, review), 0.90 + by margin, at most 0.99:
-      R1  match under 25%
+      R1  match under 20% (25% before 2026-12-12)
       R4  gibberish over 60%
       R3  not visible at p 0.90+ with under 20 tokens
       R5  under 20 tokens, ink on the page, sharpness or contrast under 30
@@ -314,8 +314,8 @@ def _decide_rules(p: dict[str, Any], *, blank: bool = False, blank_confidence: O
       R2  match 80%+ and gibberish 15% or less                               0.90 - 0.99 by margin
       R6  everything else                                                    0.50 - 0.90 by margin,
                                                                              under 0.70 human review
-    The very bad, unsure pages (Q1: match 25-50%, any gibberish; 2026-12-10) are Yes here and flagged for
-    the LLM stage (``llm_flag``), whose answer Final takes."""
+    The unsure pages (Q1: match 20-50%, any gibberish, or a broken edge; 2026-12-12) keep this answer and
+    go to the readability LLM inside the OCR stage (``modules/ocr/readability_llm.py``), whose answer Final takes."""
     b, c = _bands(), _confidences()
     min_tokens = int(_canon().get("min_tokens", 20))
     tokens, match, gib = int(p.get("tokens") or 0), p.get("ocr_agreement"), p.get("gibberish_rate")
@@ -499,29 +499,3 @@ def write_staging(chart_name: str, pages: list[dict[str, Any]], decisions: dict[
     }, READABILITY_ABOUT, rows)
     path = write_json(staging_dir(chart_name) / STAGING_FILE, body)
     return str(path) if path else None
-
-
-def llm_flag(p: dict[str, Any], decided: dict[str, Any]) -> Optional[dict[str, Any]]:
-    """Q1 (2026-12-06, user; llm_canon.json flags.Q1): an unsure page for the LLM stage -- the match
-    rate across the engines 25-50% at any gibberish rate (2026-12-10, user; was: and gibberish 30-60%),
-    or a weak edge cut with gibberish over 30%. Outside the 25-50% band a Sure No is never flagged (it
-    is sure). None when the page is not flagged; no page text."""
-    from common.llm_flags import flag, threshold
-
-    match, gibberish_rate = p.get("ocr_agreement"), p.get("gibberish_rate")
-    if decided.get("rule") == "R0":
-        return None
-    gibberish_rate = None if gibberish_rate is None else float(gibberish_rate)
-    numbers = {"match": None if match is None else float(match), "gibberish": gibberish_rate,
-               "tokens": int(p.get("tokens") or 0), "rule": decided.get("rule")}
-    lo, hi = float(threshold("Q1", "match_min", 0.25)), float(threshold("Q1", "match_max", 0.50))
-    if match is not None and lo <= float(match) < hi:
-        # 2026-12-10 (user: "25-50% any also send"): a Sure No by gibberish in this match band too.
-        return flag("Q1", decided.get("confidence"), **numbers)
-    if decided.get("band") == "sure_no":
-        return None
-    edge = p.get("edge_cut") or {}
-    if (edge.get("strength") == "weak" and gibberish_rate is not None
-            and gibberish_rate > float(threshold("Q1", "weak_edge_gibberish_above", 0.30))):
-        return flag("Q1", decided.get("confidence"), **numbers, edge_cut="weak")
-    return None

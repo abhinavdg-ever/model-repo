@@ -70,15 +70,15 @@ Final OCR 2, else Final OCR 1, else the preliminary text (only on printed pages)
 
 | # | Stage | Runs on | Reads | Writes (database) | Writes (chart folder) |
 |---|---|---|---|---|---|
-| 0 | `rotation` (2026-12-06, its own stage) | every page | page image | `ocr_quality_results` turn / tilt / mirrored / `rotation_applied`, `quality_detail.rotation` | `imaging/_rotation.csv`, `staging/rotation.json`; `corrected-pages/` when a page is turned or straightened (a tilt over 5° straightened by 5° only). R1 (OSD and OpenCV disagree and the read is weak: under 20 English words or 40% English): the rotation LLM, its own call, answer final (`LLM_ROTATION`, outside the LLM budget) |
+| 0 | `rotation` (2026-12-06, its own stage) | every page | page image | `ocr_quality_results` turn / tilt / mirrored / `rotation_applied`, `quality_detail.rotation` | `imaging/_rotation.csv`, `staging/rotation.json`; `corrected-pages/` when a page is turned or straightened (a tilt over 5° straightened by 5° only). The rotation LLM (2026-12-12, user; overhaul doc stage 1): whenever Tesseract OSD or OpenCV, either one, suggests a turn (90 / 180 / 270), the page image and both suggestions go to the LLM in the stage, no budget (`LLM_ROTATION`); its degrees win; confidence = min(the algorithm's + 0.20, the LLM's, 0.90). A page both leave at 0 is never sent |
 | 1 | `ocr_quality` | every page | the page as rotation left it | `ocr_quality_results` (quality, page kind; the rotation columns kept) | `_hw_printed.csv`, `_quality.csv` |
 | 2 | `ocr_prelim` | every page | corrected page if any, else the image | `ocr_results` (tesseract) | `ocr/<chart>_prelim.txt` |
 | 3 | `ocr_final1` (right after Tesseract since 2026-12-06: one OCR step) | every page | corrected page or image | `ocr_results` (Docling); first / last line check and the spacing-only fix from Tesseract | `ocr/<chart>_final1.json` |
 | 4 | — | blank / junk pass 1 removed 2026-12-06 (Overview step 9): its sure rules (no text, placeholder, cover mark, End of Report, visual with no text) run inside the one pass, stage 8 | — | — | — |
-| 5 | `ocr_final2` | the Azure rule (§4); readability on every page | corrected page or image | `ocr_results` (Azure); `is_readable` + `readability_*` (rules R1-R6 and E1, text cut at the page edge) | `ocr/<chart>_final2.json`, `staging/readability.json` |
+| 5 | `ocr_final2` | the Azure rule (§4); readability on every page | corrected page or image | `ocr_results` (Azure); `is_readable` + `readability_*` (rules R1-R6 and E1, text cut at the page edge); the readability LLM in the stage (2026-12-12, user; overhaul doc stage 2, `LLM_READABILITY`, no budget) on 20-50% match and every broken edge (a first / last line missing, a weak side cut), the page image only, its answer at most 90% -> `quality_detail.readability_llm` (`modules/ocr/readability_llm.py`) | `ocr/<chart>_final2.json`, `staging/readability.json`, `staging/llm_checks.csv` |
 | 6 | `section_headers` | pages with Final 1 / 2 JSON | those JSON files | headers on BOTH engines' text, each kept with its engine (2026-12-06; no mirroring). One page reads Doc Intel's, else Docling's; two pages compared read the same engine's | rewrites the JSON files |
 | 7 | `kv_extract` | pages with word boxes | Final 2 JSON, else Final 1, + image | provider signature, page details | `staging/extraction.json`, `imaging/_provider_signature.csv` |
-| 8 | `blank_junk` (one pass, stored as pass 2; a bare `blank_junk` means it) | every page | best text | final verdict (`is_final`); pages very unsure flag B1 / B2 for the LLM stage; earlier pass-1 rows are deleted | `imaging/_junk.csv`, `staging/blank_junk.json` |
+| 8 | `blank_junk` (one pass, stored as pass 2; a bare `blank_junk` means it) | every page | best text | final verdict (`is_final`); then the blank / junk LLM in the stage (2026-12-12, user; overhaul doc stage 3, `BLANK_JUNK_LLM`, no budget) on six cases, each with the page images it compares: card clue not sure (this page), Blank with text (this + previous), spill-over (this + previous), header only (previous, this, next), fax / cover word (its text, else its image), overturned (rules vs the model, or the model unsure at p(junk) 35-65%; this + previous) -- its answer at most 90% in `llm_*` (`modules/blank_junk/llm_cases.py`); SH (a header page empty below its band) files Junk / Cover Page (was Others); earlier pass-1 rows are deleted | `imaging/_junk.csv`, `staging/blank_junk.json`, `staging/llm_checks.csv` |
 | 9 | `member_verify` | not blank / junk | best text + `manifest_member_list` | `member_extraction_results` (page status), a first `member_verification_summary` from Extracted (Final replaces it) | `imaging/_member_*.csv` |
 | 10 | `page_subtype` | every page | best text + blank / junk; the encounter model per page (2026-12-06), stored as `axes.encounter_model` (class + probabilities) | `page_classification` | `imaging/_codeable.csv`, `staging/page_classification.json` |
 | 11 | `dos_extract` | not blank / junk | best text + page type | On a Demographics page the DOS is kept only when its confidence (the model's probability) is above 0.80, else none (2026-12-09, user; `dos_canon.json` min_confidence_by_family). `dos_extraction_results` | `imaging/_dos.csv` |
@@ -174,14 +174,14 @@ use it. The continuity clue model (`continuity/ml`) scores each page on its own 
 - **Readability** (stage 5, [`specials/READABILITY_V2_LOGIC.md`](specials/READABILITY_V2_LOGIC.md)):
   the bands (2026-12-06, user; replace R1-R6). Match = across every engine that read the page;
   gibberish = the best engine's gibberish rate (`modules/ocr/gibberish.py`). **Sure No** (red, review,
-  0.90 + by margin, at most 0.99): R1 match < 25%; R4 gibberish > 60%; R3 not visible at p 0.90+ with
+  0.90 + by margin, at most 0.99): R1 match < 20% (25% before 2026-12-12); R4 gibberish > 60%; R3 not visible at p 0.90+ with
   under 20 tokens; R5 under 20 tokens with sharpness or contrast under 30; E1 a strong text cut at the
   page edge (2026-12-05, `modules/ocr/edge_cut.py`: lines running into the left / right edge ending in
   broken words, confirmed by ink at the image edge; weak -> review). **Yes**: R2 match 80%+ and
   gibberish 15% or less (0.90-0.99); R6 everything else (0.50-0.90 by margin, under 0.70 human
-  review). **Q1** (match 25-50% and gibberish 30-60%, or a weak edge cut with gibberish over 30%):
-  flagged for the LLM stage, whose answer Final takes. Tesseract's gibberish alone never decides. A
-  Blank page is Not Applicable (R0, in Final), never No, and its Q1 flag is dropped. Thresholds:
+  review). **Q1** (2026-12-12: match 20-50% at any gibberish, or a broken edge at any match): the readability
+  LLM inside this stage, whose answer (at most 90%) Final takes. Tesseract's gibberish alone never decides. A
+  Blank page is Not Applicable (R0, in Final), never No. Thresholds:
   `resources/canon/readability_canon.json` `bands`.
 - **Rejection Rules** (review-ui, Image Quality): a Low page whose final match rate (three
   engines when Azure read it, else Docling vs Tesseract) is under 20%.

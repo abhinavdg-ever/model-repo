@@ -663,7 +663,7 @@ def _short_page(inputs: PageInputs, p_keep: Optional[float], votes: dict[str, An
         return None
     return (
         f"R6 short page: content ends at {inputs.content_bottom:.1%} <= {top:.0%}, "
-        f"ink below {inputs.body_ink_fraction or 0:.2%} < {limit:.1%} -> Junk / Others"
+        f"ink below {inputs.body_ink_fraction or 0:.2%} < {limit:.1%} -> Junk / Cover Page"
     )
 
 

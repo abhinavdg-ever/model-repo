@@ -1,0 +1,75 @@
+"""The six blank / junk LLM cases, asked inside the blank / junk stage (2026-12-12, user; overhaul doc
+stage 3). Made-up text only; no LLM call."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core-pipeline"))
+
+from modules.blank_junk import llm_cases as lc  # noqa: E402
+
+
+def row(flag="not_blank_junk", subtype=None, confidence=0.9, **votes):
+    return {"page_id": 1, "flag": flag, "subtype": subtype, "confidence": confidence, "reason": "rule", "votes": votes}
+
+
+def detect(r, text="", layout=None, previous_layout=None, prev=None, nxt=None, headers=()):
+    return lc.detect(r, text=text, layout=layout, previous_row=prev, previous_layout=previous_layout,
+                     next_row=nxt, headers=headers)
+
+
+def test_blank_with_text():
+    case = detect(row("blank", p_junk=0.2), text="Patient Name Visit Summary Page 2")
+    assert case.task == "bj_blank_with_text" and case.images == ("this", "previous")
+    assert detect(row("blank"), text="Page 2") is None  # 10 characters or fewer
+
+
+def test_spill_over_is_a_short_page_junked_for_the_previous_pages_text():
+    case = detect(row("junk", "Others", short_rule="S5", is_short=True, p_junk=0.8), prev=row())
+    assert case.task == "bj_spill_over" and case.values["prev_verdict"] == "main"
+    assert detect(row("junk", "Others", short_rule="S6", p_junk=0.8)) is None
+
+
+def test_header_only_counts_only_the_new_lines():
+    previous = "y=0.05 [text] Clinic Letterhead\ny=0.30 [text] Assessment continued from earlier"
+    page = ("y=0.05 [text] Clinic Letterhead\n"         # header band: dropped
+            "y=0.30 [text] Assessment continued from earlier\n"  # on the previous page: dropped
+            "y=0.50 [section_header] EKG Graph\n"
+            "y=0.97 [text] Page 2 of 3")                 # footer band: dropped
+    case = detect(row(is_short=True, p_junk=0.2), layout=page, previous_layout=previous)
+    assert case.task == "bj_header_only" and case.values["header_text"] == "EKG Graph"
+    assert case.values["is_known"] is True and case.images == ("previous", "this", "next")
+    busy = page + "\ny=0.55 [text] Rhythm sinus at 72\ny=0.60 [text] Axis normal no change"
+    assert detect(row(is_short=True, p_junk=0.2), layout=busy, previous_layout=previous) is None  # 3 new lines
+    assert lc.header_line([("text", "Progress Notes")], ()) == ("Progress Notes", False)
+    assert lc.header_line([("text", "BP 120/80 taken at 10:30")], ()) is None
+
+
+def test_fax_cover_sends_text():
+    case = detect(row(p_junk=0.2), text="FAX TRANSMITTAL to Dr office")
+    assert case.task == "bj_fax_cover" and case.send_text and case.values["matched_word"] == "fax"
+
+
+def test_card_clue_not_sure():
+    case = detect(row("junk", "Cards", confidence=0.6, card={"type": "insurance"}, p_junk=0.9))
+    assert case.task == "bj_card" and case.images == ("this",)
+    assert detect(row("junk", "Cards", confidence=0.95, card={"type": "insurance"}, p_junk=0.9)) is None
+
+
+def test_overturned_rule_against_model_or_unsure():
+    assert detect(row(p_junk=0.8, rule="R4")).task == "bj_overturned"      # rules kept, the model says junk
+    assert detect(row("junk", "Others", p_junk=0.1)).task == "bj_overturned"  # rules junked, the model says main
+    assert detect(row(p_junk=0.5)).task == "bj_overturned"                  # the model is unsure
+    assert detect(row(p_junk=0.1)) is None
+    assert detect(row("duplicate", p_junk=0.9)) is None
+
+
+def test_answers_are_capped_at_90_and_cards_map_to_junk_cards():
+    assert lc.checked("bj_overturned", {"verdict": "main", "confidence": 0.99}) == {
+        "flag": "not_blank_junk", "junk_subtype": None, "confidence": 0.9}
+    assert lc.checked("bj_spill_over", {"verdict": "junk", "junk_subtype": "Cover Page", "confidence": 0.7})["junk_subtype"] == "Cover Page"
+    assert lc.checked("bj_spill_over", {"verdict": "junk", "junk_subtype": "Continuation"})["junk_subtype"] == "Others"
+    assert lc.checked("bj_card", {"verdict": "card_back", "confidence": 0.8})["junk_subtype"] == "Cards"
+    assert lc.checked("bj_card", {"verdict": "not_card", "confidence": 0.8})["flag"] == "not_blank_junk"
+    assert lc.checked("bj_overturned", {"verdict": "maybe"}) is None
