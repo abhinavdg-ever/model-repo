@@ -25,16 +25,13 @@ def test_prompt_marks_the_back_of_a_card_junk():
     assert "BACK of a card is junk" in json.loads(canon.read_text(encoding="utf-8"))["blocks"]["blank_junk"]
 
 
-def test_same_request_same_answer_from_the_cache(monkeypatch):
+def test_no_answer_cache_every_call_is_asked(monkeypatch):
     asked = []
     monkeypatch.setattr(stage, "settings", lambda: {"deployment": "gpt-test"})
-    monkeypatch.setattr(stage, "_ask", lambda *a, **k: asked.append(1) or {"json": {"dos": {"dos_from": "2025-01-02"}},
-                                                                            "tokens": {"in": 5}, "model": "gpt-test"})
-    msgs = [{"role": "user", "content": "page 7"}]
-    first, second = stage.call(msgs, 1), stage.call(msgs, 1)
-    assert len(asked) == 1 and first["json"] == second["json"] and second["cached"] and not second["tokens"]
-    stage.call([{"role": "user", "content": "page 8"}], 1)
-    assert len(asked) == 2  # a different page is asked
+    monkeypatch.setattr(stage, "_ask", lambda *a, **k: asked.append(1) or {"json": {"x": 1}, "tokens": {}, "model": "gpt-test"})
+    msgs = [{"role": "user", "content": "page 9"}]
+    stage.call(msgs, 1), stage.call(msgs, 1)
+    assert len(asked) == 2
 
 
 def test_confidence_is_the_higher_of_capped_llm_and_previous():

@@ -139,9 +139,7 @@ DOBs or IDs.
 - A call is retried up to 6 times (`attempts`) on 408 / 429 / 5xx and network errors, with backoff
   and Azure's retry-after honoured.
 - If the answer is missing a question's part, **one more call** asks again in the right format.
-- Answers are cached under `outputs/llm_cache/`, keyed by the SHA-256 of the deployment plus the full
-  request (`cache_answers: true`). The same prompt on the same page gets the same answer and costs no
-  tokens. Any change to the prompt or the page is a new request.
+- No answer cache (removed 2026-12-12, user): every run asks the LLM again and pays for it.
 - Pages run 2 at a time (`workers: 2`; the code's own fallback is 4).
 
 ---
@@ -351,7 +349,6 @@ as well.
 | `staging/llm_assist.csv` | One row per flagged page and question: cases, flag numbers, sent (or why not: switched off / over the limit), Extracted, the LLM's answer and reason, the value kept, method, agrees (yes / no / rejected / failed), error, image yes / no, engine, model, tokens (on the page's first row). A SUMMARY row: pages flagged, sent of limit, over the limit, switched off, values changed, answered |
 | `staging/llm_usage.csv` | Token rows, module `llm`, step `llm_assist` (and `rotation`) |
 | `page_usage` / `run_usage` | One usage row per call, with its modules and case codes |
-| `outputs/llm_cache/` | The answer cache (section 3) |
 
 **Downstream.**
 
@@ -407,7 +404,7 @@ as well.
 `enabled` for B2 / B3), the `confidence` caps (`agreed_max`, `agreed_low_max`, `raise_max`,
 `changed_max`, `missing_confidence`, `readability_no_without_cause`, `member_unclear_max`),
 `low_confidence_always_at_or_below` (0.50), `dos_rejected_keep_above` (0.80), `image_side` (2048),
-`workers` (2), `attempts` (6), `max_candidates` (8), `sentence_chars` (240) and `cache_answers` (true).
+`workers` (2), `attempts` (1), `max_candidates` (8), `sentence_chars` (240).
 The prompts are in `resources/canon/llm_prompts.json`.
 
 **To switch off:**

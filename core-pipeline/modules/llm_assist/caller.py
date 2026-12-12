@@ -11,7 +11,7 @@ page type (``llm_page_type``), continuity, the Final checks (``llm_final``) and 
 
 Every call returns JSON with a confidence and a reason. The answer, its model and the prompt version
 (the first 12 hex of the SHA-256 of the shared prompt and the task blocks used) are kept beside the
-value it checked. Answers are cached by request (``llm_canon.json`` ``cache_answers``), retried, and
+value it checked. Every call is asked (no answer cache, 2026-12-12), tried once, and
 their tokens go to run_usage / page_usage. No page text, names, DOB or member IDs are logged.
 """
 from __future__ import annotations

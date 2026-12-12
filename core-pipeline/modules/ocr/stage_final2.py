@@ -680,6 +680,76 @@ def _ask_readability(chart_id: int, chart_name: str, pages: list[dict[str, Any]]
     return {"cases": len(cases), "asked": len(answers), "changed": changed}
 
 
+def finish_readability(chart_id: int, chart_name: str, pages: list[dict[str, Any]],
+                       decisions: dict[int, dict[str, Any]], stored: dict[int, Any]) -> tuple[dict[str, Any], dict[str, int]]:
+    """After Doc Intel: each page's Final Quality, readability profile and rule (stored in
+    quality_detail.routing), staging/readability.json, then the readability LLM. No Azure call, so a
+    skip_ocr rerun runs it too (``readability_only``). Returns (the engines' texts, the LLM counts)."""
+    # Row 4 (and every page Doc Intel read): Final Quality from the engines' overlap, now that Doc Intel ran.
+    from modules.ocr.routing import after_docintel, final_ocr
+
+    with connect() as conn:
+        texts = {"docling": get_ocr_texts(conn, chart_id, "docling"),
+                 "tesseract": get_ocr_texts(conn, chart_id, "tesseract")}
+        quality = get_quality_map(conn, chart_id)
+        from modules.ocr import readability as readability_mod
+        from modules.ocr.routing import final_match_rate as _final_match_rate
+
+        names = {p["id"]: p["page_name"] for p in pages}
+        for page_id, decision in list(decisions.items()):
+            azure = _docling_content(stored.get(page_id) or "")
+            docling = _docling_content(texts["docling"].get(page_id) or "")
+            decision = after_docintel(decision, [texts["tesseract"].get(page_id), docling, azure])
+            decision["final_ocr"] = final_ocr(decision, bool(azure.strip()), bool(docling.strip()))
+            # Readability (2026-11-28, user; docs/specials/READABILITY_V2_LOGIC.md): the profile
+            # and R1-R6 on the best text (R0 blank applied in imaging_final).
+            q = quality.get(page_id) or {}
+            detail_q = _detail(q) if q else {}
+            image_path = page_image_path(chart_name, names.get(page_id, "")) if page_id in names else None
+            try:
+                # 2026-12-05 (user): text cut at the page edge, beside R1-R6 (E1).
+                from modules.ocr.edge_cut import measure_page
+
+                edge = measure_page(azure_raw=stored.get(page_id), docling_raw=texts["docling"].get(page_id),
+                                    image_path=image_path)
+                prof = readability_mod.profile(
+                    texts={"azuredocintel": azure, "docling": docling,
+                           "tesseract": texts["tesseract"].get(page_id)},
+                    azure_raw=stored.get(page_id), is_visible=q.get("is_visible"),
+                    visibility_conf=(detail_q.get("confidences") or {}).get("visibility"),
+                    final_quality=decision.get("final_quality"), match_rate=_final_match_rate(decision),
+                    handwritten_pct=q.get("handwritten_area_pct"),
+                    image_path=image_path, edge_cut=edge)
+                decision["readability"] = {**readability_mod.decide_v2(prof), "profile": prof}
+            except Exception as exc:  # noqa: BLE001 - readability must never stop the stage
+                decision["readability"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+            decisions[page_id] = decision
+            row = quality.get(page_id)
+            if row is not None:
+                _store_route(conn, page_id, row, _detail(row), decision)
+        # 2026-11-29 (user): staging/readability.json, one plain-English row per page.
+        try:
+            readability_mod.write_staging(chart_name, pages, decisions, get_quality_map(conn, chart_id))
+        except Exception as exc:  # noqa: BLE001 - a debugging file must never stop the stage
+            logger.warning("staging/readability.json not written: %s", exc)
+    # 2026-12-12 (user; overhaul doc stage 2): the readability LLM inside this stage, no budget --
+    # 20-50% match and every broken edge (modules/ocr/readability_llm.py). Asked with no database
+    # connection open; the answers are written after.
+    llm_readability = _ask_readability(chart_id, chart_name, pages, decisions, quality)
+    return texts, llm_readability
+
+
+def readability_only(chart_id: int, chart_name: str, pages: list[dict[str, Any]]) -> dict[str, int]:
+    """2026-12-12 (user: "rerun is not running all LLM"): a skip_ocr rerun skips this stage, and the
+    quality refresh before it rewrites quality_detail -- so the routing, the readability rule and the
+    readability LLM were never redone. Rebuilds them from the stored OCR, no Azure call."""
+    with connect() as conn:
+        decisions = route_pages(conn, chart_id)
+        stored = get_ocr_texts(conn, chart_id, "azuredocintel")
+    _texts, llm_readability = finish_readability(chart_id, chart_name, pages, decisions, stored)
+    return llm_readability
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     use_azure = _azure_configured()
     if not use_azure:
@@ -801,59 +871,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         azure_pages = len(azure_page_ids)
         azure_failed = sum(1 for item in results if item.get("error"))
 
-        # Row 4 (and every page Doc Intel read): Final Quality from the engines' overlap, now that Doc Intel ran.
         from collections import Counter
 
-        from modules.ocr.routing import after_docintel, final_ocr
-
-        with connect() as conn:
-            texts = {"docling": get_ocr_texts(conn, chart_id, "docling"),
-                     "tesseract": get_ocr_texts(conn, chart_id, "tesseract")}
-            quality = get_quality_map(conn, chart_id)
-            from modules.ocr import readability as readability_mod
-            from modules.ocr.routing import final_match_rate as _final_match_rate
-
-            names = {p["id"]: p["page_name"] for p in ctx.pages}
-            for page_id, decision in list(decisions.items()):
-                azure = _docling_content(stored.get(page_id) or "")
-                docling = _docling_content(texts["docling"].get(page_id) or "")
-                decision = after_docintel(decision, [texts["tesseract"].get(page_id), docling, azure])
-                decision["final_ocr"] = final_ocr(decision, bool(azure.strip()), bool(docling.strip()))
-                # Readability (2026-11-28, user; docs/specials/READABILITY_V2_LOGIC.md): the profile
-                # and R1-R6 on the best text (R0 blank applied in imaging_final).
-                q = quality.get(page_id) or {}
-                detail_q = _detail(q) if q else {}
-                image_path = page_image_path(ctx.chart_name, names.get(page_id, "")) if page_id in names else None
-                try:
-                    # 2026-12-05 (user): text cut at the page edge, beside R1-R6 (E1).
-                    from modules.ocr.edge_cut import measure_page
-
-                    edge = measure_page(azure_raw=stored.get(page_id), docling_raw=texts["docling"].get(page_id),
-                                        image_path=image_path)
-                    prof = readability_mod.profile(
-                        texts={"azuredocintel": azure, "docling": docling,
-                               "tesseract": texts["tesseract"].get(page_id)},
-                        azure_raw=stored.get(page_id), is_visible=q.get("is_visible"),
-                        visibility_conf=(detail_q.get("confidences") or {}).get("visibility"),
-                        final_quality=decision.get("final_quality"), match_rate=_final_match_rate(decision),
-                        handwritten_pct=q.get("handwritten_area_pct"),
-                        image_path=image_path, edge_cut=edge)
-                    decision["readability"] = {**readability_mod.decide_v2(prof), "profile": prof}
-                except Exception as exc:  # noqa: BLE001 - readability must never stop the stage
-                    decision["readability"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
-                decisions[page_id] = decision
-                row = quality.get(page_id)
-                if row is not None:
-                    _store_route(conn, page_id, row, _detail(row), decision)
-            # 2026-11-29 (user): staging/readability.json, one plain-English row per page.
-            try:
-                readability_mod.write_staging(ctx.chart_name, ctx.pages, decisions, get_quality_map(conn, chart_id))
-            except Exception as exc:  # noqa: BLE001 - a debugging file must never stop the stage
-                logger.warning("staging/readability.json not written: %s", exc)
-        # 2026-12-12 (user; overhaul doc stage 2): the readability LLM inside this stage, no budget --
-        # 20-50% match and every broken edge (modules/ocr/readability_llm.py). Asked with no database
-        # connection open; the answers are written after.
-        llm_readability = _ask_readability(chart_id, ctx.chart_name, ctx.pages, decisions, quality)
+        texts, llm_readability = finish_readability(chart_id, ctx.chart_name, ctx.pages, decisions, stored)
         by_row = Counter(d["row"] for d in decisions.values())
         logger.info(
             "Final2: Doc Intel %d page(s) sent (%d failed); %d page(s) routed to Doc Intel, "

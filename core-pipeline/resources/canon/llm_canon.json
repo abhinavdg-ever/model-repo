@@ -27,7 +27,6 @@
   "final_check": {"about": "2026-12-12 (user; overhaul doc stage 8): llm_final sends at most max_pct of the chart's pages (rounded up), least sure first; a page with a DOS question always goes, outside it; prev_last_lines of the previous page go as context", "max_pct": 50, "prev_last_lines": 3},
   "encounter_check": {"about": "2026-12-12 (user; overhaul doc stage 9): llm_encounter sends one text call per chart, split at encounter boundaries over max_pages pages", "max_pages": 300},
   "continuity_check": {"about": "2026-12-12 (user; overhaul doc stage 6): continuity asks the LLM about its calls least sure first -- breaks, note ends, split pages -- calls per per_pages pages, rounded up; a split page counts as split_confidence", "calls": 3, "per_pages": 50, "split_confidence": 0.50},
-  "cache_answers": true,
   "low_confidence_always_at_or_below": 0.50,
   "dos_rejected_keep_above": 0.80,
   "attempts": 1,

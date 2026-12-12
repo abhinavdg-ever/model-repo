@@ -1090,6 +1090,28 @@ def page_blocks_prelim(
 # ---------------------------------------------------------------------------
 
 
+# 2026-12-12 (user: blank / junk stuck on an ALTER TABLE): ``ALTER TABLE ... ADD COLUMN IF NOT EXISTS``
+# takes an ACCESS EXCLUSIVE lock even when the column is there, so it waited behind any open read of
+# the table (another chart in the same worker, review-ui) and every later query queued behind it. Now
+# the catalog is read first (no table lock); the ALTER runs only when a column is really missing, and
+# gives up after 5 s (logged) instead of blocking the chart.
+def _ensure_columns(conn: Any, table: str, columns: Sequence[str], ddl: Sequence[str]) -> None:
+    present = {r[0] for r in conn.execute(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_schema = current_schema() AND table_name = %s", (table,)).fetchall()}
+    if all(c in present for c in columns):
+        return
+    try:
+        conn.execute("SAVEPOINT ensure_columns")
+        conn.execute("SET LOCAL lock_timeout = '5s'")
+        for statement in ddl:
+            conn.execute(statement)
+        conn.execute("RELEASE SAVEPOINT ensure_columns")
+    except Exception as exc:  # noqa: BLE001 - a missing optional column must not stop the chart
+        conn.execute("ROLLBACK TO SAVEPOINT ensure_columns")
+        logger.warning("%s: columns not added (%s); run schema/migrate.sql", table, type(exc).__name__)
+
+
 # Databases created before duplicate_confidence (2026-10-22) gain it on the first write.
 _ADD_DUPLICATE_CONFIDENCE = (
     "ALTER TABLE blank_junk_classification "
@@ -1101,7 +1123,7 @@ _duplicate_confidence_ready = False
 def _blank_junk_columns_ready(conn: Any) -> None:
     global _duplicate_confidence_ready
     if not _duplicate_confidence_ready:
-        conn.execute(_ADD_DUPLICATE_CONFIDENCE)
+        _ensure_columns(conn, "blank_junk_classification", ("duplicate_confidence",), (_ADD_DUPLICATE_CONFIDENCE,))
         _duplicate_confidence_ready = True
 
 
@@ -1467,7 +1489,8 @@ def upsert_encounter(
     encounter's setting was decided (the same on every page of the encounter)."""
     global _encounter_columns_ready
     if not _encounter_columns_ready:
-        conn.execute(_ADD_ENCOUNTER_COLUMNS)
+        _ensure_columns(conn, "encounter_type_results",
+                        ("encounter_seq", "decided_by", "reason", "conflict", "contenders"), (_ADD_ENCOUNTER_COLUMNS,))
         _encounter_columns_ready = True
     conn.execute(
         """
@@ -1661,7 +1684,8 @@ def upsert_additional_page_details(
     field for one page (key/value stage)."""
     global _heading_candidates_ready
     if not _heading_candidates_ready:
-        conn.execute(_ADD_HEADING_CANDIDATES)
+        _ensure_columns(conn, "additional_page_details", ("heading_candidates", "extraction_fields"),
+                        (_ADD_HEADING_CANDIDATES,))
         _heading_candidates_ready = True
     conn.execute(
         """
@@ -1903,10 +1927,12 @@ def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, 
     """One page's document grouping (``continuity.engine.assign``), with its label as shown."""
     global _continuity_label_ready
     if not _continuity_label_ready:
-        conn.execute("ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS label VARCHAR(60)")
         # 2026-12-05 (user): Progress Note sections (schema/migrations/2026-12-05.sql).
-        for ddl in _CONTINUITY_PN_COLUMNS:
-            conn.execute(ddl)
+        _ensure_columns(conn, "page_continuity_results",
+                        ("label", "pn_section", "is_note_end", "note_end_reason", "note_end_confidence",
+                         "is_shared_start"),
+                        ("ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS label VARCHAR(60)",
+                         *_CONTINUITY_PN_COLUMNS))
         _continuity_label_ready = True
     conn.execute(
         """

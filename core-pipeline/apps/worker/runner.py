@@ -521,6 +521,21 @@ def run_pipeline_for_chart(
                             "reason": f"skip_ocr_{reason}",
                         }
                         logger.info("skipped — skip_ocr (%s)", reason)
+                        if name == "ocr_final2":
+                            # 2026-12-12 (user: "rerun is not running all LLM"): the OCR is reused, but
+                            # the routing, the readability rule and the readability LLM are redone (no
+                            # Azure call) -- the quality refresh above cleared them.
+                            from common.db import list_pages
+                            from modules.ocr.stage_final2 import readability_only
+
+                            try:
+                                with connect() as conn:
+                                    chart_pages = list_pages(conn, chart_id)
+                                results["stages"][key]["readability"] = readability_only(
+                                    chart_id, chart["chart_name"], chart_pages)
+                                logger.info("readability redone on reused OCR: %s", results["stages"][key]["readability"])
+                            except Exception as exc:  # noqa: BLE001 - one step must not sink the chart
+                                logger.warning("readability on reused OCR failed: %s", exc)
                         continue
 
                 # skip_ocr skips OCR engines only — blank/junk and every later

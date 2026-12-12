@@ -86,43 +86,10 @@ def status(module: Optional[str] = None) -> dict[str, Any]:
 # --- the call --------------------------------------------------------------------------------
 
 
-def _cache_path(messages: list[dict[str, Any]], deployment: str) -> Optional[Path]:
-    """2026-12-08 (user: "ensure repeatability"): the same request -- same prompt, same page, same
-    deployment -- gets the same answer. Answers are kept under outputs/llm_cache/ by the request's
-    SHA-256; a change to the prompt or the page is a new request. ``cache_answers`` in llm_canon.json."""
-    if not _canon_value("cache_answers", True):
-        return None
-    import hashlib
-
-    from common.config import OUTPUTS_ROOT
-
-    digest = hashlib.sha256(json.dumps([deployment, messages], sort_keys=True, ensure_ascii=False)
-                            .encode("utf-8")).hexdigest()
-    return OUTPUTS_ROOT / "llm_cache" / digest[:2] / f"{digest}.json"
-
-
 def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers: int = 1) -> dict[str, Any]:
-    """One chat call, from the answer cache when the same request was answered before (no tokens),
-    else asked: {"json", "tokens", "model"} or {"error"}."""
-    s = settings()
-    path = _cache_path(messages, str(s.get("deployment") or ""))
-    if path is not None and path.is_file():
-        try:
-            found = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(found, dict):
-                return {"json": found, "tokens": {}, "model": s.get("deployment"), "cached": True}
-        except (OSError, ValueError):
-            pass
-    got = _ask(messages, chart_id, answers)
-    if path is not None and isinstance(got.get("json"), dict) and "error" not in got:
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(got["json"], ensure_ascii=False), encoding="utf-8")
-            tmp.replace(path)
-        except OSError as exc:
-            logger.warning("LLM answer not cached (%s)", type(exc).__name__)
-    return got
+    """One chat call, always asked (2026-12-12, user: no answer cache, every run asks the LLM):
+    {"json", "tokens", "model"} or {"error"}."""
+    return _ask(messages, chart_id, answers)
 
 
 def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers: int = 1) -> dict[str, Any]:
