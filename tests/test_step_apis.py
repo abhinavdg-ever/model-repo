@@ -298,8 +298,8 @@ def test_the_chain_follows_the_14_stage_flow():
     names = [f"{n}:{p}" for n, p, _ in runner.STAGE_CHAIN]
     assert "encounter_type:1" not in names
     assert names.index("kv_extract:1") < names.index("blank_junk:2") < names.index("member_verify:1")
-    assert names.index("page_subtype:1") < names.index("dos_extract:1") < names.index("llm_assist:1")
-    assert names.index("llm_assist:1") < names.index("continuity:1") < names.index("page_sequencing:1")
+    assert names.index("page_subtype:1") < names.index("dos_extract:1") < names.index("llm_page_type:1")
+    assert names.index("llm_page_type:1") < names.index("continuity:1") < names.index("page_sequencing:1")
     assert names[-1] == "imaging_final:1"
     from common.db.memory_store import DEFAULT_PIPELINE_STAGES
     seeded = [f"{r['stage_name']}:{r['pass_no']}" for r in sorted(DEFAULT_PIPELINE_STAGES, key=lambda r: r["seq"])]

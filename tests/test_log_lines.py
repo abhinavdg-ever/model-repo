@@ -22,6 +22,6 @@ def test_done_message_names_the_next_stage():
     progress = {"stages": [{"stage": "blank_junk", "pass_no": 2, "complete": False, "total": 50, "done": 48, "failed": 0},
                            {"stage": "dos_extract", "pass_no": 1, "complete": True, "total": 50, "done": 50, "failed": 0}]}
     line = done_message(progress, STAGE_CHAIN, dos)
-    assert line.startswith("done - next: LLM (flagged pages)")
+    assert line.startswith("done - next: LLM: Page Type (low confidence)")
     assert "Blank/Junk: 2 of 50 page(s) not finished" in line
     assert done_message({"stages": []}, STAGE_CHAIN, len(STAGE_CHAIN)) == "done - last stage"

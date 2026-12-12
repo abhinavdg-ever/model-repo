@@ -60,4 +60,6 @@ SET client_min_messages TO WARNING;
 \ir migrations/2026-12-08.sql
 \echo '2026-12-09  imaging_final provider / signature columns; provider_signature_results llm_* columns'
 \ir migrations/2026-12-09.sql
+\echo '2026-12-12  overhaul: an LLM check inside each stage; llm_page_type replaces llm_assist'
+\ir migrations/2026-12-12.sql
 \echo 'Done: the database matches schema/schema.sql.'

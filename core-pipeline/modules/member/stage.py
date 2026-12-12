@@ -294,8 +294,8 @@ def model_name_conflict(page: Any, staged_page: Any = None) -> Optional[dict[str
 
 
 def llm_flags_for(page: Any, staged_page: Any = None) -> list[dict[str, Any]]:
-    """M1-M3 (2026-12-06, user; llm_canon.json flags): the very bad, unsure member reads for the LLM
-    stage. M1 a name or DOB was read but its confidence is under 0.40; M2 two different people --
+    """M1-M5 (2026-12-06, user; llm_canon.json flags): the unsure member reads, held in the page's cart for
+    llm_final (2026-12-12). M1 a name or DOB was read but its confidence is under 0.70 (0.40 before 2026-12-12); M2 two different people --
     the extraction model's patient name (model score 0.90+) and the name the manifest search found
     are both on the page and ``names_conflict`` says two people; M3 2+ names on the page that agree
     only through an initial ("J Smith" / "Jane Smith"). Numbers only, never a name."""
@@ -325,6 +325,18 @@ def llm_flags_for(page: Any, staged_page: Any = None) -> list[dict[str, Any]]:
                        if not names_conflict(a, b) and _initial_only(a, b))
     if initial_only:
         out.append(flag("M3", confidence, pairs=initial_only))
+    # 2026-12-12 (user; overhaul doc stage 4): M4 the DOB the manual scan found (the member's) and the
+    # DOB key / value chose differ; M5 the manual scan found a name and key / value none. Held in the
+    # page's cart for llm_final (stage 8), not asked now.
+    if staged_page is not None:
+        member_dob = _iso_dob(str(dob)) if dob and not hasattr(dob, "isoformat") else (dob.isoformat() if dob else None)
+        kv_dobs = {_iso_dob(str(r.get("value") or "")) for r in staged_page.rows("dob") if isinstance(r, dict) and _chosen(r)}
+        kv_dobs.discard(None)
+        if member_dob and kv_dobs and member_dob not in kv_dobs:
+            out.append(flag("M4", confidence, kv_dobs=len(kv_dobs)))
+        kv_names = [r for r in staged_page.rows("name") if isinstance(r, dict) and r.get("accepted") and r.get("value")]
+        if name and not kv_names and not any(f["code"] == "M2" for f in out):
+            out.append(flag("M5", confidence))
     return out
 
 

@@ -1325,7 +1325,7 @@ class TestCapabilityReporting:
             "9 Member Extraction",
             "10 Page Type",
             "10 Encounter Model",
-            "12 LLM (flagged pages)",  # one call per flagged page; blank/junk is one of its questions
+            "12 LLM: page type (low confidence); stages 1-3 ask their own",  # 2026-12-12 overhaul
             "13 Continuity",  # its models
             "14 Page Sequencing",
             "skip OCR",

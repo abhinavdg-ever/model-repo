@@ -605,7 +605,7 @@ def startup_lines(caps: dict[str, Any]) -> list[tuple[str, str]]:
         ("9 Member Extraction", _one_line(ner, ner_on)),
         ("10 Page Type", _one_line(page_leaf, leaf_on)),
         ("10 Encounter Model", _one_line(encounter, encounter_on)),
-        ("12 LLM (flagged pages)", _llm_assist_line(assist)),
+        ("12 LLM: page type (low confidence); stages 1-3 ask their own", _llm_assist_line(assist)),
         ("13 Continuity", _model_mode_line(continuity, text_part)),
         ("14 Page Sequencing", _model_mode_line(sequencing)),
         ("skip OCR", skip_line),

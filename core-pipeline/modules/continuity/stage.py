@@ -1177,9 +1177,11 @@ def decide_encounters(inputs: list[PageInput], rows: list[dict[str, Any]], class
         finals = [_final_page(item.page_id, classification.get(item.page_id) or {}, row, text=item.text,
                               signed=bool(signed.get(item.page_id))) for item, row in members]
         family, _basis = agree_document_type(finals)
+        from modules.llm_assist import page_type_stage as llm_page_type  # the LLM's encounter, else the model's
+
         pages = [{"page_id": item.page_id, "page_number": item.page_number,
                   "names": list(page_result.names_of(classification.get(item.page_id) or {})),
-                  "model": encounter.model_answer(page_result.stored(classification.get(item.page_id) or {})),
+                  "model": llm_page_type.encounter_of(classification.get(item.page_id) or {}),
                   "votes": row.get("pn_section") != pn_sections.ADDITIONAL}
                  for item, row in members]
         decision = encounter.decide(pages, family, cfg)
@@ -1194,7 +1196,7 @@ def _write_encounters(conn: Any, chart_id: int, chart_name: str, inputs: list[Pa
                       decisions: dict[int, dict[str, Any]], classification: dict[Any, dict[str, Any]]) -> str:
     """encounter_type_results for every page of a document (rows of other pages removed) and
     ``imaging/<chart>_encounter.csv``."""
-    from modules.page_classify import result as page_result
+    from modules.llm_assist import page_type_stage as llm_page_type  # the LLM's encounter, else the model's
 
     csv_rows = []
     for item in inputs:
@@ -1205,7 +1207,7 @@ def _write_encounters(conn: Any, chart_id: int, chart_name: str, inputs: list[Pa
                          confidence=float(d["confidence"]), encounter_seq=d["encounter_seq"],
                          decided_by=d["decided_by"], reason=d["reason"], conflict=False,
                          contenders=d.get("contenders") or ())
-        answer = encounter.model_answer(page_result.stored(classification.get(item.page_id) or {})) or {}
+        answer = llm_page_type.encounter_of(classification.get(item.page_id) or {}) or {}
         csv_rows.append({"chart_name": chart_name, "page_name": item.page_name, "page_number": item.page_number,
                          "document": d["encounter_seq"], "encounter_type": d["encounter_type"],
                          "confidence": d["confidence"], "decided_by": d["decided_by"], "reason": d["reason"],

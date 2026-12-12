@@ -157,8 +157,9 @@ INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
     ('member_verify',    1,  70, 'Member Extraction',                         TRUE),
     ('page_subtype',     1,  75, 'Page Type + Encounter Model',               TRUE),
     ('dos_extract',      1,  80, 'Date of Service',                           TRUE),
-    -- The one LLM stage, before continuity, which reads its answers.
-    ('llm_assist',       1,  85, 'LLM (flagged pages)',                       TRUE),
+    -- 2026-12-12 (overhaul): the low-confidence page types go to the LLM before continuity, which
+    -- reads page types (replaces the one LLM stage, llm_assist, now seq 185 and retired).
+    ('llm_page_type',    1,  85, 'LLM: Page Type (low confidence)',           TRUE),
     ('continuity',       1,  87, 'Continuity + Duplicates + Encounter Type',  TRUE),
     ('page_sequencing',  1,  95, 'Page Sequencing',                           TRUE),
     ('imaging_final',    1, 100, 'Final + Member Decision + Chart Quality',   TRUE);
