@@ -57,16 +57,31 @@ def test_imaging_final_raises_the_dos_confidence_to_the_floor():
 
 
 def test_a_middle_page_far_from_the_first_pages_date_is_not_found():
-    """2026-12-07 (user): a middle page's date more than 30 days from the document's first page's DOS
-    is Not Found; 30 days or less, first / last pages, and no first-page date keep it."""
+    """2026-12-07 (user; 10 days since 2026-12-12): a middle page's date more than 10 days from the
+    encounter's first page's DOS is Not Found; 10 days or less, first / last pages, and no first-page
+    date keep it."""
     def at(position, first):
         return final_dos(*OWN, carried_from=None, carried_to=None, position=position, kv=None, not_found=0.9,
                          first_from=first)
 
-    assert at("continue", "2026-01-12") == (None, None, 0.9, "far_from_first_page")
-    assert at("continue", "2026-03-15")[:2] == (None, None)
-    assert at("continue", "2026-01-13")[:2] == ("2026-02-12", "2026-02-12")
+    assert at("continue", "2026-02-01") == (None, None, 0.9, "far_from_first_page")  # 11 days
+    assert at("continue", "2026-02-23")[:2] == (None, None)
+    assert at("continue", "2026-02-02")[:2] == ("2026-02-12", "2026-02-12")  # 10 days
     for position in ("first", "last", "single", None):  # None: an Additional page
         assert at(position, "2025-01-01")[:2] == ("2026-02-12", "2026-02-12")
     # No first-page DOS (or flagged for LLM, an Additional page): the caller passes none.
     assert at("continue", None)[:2] == ("2026-02-12", "2026-02-12")
+
+
+def test_a_middle_page_whose_date_is_not_the_first_pages_loses_confidence():
+    """2026-12-12 (user): within 10 days but not the encounter's first page's date: x 0.80, at most
+    0.80, in place of the carried-date cut; the same date, or a first / last page, keeps its own."""
+    def at(position, first, own_conf=0.95):
+        return final_dos("2026-02-12", None, own_conf, carried_from=first, carried_to=None, position=position,
+                         kv=None, not_found=0.9, first_from=first)
+
+    assert at("continue", "2026-02-10") == ("2026-02-12", "2026-02-12", 0.76, "extracted+differs_from_first_page")
+    assert at("continue", "2026-02-10", 0.5)[2] == 0.4
+    assert at("continue", "2026-02-12")[2:] == (0.95, "extracted")
+    # A last page keeps rule 4's carried-date cut (x 0.90).
+    assert at("last", "2026-02-10")[2:] == (0.855, "extracted+carried_differs")

@@ -779,8 +779,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # document's date: Final keeps it and its confidence (no weak-continuation or
             # carried-date cut on top).
             by_llm = page_id in llm_dos_pages
-            # 2026-12-07 (user): a middle page's date more than 30 days from the document's first
-            # page's DOS (when the first page has one) is Not Found -- unless its DOS was flagged for
+            # 2026-12-07 (user; 10 days since 2026-12-12): a middle page's date more than 10 days from
+            # its encounter's first page's DOS (when the first page has one) is Not Found, and one
+            # within 10 days but different loses confidence -- unless its DOS was flagged for
             # LLM assist (answered, rejected or dropped; not "extracted"). An Additional page (after a
             # Progress Note's note end) takes none of the document's DOS rules: its own Extracted DOS.
             flagged_llm = by_llm or (dos.get(page_id) or {}).get("llm_method") not in (None, "", "extracted")
