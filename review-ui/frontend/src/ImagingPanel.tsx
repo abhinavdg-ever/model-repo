@@ -1060,7 +1060,15 @@ function groundTruthMark(
     const side = yesNo(truth);
     if (!side) return null;
     const processedSide = yesNo(processed);
-    const found = processedSide ? processedSide === "yes" : valueFound(processed);
+    // 2026-12-12 (user): a member value carries its own mark -- "(Yes)" the manifest member's,
+    // "(No)" someone else's. Values all marked "(No)" are No, as accuracy.ts scores them
+    // (Member ID "Account Number: 1414591 (No) / Payer ID: 95202 (No)" against No is a match).
+    const marks = [...processed.matchAll(/\((yes|no)\)/gi)].map((m) => m[1].toLowerCase());
+    const found = processedSide
+      ? processedSide === "yes"
+      : marks.length
+        ? marks.includes("yes")
+        : valueFound(processed);
     return (side === "yes") === found ? "match" : "mismatch";
   }
   const fold = (raw: string) => displayIsoDates(raw).trim().toLowerCase().replace(/\s+/g, " ");
