@@ -7,7 +7,7 @@
 --  * imaging_final_llm (Final (LLM), the third value layer: llm_final and llm_encounter). Extracted =
 --    the stage tables, Final = imaging_final (no LLM answer). The stage tables' llm_* columns are no
 --    longer written: schema/tools/drop_stage_llm_columns.sql drops them when you choose.
---  * pipeline_stage: page_sequencing (115) and member_decision (120) last, on Final (LLM).
+--  * pipeline_stage: page_sequencing (115) and member_decision (117) last, on Final (LLM).
 --  * pipeline_stage: llm_final (seq 105) and llm_encounter (seq 110, last) after imaging_final.
 -- Re-runnable.
 
@@ -100,5 +100,17 @@ ON CONFLICT (stage_name, pass_no) DO UPDATE SET seq = EXCLUDED.seq, label = EXCL
 UPDATE pipeline_stage SET label = 'Final + Chart Quality' WHERE stage_name = 'imaging_final' AND pass_no = 1;
 INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
     ('page_sequencing', 1, 115, 'Page Sequencing',                  TRUE),
-    ('member_decision', 1, 120, 'Member Decision (on Final (LLM))', TRUE)
+    ('member_decision', 1, 117, 'Member Decision (on Final (LLM))', TRUE)
 ON CONFLICT (stage_name, pass_no) DO UPDATE SET seq = EXCLUDED.seq, label = EXCLUDED.label, is_phase1 = TRUE;
+
+-- 2026-12-12: the continuity LLM's calls are stored decided_by = 'llm' (LLM_CONTINUITY); the CHECK refused them.
+ALTER TABLE page_continuity_results DROP CONSTRAINT IF EXISTS page_continuity_results_decided_by_check;
+ALTER TABLE page_continuity_results ADD CONSTRAINT page_continuity_results_decided_by_check
+    CHECK (decided_by IN (
+        'chart_start','decisive','decisive_conflict','sum','tie',
+        'conflict_a','conflict_b','final_pass','attached',
+        'model','visual_continues','llm',
+        'first_page','blank_junk','same_dos','new_dos','pagination',
+        'signature','page_number_end','weighted',
+        'first_page_marker','page_type','page_end','continue_page','progress_note'
+    )) NOT VALID;

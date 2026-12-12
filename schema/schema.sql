@@ -169,8 +169,8 @@ INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
     ('llm_final',        1, 105, 'LLM: Final checks (Final (LLM))',           TRUE),
     ('llm_encounter',    1, 110, 'LLM: Encounter consistency',                TRUE),
     ('page_sequencing',  1, 115, 'Page Sequencing',                           TRUE),
-    ('member_decision',  1, 120, 'Member Decision (on Final (LLM))',          TRUE);
--- rejection_logic (seq 120, is_phase1 = FALSE) is registered in Part 2.
+    ('member_decision',  1, 117, 'Member Decision (on Final (LLM))',          TRUE);
+-- rejection_logic (seq 120, is_phase1 = FALSE) is registered in Part 2 (seq is UNIQUE: member_decision is 117).
 
 -- ---------------------------------------------------------------------
 -- MASTER + REFERENCE TABLES
@@ -998,6 +998,8 @@ CREATE TABLE page_continuity_results (
                              'conflict_a','conflict_b','final_pass','attached',
                              -- the ML mode (CONTINUITY_MODE=ml, 2026-11-22)
                              'model','visual_continues',
+                             -- the continuity LLM on the least sure calls (LLM_CONTINUITY, 2026-12-12)
+                             'llm',
                              -- earlier engines; old rows
                              'first_page','blank_junk','same_dos','new_dos','pagination',
                              'signature','page_number_end','weighted',

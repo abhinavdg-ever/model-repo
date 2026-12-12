@@ -4,6 +4,8 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * page_continuity_results.decided_by (2026-12-12, migrations/2026-12-12.sql): the CHECK allows 'llm' (the
+   continuity LLM, LLM_CONTINUITY); continuity failed on its first LLM answer.
  * Three value layers (2026-12-12, user; migrations/2026-12-12.sql): Extracted = the stage tables, Final =
    imaging_final (no LLM answer), Final (LLM) = the new imaging_final_llm (imaging_final's columns +
    member_match, llm_detail; llm_final copies Final, then writes the LLM's values). imaging_final.final_llm_*

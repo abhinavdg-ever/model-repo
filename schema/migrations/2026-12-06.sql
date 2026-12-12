@@ -12,12 +12,16 @@
 
 
 
-INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
-    ('llm_assist', 1, 85, 'LLM Assist (DOS + Member)', TRUE)
+-- 2026-12-12: only while seq 85 is free -- on a database already past 2026-12-12 (or a fresh one)
+-- llm_page_type holds 85 and llm_assist is retired; seq is UNIQUE, so the old insert failed there.
+INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1)
+SELECT 'llm_assist', 1, 85, 'LLM Assist (DOS + Member)', TRUE
+ WHERE NOT EXISTS (SELECT 1 FROM pipeline_stage WHERE seq = 85)
 ON CONFLICT (stage_name, pass_no) DO NOTHING;
 -- Later the same day (user: "continuity to take post llm inputs only"): LLM assist runs before
 -- continuity, seq 85 (was 98, before imaging_final).
-UPDATE pipeline_stage SET seq = 85 WHERE stage_name = 'llm_assist' AND pass_no = 1 AND seq <> 85;
+UPDATE pipeline_stage SET seq = 85 WHERE stage_name = 'llm_assist' AND pass_no = 1 AND seq <> 85
+   AND NOT EXISTS (SELECT 1 FROM pipeline_stage WHERE seq = 85);
 
 CREATE OR REPLACE VIEW v_accuracy_page AS
 SELECT

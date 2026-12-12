@@ -85,7 +85,7 @@ DEFAULT_PIPELINE_STAGES: list[dict[str, Any]] = [
      "label": "LLM: Encounter consistency", "is_phase1": True},
     {"stage_name": "page_sequencing", "pass_no": 1, "seq": 115,
      "label": "Page Sequencing", "is_phase1": True},
-    {"stage_name": "member_decision", "pass_no": 1, "seq": 120,
+    {"stage_name": "member_decision", "pass_no": 1, "seq": 117,
      "label": "Member Decision (on Final (LLM))", "is_phase1": True},
 ]
 
