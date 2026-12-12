@@ -284,6 +284,10 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
             changed += 0 if agrees else 1
             if value["flag"] == "not_blank_junk" and row.get("flag") in ("blank", "junk"):
                 made_main.append(pid)
+        else:
+            # 2026-12-12 (user): sent, answer not used -- Final (LLM) shows the field was asked.
+            kept[pid] = {"method": "rejected", "task": cases[pid].task, "model": got.get("model"),
+                         "error": str(got.get("error") or "answer not usable")[:200]}
         log.append(llm_checks.row(
             "blank_junk", page, cases[pid].task, case=cases[pid].task, sent=True, answer=got, extracted=based_on,
             kept=None if value is None else {"verdict": _verdict({"flag": value["flag"]}), "subtype": value["junk_subtype"]},

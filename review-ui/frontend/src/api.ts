@@ -280,6 +280,8 @@ export type ImagingPageResult = {
     providerName?: string | null;
     providerCredentials?: string | null;
     memberMatch?: string | null;
+    /** Fields sent to the LLM whose answer was not used (rejected, ambiguous, failed). */
+    sent?: string[];
     confidences?: Record<string, number>;
     reasons?: Record<string, string>;
   } | null;

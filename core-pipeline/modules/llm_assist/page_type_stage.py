@@ -198,6 +198,7 @@ def _page_type_answer(page: dict[str, Any], kind: dict[str, Any], page_flags: Op
                                                          "page_subtype": kind.get("page_subtype"), "path": own["path"]})
     if checked is None:
         detail.setdefault("error", "answer not usable (not a leaf of the taxonomy)")
+        kept[pid] = {"method": "rejected", "detail": detail}  # sent, not used (2026-12-12, user)
         rows.append(llm_checks.row(STAGE, page, "page_type", case=codes, sent=True, answer=got, extracted=own,
                                    method="rejected", error=detail["error"]))
         return 0

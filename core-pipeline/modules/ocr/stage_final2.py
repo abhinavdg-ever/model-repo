@@ -625,7 +625,10 @@ def _write_readability(conn: Any, chart_id: int, by_id: dict[int, dict[str, Any]
             set_readability_llm(conn, chart_id=chart_id, page_id=pid, value=value)
             changed += 0 if value["is_readable"] == v2.get("is_readable") else 1
         else:
-            set_readability_llm(conn, chart_id=chart_id, page_id=pid, value={})
+            # 2026-12-12 (user): kept as sent-but-not-used, so Final (LLM) can show the field was asked.
+            set_readability_llm(conn, chart_id=chart_id, page_id=pid, value={
+                "method": "rejected", "error": str(got.get("error") or "answer not usable")[:200],
+                "model": got.get("model"), "prompt_version": got.get("prompt_version")})
         rows.append(llm_checks.row(
             "ocr_final2", page, "readability", case=readability_llm.CODE, sent=True, answer=got,
             extracted={"readable": v2.get("is_readable"), "rule": v2.get("rule"),

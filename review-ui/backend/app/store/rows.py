@@ -805,6 +805,13 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
         out["memberMatch"] = None if match is None else "Yes" if match else "No"
         out["memberName"] = member_name or None
         out["memberDob"] = (str(member_dob)[:10] if isinstance(member_dob, str) else _fmt_date(member_dob)) or None
+    # 2026-12-12 (user): the fields sent to the LLM whose answer was not used (rejected, ambiguous,
+    # failed) -- shown in a lighter gray than an answer.
+    used = {"page_type" if k == "encounter_page_type" else k for k in detail if answered(k)}
+    sent = sorted({"page_type" if k == "encounter_page_type" else k for k, v in detail.items()
+                   if isinstance(v, dict) and v.get("method") not in (None, "not_sent")} - used)
+    if sent:
+        out["sent"] = sent
     if out:
         out["confidences"] = {k: float(v["confidence"]) for k, v in detail.items()
                               if isinstance(v, dict) and isinstance(v.get("confidence"), (int, float))}

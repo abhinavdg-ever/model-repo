@@ -59,6 +59,18 @@ FIELDS = ("dos_from", "dos_to", "signature_present", "provider_name", "provider_
           "member_dob", "member_match")
 
 
+def _quality_detail(row: Any) -> dict[str, Any]:
+    found = (row or {}).get("quality_detail")
+    if isinstance(found, str):
+        import json
+
+        try:
+            found = json.loads(found)
+        except ValueError:
+            found = None
+    return found if isinstance(found, dict) else {}
+
+
 def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: dict[int, Any],
                   kinds: dict[int, dict[str, Any]], dos: dict[int, dict[str, Any]]
                   ) -> dict[int, tuple[dict[str, Any], dict[str, Any]]]:
@@ -75,11 +87,17 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         detail: dict[str, Any] = {}
         flag = str(row.get("blank_junk_flag") or "")
         readable = readability_llm(quality.get(pid) or {})
+        raw_readable = _quality_detail(quality.get(pid)).get("readability_llm") or {}
+        if not readable and isinstance(raw_readable, dict) and raw_readable.get("method") == "rejected":
+            detail["readability"] = {"method": "rejected", "error": raw_readable.get("error")}
         if readable and flag != "blank":
             values.update(is_readable=readable["is_readable"], readability_confidence=readable.get("confidence"),
                           readability_rule="LLM")
             detail["readability"] = {"method": "llm", **readable}
         bj = blank_junk.get(pid)
+        if bj and bj.get("method") == "rejected":
+            detail["blank_junk"] = {"method": "rejected", "task": bj.get("task"), "error": bj.get("error")}
+            bj = None
         if bj and flag != "duplicate" and bj.get("flag") and bj["flag"] != flag:
             new = str(bj["flag"])
             values["blank_junk_flag"] = new
@@ -95,6 +113,9 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         if bj:
             detail["blank_junk"] = {"method": "llm", **bj, "agrees": bj.get("flag") == row.get("blank_junk_flag")}
         pt = page_type.get(pid)
+        if pt and pt.get("method") == "rejected":
+            detail["page_type"] = {"method": "rejected", "error": (pt.get("detail") or {}).get("error")}
+            pt = None
         if pt and flag not in SET_ASIDE:
             values.update(page_type=pt.get("page_type"), page_subtype=pt.get("page_subtype"))
             if pt.get("classification_category"):

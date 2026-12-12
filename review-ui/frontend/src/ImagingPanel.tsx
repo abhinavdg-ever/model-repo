@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type
 import { frozenNote, useChartFrozen } from "./chartFrozen";
 import GroundTruthBanner, { pageUpdate } from "./GroundTruthBanner";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, CircleMinus, Pencil, Plus, Save, X } from "lucide-react";
-import { FINAL_LLM_ROWS, finalLlmAnswered, finalLlmView, finalView } from "./finalView";
+import { FINAL_LLM_ROWS, finalLlmAnswered, finalLlmSent, finalLlmView, finalView } from "./finalView";
 import {
   getChartGroundTruth,
   getFolderQaGroundTruth,
@@ -576,7 +576,7 @@ type CompareRow = {
   extractedModes?: { raw: string; llm: string; llmChecked: boolean };
   /** 2026-12-12 (overhaul): Final (LLM) -- the row's value with the LLM's Final answers; ``checked``
    * when the LLM answered this row's question (else the Final value, plain). */
-  finalLlm?: { value: string; checked: boolean };
+  finalLlm?: { value: string; checked: boolean; sent?: boolean };
   processed: string;
   confidence: string;
   /** Ground-truth comparison; omit for fields the client sheet has no column for. */
@@ -1207,8 +1207,8 @@ function CompareSection({
   // Admins only (2026-12-09, user): Extracted (raw) and Extracted (LLM) side by side, before
   // Final. The tick reads Final.
   const modes = !finalOnly && rows.some((row) => row.extractedModes);
-  // 2026-12-12 (overhaul): Final (LLM) after Final, when the LLM answered anything on the page.
-  const llmFinal = !finalOnly && rows.some((row) => row.finalLlm?.checked);
+  // 2026-12-12 (user): Final (LLM) after Final on every page (admins; the client's Final is it).
+  const llmFinal = !finalOnly;
   const extractedHeads = modes ? (
     <>
       <th scope="col">Extracted</th>
@@ -1307,8 +1307,9 @@ function CompareSection({
               </td>
               {llmFinal ? (
                 <td
-                  className={row.finalLlm?.checked ? "llm-checked" : undefined}
-                  title={row.finalLlm?.checked ? "Answered by the LLM (Final (LLM))" : undefined}
+                  className={row.finalLlm?.checked ? "llm-checked" : row.finalLlm?.sent ? "llm-sent" : undefined}
+                  title={row.finalLlm?.checked ? "Answered by the LLM (Final (LLM))"
+                    : row.finalLlm?.sent ? "Sent to the LLM; its answer was not used" : undefined}
                 >
                   <ValueWithNote
                     value={row.shown ? row.shown(row.finalLlm?.value ?? row.processed) : (row.finalLlm?.value ?? row.processed)}
@@ -2376,7 +2377,8 @@ function withFinalLlm(
   extraction: ExtractionReviewResponse | null,
 ): PageRows {
   const answered = finalLlmAnswered(page);
-  if (!answered.size) return rows;
+  const sent = finalLlmSent(page);
+  if (!answered.size && !sent.size) return rows;
   const llmRows = pageCompareRows(finalLlmView(page), sections, manifest, extraction);
   const out = { ...rows };
   for (const key of Object.keys(rows) as (keyof PageRows)[]) {
@@ -2387,7 +2389,8 @@ function withFinalLlm(
       // As withFinalFromDb: provider / member rows read the view's own values, the rest its final* fields.
       let value = (FINAL_FROM_DB.has(row.id) ? llmRow?.extracted : llmRow?.processed) ?? row.processed;
       if (kind === "member" && checked) value = `${row.processed} (LLM: member match ${page.finalLlm?.memberMatch ?? "unknown"})`;
-      return { ...row, finalLlm: { value: checked ? value : row.processed, checked } };
+      return { ...row, finalLlm: { value: checked ? value : row.processed, checked,
+                                   sent: !checked && Boolean(kind && sent.has(kind)) } };
     });
   }
   return out;

@@ -7549,6 +7549,8 @@ input {
    rest opened a wide gap before Ground Truth). */
 /* Sent to the LLM on this run: a light gray cell; the rest plain white (2026-12-09, user). */
 .imaging-detail-table.imaging-value-table td.llm-checked { background: #eceef1; }
+/* 2026-12-12 (user): sent to the LLM, answer not used -- lighter than an answer. */
+.imaging-detail-table.imaging-value-table td.llm-sent { background: #f6f7f9; }
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) .col-field,
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) thead th:nth-child(1),
 .imaging-detail-table.imaging-value-table.has-llm:not(.is-compact):not(.is-final-only) tbody th { width: 17%; }

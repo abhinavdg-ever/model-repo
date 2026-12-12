@@ -55,6 +55,11 @@ export function finalLlmView(page: ImagingPageResult): ImagingPageResult {
   };
 }
 
+/** The kinds sent to the LLM whose answer was not used (2026-12-12, user: lighter gray). */
+export function finalLlmSent(page: ImagingPageResult): Set<string> {
+  return new Set(page.finalLlm?.sent ?? []);
+}
+
 /** The Final (LLM) answer kinds a page holds ("page_type", "dos", "signature", "member"). */
 export function finalLlmAnswered(page: ImagingPageResult): Set<string> {
   const llm = page.finalLlm;
