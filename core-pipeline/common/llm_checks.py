@@ -67,9 +67,87 @@ def record(chart_name: str, stage: str, rows: Iterable[dict[str, Any]]) -> Optio
         kept = [r for r in read_rows(path) if r.get("stage") != stage]
         ordered = sorted(kept + list(rows), key=lambda r: (_page_key(r.get("page")), str(r.get("stage")), str(r.get("check"))))
         write_rows(path, COLUMNS, ordered)
+        write_assist(chart_name, ordered)
         return path
     except Exception as exc:  # noqa: BLE001 - the file is for people, not the run
         logger.warning("llm_checks.csv not written for %s: %s", chart_name, exc)
+        return None
+
+
+# 2026-12-12 (user: "I need the llm_assist and all to be written, all the same staging files"): the
+# one LLM stage's staging/llm_assist.csv, in its columns, now rebuilt from every stage's checks each
+# time one records -- one row per page and question (``stage`` says which stage asked), the case's
+# numbers from llm_flags.csv, then a SUMMARY row.
+ASSIST_FILE = "llm_assist.csv"
+ASSIST_COLUMNS = ("page", "page_name", "question", "cases", "flag_numbers", "sent", "not_sent_why", "extracted",
+                  "llm_answer", "llm_reason", "kept", "method", "agrees", "error", "image", "engine", "model",
+                  "input_tokens", "output_tokens", "stage", "confidence", "prompt_version")
+
+
+def _flag_numbers(chart_name: str) -> dict[tuple[str, str], str]:
+    """(page, case code) -> the numbers that tripped it, from llm_flags.csv."""
+    from common import llm_flags
+    from common.csv_file import read_rows
+
+    out: dict[tuple[str, str], str] = {}
+    try:
+        for r in read_rows(llm_flags.path_for(chart_name)):
+            key = (str(r.get("page") or ""), str(r.get("code") or ""))
+            out[key] = " | ".join(x for x in (out.get(key), str(r.get("numbers") or "")) if x)
+    except Exception:  # noqa: BLE001 - numbers are a nicety
+        pass
+    return out
+
+
+def assist_rows(chart_name: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    numbers = _flag_numbers(chart_name)
+    out = []
+    for r in rows:
+        codes = [c for c in str(r.get("case") or "").replace(",", " ").split() if c]
+        out.append({
+            "page": r.get("page"), "page_name": r.get("page_name"), "question": r.get("check"),
+            "cases": " ".join(codes), "flag_numbers": " | ".join(
+                numbers[(str(r.get("page") or ""), c)] for c in codes if (str(r.get("page") or ""), c) in numbers),
+            "sent": r.get("sent"), "not_sent_why": r.get("not_sent_why"), "extracted": r.get("extracted"),
+            "llm_answer": r.get("llm_answer"), "llm_reason": r.get("llm_reason"), "kept": r.get("kept"),
+            "method": r.get("method"), "agrees": r.get("agrees"), "error": r.get("error"),
+            "image": "", "engine": "", "model": r.get("model"),
+            "input_tokens": r.get("input_tokens"), "output_tokens": r.get("output_tokens"),
+            "stage": r.get("stage"), "confidence": r.get("confidence"), "prompt_version": r.get("prompt_version"),
+        })
+    sent = [r for r in rows if r.get("sent") == "yes"]
+    answered = [r for r in sent if r.get("agrees") in ("yes", "no")]
+    changed = [r for r in answered if r.get("agrees") == "no"]
+    failed = [r for r in sent if r.get("error")]
+
+    def total(key: str) -> int:
+        return sum(int(r.get(key) or 0) for r in rows if str(r.get(key) or "").strip().isdigit())
+
+    out.append({"page": "SUMMARY", "question": "all",
+                "cases": f"{len({(r.get('page'), r.get('check')) for r in rows})} check(s) on "
+                         f"{len({r.get('page') for r in rows})} page(s)",
+                "sent": f"{len(sent)} sent", "not_sent_why": f"{len(rows) - len(sent)} not sent",
+                "kept": f"{len(changed)} value(s) changed", "agrees": f"{len(answered)} answered",
+                "error": f"{len(failed)} failed or rejected" if failed else "",
+                "model": next((r.get("model") for r in sent if r.get("model")), ""),
+                "input_tokens": total("input_tokens"), "output_tokens": total("output_tokens"),
+                "stage": " ".join(sorted({str(r.get("stage")) for r in rows if r.get("stage")}))})
+    return out
+
+
+def write_assist(chart_name: str, rows: Optional[list[dict[str, Any]]] = None) -> Optional[Path]:
+    """staging/llm_assist.csv from llm_checks.csv's rows. Never raises."""
+    from common.config import staging_dir
+    from common.csv_file import read_rows, write_rows
+
+    try:
+        if rows is None:
+            rows = read_rows(path_for(chart_name))
+        path = staging_dir(chart_name) / ASSIST_FILE
+        write_rows(path, ASSIST_COLUMNS, assist_rows(chart_name, list(rows)))
+        return path
+    except Exception as exc:  # noqa: BLE001 - the file is for people, not the run
+        logger.warning("llm_assist.csv not written for %s: %s", chart_name, exc)
         return None
 
 

@@ -556,6 +556,38 @@ def _measure(args: tuple[dict[str, Any], Path, str, Optional[Callable[..., dict[
                 "page_number": page.get("page_number"), "error": str(exc)}
 
 
+def _record_llm_checks(chart_name: str, pages: list[dict[str, Any]], measured: list[dict[str, Any]]) -> None:
+    """2026-12-12 (user: all the LLM staging files): the R1 pages' rotation LLM in
+    staging/llm_checks.csv (and so llm_assist.csv). Never raises."""
+    from common import llm_checks
+
+    try:
+        by_id = {p["id"]: p for p in pages}
+        rows = []
+        for item in measured:
+            r1 = (item.get("rot") or {}).get("r1")
+            page = by_id.get(item.get("page_id"))
+            if not isinstance(r1, dict) or page is None:
+                continue
+            got = r1.get("answer") if isinstance(r1.get("answer"), dict) else None
+            usable = bool(got and "rotation" in got)
+            stage_turn = r1.get("stage_turn")
+            rows.append(llm_checks.row(
+                "rotation", page, "rotation", case=str(r1.get("code") or "R1"), sent=bool(r1.get("asked")),
+                not_sent_why="" if r1.get("asked") else "LLM_ROTATION off or not configured",
+                extracted={"turn": stage_turn, **(r1.get("candidates") or {})},
+                answer=None if got is None else {
+                    "json": {k: v for k, v in got.items() if k not in ("model", "prompt_version", "error")},
+                    "model": got.get("model"), "prompt_version": got.get("prompt_version"), "error": got.get("error")},
+                kept={"turn": got["rotation"]} if usable and r1.get("kept") == "llm" else {"turn": stage_turn},
+                method="llm" if usable and r1.get("kept") == "llm" else ("rejected" if got else None),
+                confidence=(got or {}).get("confidence") if usable else None,
+                agrees=(int(got["rotation"]) % 360 == int(stage_turn or 0) % 360) if usable else None))
+        llm_checks.record(chart_name, "rotation", rows)
+    except Exception as exc:  # noqa: BLE001 - the file is for people, not the run
+        logger.warning("rotation llm_checks rows not written for %s: %s", chart_name, exc)
+
+
 def _asker(chart_id: int, page_id: int) -> Optional[Callable[[Path, dict[str, Any]], dict[str, Any]]]:
     """The rotation LLM for one page, or None when LLM_ROTATION is off or not configured."""
     from modules.llm_assist import rotation as rotation_llm
@@ -645,6 +677,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 mark_completed(conn, ctx, item["page_id"])
             rot_path = _rewrite_csv(conn, chart_id, ctx.chart_name)
         rotation_json = _write_rotation_json(ctx.chart_name, measured)
+        _record_llm_checks(ctx.chart_name, todo, measured)
         _append_rotation_log(ctx.chart_name, measured)
         if asked:
             logger.info("rotation: %d page(s) asked the rotation LLM (a turn suggested)", asked)
