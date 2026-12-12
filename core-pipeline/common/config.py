@@ -265,6 +265,7 @@ LLM_PAGE_TYPE = _flag("LLM_PAGE_TYPE", True)
 # 2026-12-06 (user; Overview stage 2): the rotation LLM, asked in the rotation stage for R1 pages
 # (the readers disagree and the reading check is weak); its turn is final. Not in LLM_BUDGET_PCT.
 LLM_ROTATION = _flag("LLM_ROTATION", True)
+LLM_CONTINUITY = _flag("LLM_CONTINUITY", True)  # 2026-12-12: continuity's weakest calls, 3 per 50 pages
 try:
     LLM_BUDGET_PCT = max(0.0, min(100.0, float(os.environ.get("LLM_BUDGET_PCT") or 25)))
 except ValueError:

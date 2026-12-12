@@ -223,12 +223,14 @@ def test_end_to_end_note_sections_and_a_duplicate_found_after_continuity(tmp_pat
         upsert_blank_junk, upsert_chart, upsert_dos, upsert_ocr_result, upsert_page_classification, upsert_pages,
     )
     from common import db
+    from modules.continuity import dup_stage
     from modules.continuity import stage as continuity_stage
     from modules.extraction import stage as extraction_stage
     from modules.extraction import staging
 
     monkeypatch.setattr(config, "DATA_ROOT", tmp_path)
     monkeypatch.setattr(continuity_stage, "connect", db.connect)
+    monkeypatch.setattr(dup_stage, "connect", db.connect)
     monkeypatch.setattr(extraction_stage, "ensure_staging",
                         lambda *_: staging.Staged({"version": staging.SCHEMA_VERSION, "pages": {}}))
     store = enable_skip_db_write(reset=True)
@@ -262,7 +264,9 @@ def test_end_to_end_note_sections_and_a_duplicate_found_after_continuity(tmp_pat
             db.set_blank_junk_llm(conn, chart_id=cid, page_id=ids[2], blank_junk_flag="not_blank_junk",
                                   junk_subtype=None, confidence=0.8)
 
-        result = continuity_stage.run(cid, force=True)
+        # 2026-12-12 (overhaul 6a): continuity groups, then the duplicates stage finds the duplicate.
+        assert continuity_stage.run(cid, force=True)["duplicate_check"] is None
+        result = dup_stage.run(cid, force=True)
         assert result["duplicate_check"]["duplicates"] == {str(ids[3]): ids[1]}
         with connect() as conn:
             final = get_blank_junk_final(conn, cid)
@@ -283,7 +287,8 @@ def test_end_to_end_note_sections_and_a_duplicate_found_after_continuity(tmp_pat
         assert scores["duplicate_check"]["compared"] >= 2
 
         # A second run starts again from blank / junk's verdicts and finds the same duplicate.
-        again = continuity_stage.run(cid, force=True)
+        continuity_stage.run(cid, force=True)
+        again = dup_stage.run(cid, force=True)
         assert again["duplicate_check"]["duplicates"] == {str(ids[3]): ids[1]}
     finally:
         disable_skip_db_write()

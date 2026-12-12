@@ -43,6 +43,7 @@ from common.db import (
     delete_encounter,
     upsert_continuity,
     upsert_encounter,
+    delete_continuity,
 )
 from common.config import staging_dir
 from common.db.paths import imaging_csv, write_csv
@@ -1217,132 +1218,244 @@ def _write_encounters(conn: Any, chart_id: int, chart_name: str, inputs: list[Pa
 
 
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
+    """Stage ``continuity``: the documents, Progress Note sections and encounter types. Duplicates are
+    the next stage's (2026-12-12, user; overhaul doc 6a): an earlier run's duplicate verdicts
+    (blank_junk_classification pass 3) are dropped first, so every Main page is grouped."""
     with stage_run(chart_id, STAGE, force=force) as ctx:
-        check_duplicates = dup_check.enabled()
-        if check_duplicates:
-            # 2026-12-05 (user): duplicates are found after continuity; an earlier run's verdicts
-            # (blank_junk_classification pass 3) are dropped first, so every Main page is grouped.
+        if dup_check.enabled():
             with connect() as conn:
                 dup_check.clear(conn, chart_id, [page["id"] for page in ctx.pages])
-        built = build_inputs(chart_id, ctx.chart_name, ctx.pages)
-        inputs, bj, classification = built["inputs"], built["bj"], built["classification"]
-        own_texts, rules, sources = built["own_texts"], built["rules"], built["sources"]
-        rows = assign(inputs, rules)
-        if not check_duplicates:
-            # DUPLICATE_CHECK_AT=blank_junk (2026-11-11, user): two Progress Note pages whose
-            # documents' Final DOS differ are never duplicates (Duplicate_Logic.md block 1).
-            rows = _review_duplicates(chart_id, ctx.chart_name, inputs, rows, own_texts, bj, rules)
-        # The short page contained in a nearby page is junked in blank / junk pass 2 since
-        # 2026-11-03 (user); continuity reads it as any junk page.
-        # 2026-11-06 (user): a junk page inside a Progress Note that is not a short page is Main.
-        rows = _unjunk_inside_notes(chart_id, ctx.chart_name, inputs, rows, bj, rules, own_texts)
-        # 2026-12-05 (user): a short junk page is still judged; a high P(same document) undoes the junk.
-        rows, short_checks = _judge_short_pages(chart_id, ctx.chart_name, inputs, rows, bj, rules, own_texts,
-                                                classification)
-        # The clue model decides every meeting point the rules scored (the hybrid, the one mode since 2026-12-05).
-        rows, ml_summary = _continuity_ml(ctx.chart_name, inputs, rows, rules, classification)
-        duplicate_summary: Optional[dict[str, Any]] = None
-        if check_duplicates:
-            # 2026-12-05 (user): the duplicate check, once the documents exist. A duplicate joins its
-            # original's document: the documents are assigned again when any was found.
-            with connect() as conn:
-                bj_now = get_blank_junk_final(conn, chart_id)
-            duplicate_summary = dup_check.run(chart_id, ctx.chart_name, ctx.pages, inputs, rows, bj_now,
-                                              families=rules.progress_note_families)
-            if duplicate_summary["duplicates"] or duplicate_summary.get("junk_copies"):
-                rows = assign(inputs, rules)
-                rows, ml_summary = _continuity_ml(ctx.chart_name, inputs, rows, rules, classification)
-        # 2026-12-05 (user): Progress Note documents -- Note / Additional pages and the note-end page.
+        return build_documents(chart_id, ctx, check_duplicates=False)
+
+
+def split_flags(inputs: list[PageInput], rows: list[dict[str, Any]]) -> dict[Any, list[str]]:
+    """2026-12-12 (user; overhaul doc stage 6): page_id -> the in-page split clues (note_start.split_clues)
+    of each Main page that does not already start a new encounter there (``is_shared_start``)."""
+    from modules.continuity import note_start
+
+    out: dict[Any, list[str]] = {}
+    for item, row in zip(inputs, rows):
+        if item.kind != "main" or row.get("is_shared_start") or row.get("document_seq") is None:
+            continue
+        clues = note_start.split_clues(item.text)
+        if clues:
+            out[item.page_id] = clues
+    return out
+
+
+def _split_and_llm(chart_id: int, chart_name: str, inputs: list[PageInput], rows: list[dict[str, Any]], rules: Any,
+                   ml_summary: dict[str, Any], pn_summary: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    """The split flags and continuity's LLM check (modules/continuity/llm_check.py). A changed break
+    assigns the documents again (Progress Note sections too); a section answer moves the note end; a
+    split answer flags the page. Split pages go to review and wait for llm_final (staging/llm_flags.csv,
+    module continuity, code S1). Every check is listed in staging/llm_checks.csv."""
+    from common import llm_checks, llm_flags, llm_usage
+    from modules.continuity import llm_check
+
+    split = split_flags(inputs, rows)
+    pairs = ml_summary.get("_pairs") or {}
+    mains = [i for i in inputs if i.kind == "main"]
+    by_id = {i.page_id: i for i in inputs}
+    rows_by_id = {r.get("page_id"): r for r in rows}
+    found = llm_check.candidates(mains, rows_by_id, pairs, split)
+    n = llm_check.calls_for(len(inputs))
+    chosen, on = found[:n], llm_check.ready()
+    answers = llm_check.ask_all(chart_id, chart_name, chosen, by_id, rows_by_id, pairs) if on and chosen else {}
+    check_rows: list[dict[str, Any]] = []
+    breaks_changed = sections_moved = 0
+    llm_split: dict[Any, str] = {}
+    section_answers: list[tuple[Any, str]] = []
+    for c in found:
+        key = (c["a"], c["b"])
+        page = {"id": c["b"], "page_name": by_id[c["b"]].page_name, "page_number": by_id[c["b"]].page_number}
+        decision = pairs.get(key)
+        own = {"break": None if decision is None else bool(decision.get("break")), "confidence": c["confidence"]}
+        if key not in answers:
+            check_rows.append(llm_checks.row("continuity", page, "continuity", case=" ".join(c["kinds"]), sent=False,
+                                             not_sent_why="LLM_CONTINUITY off or not configured" if c in chosen
+                                             else f"not among the {n} least sure calls", extracted=own))
+            continue
+        got = answers[key]
+        ok = llm_check.checked(got.get("json"), c["confidence"]) if "error" not in got else None
+        if ok is None:
+            check_rows.append(llm_checks.row("continuity", page, "continuity", case=" ".join(c["kinds"]), sent=True,
+                                             answer=got, extracted=own, method="rejected",
+                                             error=got.get("error") or "answer not usable"))
+            continue
+        if decision is not None and ok["break"] != bool(decision.get("break")):
+            p = ok["confidence"] if ok["break"] else 1 - ok["confidence"]
+            pairs[key] = {**decision, "break": ok["break"], "p_break": round(p, 4), "decided_by": "llm",
+                          "evidence": f"llm: {ok['reason']}"[:300]}
+            breaks_changed += 1
+        if ok["section"] and not ok["break"]:  # B in A's note: Main or Additional
+            section_answers.append((c["b"], ok["section"]))
+        if ok["split"]:
+            llm_split[c["b"]] = ok["reason"]
+        check_rows.append(llm_checks.row("continuity", page, "continuity", case=" ".join(c["kinds"]), sent=True,
+                                         answer=got, extracted=own, kept=ok, method="llm", confidence=ok["confidence"],
+                                         agrees=decision is None or ok["break"] == bool(decision.get("break"))))
+    if breaks_changed:
+        rows = assign(inputs, rules, model=pairs)
         pn_summary = pn_sections.apply(rows, inputs, rules.note_section_families)
-        # 2026-12-06 (user): each document's encounter type, from the page-type stage's model answers.
+        split = split_flags(inputs, rows)
+    for b, section in section_answers:
+        sections_moved += int(llm_check.move_note_end(rows, b, section))
+    for pid, why in llm_split.items():
+        split.setdefault(pid, []).append("llm")
+    numbers = {i.page_id: i.page_number for i in inputs}
+    flags: dict[int, list[dict[str, Any]]] = {}
+    for row in rows:
+        clues = split.get(row.get("page_id"))
+        if not clues or row.get("document_seq") is None:
+            continue
+        row["review_required"] = True
+        row["evidence"] = "; ".join(x for x in (row.get("evidence") or "", "in-page split: " + ", ".join(clues)) if x)
+        flags[row["page_id"]] = [llm_flags.flag("S1", None, clues=len(clues))]
+    llm_flags.record(chart_name, "continuity", flags, numbers)
+    llm_checks.record(chart_name, "continuity", check_rows)
+    llm_usage.record(chart_name, "continuity", "continuity", llm_checks.usage_rows(check_rows, "continuity", "continuity"))
+    summary = {"candidates": len(found), "calls_allowed": n, "asked": len(answers), "llm_on": on,
+               "breaks_changed": breaks_changed, "note_ends_moved": sections_moved, "split_pages": len(flags)}
+    logger.info("continuity chart=%s llm check: %s", chart_name, summary)
+    return rows, pn_summary, summary
+
+
+def build_documents(chart_id: int, ctx: Any, *, check_duplicates: bool) -> dict[str, Any]:
+    """Group the chart into documents and write them. ``check_duplicates`` (the duplicates stage,
+    2026-12-12): run the duplicate check on the documents; a duplicate joins its original's document,
+    and the documents are written again only when one was found (else continuity's stand)."""
+    built = build_inputs(chart_id, ctx.chart_name, ctx.pages)
+    inputs, bj, classification = built["inputs"], built["bj"], built["classification"]
+    own_texts, rules, sources = built["own_texts"], built["rules"], built["sources"]
+    rows = assign(inputs, rules)
+    if not dup_check.enabled():
+        # DUPLICATE_CHECK_AT=blank_junk (2026-11-11, user): two Progress Note pages whose
+        # documents' Final DOS differ are never duplicates (Duplicate_Logic.md block 1).
+        rows = _review_duplicates(chart_id, ctx.chart_name, inputs, rows, own_texts, bj, rules)
+    # The short page contained in a nearby page is junked in blank / junk pass 2 since
+    # 2026-11-03 (user); continuity reads it as any junk page.
+    # 2026-11-06 (user): a junk page inside a Progress Note that is not a short page is Main.
+    rows = _unjunk_inside_notes(chart_id, ctx.chart_name, inputs, rows, bj, rules, own_texts)
+    # 2026-12-05 (user): a short junk page is still judged; a high P(same document) undoes the junk.
+    rows, short_checks = _judge_short_pages(chart_id, ctx.chart_name, inputs, rows, bj, rules, own_texts,
+                                            classification)
+    # The clue model decides every meeting point the rules scored (the hybrid, the one mode since 2026-12-05).
+    rows, ml_summary = _continuity_ml(ctx.chart_name, inputs, rows, rules, classification)
+    duplicate_summary: Optional[dict[str, Any]] = None
+    if check_duplicates:
+        # 2026-12-05 (user): the duplicate check, once the documents exist (its own stage since
+        # 2026-12-12). A duplicate joins its original's document: the documents are assigned again.
         with connect() as conn:
-            signed = {pid: bool(r.get("signature_present")) for pid, r in get_provider_signature_map(conn, chart_id).items()}
-        encounters, staged_encounters = decide_encounters(inputs, rows, classification, signed)
-        model_pairs = ml_summary.pop("_pairs", None)
-        model_check = ml_summary.pop("_model_check", None)
-        scores_file = _write_scores(ctx.chart_name, inputs, rows, rules, model_pairs, model_check, short_checks,
-                                    extras={"progress_notes": pn_summary["documents"], "encounters": staged_encounters,
-                                            **({"duplicate_check": duplicate_summary} if duplicate_summary else {})})
+            bj_now = get_blank_junk_final(conn, chart_id)
+        duplicate_summary = dup_check.run(chart_id, ctx.chart_name, ctx.pages, inputs, rows, bj_now,
+                                          families=rules.progress_note_families)
+        if not (duplicate_summary["duplicates"] or duplicate_summary.get("junk_copies")):
+            with connect() as conn:
+                for page in ctx.pages:
+                    if page["id"] in ctx.todo:
+                        mark_completed(conn, ctx, page["id"])
+            return {"chart_id": chart_id, "duplicate_check": duplicate_summary, "documents_rewritten": False,
+                    "pages_done": ctx.done, "skipped": ctx.skipped}
+        rows = assign(inputs, rules)
+        rows, ml_summary = _continuity_ml(ctx.chart_name, inputs, rows, rules, classification)
+    # 2026-12-05 (user): Progress Note documents -- Note / Additional pages and the note-end page.
+    pn_summary = pn_sections.apply(rows, inputs, rules.note_section_families)
+    # 2026-12-12 (user; overhaul doc stage 6): the in-page split flag, then the LLM on the weakest calls.
+    rows, pn_summary, llm_summary = _split_and_llm(chart_id, ctx.chart_name, inputs, rows, rules, ml_summary, pn_summary)
+    # 2026-12-06 (user): each document's encounter type, from the page-type stage's model answers.
+    with connect() as conn:
+        signed = {pid: bool(r.get("signature_present")) for pid, r in get_provider_signature_map(conn, chart_id).items()}
+    encounters, staged_encounters = decide_encounters(inputs, rows, classification, signed)
+    model_pairs = ml_summary.pop("_pairs", None)
+    model_check = ml_summary.pop("_model_check", None)
+    scores_file = _write_scores(ctx.chart_name, inputs, rows, rules, model_pairs, model_check, short_checks,
+                                extras={"progress_notes": pn_summary["documents"], "encounters": staged_encounters,
+                                        **({"duplicate_check": duplicate_summary} if duplicate_summary else {})})
 
-        csv_rows: list[dict[str, Any]] = []
-        documents = junk_segments = 0
-        with connect() as conn:
-            for page, row, item in zip(ctx.pages, rows, inputs):
-                page_id = page["id"]
-                # Content and junk pages get a row (one numbering for documents and junk
-                # groups); blank pages and duplicates have none (a duplicate takes its
-                # original's values in imaging_final).
-                if row["document_seq"] is not None and item.kind in ("main", "junk"):
-                    upsert_continuity(conn, chart_id=chart_id, page_id=page_id, row=row)
-                if page_id in ctx.todo:
-                    mark_completed(conn, ctx, page_id)
-                if row["segment_kind"] == "main" and row["tag"] in ("new", "standalone"):
-                    documents += 1
-                elif row["segment_kind"] == "junk" and row["tag"] in ("new", "standalone"):
-                    junk_segments += 1
-                csv_rows.append(
-                    {
-                        "chart_name": ctx.chart_name,
-                        "page_name": page["page_name"],
-                        "page_number": page.get("page_number"),
-                        "kind": item.kind,
-                        "document": row["document_seq"] or "",
-                        "segment": (
-                            f"Doc {row['document_seq']}" if row["segment_kind"] == "main"
-                            else f"Junk {row['document_seq']}" if row["segment_kind"] == "junk" else ""
-                        ),
-                        "continuation": row["label"],
-                        "tag": row["tag"] or "",
-                        "position": row["position"] or "",
-                        "page_in_document": row["seq"] or "",
-                        "relation": row["relation"],
-                        "break_before": "" if row["break_before"] is None else row["break_before"],
-                        "break_after": "" if row["break_after"] is None else row["break_after"],
-                        "confidence": "" if row["confidence"] is None else row["confidence"],
-                        "confidence_level": row["confidence_level"],
-                        "decided_by": row["decided_by"],
-                        "link_strength": row["link_strength"] or "",
-                        "start_confirmed": "y" if row["start_confirmed"] else ("n" if row["relation"] else ""),
-                        "page_no": row["page_no"] or "",
-                        "page_total": row["page_total"] or "",
-                        "page_type": row["page_type"],
-                        # A junk group has no visit: its DOS is skipped.
-                        "dos_from": "Skipped" if row["segment_kind"] == "junk" else row["dos_from"],
-                        "dos_to": "Skipped" if row["segment_kind"] == "junk" else row["dos_to"],
-                        "dos_trust": item.dos_trust or "",
-                        "section_headers": json.dumps(
-                            [h.get("matched_canonical") or h.get("text") for h in row["section_headers"]]
-                        ),
-                        "layout_source": sources.get(page_id, ""),
-                        "evidence": row["evidence"],
-                        "score": "" if row.get("score") is None else row["score"],
-                        "review_required": "y" if row.get("review_required") else ("n" if row["relation"] else ""),
-                        "note_section": {"note": "Note", "additional": "Additional"}.get(row.get("pn_section") or "", ""),
-                        "note_end": "y" if row.get("is_note_end") else "",
-                        "note_end_reason": row.get("note_end_reason") or "",
-                        "note_end_confidence": "" if row.get("note_end_confidence") is None else row["note_end_confidence"],
-                    }
-                )
+    csv_rows: list[dict[str, Any]] = []
+    dropped: list[int] = []
+    documents = junk_segments = 0
+    with connect() as conn:
+        for page, row, item in zip(ctx.pages, rows, inputs):
+            page_id = page["id"]
+            # Content and junk pages get a row (one numbering for documents and junk
+            # groups); blank pages and duplicates have none (a duplicate takes its
+            # original's values in imaging_final).
+            if row["document_seq"] is not None and item.kind in ("main", "junk"):
+                upsert_continuity(conn, chart_id=chart_id, page_id=page_id, row=row)
+            elif check_duplicates:
+                dropped.append(page_id)  # continuity wrote it a row; now a duplicate (or blank): none
+            if page_id in ctx.todo:
+                mark_completed(conn, ctx, page_id)
+            if row["segment_kind"] == "main" and row["tag"] in ("new", "standalone"):
+                documents += 1
+            elif row["segment_kind"] == "junk" and row["tag"] in ("new", "standalone"):
+                junk_segments += 1
+            csv_rows.append(
+                {
+                    "chart_name": ctx.chart_name,
+                    "page_name": page["page_name"],
+                    "page_number": page.get("page_number"),
+                    "kind": item.kind,
+                    "document": row["document_seq"] or "",
+                    "segment": (
+                        f"Doc {row['document_seq']}" if row["segment_kind"] == "main"
+                        else f"Junk {row['document_seq']}" if row["segment_kind"] == "junk" else ""
+                    ),
+                    "continuation": row["label"],
+                    "tag": row["tag"] or "",
+                    "position": row["position"] or "",
+                    "page_in_document": row["seq"] or "",
+                    "relation": row["relation"],
+                    "break_before": "" if row["break_before"] is None else row["break_before"],
+                    "break_after": "" if row["break_after"] is None else row["break_after"],
+                    "confidence": "" if row["confidence"] is None else row["confidence"],
+                    "confidence_level": row["confidence_level"],
+                    "decided_by": row["decided_by"],
+                    "link_strength": row["link_strength"] or "",
+                    "start_confirmed": "y" if row["start_confirmed"] else ("n" if row["relation"] else ""),
+                    "page_no": row["page_no"] or "",
+                    "page_total": row["page_total"] or "",
+                    "page_type": row["page_type"],
+                    # A junk group has no visit: its DOS is skipped.
+                    "dos_from": "Skipped" if row["segment_kind"] == "junk" else row["dos_from"],
+                    "dos_to": "Skipped" if row["segment_kind"] == "junk" else row["dos_to"],
+                    "dos_trust": item.dos_trust or "",
+                    "section_headers": json.dumps(
+                        [h.get("matched_canonical") or h.get("text") for h in row["section_headers"]]
+                    ),
+                    "layout_source": sources.get(page_id, ""),
+                    "evidence": row["evidence"],
+                    "score": "" if row.get("score") is None else row["score"],
+                    "review_required": "y" if row.get("review_required") else ("n" if row["relation"] else ""),
+                    "note_section": {"note": "Note", "additional": "Additional"}.get(row.get("pn_section") or "", ""),
+                    "note_end": "y" if row.get("is_note_end") else "",
+                    "note_end_reason": row.get("note_end_reason") or "",
+                    "note_end_confidence": "" if row.get("note_end_confidence") is None else row["note_end_confidence"],
+                }
+            )
 
-            encounter_csv = _write_encounters(conn, chart_id, ctx.chart_name, inputs, encounters, classification)
+        delete_continuity(conn, chart_id, dropped)
+        encounter_csv = _write_encounters(conn, chart_id, ctx.chart_name, inputs, encounters, classification)
 
-        path = write_csv(imaging_csv(ctx.chart_name, "continuity"), CONTINUITY_COLS, csv_rows)
-        logger.info(
-            "continuity chart=%s pages=%d documents=%d junk_segments=%d → %s",
-            ctx.chart_name, len(rows), documents, junk_segments, path,
-        )
-        return {
-            "chart_id": chart_id,
-            "continuity_ml": ml_summary,
-            "continuity_csv": str(path),
-            "continuity_json": scores_file,
-            "documents": documents,
-            "junk_segments": junk_segments,
-            "progress_notes": len(pn_summary["documents"]),
-            "encounters": len(staged_encounters),
-            "encounter_csv": encounter_csv,
-            "duplicate_check": duplicate_summary,
-            "pages_done": ctx.done,
-            "skipped": ctx.skipped,
-        }
+    path = write_csv(imaging_csv(ctx.chart_name, "continuity"), CONTINUITY_COLS, csv_rows)
+    logger.info(
+        "continuity chart=%s pages=%d documents=%d junk_segments=%d → %s",
+        ctx.chart_name, len(rows), documents, junk_segments, path,
+    )
+    return {
+        "chart_id": chart_id,
+        "continuity_ml": ml_summary,
+        "continuity_csv": str(path),
+        "continuity_json": scores_file,
+        "documents": documents,
+        "junk_segments": junk_segments,
+        "progress_notes": len(pn_summary["documents"]),
+        "encounters": len(staged_encounters),
+        "encounter_csv": encounter_csv,
+        "duplicate_check": duplicate_summary,
+        "llm_check": llm_summary,
+        "pages_done": ctx.done,
+        "skipped": ctx.skipped,
+    }
 

@@ -41,6 +41,7 @@ from modules.extraction import stage as kv_extract
 from modules.ocr import stage_section_headers as section_headers
 from modules.page_classify import stage as page_subtype
 from modules.continuity import stage as continuity
+from modules.continuity import dup_stage
 from modules.imaging_final import stage as imaging_final
 from modules.llm_assist import page_type_stage as llm_page_type
 from modules.sequencing import stage as page_sequencing
@@ -87,6 +88,9 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     ("llm_page_type", 1, llm_page_type.run),
     # After page type, DOS and LLM assist: it reads them and carries them across a document.
     ("continuity", 1, continuity.run),
+    # 2026-12-12 (user; overhaul doc 6a): duplicates after continuity, in their own stage; a
+    # duplicate joins its original's document. Then page sequencing (6b).
+    ("duplicates", 1, dup_stage.run),
     ("page_sequencing", 1, page_sequencing.run),
     # Last: reads every stage above and writes each field's Final value.
     ("imaging_final", 1, imaging_final.run),

@@ -74,7 +74,9 @@ DEFAULT_PIPELINE_STAGES: list[dict[str, Any]] = [
     {"stage_name": "llm_page_type", "pass_no": 1, "seq": 85,
      "label": "LLM: Page Type (low confidence)", "is_phase1": True},
     {"stage_name": "continuity", "pass_no": 1, "seq": 87,
-     "label": "Continuity + Duplicates + Encounter Type", "is_phase1": True},
+     "label": "Continuity + Encounter Type", "is_phase1": True},
+    {"stage_name": "duplicates", "pass_no": 1, "seq": 90,
+     "label": "Duplicates", "is_phase1": True},
     {"stage_name": "page_sequencing", "pass_no": 1, "seq": 95,
      "label": "Page Sequencing", "is_phase1": True},
     {"stage_name": "imaging_final", "pass_no": 1, "seq": 100,
@@ -1345,6 +1347,13 @@ class MemoryStore(StoreBackend):
                 "page_id": page_id,
                 "updated_at": _now(),
             }
+
+    def delete_continuity(self, chart_id: int, page_ids: Sequence[int]) -> None:
+        ids = {int(pid) for pid in page_ids}
+        with self._lock:
+            for pid in list(self.continuity):
+                if pid in ids and self.continuity[pid].get("chart_id") == chart_id:
+                    del self.continuity[pid]
 
     def upsert_continuity(self, *, chart_id: int, page_id: int, row: dict[str, Any]) -> None:
         with self._lock:

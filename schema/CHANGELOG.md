@@ -5,7 +5,8 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 
 ```
  * Overhaul (2026-12-12, migrations/2026-12-12.sql): pipeline_stage llm_page_type (seq 85, the
-   low-confidence page types) replaces llm_assist (kept, retired: is_phase1 FALSE, seq 185).
+   low-confidence page types) replaces llm_assist (kept, retired: is_phase1 FALSE, seq 185);
+   duplicates (seq 90) after continuity, now 'Continuity + Encounter Type'.
  * Shared pages (2026-12-09, migrations/2026-12-09.sql): page_continuity_results.is_shared_start -- a new
    note starts partway down the page; it starts its document and also ends the previous one (the
    Encounter tab shows the two encounters overlapping on it; Final's one-signature rule reads it as

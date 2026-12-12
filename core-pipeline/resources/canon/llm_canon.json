@@ -18,11 +18,13 @@
     "P3": {"confidence_below": 0.40},
     "P4": {"score_min": 0.80},
     "T1": {"confidence_below": 0.60},
-    "T2": {}
+    "T2": {},
+    "S1": {"about": "2026-12-12 (user; overhaul doc stage 6): an in-page split -- the page holds the end of one encounter and the start of another (a second visit header, a new DOS key, a second signature block; or the continuity LLM said so). The page keeps its document; flagged for review and held for llm_final"}
   },
   "confidence": {"agreed_max": 0.95, "agreed_low_max": 0.70, "raise_max": 0.20, "high_ceiling": 0.90, "dos_multiple_candidates_penalty": 0.10, "changed_max": 0.95, "missing_confidence": 0.50, "readability_no_without_cause": 0.70, "member_unclear_max": 0.60},
   "image_side": 2048,
   "workers": 2,
+  "continuity_check": {"about": "2026-12-12 (user; overhaul doc stage 6): continuity asks the LLM about its calls least sure first -- breaks, note ends, split pages -- calls per per_pages pages, rounded up; a split page counts as split_confidence", "calls": 3, "per_pages": 50, "split_confidence": 0.50},
   "cache_answers": true,
   "low_confidence_always_at_or_below": 0.50,
   "dos_rejected_keep_above": 0.80,

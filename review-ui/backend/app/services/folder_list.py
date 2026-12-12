@@ -68,6 +68,7 @@ _CHART_STATUS_TO_OCR: dict[str, str] = {
     "llm_assist": "IMAGING_IN_PROGRESS",
     "llm_page_type": "IMAGING_IN_PROGRESS",
     "continuity": "IMAGING_IN_PROGRESS",
+    "duplicates": "IMAGING_IN_PROGRESS",
     "page_sequencing": "IMAGING_IN_PROGRESS",
     "imaging_final": "IMAGING_IN_PROGRESS",
 }

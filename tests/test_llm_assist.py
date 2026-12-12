@@ -291,5 +291,5 @@ def test_final_reads_the_llm_readability_only_when_answered():
 
 def test_status_names_every_module_and_the_budget():
     got = stage.status()
-    assert set(got["modules"]) == {"readability", "blank_junk", "dos", "member", "provider", "page_type", "rotation"}
+    assert set(got["modules"]) == {"readability", "blank_junk", "dos", "member", "provider", "page_type", "rotation", "continuity"}
     assert "budget_pct" in got and "key" not in got

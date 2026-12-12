@@ -18,6 +18,47 @@ for path in (CORE, LIB, REVIEW_BACKEND):
         sys.path.insert(0, str(path))
 
 
+# 2026-12-12: the tests never reach a real database, queue, storage or LLM. Importing the orchestrator
+# API (apps/orchestrator_api/main.py) loads core-pipeline/.env with override=True, which put the
+# developer's DATABASE_URL and Azure keys into the test process; a test that missed the in-memory store
+# then wrote to the dev database. Here every connection setting points nowhere, and the repo's own .env
+# files are never loaded (a test's own .env in tmp_path still is).
+import os  # noqa: E402
+
+_DEAD = {
+    "DATABASE_URL": "postgresql://tests:tests@127.0.0.1:1/no_database_in_tests",
+    "DB_BACKEND": "postgres",
+    "DB_CONNECT_TIMEOUT_SEC": "1",
+}
+_BLANK = (
+    "COSMOS_ENDPOINT", "COSMOS_KEY", "COSMOS_CLIENT_SECRET",
+    "AZURE_STORAGE_ACCOUNT_KEY", "AZURE_STORAGE_CONNECTION_STRING", "AZURE_CLIENT_SECRET",
+    "AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT", "AZURE_DOCUMENT_INTELLIGENCE_KEY",
+    "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_KEY", "AZURE_OPENAI_API_KEY",
+    "SERVICEBUS_CONNECTION_STRING", "SERVICEBUS_CONNECTION_STRING_LARGE", "ORCHESTRATOR_API_KEY",
+)
+os.environ.update(_DEAD)
+os.environ.update({key: "" for key in _BLANK})
+
+_REPO_ENV_FILES = {(REPO_ROOT / d / ".env").resolve() for d in ("core-pipeline", "review-ui", "review-ui/backend")}
+try:
+    import dotenv  # noqa: E402
+
+    _load_dotenv = dotenv.load_dotenv
+
+    def _guarded_load_dotenv(dotenv_path=None, *args, **kwargs):
+        if dotenv_path is not None and Path(dotenv_path).resolve() in _REPO_ENV_FILES:
+            return False
+        return _load_dotenv(dotenv_path, *args, **kwargs)
+
+    dotenv.load_dotenv = _guarded_load_dotenv
+    import dotenv.main as _dotenv_main  # noqa: E402
+
+    _dotenv_main.load_dotenv = _guarded_load_dotenv
+except ImportError:
+    pass
+
+
 # training/ lives on the developer's machine only (removed from GitHub 2026-11-10, user). A test
 # that reads it is skipped when it is not there, e.g. on a fresh clone.
 TRAINING = REPO_ROOT / "training"

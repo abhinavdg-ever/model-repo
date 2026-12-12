@@ -67,3 +67,40 @@ def find(text: str) -> Optional[NoteStart]:
         if _has(line, ends):
             ended = True
     return None
+
+
+SIGNATURE_WORDS = ("electronically signed by", "signed by")
+
+
+def split_clues(text: str) -> list[str]:
+    """2026-12-12 (user; overhaul doc stage 6, the in-page split flag): the clues that a page holds the end
+    of one encounter and the start of another, short of the full new-note header ``find`` needs (a page
+    ``find`` matches starts a new encounter; this one keeps its document and is only flagged for review
+    and llm_final). Clues: ``second_visit_header`` (an end marker, then a visit-date key line with a date,
+    no banner), ``second_dos_key`` (two visit-date key lines with different dates), ``second_signature``
+    (two signature lines at least ``min_lines_before`` apart)."""
+    canon = _CANON.get() or {}
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    ends, keys = _words("end_markers"), _words("start_keys")
+    min_before = int(canon.get("min_lines_before", 3))
+    out: list[str] = []
+    ended = False
+    dated: list[str] = []
+    signed_at: list[int] = []
+    for i, line in enumerate(lines):
+        if _has(line, keys):
+            key_at = min((m.end() for w in keys for m in re.finditer(re.escape(w), line.casefold())), default=0)
+            dos = _iso(line, key_at)
+            if dos:
+                if ended and i >= min_before and "second_visit_header" not in out:
+                    out.append("second_visit_header")
+                if dated and dos not in dated and "second_dos_key" not in out:
+                    out.append("second_dos_key")
+                dated.append(dos)
+        if _has(line, list(SIGNATURE_WORDS)):
+            if signed_at and i - signed_at[-1] >= min_before and "second_signature" not in out:
+                out.append("second_signature")
+            signed_at.append(i)
+        if _has(line, ends):
+            ended = True
+    return out

@@ -68,7 +68,9 @@ MODULES = llm_flags.MODULES  # readability, blank_junk, page_type, dos, member, 
 SWITCHES = {"readability": "LLM_READABILITY", "blank_junk": "BLANK_JUNK_LLM", "dos": "LLM_DOS",
             "member": "LLM_MEMBER", "provider": "LLM_PROVIDER", "page_type": "LLM_PAGE_TYPE",
             # Asked in the rotation stage, not here (modules/llm_assist/rotation.py); listed for /health.
-            "rotation": "LLM_ROTATION"}
+            "rotation": "LLM_ROTATION",
+            # 2026-12-12: continuity's weakest calls (modules/continuity/llm_check.py).
+            "continuity": "LLM_CONTINUITY"}
 IMAGE_MODULES = ("readability", "provider")
 IMAGE_KINDS = ("handwritten", "mixed")
 NOT_SENT_FLAGS = ("duplicate",)

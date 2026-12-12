@@ -15,7 +15,12 @@ def _results(ocr=True, azure_pages=5, pages=20):
 
 
 def test_a_run_writes_its_line_and_both_csvs(tmp_path, monkeypatch):
+    import common.db
+
     monkeypatch.setattr(run_stats, "stats_dir", lambda: tmp_path)
+    # 2026-12-12: run_stats.record writes run_usage / page_usage through usage.write; a test never
+    # touches a database (it inserted these fake runs into the dev database before).
+    monkeypatch.setattr(common.db, "is_skip_db_write", lambda: True)
     batch = ("T1", "batch-run")
     rec = lambda *a, **k: run_stats.in_trigger(batch, run_stats.record, *a, **k)  # noqa: E731
     rec({"chart_name": "c1", "id": 1}, _results(), started=T0, ended=T0 + timedelta(minutes=20), status="completed")

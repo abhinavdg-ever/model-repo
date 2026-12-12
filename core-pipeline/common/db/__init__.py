@@ -2018,6 +2018,16 @@ def get_continuity_map(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
 
 
 @_dispatch
+def delete_continuity(conn: Any, chart_id: int, page_ids: Sequence[int]) -> None:
+    """Drop the continuity rows of pages that no longer have one (2026-12-12: a page the duplicates
+    stage, after continuity, made a duplicate joins its original's document and keeps no row)."""
+    if not page_ids:
+        return
+    conn.execute("DELETE FROM page_continuity_results WHERE chart_id = %s AND page_id = ANY(%s)",
+                 (chart_id, [int(p) for p in page_ids]))
+
+
+@_dispatch
 def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, Any]) -> None:
     """One page's document grouping (``continuity.engine.assign``), with its label as shown."""
     global _continuity_label_ready
