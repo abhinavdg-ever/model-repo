@@ -2096,15 +2096,16 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
     setAccuracyTruth(next);
     setTruth(next);
   };
-  const [basis, setBasis] = useState<AccuracyBasis>("final");
+  // 2026-12-12 (user): opens on Final (LLM).
+  const [basis, setBasis] = useState<AccuracyBasis>("final_llm");
   const changeBasis = (next: AccuracyBasis) => {
     setAccuracyBasis(next);
     setFinalOverride(next === "final_llm" ? "final_llm" : "final");
     setBasis(next);
   };
   useEffect(() => {
-    setAccuracyBasis("final");
-    setFinalOverride("final");
+    setAccuracyBasis("final_llm");
+    setFinalOverride("final_llm");
     return () => {
       setAccuracyBasis("final");
       setFinalOverride(null); // back to the deployment's default

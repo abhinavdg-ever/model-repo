@@ -2076,35 +2076,40 @@ function GtCell({ text, bits }: { text: string; bits: GtBit[] }) {
   );
 }
 
-const MARK_RANK: Record<string, number> = { match: 3, partial: 2, mismatch: 1, unknown: 0 };
-
-/** The better-marked of two scorings of one ground-truth field (Final, Extracted). */
-function better(a: GtBit[], b: GtBit[]): GtBit[] {
-  if (a.length === 0) return b;
-  if (b.length === 0) return a;
-  return (MARK_RANK[b[0].mark] ?? 0) > (MARK_RANK[a[0].mark] ?? 0) ? b : a;
-}
-
-/** Ground-truth marks for a page: DOS and codability match when either the Final or the
- * Extracted value does (as in the accuracy report). */
+/** Ground-truth marks for a page. 2026-12-12 (user: "match and tick on Final (LLM) by default"):
+ * every scored field is marked against Final (LLM) -- the LLM's answer where it gave one, else
+ * Final (Final (LLM) is a copy of Final there), else the Extracted value. Extracted on the Accuracy
+ * page's switch marks the Extracted values. */
 function pageBits(page: ImagingPageResult, sections: ImagingSectionsProcessed) {
   const bits = extractedBits(page, sections);
-  if (!page.finalDosFrom && !page.finalDosTo && !page.finalCodeable) return bits;
-  // The client's copy: the Final alone (scoreFinalOnly).
-  const pick = scoreFinalOnly()
-    ? (_own: GtBit[], final: GtBit[]) => final
-    : scoreExtractedOnly() ? (own: GtBit[], _final: GtBit[]) => own : better;
+  if (scoreExtractedOnly()) return bits;
+  const llm = page.finalLlm ?? {};
+  const has = (key: keyof NonNullable<ImagingPageResult["finalLlm"]>) => Object.prototype.hasOwnProperty.call(llm, key);
+  const typeParts = splitPageType(
+    has("pageType") ? llm.pageType : page.finalPageType || page.pageType,
+  );
+  const finalDosFrom = has("dosFrom") ? llm.dosFrom : page.finalDosFrom || page.dosFrom;
+  const finalDosTo = has("dosTo") ? llm.dosTo : page.finalDosTo || page.finalDosFrom || page.dosTo;
   const finalBits = groundTruthBits({
     ...extractedInput(page, sections),
-    dosFrom: page.finalDosFrom || page.dosFrom,
-    dosTo: page.finalDosTo || page.finalDosFrom || page.dosTo,
-    isCodeable: page.finalCodeable || page.isCodeable,
+    memberName: has("memberName") ? llm.memberName : page.finalMemberName ?? page.memberName,
+    memberDob: has("memberDob") ? llm.memberDob : page.finalMemberDob ?? page.memberDob,
+    dosFrom: finalDosFrom,
+    dosTo: finalDosTo,
+    blankOrJunk: has("blankOrJunk") ? llm.blankOrJunk : page.finalBlankOrJunk || page.blankOrJunk,
+    pageType: typeParts.family,
+    pageSubtype: typeParts.subtype,
+    isCodeable: has("codeable") ? llm.codeable : page.finalCodeable || page.isCodeable,
   });
   return {
     ...bits,
-    dosFrom: pick(bits.dosFrom, finalBits.dosFrom),
-    dosTo: pick(bits.dosTo, finalBits.dosTo),
-    codeable: pick(bits.codeable, finalBits.codeable),
+    memberName: finalBits.memberName,
+    memberDob: finalBits.memberDob,
+    dosFrom: finalBits.dosFrom,
+    dosTo: finalBits.dosTo,
+    blankJunk: finalBits.blankJunk,
+    pageType: finalBits.pageType,
+    codeable: finalBits.codeable,
   };
 }
 
