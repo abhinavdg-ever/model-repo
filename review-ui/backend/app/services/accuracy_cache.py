@@ -593,7 +593,10 @@ def load_report(
     from app.services import extracted_mode
 
     # Extracted: LLM or No LLM (2026-12-05) builds its own report.
-    key = ("cosmos" if on_cosmos else settings.database_url, settings.db_schema, source, extracted_mode.mode())
+    from app.services import final_source
+
+    key = ("cosmos" if on_cosmos else settings.database_url, settings.db_schema, source, extracted_mode.mode(),
+           final_source.mode())
     asked = time.monotonic()
     if not fresh:
         with _reports_lock:
@@ -651,7 +654,11 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
     with connection(settings.database_url, settings.db_schema) as conn:
         _ensure(conn, settings.database_url, settings.db_schema)
         with conn.cursor() as cur:
-            cur.execute(_SELECT if extracted_mode.llm() else _SELECT_RAW, (names,))
+            from app.services import final_source
+
+            ready = final_source.table_ready(cur, settings.database_url) if final_source.llm() else False
+            cur.execute(final_source.sql(_SELECT if extracted_mode.llm() else _SELECT_RAW, ready=ready, view=_VIEW),
+                        (names,))
             rows = cur.fetchall()
             cur.execute(_DUPLICATES, (names,))
             duplicates = {(str(chart), str(page)): (str(original), bool(full))
@@ -660,7 +667,7 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
             # found only when it is this member's (2026-10-27, user).
             cur.execute(_MANIFEST_MEMBERS, (names,))
             members = {str(chart): (_text(name), _iso(dob)) for chart, name, dob in cur.fetchall()}
-            cur.execute(extracted_mode.sql(_PAGE_CONFIDENCE_INPUTS), (names,))
+            cur.execute(final_source.sql(extracted_mode.sql(_PAGE_CONFIDENCE_INPUTS), ready=ready), (names,))
             confidence_inputs = _confidence_inputs(cur.fetchall())
         from app.services.chart_confidence import view_pages
 

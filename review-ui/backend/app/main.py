@@ -86,6 +86,13 @@ class ExtractedSwitch:
             if key.decode("latin-1").lower() == extracted_mode.HEADER:
                 wanted = value.decode("latin-1").strip().lower()
         token = extracted_mode.use(wanted)
+        from app.services import final_source
+
+        final_wanted = ""
+        for key, value in scope.get("headers") or []:
+            if key.decode("latin-1").lower() == final_source.HEADER:
+                final_wanted = value.decode("latin-1").strip().lower()
+        final_token = final_source.use(final_wanted)
 
         async def send_vary(message):
             # 2026-12-10: the same URL answers per X-Extracted -- a cache must keep the two apart
@@ -93,6 +100,7 @@ class ExtractedSwitch:
             if message.get("type") == "http.response.start":
                 headers = list(message.get("headers") or [])
                 headers.append((b"vary", extracted_mode.HEADER.encode("latin-1")))
+                headers.append((b"vary", final_source.HEADER.encode("latin-1")))
                 message = {**message, "headers": headers}
             await send(message)
 
@@ -100,6 +108,7 @@ class ExtractedSwitch:
             await self.inner(scope, receive, send_vary)
         finally:
             extracted_mode.reset(token)
+            final_source.reset(final_token)
 
 
 app = FastAPI(title="Advantmed Imaging UI", version="0.1.0")

@@ -1,5 +1,5 @@
 import { dbChoiceHeader, type DbBackendInfo } from "./dbBackend";
-import { extractedModeHeader, type ExtractedMode } from "./extractedMode";
+import { finalSourceHeader } from "./clientView";
 import { groundTruthQuery, readGroundTruthSource } from "./groundTruthSource";
 import { readSession, type Session } from "./session";
 import { setCalibration, type Calibration } from "./confidenceLevel";
@@ -264,10 +264,16 @@ export type ImagingPageResult = {
   finalProviderSigners?: { name?: string | null; credentials?: string | null; signatureDate?: string | null }[] | null;
   finalProviderSignature?: string | null;
   finalProviderSignatureConfidence?: number | null;
-  /** 2026-12-12 (overhaul): Final (LLM), the third layer -- only the fields the LLM answered
-   * (llm_final: DOS, signature, member match; llm_encounter: page type). */
+  /** 2026-12-12 (user): Final (LLM), imaging_final_llm -- only the fields the LLM answered
+   * (readability, blank / junk, page type, DOS, signature, member; llm_encounter's page type). */
+  hasFinalLlm?: boolean | null;
   finalLlm?: {
     pageType?: string | null;
+    codeable?: string | null;
+    blankOrJunk?: string | null;
+    readable?: boolean | null;
+    memberName?: string | null;
+    memberDob?: string | null;
     dosFrom?: string | null;
     dosTo?: string | null;
     providerSignature?: string | null;
@@ -503,8 +509,8 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       // An admin's Postgres / Cosmos choice (ignored by the backend for anyone else).
       ...dbChoiceHeader(),
-      // Extracted = Extracted (LLM assist) or the raw value (2026-12-05).
-      ...extractedModeHeader(),
+      // Which table Final reads (2026-12-12): the Accuracy page's Final / Final (LLM).
+      ...finalSourceHeader(),
       ...init?.headers,
     },
   });
@@ -833,12 +839,9 @@ export function saveQaGroundTruth(
   });
 }
 
-/** ``extracted``: ask for that X-Extracted mode instead of this browser's (the admin's second
- * copy for the Extracted / Extracted (LLM) columns). */
-export function getFolderImaging(folderId: string, extracted?: ExtractedMode): Promise<ImagingDocumentResponse> {
+export function getFolderImaging(folderId: string): Promise<ImagingDocumentResponse> {
   return api<ImagingDocumentResponse>(
     `/api/folders/${encodeURIComponent(folderId)}/imaging${groundTruthQuery()}`,
-    extracted ? { headers: { "X-Extracted": extracted } } : undefined,
   ).then(withDuplicateValues);
 }
 

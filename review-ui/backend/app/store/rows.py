@@ -85,6 +85,7 @@ CHART_STATUS_TO_OCR: dict[str, str] = {
     "imaging_final": "IMAGING_IN_PROGRESS",
     "llm_final": "IMAGING_IN_PROGRESS",
     "llm_encounter": "IMAGING_IN_PROGRESS",
+    "member_decision": "IMAGING_IN_PROGRESS",
 }
 
 # v7: once status is just "processing", which stage it is in comes from
@@ -106,6 +107,7 @@ IMAGING_STAGES = frozenset(
         "imaging_final",
         "llm_final",
         "llm_encounter",
+        "member_decision",
     }
 )
 
@@ -129,6 +131,7 @@ OVERLAY_SECTIONS = (
     "continuity",
     "provider_signature",
     "imaging_final",
+    "imaging_final_llm",
     "llm_checked",
 )
 
@@ -693,7 +696,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                  final_specialty, provider, signed, credentials, signers, version,
                  provider_confidence, confidences, review, *later) in rows.get("imaging_final") or []:
                 (member_name, member_dob, member_id, encounter_type,
-                 final_flag, final_readable, final_rule, *final_llm) = (list(later) + [None] * 16)[:16]
+                 final_flag, final_readable, final_rule) = (list(later) + [None] * 7)[:7]
                 fields = _ensure(str(page_name))
                 fields["hasFinal"] = True
                 if isinstance(confidences, dict):
@@ -731,13 +734,26 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields["finalCodeable"] = _CODEABLE_DISPLAY.get(category or "")
                 fields["finalDosFrom"] = _fmt_date(final_from) or NOT_FOUND
                 fields["finalDosTo"] = _fmt_date(final_to) if final_from else NOT_FOUND
-                # 2026-12-12 (overhaul): Final (LLM), the third layer -- only what the LLM answered.
-                fields["finalLlm"] = final_llm_fields(*final_llm)
+        # 2026-12-12 (user: "Final_LLM -> imaging_final_llm"): Final (LLM), the third layer -- the
+        # fields the LLM answered (llm_detail), read from imaging_final_llm.
+        with _skip_on_error("imaging_final_llm", folder_id):
+            for (page_name, *values) in rows.get("imaging_final_llm") or []:
+                fields = _ensure(str(page_name))
+                fields["hasFinalLlm"] = True
+                fields["finalLlm"] = final_llm_fields(*values)
     except Exception as exc:
         logger.warning("imaging overlay unavailable for %s: %s", folder_id, exc)
         return by_page
 
     return by_page
+
+
+# The imaging_final_llm columns the overlay reads, in final_llm_fields' order (both stores).
+FINAL_LLM_OVERLAY_COLUMNS = (
+    "page_type", "page_subtype", "dos_from", "dos_to", "signature_present", "provider_name",
+    "provider_credentials", "member_match", "llm_detail", "blank_junk_flag", "is_readable",
+    "readability_confidence", "classification_category", "member_name", "member_dob",
+)
 
 
 
@@ -748,10 +764,13 @@ def _truth(value: Any) -> bool | None:
 
 def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any = None, dos_to: Any = None,
                      signed: Any = None, provider: Any = None, credentials: Any = None, member_match: Any = None,
-                     detail: Any = None) -> dict[str, Any] | None:
-    """2026-12-12 (overhaul): a page's Final (LLM) values for Page Details -- llm_final's answers
-    (DOS, signature, member match) and llm_encounter's page type. Only the fields the LLM answered
-    (``final_llm_detail``); None when it answered none."""
+                     detail: Any = None, blank_junk_flag: Any = None, readable: Any = None,
+                     readability_confidence: Any = None, category: Any = None, member_name: Any = None,
+                     member_dob: Any = None) -> dict[str, Any] | None:
+    """2026-12-12 (user): a page's Final (LLM) values for Page Details, from imaging_final_llm -- the
+    fields the LLM answered (``llm_detail``: readability, blank / junk, page type, DOS, signature,
+    member, the encounter check's page type); None when it answered none. The rest of the row is a
+    copy of Final."""
     if isinstance(detail, str):
         import json
 
@@ -765,8 +784,14 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
     def answered(key: str) -> bool:
         return isinstance(detail.get(key), dict) and detail[key].get("method") in ("llm", "not_found", "non_codable")
 
-    if answered("page_type") and page_type:
+    if (answered("page_type") or answered("encounter_page_type")) and page_type:
         out["pageType"] = compose_page_type(page_type, subtype) or None
+        if category:
+            out["codeable"] = _CODEABLE_DISPLAY.get(str(category))
+    if answered("blank_junk"):
+        out["blankOrJunk"] = _blank_junk_ui(blank_junk_flag, None)[0] if blank_junk_flag else None
+    if answered("readability"):
+        out["readable"] = _truth(readable)
     if answered("dos"):
         out["dosFrom"] = _fmt_date(dos_from) or NOT_FOUND
         out["dosTo"] = _fmt_date(dos_to) if dos_from else NOT_FOUND
@@ -778,6 +803,8 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
     if answered("member"):
         match = _truth(member_match)
         out["memberMatch"] = None if match is None else "Yes" if match else "No"
+        out["memberName"] = member_name or None
+        out["memberDob"] = (str(member_dob)[:10] if isinstance(member_dob, str) else _fmt_date(member_dob)) or None
     if out:
         out["confidences"] = {k: float(v["confidence"]) for k, v in detail.items()
                               if isinstance(v, dict) and isinstance(v.get("confidence"), (int, float))}

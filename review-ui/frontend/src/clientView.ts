@@ -28,15 +28,29 @@ export function isScoringAdmin(): boolean {
   return admin;
 }
 
-/** What a score uses. The Accuracy page chooses No LLM, LLM, or Final and starts on Final.
- * Everywhere else stays on Final: there is no Extracted / Final / Both switch. */
+/** What a score uses. The Accuracy page chooses Extracted, Final or Final (LLM) and starts on Final
+ * (2026-12-12, user: Extracted = the stage tables, Final = imaging_final, Final (LLM) =
+ * imaging_final_llm). Everywhere else stays on Final: there is no Extracted / Final / Both switch. */
 export type ScoringMode = "extracted" | "final" | "both";
-export type AccuracyBasis = "raw" | "llm" | "final";
+export type AccuracyBasis = "raw" | "final" | "final_llm";
 
 let accuracyBasis: AccuracyBasis = "final";
+/** The Accuracy page's choice of Final table while it is open; null elsewhere (the backend's default:
+ * Final (LLM) on the client's copy, else Final). */
+let finalOverride: "final" | "final_llm" | null = null;
 
 export function setAccuracyBasis(next: AccuracyBasis): void {
   accuracyBasis = next;
+}
+
+export function setFinalOverride(next: "final" | "final_llm" | null): void {
+  finalOverride = next;
+}
+
+/** The X-Final header (services/final_source.py): which table Final reads for this request. The
+ * client's copy sends none (always Final (LLM)). */
+export function finalSourceHeader(): Record<string, string> {
+  return !clientCopy && finalOverride ? { "X-Final": finalOverride } : {};
 }
 
 export function currentAccuracyBasis(): AccuracyBasis {
@@ -44,7 +58,7 @@ export function currentAccuracyBasis(): AccuracyBasis {
 }
 
 export function setScoringModeChoice(mode: ScoringMode): void {
-  setAccuracyBasis(mode === "extracted" ? "llm" : "final");
+  setAccuracyBasis(mode === "extracted" ? "raw" : "final");
   try {
     localStorage.removeItem(CHOICE_KEY);
   } catch {
@@ -57,7 +71,7 @@ export function setFinalOnlyChoice(on: boolean): void {
 }
 
 export function scoringMode(): ScoringMode {
-  if (clientCopy || accuracyBasis === "final") return "final";
+  if (clientCopy || accuracyBasis !== "raw") return "final";
   return "extracted";
 }
 

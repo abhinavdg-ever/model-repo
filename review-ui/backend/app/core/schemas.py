@@ -389,6 +389,7 @@ class ImagingPageResult(BaseModel):
     # 2026-12-09 (user: "the final UI should just show db values"): imaging_final's own values,
     # never the extraction's. hasFinal: the page has an imaging_final row.
     hasFinal: bool | None = None
+    hasFinalLlm: bool | None = None  # 2026-12-12: the page has an imaging_final_llm row
     finalMemberName: str | None = None
     finalMemberDob: str | None = None
     finalMemberId: str | None = None

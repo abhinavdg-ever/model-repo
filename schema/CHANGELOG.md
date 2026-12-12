@@ -4,6 +4,13 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * Three value layers (2026-12-12, user; migrations/2026-12-12.sql): Extracted = the stage tables, Final =
+   imaging_final (no LLM answer), Final (LLM) = the new imaging_final_llm (imaging_final's columns +
+   member_match, llm_detail; llm_final copies Final, then writes the LLM's values). imaging_final.final_llm_*
+   is gone. pipeline_stage: page_sequencing moves to seq 115 and member_decision (120) is new, both after
+   llm_encounter, on Final (LLM); imaging_final is 'Final + Chart Quality'. The stage tables' llm_*
+   columns (dos / member / provider / blank_junk / page_classification) are no longer written and left
+   out of schema.sql and the older migrations; schema/tools/drop_stage_llm_columns.sql drops them by hand.
  * Overhaul (2026-12-12, migrations/2026-12-12.sql): pipeline_stage llm_page_type (seq 85, the
    low-confidence page types) replaces llm_assist (kept, retired: is_phase1 FALSE, seq 185);
    duplicates (seq 90) after continuity, now 'Continuity + Encounter Type'; llm_final (105) and

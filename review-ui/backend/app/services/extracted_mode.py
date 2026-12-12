@@ -1,4 +1,5 @@
-"""Extracted: LLM (default) or No LLM, per request (2026-12-05, user).
+"""Extracted: retired switch (2026-12-12, user): ``llm()`` is always False, so every reader below
+returns the stage tables' own values. Was: LLM (default) or No LLM, per request (2026-12-05, user).
 
 The pipeline writes Extracted, Extracted (LLM assist) (the ``llm_*`` columns of
 dos_extraction_results / member_extraction_results) and Final. review-ui shows Extracted (LLM
@@ -32,7 +33,10 @@ def mode() -> str:
 
 
 def llm() -> bool:
-    return _MODE.get() != "raw"
+    """Always False since 2026-12-12 (user: "older _llm columns in extraction can stay but not power
+    the UI"): Extracted is the stage tables' own value on every request; the LLM's answers show only
+    in Final (LLM), imaging_final_llm. The header is still accepted and ignored."""
+    return False
 
 
 def sql(statement: str) -> str:

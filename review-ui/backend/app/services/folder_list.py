@@ -73,6 +73,7 @@ _CHART_STATUS_TO_OCR: dict[str, str] = {
     "imaging_final": "IMAGING_IN_PROGRESS",
     "llm_final": "IMAGING_IN_PROGRESS",
     "llm_encounter": "IMAGING_IN_PROGRESS",
+    "member_decision": "IMAGING_IN_PROGRESS",
 }
 
 

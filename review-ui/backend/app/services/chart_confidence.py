@@ -318,7 +318,10 @@ def view_pages(database_url: str, db_schema: str, names: list[str]) -> dict[str,
 
     out: dict[str, list[dict[str, Any]]] = {name: [] for name in names}
     with connection(database_url, db_schema) as conn, conn.cursor() as cur:
-        cur.execute(extracted_mode.sql(_PAGES_SQL), (names,))
+        from app.services import final_source
+
+        ready = final_source.table_ready(cur, database_url) if final_source.llm() else False
+        cur.execute(final_source.sql(extracted_mode.sql(_PAGES_SQL), ready=ready), (names,))
         for row in cur.fetchall():
             out.setdefault(str(row[0]), []).append(view_page(row))
     return out

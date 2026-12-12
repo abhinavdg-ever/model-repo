@@ -59,7 +59,8 @@ PHASE1_STAGES: tuple[tuple[str, int], ...] = (
     ("rotation", 1), ("ocr_quality", 1), ("ocr_prelim", 1), ("ocr_final1", 1),
     ("ocr_final2", 1), ("section_headers", 1), ("kv_extract", 1), ("blank_junk", 2),
     ("member_verify", 1), ("page_subtype", 1), ("dos_extract", 1), ("llm_page_type", 1),
-    ("continuity", 1), ("duplicates", 1), ("page_sequencing", 1), ("imaging_final", 1), ("llm_final", 1), ("llm_encounter", 1),
+    ("continuity", 1), ("duplicates", 1), ("imaging_final", 1), ("llm_final", 1), ("llm_encounter", 1),
+    ("page_sequencing", 1), ("member_decision", 1),
 )
 _DONE = frozenset({"completed", "skipped"})
 _FINAL_OCR_STAGE = {"docling": "ocr_final1", "azuredocintel": "ocr_final2"}
@@ -116,7 +117,7 @@ class _Chart:
         self.chart_doc = chart
         self.row = (chart or {}).get("chart") or {}
         # imaging_final carries the ground truth's names in Cosmos (2026-11-14): back to Postgres'.
-        pages = [{**d, "imaging_final": from_cosmos(d["imaging_final"])} if d.get("imaging_final") else d
+        pages = [{**d, **{k: from_cosmos(d[k]) for k in ("imaging_final", "imaging_final_llm") if d.get(k)}}
                  for d in pages]
         chart_id = self.row.get("id")
         # As the Postgres JOIN chart_list ON id = page_list.chart_id.
@@ -520,7 +521,14 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                 jt(em.row_value(s, "llm_provider_credentials", "provider_credentials")), signers,
                 jt(s.get("provider_version")), em.row_confidence(s),
             ))
-        for name, f in chart.each("imaging_final"):
+        # 2026-12-12 (user): Final reads imaging_final_llm when the request wants Final (LLM)
+        # (services/final_source.py; the client's copy), else imaging_final.
+        from app.services import final_source
+
+        final_field = final_source.cosmos_field()
+        if final_field == "imaging_final_llm" and not any(d.get("imaging_final_llm") for d in chart.pages):
+            final_field = "imaging_final"
+        for name, f in chart.each(final_field):
             out["imaging_final"].append((
                 name, f.get("page_type"), f.get("classification_category"), f.get("dos_from"),
                 f.get("dos_to"), jt(f.get("page_subtype")), jt(f.get("specialty")),
@@ -529,12 +537,11 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                 jt(f.get("provider_confidence")), f.get("confidences"), f.get("review_fields"),
                 jt(f.get("member_name")), jt(f.get("member_dob")), jt(f.get("member_id")), jt(f.get("encounter_type")),
                 jt(f.get("blank_junk_flag")), jt(f.get("is_readable")), jt(f.get("readability_rule")),
-                # 2026-12-12 (overhaul): Final (LLM).
-                jt(f.get("final_llm_page_type")), jt(f.get("final_llm_page_subtype")), jt(f.get("final_llm_dos_from")),
-                jt(f.get("final_llm_dos_to")), jt(f.get("final_llm_signature_present")),
-                jt(f.get("final_llm_provider_name")), jt(f.get("final_llm_provider_credentials")),
-                jt(f.get("final_llm_member_match")), f.get("final_llm_detail"),
             ))
+        # 2026-12-12 (user): Final (LLM), the page doc's imaging_final_llm (as the other store).
+        for name, f in chart.each("imaging_final_llm"):
+            out["imaging_final_llm"].append((name, *[
+                f.get(c) if c == "llm_detail" else jt(f.get(c)) for c in R.FINAL_LLM_OVERLAY_COLUMNS]))
         # 2026-12-09 (user): per page, the questions the LLM assist checked (as the other store).
         for section, module in (("member_extraction", "member"), ("dos", "dos"), ("classification", "page_type"),
                                 ("provider_signature", "provider")):

@@ -210,7 +210,10 @@ def fetch(
     with connection(database_url, db_schema) as conn, conn.cursor() as cur:
         from app.services import extracted_mode
 
-        cur.execute(extracted_mode.sql(_PAGES), (chart_names,))
+        from app.services import final_source
+
+        ready = final_source.table_ready(cur, database_url) if final_source.llm() else False
+        cur.execute(final_source.sql(extracted_mode.sql(_PAGES), ready=ready), (chart_names,))
         for row in cur.fetchall():
             if row[1] is None:
                 continue  # no page number to match on

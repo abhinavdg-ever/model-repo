@@ -1,5 +1,15 @@
 # LLM assist logic
 
+> **Retired in part, 2026-12-12 (user).** The one LLM stage (`llm_assist`), its run loop and its
+> `LLM_BUDGET_PCT` budget (section 2.3) are gone: each stage asks its own LLM (rotation, readability,
+> blank / junk, page type, continuity), and member / DOS / signature questions wait for `llm_final`.
+> **Where answers go:** Extracted = the stage tables (no LLM answer; their old `llm_*` columns are no
+> longer written, `schema/tools/drop_stage_llm_columns.sql` drops them); Final = `imaging_final`
+> (no LLM answer); Final (LLM) = `imaging_final_llm` (llm_final and llm_encounter). Page sequencing
+> and the chart member decision run last, on Final (LLM). The client's Final is Final (LLM).
+> The prompts, answer checks and case codes below still hold. See `docs/FLOW.md` stages 12-20.
+
+
 What the LLM assist stage ("LLM interventions") does, as the code works today (2026-12-11).
 Read from `core-pipeline/modules/llm_assist/`, `common/llm_flags.py`, the stages that set flags, and
 `resources/canon/llm_canon.json` / `llm_prompts.json`. History is in git; this page is only the

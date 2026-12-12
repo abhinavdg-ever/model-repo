@@ -20,7 +20,6 @@ import {
 import { CALIBRATED_FEATURES, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, type Level } from "./confidenceLevel";
 import { downloadXlsx, formatBatchLabel, formatRunLabel, getAccuracyReport, getAllQaGroundTruth, saveCalibration } from "./api";
 import { accuracyTruth, isQaUser, setAccuracyTruth, type AccuracyTruth } from "./qaColumn";
-import { setExtractedOverride } from "./extractedMode";
 import { qaGroundTruth } from "./ImagingPanel";
 import { saveAccuracyOrder } from "./chartSequence";
 import { useScrollRestore, useViewState } from "./viewState";
@@ -45,7 +44,7 @@ import {
 } from "./columnFilter";
 import { formatRunAfter as fmtRunAfter, ranAfter, RunAfterForm } from "./runAfter";
 import { readGroundTruthSource } from "./groundTruthSource";
-import { currentAccuracyBasis, isScoringAdmin, setAccuracyBasis, type AccuracyBasis } from "./clientView";
+import { currentAccuracyBasis, isScoringAdmin, setAccuracyBasis, setFinalOverride, type AccuracyBasis } from "./clientView";
 import {
   LIVE_METRICS,
   METRICS,
@@ -1910,22 +1909,22 @@ function compareRows(a: ChartAccuracy, b: ChartAccuracy, key: SortKey, dir: Sort
  * Back from a chart) shows them at once while a fresh copy loads behind them. */
 let lastRows: { source: string; rows: ChartAccuracy[] } | null = null;
 
-/** The cache holds rows scored one way: ground truth, and No LLM, LLM, or Final. */
+/** The cache holds rows scored one way: ground truth, and Extracted, Final or Final (LLM). */
 function scoringKey(): string {
   return `${readGroundTruthSource()}|${currentAccuracyBasis()}|${accuracyTruth()}`;
 }
 
 const BASIS_CHOICES: { basis: AccuracyBasis; label: string }[] = [
-  { basis: "raw", label: "No LLM" },
-  { basis: "llm", label: "LLM" },
+  { basis: "raw", label: "Extracted" },
   { basis: "final", label: "Final" },
+  { basis: "final_llm", label: "Final (LLM)" },
 ];
 
-/** Accuracy page: No LLM, LLM, or Final. Opens on Final. */
+/** Accuracy page: Extracted, Final or Final (LLM) (2026-12-12, user). Opens on Final. */
 function BasisToggle({ value, onChange }: { value: AccuracyBasis; onChange: (next: AccuracyBasis) => void }) {
   return (
-    <span className="accuracy-truth-toggle" role="group" aria-label="Score on No LLM, LLM, or Final"
-          title="No LLM: the values extraction wrote. LLM: those values after the LLM. Final: the final stage. Opens on Final.">
+    <span className="accuracy-truth-toggle" role="group" aria-label="Score on Extracted, Final or Final (LLM)"
+          title="Extracted: the stages' own values. Final: the final stage, without the LLM. Final (LLM): Final with the LLM's answers (the client's Final). Opens on Final.">
       <span className="include-extracted">
         {BASIS_CHOICES.map(({ basis, label }) => (
           <button key={basis} type="button" aria-pressed={value === basis}
@@ -2100,16 +2099,15 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
   const [basis, setBasis] = useState<AccuracyBasis>("final");
   const changeBasis = (next: AccuracyBasis) => {
     setAccuracyBasis(next);
-    // Final scores Final; its Blank / Junk is the LLM's verdict (the one later stages used).
-    setExtractedOverride(next === "raw" ? "raw" : "llm");
+    setFinalOverride(next === "final_llm" ? "final_llm" : "final");
     setBasis(next);
   };
   useEffect(() => {
     setAccuracyBasis("final");
-    setExtractedOverride("llm");
+    setFinalOverride("final");
     return () => {
       setAccuracyBasis("final");
-      setExtractedOverride(null); // back to the profile menu's No LLM | LLM
+      setFinalOverride(null); // back to the deployment's default
     };
   }, []);
   const [downloadOpen, setDownloadOpen] = useState(false);

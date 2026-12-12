@@ -27,6 +27,7 @@ export const FINAL_LLM_ROWS: Record<string, string> = {
   dos_from: "dos", dos_to: "dos",
   electronic_signature: "signature", provider_name: "signature", provider_credentials: "signature",
   name: "member", dob: "member",
+  blank_junk: "blank_junk", visibility: "readability",
 };
 
 /** A page as Final (LLM) shows it (2026-12-12, overhaul): its Final view with the LLM's answers on top;
@@ -38,6 +39,10 @@ export function finalLlmView(page: ImagingPageResult): ImagingPageResult {
   return {
     ...base,
     ...(llm.pageType ? { finalPageType: llm.pageType } : {}),
+    ...(llm.codeable ? { finalCodeable: llm.codeable } : {}),
+    ...(llm.blankOrJunk !== undefined ? { finalBlankOrJunk: llm.blankOrJunk } : {}),
+    ...(llm.readable !== undefined ? { finalReadable: llm.readable } : {}),
+    ...(llm.memberName !== undefined ? { memberName: llm.memberName ?? null, memberDob: llm.memberDob ?? null } : {}),
     ...(llm.dosFrom !== undefined ? { finalDosFrom: llm.dosFrom, finalDosTo: llm.dosTo } : {}),
     ...(llm.providerSignature !== undefined
       ? {
@@ -59,5 +64,7 @@ export function finalLlmAnswered(page: ImagingPageResult): Set<string> {
   if (llm.dosFrom !== undefined) out.add("dos");
   if (llm.providerSignature !== undefined) out.add("signature");
   if (llm.memberMatch !== undefined) out.add("member");
+  if (llm.blankOrJunk !== undefined) out.add("blank_junk");
+  if (llm.readable !== undefined) out.add("readability");
   return out;
 }

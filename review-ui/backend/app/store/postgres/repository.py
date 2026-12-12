@@ -203,23 +203,26 @@ _OVERLAY_SQL: dict[str, str] = {
                                        -- 2026-12-10 (user: Extracted, LLM, Final for every metric).
                                        to_jsonb(f) ->> 'blank_junk_flag',
                                        to_jsonb(f) ->> 'is_readable',
-                                       to_jsonb(f) ->> 'readability_rule',
-                                       -- 2026-12-12 (overhaul): Final (LLM), NULL until migrations/2026-12-12.sql.
-                                       to_jsonb(f) ->> 'final_llm_page_type',
-                                       to_jsonb(f) ->> 'final_llm_page_subtype',
-                                       to_jsonb(f) ->> 'final_llm_dos_from',
-                                       to_jsonb(f) ->> 'final_llm_dos_to',
-                                       to_jsonb(f) ->> 'final_llm_signature_present',
-                                       to_jsonb(f) ->> 'final_llm_provider_name',
-                                       to_jsonb(f) ->> 'final_llm_provider_credentials',
-                                       to_jsonb(f) ->> 'final_llm_member_match',
-                                       to_jsonb(f) -> 'final_llm_detail'
+                                       to_jsonb(f) ->> 'readability_rule'
                                 FROM imaging_final f
                                 JOIN page_list p ON p.id = f.page_id
                                 JOIN chart_list c ON c.id = f.chart_id
                                 WHERE c.chart_name = %s
                                 """,
 }
+# 2026-12-12 (user: "Final_LLM -> imaging_final_llm"): Final (LLM), the third layer. Empty (and the
+# section skipped) on a database before migrations/2026-12-12.sql.
+_OVERLAY_SQL["imaging_final_llm"] = (
+    "SELECT p.page_name, "
+    + ", ".join(f"to_jsonb(f) -> '{c}'" if c == "llm_detail" else f"to_jsonb(f) ->> '{c}'"
+                for c in _rows.FINAL_LLM_OVERLAY_COLUMNS)
+    + """
+                                FROM imaging_final_llm f
+                                JOIN page_list p ON p.id = f.page_id
+                                JOIN chart_list c ON c.id = f.chart_id
+                                WHERE c.chart_name = %s
+                                """
+)
 # 2026-12-09 (user): per page, the questions the LLM assist checked (llm_method an answer); the
 # admin's Extracted (LLM) cells of the others are gray.
 _OVERLAY_SQL["llm_checked"] = """
@@ -244,6 +247,7 @@ _OVERLAY_OPTIONAL_TABLE = {
     "continuity": "page_continuity_results",
     "provider_signature": "provider_signature_results",
     "imaging_final": "imaging_final",
+    "imaging_final_llm": "imaging_final_llm",
     "llm_checked": "provider_signature_results",
 }
 
@@ -345,7 +349,11 @@ class PostgresFolderRepository(BlobPageImages, FolderRepository):
         # not see), so the statements are settled here (2026-12-05).
         from app.services import extracted_mode
 
-        queries = {name: (extracted_mode.sql(sql), params) for name, (sql, params) in queries.items()}
+        from app.services import final_source
+
+        ready = self._table_exists("imaging_final_llm")
+        queries = {name: (final_source.sql(extracted_mode.sql(sql), ready=ready), params)
+                   for name, (sql, params) in queries.items()}
 
         def fetch(item: tuple[str, tuple[str, tuple]]) -> tuple[str, list[tuple]]:
             name, (sql, params) = item
@@ -605,7 +613,12 @@ class PostgresFolderRepository(BlobPageImages, FolderRepository):
         # below do not see the request's extracted mode, so the raw request read the LLM values.
         from app.services import extracted_mode
 
-        statements = {name: extracted_mode.sql(sql) for name, sql in _OVERLAY_SQL.items()}
+        # 2026-12-12 (user): Final reads imaging_final_llm when the request wants Final (LLM) (the
+        # client's copy; services/final_source.py).
+        from app.services import final_source
+
+        ready = self._table_exists("imaging_final_llm")
+        statements = {name: final_source.sql(extracted_mode.sql(sql), ready=ready) for name, sql in _OVERLAY_SQL.items()}
 
         def fetch(name: str) -> tuple[str, list[tuple] | None]:
             try:
