@@ -51,6 +51,13 @@ def test_fax_cover_sends_text():
     assert case.task == "bj_fax_cover" and case.send_text and case.values["matched_word"] == "fax"
 
 
+def test_fax_header_on_a_long_page_is_not_a_case():
+    """2026-12-12 (user): a fax header line with numbers on a full page does not send it."""
+    text = "From: Clinic Fax: 555-201-9876 Page 2 of 5\nAssessment and plan follow up in two weeks"
+    assert detect(row(p_junk=0.2), text=text) is None
+    assert detect(row(p_junk=0.2, is_short=True), text=text).task == "bj_fax_cover"
+
+
 def test_card_clue_not_sure():
     case = detect(row("junk", "Cards", confidence=0.6, card={"type": "insurance"}, p_junk=0.9))
     assert case.task == "bj_card" and case.images == ("this",)

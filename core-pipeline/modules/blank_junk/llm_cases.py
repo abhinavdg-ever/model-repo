@@ -9,7 +9,9 @@ compare (one case per page, in this order):
   bj_header_only      a kept short page whose only new text (beyond the previous page,
                       the header / footer bands and the stamp lines) is 1-2 lines, one
                       of them a header                                                  previous, this, next page
-  bj_fax_cover        the word "fax" or "cover" on a kept page                           its text (image only with no text)
+  bj_fax_cover        the word "fax" or "cover" on a kept page that is short, or in a
+                      title-like line (5 words or fewer, no digits: "Fax Cover Sheet");
+                      a fax header line with numbers is not enough (2026-12-12, user)    its text (image only with no text)
   bj_overturned       the rules' verdict goes against the model's top class, or the
                       model is unsure (p(junk) 35-65%)                                  this + previous page
 
@@ -83,6 +85,19 @@ def new_lines(layout: Optional[str], previous_layout: Optional[str]) -> list[tup
     return out
 
 
+def fax_word(text: Optional[str], *, short: bool):
+    """The fax / cover match that makes a kept page a bj_fax_cover case: anywhere on a short page;
+    on a longer page only in a title-like line (2026-12-12, user: a fax header on every page of a
+    faxed chart sent most pages to the LLM)."""
+    if short:
+        return _FAX_WORD.search(text or "")
+    for line in (text or "").splitlines():
+        found = _FAX_WORD.search(line)
+        if found and _title_like(line):
+            return found
+    return None
+
+
 def _title_like(text: str) -> bool:
     words = re.findall(r"[A-Za-z]+", text)
     return 0 < len(words) <= TITLE_MAX_WORDS and not re.search(r"\d", text)
@@ -149,7 +164,7 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
                          "model_conf": model_conf, "prev_verdict": prev_verdict, "prev_type": "unknown",
                          "next_verdict": _verdict(next_row), "next_type": "unknown"})
     if main:
-        word = _FAX_WORD.search(text or "")
+        word = fax_word(text, short=bool(votes.get("is_short")))
         if word:
             return Case("bj_fax_cover", ("this",), {"matched_word": word.group(1).lower(), "model_verdict": "main",
                                                     "model_conf": model_conf, "next_verdict": _verdict(next_row),
