@@ -32,9 +32,9 @@ class TestAmended:
         ]
         page = "Date: 03/04/2025 Provider: Christina Encounter: Follow Up Amended 07/23/2025\nPlan reviewed."
         hit = _pages(page, kv_dates={"1.jpg": rows}, page_families={"1.jpg": "Progress Note"})[0]
-        # The amended service date is gone; the weak Date is under the 0.3 floor, so the
-        # keyword pass (floor relaxed) takes it.
-        assert hit["dos_from_iso"] == "2025-03-04" and hit["match_type"] == "keyword_pass"
+        # The amended service date is gone, and the weak Date is under the 0.3 floor (no keyword
+        # pass since 2026-12-12): the page has no DOS.
+        assert hit["dos_from_iso"] == ""
 
     def test_an_amended_edge_label_is_skipped(self):
         hit = _pages("Visit Date: Amended 07/23/2025\nnote")[0]
@@ -66,14 +66,6 @@ class TestReportDateAsDischarge:
                 _kv("Report Date", "weak", "2024-02-20", "Report Date: 02/20/2024", 0.6)]
         hit = _pages("x", kv_dates={"1.jpg": rows}, page_families={"1.jpg": "Discharge Summary"})[0]
         assert hit["dos_to_iso"] == "2024-03-01"
-
-
-class TestKeywordPass:
-    def test_a_label_in_the_middle_of_a_progress_note(self):
-        middle = " ".join(["word"] * 40) + " Date of Service: 04/02/2024 " + " ".join(["word"] * 40)
-        assert _pages(middle, page_families={"1.jpg": "Lab Report"})[0]["dos_from_iso"] == ""
-        hit = _pages(middle, page_families={"1.jpg": "Progress Note"})[0]
-        assert hit["dos_from_iso"] == "2024-04-02"
 
 
 class TestSignatureFallback:
@@ -156,11 +148,6 @@ class TestStrayFallbackDates:
         hits = _pages("a", "b", "c", kv_dates=rows, signature_dates={"2.jpg": ["2025-01-15"]})
         assert (hits[1]["dos_from_iso"], hits[1]["match_type"]) == ("2025-01-15", "signature_date")
 
-    def test_a_label_in_the_middle_counts_on_a_note_in_the_label_step(self):
-        middle = " ".join(["word"] * 40) + " Date of Service: 04/02/2024 " + " ".join(["word"] * 40)
-        hit = _pages(middle, page_families={"1.jpg": "Progress Note"})[0]
-        assert (hit["dos_from_iso"], hit["match_type"]) == ("2024-04-02", "edge_keyword")
-
 
 class TestStrongLabelsAndEdges:
     """2026-11-01 (user): beyond the edges only a strong label ('Date of Service: ...'); a
@@ -168,12 +155,6 @@ class TestStrongLabelsAndEdges:
 
     FILL = " ".join(["word"] * 40)
 
-    def test_a_bare_date_in_the_middle_is_not_taken_by_the_keyword_pass(self):
-        rows = [_kv("Date", "weak", "2025-03-04", "Date: 03/04/2025", 0.2, raw="03/04/2025")]
-        middle = f"{self.FILL} Date: 03/04/2025 {self.FILL}"
-        assert _pages(middle, kv_dates={"1.jpg": rows}, page_families={"1.jpg": "Progress Note"})[0]["dos_from_iso"] == ""
-        top = f"Date: 03/04/2025 {self.FILL} {self.FILL}"
-        assert _pages(top, kv_dates={"1.jpg": rows}, page_families={"1.jpg": "Progress Note"})[0]["dos_from_iso"] == "2025-03-04"
 
     def test_a_weak_label_in_the_middle_needs_two_words_and_a_colon(self):
         loose = f"{self.FILL} date of service was 04/02/2024 {self.FILL}"
@@ -208,6 +189,3 @@ class TestOldDates:
         hit = _pages("x", kv_dates={"1.jpg": rows}, page_families={"1.jpg": "Progress Note"})[0]
         assert hit["dos_from_iso"] == "2011-04-02"
 
-    def test_an_old_edge_label_gives_way_to_a_recent_one(self):
-        hit = _pages("Date of Service: 04/02/2011\nnote text\nVisit Date: 06/10/2025")[0]
-        assert hit["dos_from_iso"] == "2025-06-10"

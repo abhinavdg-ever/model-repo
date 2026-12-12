@@ -3,11 +3,8 @@
 Runs ``dos_logic.detect_dos_per_page`` over the chart's combined OCR text with
 the key/value extractor's best date per page, and writes one DB row and one CSV
 row per page. Per page: the key/value date (its confidence is the model's score),
-else a DOS label in the first or last 20 words — see the dos_logic docstring.
+else the signature's date -- see the dos_logic docstring.
 ``extraction_method`` is ``kv`` for a key/value date, else ``rules``.
-
-With DOS_DEBUG on, every DOS label found at a page's edges, its date and
-whether it was chosen go to ``<chart>/debug/<chart>_dos_candidates.csv``.
 """
 from __future__ import annotations
 
@@ -16,7 +13,7 @@ import re
 import sys
 from typing import Any, Optional
 
-from common.config import CORE_ROOT, DOS_DEBUG, chart_dir
+from common.config import CORE_ROOT
 from common.db import (
     connect,
     get_blank_junk_flags,
@@ -30,7 +27,6 @@ from apps.worker.stages._support import (
     BJ_EXCLUDE,
     INVOICE_DECIDED_BY,
     best_page_text,
-    unwrap_ocr_content,
     mark_completed,
     mark_skipped,
     stage_run,
@@ -44,7 +40,7 @@ _DOS_LIB = CORE_ROOT / "modules" / "dos"
 if str(_DOS_LIB) not in sys.path:
     sys.path.insert(0, str(_DOS_LIB))
 
-from dos_logic import LabelledDate, detect_dos_per_page, to_iso_date  # noqa: E402
+from dos_logic import detect_dos_per_page, to_iso_date  # noqa: E402
 
 DOS_COLS = [
     "chart_name",
@@ -63,13 +59,11 @@ DOS_COLS = [
     "keyword",
     "confidence",
     "extraction_method",
-    # Which state gave the page's date: kv, edge, edge_tesseract, admit_discharge, dictation,
-    # none.
+    # Which state gave the page's date: kv, admit_discharge, signature, none.
     "source",
 ]
 
 
-CANDIDATE_COLS = ["chart_name", "page_name", *LabelledDate.__dataclass_fields__]
 
 
 def invoice_dates(hits: list[dict[str, Any]], kv_dates: dict[str, list[dict[str, Any]]],
@@ -151,22 +145,13 @@ def _combined_text(
 
     Text preference: final2 → final1 → prelim. Prelim is never used for
     handwritten / uncertain / mixed / low-quality pages.
-
-    Also returns the Tesseract text of each page that has no Final2 text
-    (same restriction): the edge rule reads its top and bottom words when the
-    Final1 text has no DOS label there, because Docling can drop the page's
-    top banner (fixed in ``docling_ocr.export_markdown``, but OCR reused with
-    ``skip_ocr`` still has it missing).
     """
-    from common.db import page_blocks_prelim
-
     prelim = get_ocr_texts(conn, chart_id, "tesseract")
     final1 = get_ocr_texts(conn, chart_id, "docling")
     final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
     quality = get_quality_map(conn, chart_id)
 
     blocks: list[str] = []
-    tesseract: dict[str, str] = {}
     for page in pages:
         page_id = page["id"]
         if page_id in eligible:
@@ -176,17 +161,10 @@ def _combined_text(
                 prelim=prelim.get(page_id),
                 quality_row=quality.get(page_id),
             )
-            # Only without Final2: Final1 (Docling) can drop the top banner.
-            if (
-                not unwrap_ocr_content(final2.get(page_id)).strip()
-                and prelim.get(page_id)
-                and not page_blocks_prelim(quality.get(page_id))
-            ):
-                tesseract[page["page_name"]] = prelim[page_id]
         else:
             text = ""
         blocks.append(f"===== {page['page_name']} =====\n{text.rstrip()}\n")
-    return "\n".join(blocks), tesseract
+    return "\n".join(blocks)
 
 
 def _split_dates(raw: Optional[str]) -> list[str]:
@@ -271,29 +249,25 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             ]
             mark_skipped(conn, ctx, drop, "blank_junk")
             eligible = set(ctx.todo)
-            text, tesseract = _combined_text(conn, chart_id, ctx.pages, eligible)
+            text = _combined_text(conn, chart_id, ctx.pages, eligible)
             classification = get_page_classification_map(conn, chart_id)
             # 2026-12-03 (user): a page blank / junk kept as Main because it is an invoice (page type
             # Invoice) is an Invoice page too.
             invoices |= {pid for pid, kind in classification.items()
                          if (kind or {}).get("decided_by") == INVOICE_DECIDED_BY
                          or str((kind or {}).get("page_type") or "") == "Invoice"}
-            # Every page's Tesseract text, read only for print stamps (never a DOS).
-            prelim = get_ocr_texts(conn, chart_id, "tesseract")
 
         from modules.page_classify import result as page_result
 
         # The page kind (discharge / lab / other) is its classification L1.
         families = {page["page_name"]: page_result.family_of(classification.get(page["id"]) or {}) for page in ctx.pages}
 
-        candidates: Optional[list[dict[str, Any]]] = [] if DOS_DEBUG else None
         from modules.extraction.stage import ensure_staging
 
         staged = ensure_staging(chart_id, ctx.chart_name)
         from modules.extraction.util.dates import canonical_date, is_iso_date
         # Every key/value date the rules accepted; dos_logic picks by the page's priority.
         kv_dates: dict[str, list[dict[str, Any]]] = {}
-        print_texts: dict[str, str] = {}
         # 2026-11-01 (user): every electronic signature's date, in page order (the last is the
         # main doctor's): the DOS when the page has none, or a weak one.
         signature_dates: dict[str, list[str]] = {}
@@ -305,28 +279,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 signed = [iso for iso in signed if is_iso_date(iso)]
                 if signed:
                     signature_dates[page["page_name"]] = signed
-            # The print keys' sentences ('Printed: 10/30/20258:10 AM'), read or not.
-            print_texts[page["page_name"]] = "\n".join(
-                [unwrap_ocr_content(prelim.get(page["id"]))]
-                + [str(row.get("sentence") or "") for row in (staged_page.rows("dos") if staged_page else [])
-                   if row.get("tier") == "printed"]
-            )
-            # Print-key rows go along even when rejected: dos_logic drops their dates.
-            rows: list[dict[str, Any]] = []
-            if staged_page is not None:
-                rows = staged_page.candidates("dos")
-                rows += [row for row in staged_page.rows("dos")
-                         if row.get("tier") == "printed" and row.get("value") and row not in rows]
+            rows: list[dict[str, Any]] = staged_page.candidates("dos") if staged_page is not None else []
             found = _kv_items(rows)
             if found:
                 kv_dates[page["page_name"]] = found
         hits = detect_dos_per_page(
             text,
-            candidate_log=candidates,
             kv_dates=kv_dates,
-            tesseract_texts=tesseract,
             page_families=families,
-            print_texts=print_texts,
             signature_dates=signature_dates,
         )
 
@@ -427,13 +387,6 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
         llm_flags.record(ctx.chart_name, "dos", flagged, {p["id"]: p.get("page_number") for p in ctx.pages})
         path = write_csv(imaging_csv(ctx.chart_name, "dos"), DOS_COLS, csv_rows)
-        if candidates is not None:
-            debug_path = chart_dir(ctx.chart_name) / "debug" / f"{ctx.chart_name}_dos_candidates.csv"
-            write_csv(
-                debug_path,
-                CANDIDATE_COLS,
-                ({"chart_name": ctx.chart_name, **row} for row in candidates),
-            )
 
         return {
             "chart_id": chart_id,
@@ -441,6 +394,6 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             "pages_done": ctx.done,
             "skipped": ctx.skipped,
             "kv_pages": sum(1 for r in csv_rows if r["source"] == "kv"),
-            "edge_pages": sum(1 for r in csv_rows if r["source"] in ("edge", "edge_tesseract")),
+            "signature_pages": sum(1 for r in csv_rows if r["source"] == "signature"),
             "admit_discharge_pages": sum(1 for r in csv_rows if r["source"] == "admit_discharge"),
         }

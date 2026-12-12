@@ -1,5 +1,5 @@
 {
-  "note": "Date of service, per page. (1) Key/value: the DOS dates the extractor accepted (staging/extraction.json), never a print key's, grouped by their tier; the page takes the first group in kv_priority for its kind (page classification L1, page_kinds) and within it the highest score; weak dates need a score above weak_min_score; a discharge page pairs Admit (From) with Discharge (To). (2) Only when key/value has no date, a label below that starts within the first or last edge_words words of the page, with a date right after it (within label_reach_chars, only label_gap_words words between, so 'Visit Date: | DOB: 01/02/1960' is not a DOS; never a date after D:, T:, DD:, DT:, TD:, TT:, Dictated or Transcribed) — an encounter label wins, else admit is From and discharge To. (3) Other pages only: the dictated date, else the transcribed one. Otherwise no date. Edit labels here, not in dos_logic.py. Reloads on change.",
+  "note": "Date of service, per page. (1) Key/value: the DOS dates the extractor accepted (staging/extraction.json), grouped by their tier; the page takes the first group in kv_priority for its kind (page classification L1, page_kinds) and within it the highest score; weak dates need a score above weak_min_score; a discharge page pairs Admit (From) with Discharge (To). (2) No key/value date, or one under signature_fallback_below: the last electronic signature's date. Otherwise no date. 2026-12-12 (user): nothing else reads the page -- no label search in its first / last words, no keyword pass, no dictated date, no print-date rule; edge_words, label_reach_chars, label_gap_words, keyword_pass_kinds and the edge / dictation / keyword_pass confidences are no longer read (labels still feed the LLM flag D4). Reloads on change.",
   "DOS_DEFAULT_DATE": "2222-02-02",
   "note_default": "DOS_DEFAULT_DATE is shown for a page with no date of its own (doc-level columns, review-ui downloads). It is never a page's Extracted DOS; it is the Final DOS of a stand-alone non-visit document (continuity_canon.json default_final_dos).",
   "DOS_NON_VISIT_DATE": "2222-02-22",
@@ -67,17 +67,13 @@
     ],
     "lab": [
       [
-        "collected"
-      ],
-      [
-        "received"
-      ],
-      [
-        "report"
-      ],
-      [
+        "collected",
         "service",
         "exam"
+      ],
+      [
+        "received",
+        "report"
       ],
       [
         "weak"
@@ -138,7 +134,7 @@
     "dt",
     "dd"
   ],
-  "note_kv_priority": "Which key/value date a page takes. Candidates are the DOS dates the extractor accepted (staging/extraction.json), grouped by the tier it gave them; a print key's date (tier printed) is never one, and a tier not listed for the page's kind is not one either. Discharge: the Admit / Discharge pair (From = admit, To = the discharge on or after it, one alone is both; an edge label fills a missing side), then Date of Service, then weak keys. Lab: Collected, then Received, then Report Date (report), then Date of Service, then weak. Other: Date of Service, then weak. Lab and other pages end with the Admit / Discharge pair, so a discharge page the classifier missed keeps its stay. weak_last = a weak key in weak_last_keys (dt, dd), after every other weak key; keyless = a date in the header / footer band with no key in front of it. Within a group the highest score wins (the model's, else the rules', then page order); a weak key's date (Report Date too) needs a score above weak_min_score. Only when no group has a date: the edge keyword, then (other pages) the dictated date.",
+  "note_kv_priority": "Which key/value date a page takes. Candidates are the DOS dates the extractor accepted (staging/extraction.json), grouped by the tier it gave them; a tier not listed for the page's kind is not one. Since 2026-12-12 the extractor is the Extraction drop's: a lab's Collection date is a service key and Received a weak key, so lab pages read service (Collection Date, Date of Service; collected from older staging), then Report Date (received from older staging), then weak (Received). Discharge: the Admit / Discharge pair (From = admit, To = the discharge on or after it, one alone is both), then Date of Service, then weak keys. Other: Date of Service, then weak. Lab and other pages end with the Admit / Discharge pair, so a discharge page the classifier missed keeps its stay. weak_last = a weak key in weak_last_keys (dt, dd), after every other weak key; keyless = a date in the header / footer band with no key in front of it (the extractor's). Within a group the highest score wins (the model's, else the rules', then page order); a weak key's date (Report Date too) needs a score above weak_min_score. Only when no group has a date: the signature's date.",
   "labels": {
     "encounter": [
       "encounter date",
@@ -204,13 +200,13 @@
     "discharge",
     "note"
   ],
-  "note_keyword_pass": "2026-11-01 (user): on a discharge or Progress Note page the label step reads a DOS label anywhere on the page (other pages: the first / last edge_words words); with still no date, the keyword pass takes its weak key/value dates under weak_min_score.",
+  "note_keyword_pass": "Retired 2026-12-12 (user): no label step and no keyword pass; keyword_pass_kinds is no longer read.",
   "signature_fallback_below": 0.5,
   "note_signature": "2026-11-01 (user): when a page has no DOS, or one under signature_fallback_below, and kv_extract read an electronic signature with a date, the last signature's date (the main doctor's) is the DOS.",
   "old_dates": {
     "before_year": 2020,
     "strong_at": 0.5,
-    "note": "2026-11-23 (user): a DOS before before_year is deprioritised -- each page's chain (key/value, edge labels, keyword pass, dictation, signature) runs without such dates first; an old date is taken only when nothing recent was found, or only a recent one under strong_at and the old one is stronger. 0 switches it off."
+    "note": "2026-11-23 (user): a DOS before before_year is deprioritised -- each page's chain (key/value, signature) runs without such dates first; an old date is taken only when nothing recent was found, or only a recent one under strong_at and the old one is stronger. 0 switches it off."
   },
   "min_confidence_by_family": {
     "families": {

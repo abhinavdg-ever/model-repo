@@ -1,17 +1,11 @@
 """Date of service from DOS keys, admit/discharge pairs, or header/footer dates.
 
-A date printed with spaced slashes ('05 / 20 / 2025') is one plain word by now
-(geometry.merge_spaced_dates) and is read like any other.
-
 Rules from Data/examp/dos.csv (keys and tiers live in DOS/keys.json):
-  - Tiers per page: service keys > admit/discharge > received > weak keys (Date,
-    Report Date, ...) > printed. The best tier with a valid date wins; weak keys are only a
-    fallback. A lab's Collection date ranks with the service keys and wins among them, so a
-    lab page is Collected > Received > Printed.
-  - An admit + discharge pair on the page beats every other date (2026-11-02, from the
-    Extraction drop): both are selected and become a range in the record summary; the
-    discharge only ever comes from a discharge key. The same pairing is applied after the
-    trained model's pick (pair_admit_discharge).
+  - Tiers per page: an admit + discharge pair > service keys > admit alone / discharge alone >
+    weak keys (Date, dd, dt, Report Date, ...). The best tier with a valid date wins; weak keys
+    are only a fallback. With an admit and a discharge date on the page both are selected (they
+    become a range in the record summary); the discharge only ever comes from a discharge key.
+    The same pairing is applied after a trained model's pick (pair_admit_discharge).
   - Among service keys, one that names the date of service itself ('DOS', 'Date of Service',
     'Service Date') wins over order / collection / encounter dates, for the rules and after a
     trained model's pick when the model accepted it (prefer_service_label).
@@ -56,12 +50,7 @@ from ..util.geometry import FOOTER_FRAC, HEADER_FRAC, Word, is_edge_region, medi
 from ..util.keys import KeyHit, linked, load_key_tiers, trusted_field_hits
 from ..util.tokens import Token, edit_distance, key_token_span, ordered_tokens, same_line
 
-TIER_RANK = {
-    "service": 0, "collected": 0, "admit": 1, "discharge": 1,
-    "received": 2, "weak": 3, "printed": 4, "keyless": 5,
-}
-# Tiers whose date must sit right after the key ('Received: 10/02/2024'), as weak keys.
-_NEAR_TIERS = frozenset({"weak", "received", "printed"})
+TIER_RANK = {"service": 0, "admit": 1, "discharge": 1, "weak": 2, "keyless": 3}
 _MIN_YEAR = 2000
 _MAX_GAP_WORDS = 6
 _WEAK_GAP_WORDS = 1
@@ -203,7 +192,7 @@ def _pick(
 ) -> tuple[_Span, float, str] | None:
     key_start, key_end = tokens[key_first], tokens[key_last]
     if max_gap is None:
-        max_gap = _WEAK_GAP_WORDS if tier in _NEAR_TIERS else _MAX_GAP_WORDS
+        max_gap = _WEAK_GAP_WORDS if tier == "weak" else _MAX_GAP_WORDS
     origin = _value_origin(tokens, text, key_first, key_last)
     line_h = median_height([token.word for token in tokens])
     spans = [span for span in date_spans(text, blocked) if span.start >= origin]
@@ -236,7 +225,7 @@ def _pick(
         covered = _span_tokens(tokens, spans[0])
         if covered and 0 < covered[0].word.box.top - key_end.word.box.bottom + 0.3 * line_h < 2.0 * line_h:
             return spans[0], 0.85, "next_line"
-    if tier in _NEAR_TIERS:
+    if tier == "weak":
         return _column_below(tokens, spans, key_start, key_end, line_h) if header_row else None
     # The key's own line goes on with a date OCR could not read ('Encounter Date:July 13. 2025.'):
     # its value is that date, not a table cell further down the page.
@@ -371,7 +360,7 @@ def extract_box(hit: KeyHit, tier: str, blocked: set[str], words: list[Word] | N
     positions = key_token_span(tokens, hit.word_indexes, hit.key)
     if positions is None:
         return blank
-    header_row = tier in _NEAR_TIERS and bool(words) and _header_row(hit, words)
+    header_row = tier == "weak" and bool(words) and _header_row(hit, words)
     max_gap = _MAX_GAP_WORDS if hit.key.strip().casefold() in _WEAK_LINE_KEYS else None
     picked = _pick(tokens, text, positions[0], positions[1], tier, blocked, header_row, max_gap)
     if picked is None:
@@ -519,9 +508,8 @@ def _best(rows: list[DosHit]) -> DosHit:
 
 def mark_selected(rows: list[DosHit]) -> list[DosHit]:
     """Pick one DOS per page. An admit and a discharge date on the page are both selected (the
-    record summary makes them a range) and beat every other date; otherwise the best tier wins:
-    a key naming the date of service itself ('DOS', 'Date of Service') first, else a lab's
-    Collection date, over the other service keys (Order Date, Encounter Date) on its page."""
+    record summary makes them a range) and beat every other date; otherwise the best tier wins
+    (service > admit alone > weak > keyless)."""
     accepted = [row for row in rows if row.accepted and row.value]
     if not accepted:
         return rows
@@ -533,17 +521,10 @@ def mark_selected(rows: list[DosHit]) -> list[DosHit]:
         return rows
     top = min(TIER_RANK.get(row.tier, 9) for row in accepted)
     pool = [row for row in accepted if TIER_RANK.get(row.tier, 9) == top]
-    # 2026-12-09 (Extraction drop): 'DOS: 11/19/2025' over lab 'Order Date' / 'Collection Date'
-    # lines, however many.
-    pool = ([row for row in pool if is_service_label(row.key)]
-            or [row for row in pool if row.tier == "collected"] or pool)
-    admits = [row for row in pool if row.tier == "admit"]
-    discharges = [row for row in pool if row.tier == "discharge"]
-    if admits and discharges:
-        _best(admits).selected = True
-        _best(discharges).selected = True
-        return rows
-    _best(admits or pool).selected = True
+    # A key that names the date of service itself beats the other service keys on the page
+    # ('DOS: 11/19/2025' over lab 'Order Date' / 'Collection Date' lines, however many).
+    pool = [row for row in pool if is_service_label(row.key)] or pool
+    _best([row for row in pool if row.tier == "admit"] or pool).selected = True
     return rows
 
 
@@ -935,22 +916,11 @@ def extract_page(hits: list[KeyHit], words: list[Word], page_h: float, dob_rows:
         for hit in trusted_field_hits(hits, "dos")
         if id(hit) not in skip
     ]
-    for row in rows:
-        if row.tier == "printed" and row.accepted:
-            # 'Printed: 03/01/2024' is when the page was printed, never a DOS. The key keeps
-            # its date so no other key or the keyless rule reads it as one.
-            row.accepted, row.score, row.source = False, 0.0, "printed_not_dos"
     rows = drop_shared_values(rows + _note_label_rows(hits, words, blocked) + _title_date_rows(words, blocked))
     rows = [row for row in rows if not excluded.intersection(_value_indexes(row))]
     if not any(row.accepted for row in rows):
         rows.extend(
-            row for row in extract_keyless(words, page_h, blocked | printed_dates(rows))
+            row for row in extract_keyless(words, page_h, blocked)
             if not excluded.intersection(_value_indexes(row))
         )
     return mark_selected(rows)
-
-
-def printed_dates(rows: list[DosHit]) -> set[str]:
-    """Dates a print key read: never a keyless DOS either."""
-    return {canonical_date(row.dos_from) for row in rows if row.tier == "printed" and row.value}
-

@@ -40,7 +40,7 @@ OCR needs the turn first (section 5.6).
 | T1 | page type | `page_subtype` | page-type confidence under 0.60 | `confidence_below` 0.60 | on |
 | T2 | page type | `page_subtype` | the classifier fell back to Others | none | on |
 | D1 | DOS | `dos_extract` | a date was read but its confidence is under 0.40 | `confidence_below` 0.40 | on |
-| D2 | DOS | `dos_extract` | the date comes only from a weak source (edge, edge_tesseract, dictation, signature, keyword_pass, or a key of tier weak / weak_last / keyless) and its confidence is under 0.30 | `confidence_below` 0.30, `weak_sources`, `weak_tiers` | on |
+| D2 | DOS | `dos_extract` | the date comes only from a weak source (the signature date, or a key of tier weak / weak_last / keyless; edge, dictation and keyword_pass sources ended 2026-12-12) and its confidence is under 0.30 | `confidence_below` 0.30, `weak_sources`, `weak_tiers` | on |
 | D3 | DOS | `dos_extract` | the date is before 2020 and was taken by the old-date rule | none (not in canon) | on |
 | D4 | DOS | `dos_extract` | a DOS label is on the page but no date was read | none (not in canon) | on |
 | D5 | DOS | `dos_extract` | 2+ different dates in the page kind's top key/value priority group, and the date's confidence is under 0.50 | `min_dates` 2, `confidence_below` 0.50 | on |

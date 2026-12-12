@@ -73,31 +73,26 @@ def _dos_row(key: str, tier: str, value: str):
                   dos_from=value, dos_to=value, score=0.9, accepted=True)
 
 
-def test_lab_dos_collected_then_received_then_printed():
+def test_lab_dos_tiers_are_the_drops():
+    """2026-12-12 (user): the DOS extractor is the Extraction drop's -- a lab's Collection date is a
+    service key, Received a weak key, and there is no print tier."""
     from modules.extraction.dos.extract import mark_selected
     from modules.extraction.util.keys import load_key_tiers
 
     tiers = load_key_tiers("dos")
-    assert tiers["collection date"] == "collected"
-    assert tiers["date received"] == "received"
-    assert tiers["printed"] == "printed"
+    assert tiers["collection date"] == "service"
+    assert tiers["received"] == "weak"
+    assert "printed" not in tiers
 
     def chosen(*rows):
         return [row.key for row in mark_selected(list(rows)) if row.selected]
 
-    collected = _dos_row("Collection Date", "collected", "10/01/2024")
-    received = _dos_row("Received", "received", "10/02/2024")
-    printed = _dos_row("Printed", "printed", "10/05/2024")
-    order = _dos_row("Order Date", "service", "09/30/2024")
-    assert chosen(printed, received, collected, order) == ["Collection Date"]
-    # 2026-12-09 (Extraction drop): a 'Date of Service' key beats the Collection date.
-    assert chosen(_dos_row("Collection Date", "collected", "10/01/2024"), _dos_row("Order Date", "service", "09/30/2024"),
+    # A 'Date of Service' key beats the other service keys (Collection, Order Date) on its page.
+    assert chosen(_dos_row("Collection Date", "service", "10/01/2024"), _dos_row("Order Date", "service", "09/30/2024"),
                   _dos_row("Date of Service", "service", "09/29/2024")) == ["Date of Service"]
-    received, printed = _dos_row("Received", "received", "10/02/2024"), _dos_row("Printed", "printed", "10/05/2024")
-    assert chosen(printed, received) == ["Received"]
-    weak, printed = _dos_row("Report Date", "weak", "10/04/2024"), _dos_row("Printed", "printed", "10/05/2024")
-    assert chosen(printed, weak) == ["Report Date"]
-    assert chosen(_dos_row("Printed", "printed", "10/05/2024")) == ["Printed"]
+    # A service key beats a weak one.
+    assert chosen(_dos_row("Received", "weak", "10/02/2024"), _dos_row("Collection Date", "service", "10/01/2024")) \
+        == ["Collection Date"]
 
 
 class TestSpacedSlashDates:
@@ -134,14 +129,6 @@ class TestSpacedSlashDates:
         (spaced,), (plain,) = rows("DATE: 05 / 20 / 2025"), rows("DATE: 05/20/2025")
         assert (spaced.value, spaced.score) == ("05/20/2025", plain.score)
 
-    def test_the_edge_label_rule_reads_it_like_any_other_date(self):
-        import modules.dos.stage  # noqa: F401  — puts dos/ on sys.path
-        from dos_logic import detect_dos_per_page
-
-        hit = detect_dos_per_page("===== 7.png =====\nDate of Service: 05 / 20 / 2025\n")[0]
-        plain = detect_dos_per_page("===== 7.png =====\nDate of Service: 05/20/2025\n")[0]
-        assert hit["dos_from_iso"] == "2025-05-20" and hit["confidence"] == plain["confidence"]
-
 
 def test_a_spaces_only_date_is_never_read():
     from modules.extraction.util.dates import find_dates
@@ -149,56 +136,10 @@ def test_a_spaces_only_date_is_never_read():
     assert find_dates("Date: 06 12 24") == [] and find_dates("WBC 10 12 20") == []
 
 
-def test_dos_has_two_states_kv_then_edge():
-    import modules.dos.stage as stage
-    from dos_logic import detect_dos_per_page
-
-    assert stage.DOS_COLS[-1] == "source"
-    edge_page = "===== 1.png =====\nVisit Date: 03/01/2024\n"
-    kv = {"1.png": [{"iso": "2024-07-01", "tier": "service", "keyword": "DOS", "confidence": 0.31}]}
-    sources = [
-        detect_dos_per_page(edge_page, kv_dates=kv)[0],
-        detect_dos_per_page(edge_page)[0],
-        detect_dos_per_page("===== 1.png =====\nno date\n")[0],
-    ]
-    assert [(h.get("page_source") or "none", h["confidence"]) for h in sources] == [
-        # The model's score; an edge label (rules only) a backup; no date: no confidence (2026-11-14).
-        ("kv", 0.31), ("edge", 0.6), ("none", None)]  # label backup 60% (2026-11-20)
-
-
-def test_dictation_and_transcription_dates_are_never_an_edge_dos_or_a_range():
-    import modules.dos.stage  # noqa: F401
-    from dos_logic import detect_dos_per_page
-
-    def dos(text):
-        hit = detect_dos_per_page(f"===== 1.png =====\nNote.\n{text}\n")[0]
-        return hit["dos_from_iso"], hit["dos_to_iso"]
-
-    assert dos("DOS: 03/01/2024\nD: 03/01/2024 T: 03/04/2024") == ("2024-03-01", "2024-03-01")
-    assert dos("Date of Service: 03/01/2024 - T: 03/04/2024") == ("2024-03-01", "2024-03-01")
-    # Not an edge date; an "other" page takes it only as its last resort.
-    assert dos("Visit Date DT: 03/04/2024") == ("2024-03-04", "2024-03-04")
-    assert dos("D: 03/01/2024 T: 03/04/2024") == ("2024-03-01", "2024-03-01")
-    # Real ranges are unchanged.
-    assert dos("Date of Service: 03/01/2024 - 03/04/2024") == ("2024-03-01", "2024-03-04")
-    assert dos("Admission Date: 03/01/2024 Discharge Date: 03/04/2024") == ("2024-03-01", "2024-03-04")
-
-
 def test_the_model_takes_its_best_dos_at_any_score():
     from modules.extraction.util import config
 
     assert config.SELECT_THRESHOLDS["dos"] == 0.0
-
-
-def test_a_print_date_is_never_a_dos():
-    from modules.extraction.dos.extract import extract_page
-    from modules.extraction.util.keys import find_key_hits
-
-    words = _page((500, "Print Date: 03/01/2024 Visit Date: 02/27/2024"))
-    rows = extract_page(find_key_hits(words, PAGE_W, PAGE_H), words, PAGE_H)
-    printed = [row for row in rows if row.tier == "printed"]
-    assert printed and not any(row.accepted for row in printed)
-    assert [row.value for row in rows if row.accepted] == ["02/27/2024"]
 
 
 DISCHARGE, LAB = "Discharge Summary", "Lab Report"
@@ -228,16 +169,10 @@ class TestDischargeDocuments:
         assert _dos_page("Doing well.", self.VISIT + self.STAY, DISCHARGE) == (
             "2024-02-01", "2024-02-05", "admit_discharge", 0.7)  # both ends must be right: the weaker
 
-    def test_a_discharge_date_pairs_with_an_edge_admit_label(self):
-        assert _dos_page("Admission Date: 02/01/2024\nDoing well.", self.STAY[1:], DISCHARGE)[:3] == (
-            "2024-02-01", "2024-02-05", "admit_discharge")
 
     def test_one_side_alone_is_both_ends(self):
         assert _dos_page("Doing well.", self.STAY[:1], DISCHARGE)[:2] == ("2024-02-01", "2024-02-01")
 
-    def test_edge_labels_fill_in_without_kv(self):
-        assert _dos_page("Admission Date: 02/01/2024 Discharge Date: 02/05/2024", l1=DISCHARGE) == (
-            "2024-02-01", "2024-02-05", "admit_discharge", 0.6)  # edge labels: a label backup, 60%
 
     def test_discharge_wording_without_the_l1_is_not_a_discharge_page(self):
         assert _dos_page("DISCHARGE SUMMARY\nDoing well.", self.VISIT + self.STAY)[:3] == (
@@ -260,26 +195,9 @@ class TestPrintedNeverDos:
         assert _dos_page("Office visit.", [_kv("2025-10-30", "printed", 0.95, "Printed On"),
                                           _kv("2024-03-28", "service", 0.4, "Office Visit on")])[0] == "2024-03-28"
 
-    def test_a_keyless_date_equal_to_the_print_date_is_dropped(self):
-        assert _dos_page("Office visit.", [_kv("2025-10-30", "printed", 0.0, "Printed On"),
-                                          _kv("2025-10-30", "keyless", 0.9, "No Key Footer"),
-                                          _kv("2024-06-03", "keyless", 0.5, "No Key Header")])[0] == "2024-06-03"
 
     FOOTER = "Office visit.\nMRN: 023466 Printed: 10/30/20258:10 AMPg 5 of 17"
 
-    def test_a_print_date_glued_to_its_time_is_found_on_the_page(self):
-        from dos_logic import print_dates
-
-        assert print_dates(self.FOOTER) == {"2025-10-30"}
-        assert print_dates("Print Date - Oct 30, 2025") == {"2025-10-30"}
-        assert print_dates("Printed by J Doe on 10/30/2025") == {"2025-10-30"}
-        assert print_dates("Date of Service: 03/01/2024") == set()
-
-    def test_the_print_key_read_nothing_but_its_date_comes_back_keyless(self):
-        # 53688890: the print key read no value (the date is glued to the time), so the
-        # extractor's keyless footer date was the print date. Never a DOS, any tier.
-        for tier, key in (("keyless", "No Key Footer"), ("weak", "Date"), ("service", "Encounter")):
-            assert _dos_page(self.FOOTER, [_kv("2025-10-30", tier, 0.9, key)])[2] == "", tier
 
     def test_a_print_date_is_never_an_edge_or_dictated_date(self):
         assert _dos_page("Visit Date: 10/30/2025\nbody\nPrinted: 10/30/2025")[2] == ""
@@ -305,23 +223,17 @@ class TestKvPriority:
     def test_within_a_group_the_model_score_decides(self):
         assert _dos_page("Office visit.", [_kv("2024-03-01", "service", 0.3), _kv("2024-03-02", "service", 0.7)])[0] == "2024-03-02"
 
-    def test_lab_collection_then_received_then_report_then_service_then_weak(self):
-        lab = [_kv("2024-04-05", "weak", 0.9, "Date"), _kv("2024-04-01", "service", 0.9),
-               _kv("2024-04-04", "weak", 0.9, "Report Date"), _kv("2024-04-03", "received", 0.9),
-               _kv("2024-04-02", "collected", 0.7)]
+    def test_lab_service_then_report_date_then_weak(self):
+        """2026-12-12 (user): with the drop's tiers a Collection date is a service key and Received a
+        weak one: a lab page takes a service date (Collection, Date of Service), then Report Date,
+        then the other weak keys."""
+        lab = [_kv("2024-04-05", "weak", 0.9, "Received"), _kv("2024-04-04", "weak", 0.9, "Report Date"),
+               _kv("2024-04-02", "service", 0.9, "Collection Date")]
         assert _dos_page("Results", lab, LAB)[0] == "2024-04-02"
-        assert _dos_page("Results", lab[:4], LAB)[0] == "2024-04-03"
-        assert _dos_page("Results", lab[:3], LAB)[0] == "2024-04-04"
-        assert _dos_page("Results", lab[:2], LAB)[0] == "2024-04-01"
-        assert _dos_page("Results", lab[:1], LAB)[0] == "2024-04-05"
-
-    def test_lab_report_date_after_received_before_service(self):
-        lab = [_kv("2024-04-01", "service", 0.9), _kv("2024-04-04", "weak", 0.6, "Report Date"),
-               _kv("2024-04-03", "received", 0.9)]
-        assert _dos_page("Results", lab, LAB)[0] == "2024-04-03"
         assert _dos_page("Results", lab[:2], LAB)[0] == "2024-04-04"
-        # On other pages Report Date is an ordinary weak key: the service date wins.
-        assert _dos_page("Note", lab[:2])[0] == "2024-04-01"
+        assert _dos_page("Results", lab[:1], LAB)[0] == "2024-04-05"
+        # On other pages Report Date is an ordinary weak key, after the service date.
+        assert _dos_page("Note", lab[1:])[0] == "2024-04-02"
 
     def test_other_pages_end_with_the_admit_discharge_pair(self):
         stay = [_kv("2024-02-01", "admit", 0.7, "Admit Date"), _kv("2024-02-05", "discharge", 0.9, "Discharge Date")]
@@ -339,13 +251,6 @@ class TestKvPriority:
         assert _dos_page("Note", dates)[0] == "2024-05-04"
         assert _dos_page("Note", dates[:3])[0] == "2024-05-02"
         assert _dos_page("Note", dates[:1])[0] == "2024-05-01"
-
-    def test_other_pages_end_with_dictation_then_transcription(self):
-        assert _dos_page("Note.\nT: 03/04/2024 D: 03/01/2024")[:4] == ("2024-03-01", "2024-03-01", "dictation", 0.6)
-        assert _dos_page("Note.\nTranscribed: 03/04/2024")[0] == "2024-03-04"
-        # A real date wins; a lab or discharge page never uses them.
-        assert _dos_page("Note.\nD: 03/01/2024", [_kv("2024-02-27", "weak", 0.6)])[2] == "kv"
-        assert _dos_page("Results\nD: 03/01/2024", l1=LAB)[2] == ""
 
 
 def test_staged_best_by_tier():
@@ -441,7 +346,6 @@ def test_member_id_keys_read_in_capitals_and_manual_review_sees_every_id():
     shown = all_member_ids("998877", rows)
     assert shown.split(" | ")[0] == "998877" and len(shown.split(" | ")) == 2
     assert _values_match("Member ID", "234567", shown, "234567", shown)
-
 
 
 def test_a_member_id_with_a_00_suffix_is_the_same_id():

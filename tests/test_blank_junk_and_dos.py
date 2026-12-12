@@ -271,7 +271,7 @@ class TestDosStageWritesEachPageOnce:
         monkeypatch.setattr(dos_stage, "get_page_classification_map", lambda *a, **k: {})
         monkeypatch.setattr(dos_stage, "get_ocr_texts", lambda *a, **k: {})
         monkeypatch.setattr(dos_stage, "mark_skipped", lambda *a, **k: None)
-        monkeypatch.setattr(dos_stage, "_combined_text", lambda *a, **k: ("", {}))
+        monkeypatch.setattr(dos_stage, "_combined_text", lambda *a, **k: "")
         monkeypatch.setattr(
             dos_stage,
             "detect_dos_per_page",
@@ -302,109 +302,26 @@ def _pages(*bodies, **kwargs):
 FILLER = " ".join(f"word{i}" for i in range(40))
 
 
-class TestDosTesseractOnlyWithoutFinal2:
-    def test_tesseract_is_offered_only_for_pages_without_final2(self, monkeypatch):
-        import modules.dos.stage as dos_stage
-
-        texts = {
-            "azuredocintel": {1: "Final2 text"},
-            "docling": {1: "Final1 text", 2: "Final1 text"},
-            "tesseract": {1: "Encounter Date: 01/01/2024", 2: "Encounter Date: 02/02/2024",
-                          3: "Encounter Date: 03/03/2024"},
-        }
-        monkeypatch.setattr(dos_stage, "get_ocr_texts", lambda _c, _id, kind: texts[kind])
-        monkeypatch.setattr(dos_stage, "get_quality_map", lambda *_a: {3: {"printed_or_handwritten": "handwritten"}})
-        pages = [{"id": n, "page_name": f"{n}.jpg"} for n in (1, 2, 3)]
-        _text, tesseract = dos_stage._combined_text(None, 7, pages, {1, 2, 3})
-        # 1 has Final2; 3 is handwritten, so its Tesseract text is not trusted.
-        assert tesseract == {"2.jpg": "Encounter Date: 02/02/2024"}
-
-
 class TestDosEdgeKeyword:
     """Rule 1: a DOS label in the first or last 20 words, with its date."""
 
-    def test_the_encounter_date_in_the_header_wins_over_the_hpi_admission(self):
-        """The screenshot case: header Encounter Date, admit/discharge deep in the HPI."""
-        from dos_logic import extract_dos_from_page_text
-
-        text = (
-            "Patient Name: Anderson, Lisa Date of Birth: 04/06/1993 Sex: F "
-            "Encounter Id: 1092110 Encounter Date: May 20, 2025\n"
-            f"{FILLER}\nAdmission date: 05/13/25 Discharge date: 05/14/25\n{FILLER}"
-        )
-        hit = extract_dos_from_page_text(text)
-        assert (hit["dos_from"], hit["dos_to"]) == ("05-20-2025", "05-20-2025")
-        assert hit["keyword"] == "Encounter Date"
-
-    def test_a_label_in_the_last_20_words_counts(self):
-        from dos_logic import extract_dos_from_page_text
-
-        hit = extract_dos_from_page_text(f"{FILLER}\nVisit Date: 03/14/2024")
-        assert hit["dos_from"] == "03-14-2024"
-
-    def test_a_label_in_the_middle_of_the_page_does_not(self):
-        from dos_logic import extract_dos_from_page_text
-
-        assert extract_dos_from_page_text(f"{FILLER}\nVisit Date: 03/14/2024\n{FILLER}") is None
-
-    def test_admission_is_from_and_discharge_is_to(self):
-        from dos_logic import extract_dos_from_page_text
-
-        hit = extract_dos_from_page_text(
-            f"Admission Date: 03/01/2024\n{FILLER}\nDischarge Date: 03/05/2024"
-        )
-        assert (hit["dos_from"], hit["dos_to"]) == ("03-01-2024", "03-05-2024")
-        assert hit["match_type"] == "admit_discharge_pair"
-
-    def test_a_discharge_date_alone_is_both_ends(self):
-        from dos_logic import extract_dos_from_page_text
-
-        hit = extract_dos_from_page_text(f"{FILLER}\nDischarged on 03/05/2024")
-        assert (hit["dos_from"], hit["dos_to"]) == ("03-05-2024", "03-05-2024")
-
-    def test_an_encounter_label_beats_admit_and_discharge(self):
-        from dos_logic import extract_dos_from_page_text
-
-        hit = extract_dos_from_page_text("Admit Date: 03/01/2024 Visit Date: 03/03/2024")
-        assert hit["dos_from"] == "03-03-2024"
-
-    def test_filler_words_between_label_and_date_are_allowed(self):
-        from dos_logic import extract_dos_from_page_text
-
-        assert extract_dos_from_page_text("Encounter Date | at January 28, 2025")["dos_from"] == "01-28-2025"
-        assert extract_dos_from_page_text("Visit Date/Time: 03/14/2024 10:00")["dos_from"] == "03-14-2024"
-
-    def test_a_label_never_takes_the_next_fields_date(self):
-        from dos_logic import extract_dos_from_page_text
-
-        assert extract_dos_from_page_text("Visit Date: | DOB: 01/02/1960") is None
-
-    def test_an_unlabelled_date_is_not_a_dos(self):
-        from dos_logic import extract_dos_from_page_text
-
-        assert extract_dos_from_page_text("Ph: 801.568.0200\n12/31/2025 | Hoopes Vision") is None
-
-    def test_a_written_range_keeps_both_ends(self):
-        from dos_logic import extract_dos_from_page_text
-
-        hit = extract_dos_from_page_text("DOS: 03/01/2024 to 03/05/2024")
-        assert (hit["dos_from"], hit["dos_to"]) == ("03-01-2024", "03-05-2024")
 
     def test_the_four_date_shapes(self):
-        from dos_logic import extract_dos_from_page_text
+        from dos_logic import DATE_RE, parse_date_match
 
         for raw in ("12/31/2025", "2025-12-31", "December 31, 2025", "31 December 2025"):
-            assert extract_dos_from_page_text(f"Date of Service: {raw}")["dos_from"] == "12-31-2025"
+            assert parse_date_match(DATE_RE.search(f"Date of Service: {raw}")) == "2025-12-31"
 
     def test_impossible_days_are_not_dates(self):
-        from dos_logic import extract_dos_from_page_text
+        from dos_logic import DATE_RE, parse_date_match
 
-        assert extract_dos_from_page_text("Date of Service: 02/30/2024") is None
+        assert parse_date_match(DATE_RE.search("Date of Service: 02/30/2024")) is None
 
 
 class TestDosDriver:
     def test_each_page_keeps_its_own_date_nothing_is_carried(self):
-        hits = _pages("Office Visit  Date of Service: 03/14/2024", "Continued note with no date on it.")
+        kv = {"1.jpg": [{"iso": "2024-03-14", "tier": "service", "keyword": "Date of Service", "confidence": 0.9}]}
+        hits = _pages("Office Visit  Date of Service: 03/14/2024", "Continued note with no date on it.", kv_dates=kv)
         assert hits[0]["dos_from"] == "03-14-2024"
         assert hits[0]["final_dos"] == "2024-03-14"
         assert hits[1]["dos_from"] == ""
@@ -420,51 +337,18 @@ class TestDosDriver:
         assert hit["doc_dos_from_iso"] == profile().default_date
 
     def test_iso_columns_are_actually_iso(self):
-        hit = _pages("Date of Service: 03/14/2024\nVisit note.")[0]
+        kv = {"1.jpg": [{"iso": "2024-03-14", "tier": "service", "keyword": "Date of Service", "confidence": 0.9}]}
+        hit = _pages("Date of Service: 03/14/2024\nVisit note.", kv_dates=kv)[0]
         assert hit["dos_from_iso"] == "2024-03-14"
         assert hit["doc_dos_from_iso"] == "2024-03-14"
-        assert hit["match_type"] == "edge_keyword"
-        assert hit["page_source"] == "edge"
+        assert hit["match_type"] == "kv"
+        assert hit["page_source"] == "kv"
 
-    def test_tesseract_top_and_bottom_fill_in_when_the_final_text_dropped_the_banner(self):
-        """Docling can drop the page-header banner; Tesseract keeps it."""
-        final = "Reason for Visit\nFollow Up\nChief Complaint\nFollow Up\nAssessment"
-        tesseract = ("Patient Name: Anderson, Lisa Date of Birth: 04/05/1993 Sex:F "
-                     "Encounter Id:1220216 Encounter Date: December 03, 2025\n" + final)
-        hit = _pages(final, tesseract_texts={"1.jpg": tesseract})[0]
-        assert hit["dos_from_iso"] == "2025-12-03"
-        assert hit["match_type"] == "edge_keyword_tesseract"
-
-    def test_the_final_text_comes_before_tesseract(self):
-        hit = _pages("Visit Date: 03/14/2024",
-                     tesseract_texts={"1.jpg": "Visit Date: 03/15/2024"})[0]
-        assert (hit["dos_from_iso"], hit["page_source"]) == ("2024-03-14", "edge")
-
-    def test_the_key_value_date_comes_before_tesseract(self):
-        kv = {"1.jpg": [{"iso": "2024-06-01", "tier": "weak", "keyword": "Date"}]}
-        hit = _pages("no label here", kv_dates=kv,
-                     tesseract_texts={"1.jpg": "Encounter Date: 03/15/2024"})[0]
-        assert (hit["dos_from_iso"], hit["page_source"]) == ("2024-06-01", "kv")
-
-    def test_tesseract_is_read_when_there_is_no_key_value_date(self):
-        hit = _pages("no label here", tesseract_texts={"1.jpg": "Encounter Date: 03/15/2024"})[0]
-        assert (hit["dos_from_iso"], hit["page_source"]) == ("2024-03-15", "edge_tesseract")
-
-    def test_candidate_log_has_every_edge_label(self):
-        log: list = []
-        _pages("Admit Date: 03/01/2024 Visit Date: 03/03/2024", candidate_log=log)
-        assert [(r["label_class"], r["iso"], r["chosen"]) for r in log] == [
-            ("admit", "2024-03-01", False), ("encounter", "2024-03-03", True),
-        ]
-
-
-def test_ccd_visit_page_dos_is_the_encounter_date():
-    from pathlib import Path
-
-    from dos_logic import extract_dos_from_page_text
-
-    text = (Path(__file__).parent / "fixtures" / "ccd_visit_page.txt").read_text(encoding="utf-8")
-    assert extract_dos_from_page_text(text)["dos_from"] == "01-28-2025"
+    def test_a_dos_label_the_extractor_did_not_read_is_not_a_dos(self):
+        """2026-12-12 (user): no label search at the page's first / last words, no dictated date,
+        no print-date rule -- only the dates KV Extract read (and the signature fallback)."""
+        assert _pages("Date of Service: 03/14/2024\nVisit note.")[0]["dos_from_iso"] == ""
+        assert _pages("Note.\nD: 03/01/2024 T: 03/04/2024")[0]["dos_from_iso"] == ""
 
 
 def _prose(seed: int, words: int = 420) -> list[str]:

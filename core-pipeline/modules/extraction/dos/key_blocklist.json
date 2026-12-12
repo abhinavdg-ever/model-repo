@@ -7,17 +7,6 @@
       "printed"
     ]
   },
-  "Visit": {
-    "before": [
-      "next",
-      "last",
-      "previous",
-      "prior",
-      "follow",
-      "followup",
-      "first"
-    ]
-  },
   "Encounter": {
     "after": [
       "level"
