@@ -73,6 +73,9 @@ def sql(statement: str, *, ready: bool = True, view: Optional[str] = None) -> st
     if view:
         body = view.split(" AS\n", 1)[1] if " AS\n" in view else view
         body = _JOIN.sub(lambda m: f"imaging_final_llm {m.group(1)}", body)
+        # 2026-12-13 (user: Final (LLM) accuracy 502): the view's LIKE '%...' patterns go into a
+        # statement run with parameters, where psycopg reads every % as a placeholder.
+        body = body.replace("%", "%%")
         out = out.replace("FROM v_accuracy_page", f"FROM ({body}) v_accuracy_page")
     return out
 

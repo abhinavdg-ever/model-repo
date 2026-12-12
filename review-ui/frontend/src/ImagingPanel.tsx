@@ -577,6 +577,9 @@ type CompareRow = {
   /** 2026-12-12 (overhaul): Final (LLM) -- the row's value with the LLM's Final answers; ``checked``
    * when the LLM answered this row's question (else the Final value, plain). */
   finalLlm?: { value: string; checked: boolean; sent?: boolean };
+  /** 2026-12-13 (user: "match and tick on Final (LLM)"): the value the marks score -- the Final (LLM)
+   * value where the LLM answered the row, else Final (``processed``). */
+  scored?: string;
   processed: string;
   confidence: string;
   /** Ground-truth comparison; omit for fields the client sheet has no column for. */
@@ -1091,7 +1094,7 @@ function qaMark(row: CompareRow, qa: string): "match" | "partial" | "mismatch" |
   const value = qa.trim();
   if (!value || row.noMark || row.noGroundTruth) return null;
   if (row.compare) return row.compare(value);
-  if (row.presence && yesNo(value)) return enteredMark(row.extracted, row.processed, value, true);
+  if (row.presence && yesNo(value)) return enteredMark(row.extracted, row.scored ?? row.processed, value, true);
   const date = (raw: string): string | null => {
     const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(raw);
     if (iso) return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
@@ -1117,9 +1120,10 @@ function qaMark(row: CompareRow, qa: string): "match" | "partial" | "mismatch" |
     return fold(pipeline) === fold(value);
   };
   const qaNone = !valueFound(value);
-  if (qaNone) return !valueFound(row.processed) ? "match" : "mismatch";
+  const scored = row.scored ?? row.processed;
+  if (qaNone) return !valueFound(scored) ? "match" : "mismatch";
   if (scoreExtractedOnly()) return same(row.extracted) ? "match" : "mismatch";
-  if (same(row.processed) || (!scoreFinalOnly() && same(row.extracted))) return "match";
+  if (same(scored) || (!scoreFinalOnly() && same(row.extracted))) return "match";
   return "mismatch";
 }
 
@@ -1472,7 +1476,7 @@ function GroundTruthCell({
     stored && effective === "enter"
       ? row.compare
         ? row.compare(stored)
-        : enteredMark(row.extracted, row.processed, stored, Boolean(row.presence))
+        : enteredMark(row.extracted, row.scored ?? row.processed, stored, Boolean(row.presence))
       : null;
   // A blank label on a row that expects none (DOS): no date is a match, a date is wrong.
   // The 2222-02-02 placeholder is not a date.
@@ -1486,13 +1490,14 @@ function GroundTruthCell({
   // 2026-12-04 (user): Not Found matches Not Found by mode: Only E the Extracted DOS, Final only
   // the Final, both either side (a cross only when both show a date).
   const dated = (value: string) => valueFound(value) && !value.includes("2222");
+  const scored = row.scored ?? row.processed;
   const blankCross = blankNone && (memberBlank
-    ? valueFound(row.processed)
+    ? valueFound(scored)
     : scoreExtractedOnly()
       ? dated(row.extracted)
       : scoreFinalOnly()
-        ? dated(row.processed)
-        : dated(row.extracted) && dated(row.processed));
+        ? dated(scored)
+        : dated(row.extracted) && dated(scored));
   // 2026-11-29 (user): page-level accuracy (the tick / cross against the ground truth) is for
   // admins only.
   const mark = !isScoringAdmin() ? null : blankCross ? (
@@ -2393,9 +2398,12 @@ function withFinalLlm(
       const llmRow = llmRows[key].find((each) => each.id === row.id);
       // As withFinalFromDb: provider / member rows read the view's own values, the rest its final* fields.
       let value = (FINAL_FROM_DB.has(row.id) ? llmRow?.extracted : llmRow?.processed) ?? row.processed;
+      const scored = value;
       if (kind === "member" && checked) value = `${row.processed} (LLM: member match ${page.finalLlm?.memberMatch ?? "unknown"})`;
       return { ...row, finalLlm: { value: checked ? value : row.processed, checked,
-                                   sent: !checked && Boolean(kind && sent.has(kind)) } };
+                                   sent: !checked && Boolean(kind && sent.has(kind)) },
+               // The marks score Final (LLM): its value, and its own comparison (page type, DOS).
+               ...(checked && !scoreExtractedOnly() ? { scored, compare: llmRow?.compare ?? row.compare } : {}) };
     });
   }
   return out;
