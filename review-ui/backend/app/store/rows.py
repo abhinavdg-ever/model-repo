@@ -83,6 +83,8 @@ CHART_STATUS_TO_OCR: dict[str, str] = {
     "duplicates": "IMAGING_IN_PROGRESS",
     "page_sequencing": "IMAGING_IN_PROGRESS",
     "imaging_final": "IMAGING_IN_PROGRESS",
+    "llm_final": "IMAGING_IN_PROGRESS",
+    "llm_encounter": "IMAGING_IN_PROGRESS",
 }
 
 # v7: once status is just "processing", which stage it is in comes from
@@ -102,6 +104,8 @@ IMAGING_STAGES = frozenset(
         "encounter_type",
         "page_sequencing",
         "imaging_final",
+        "llm_final",
+        "llm_encounter",
     }
 )
 
@@ -689,7 +693,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                  final_specialty, provider, signed, credentials, signers, version,
                  provider_confidence, confidences, review, *later) in rows.get("imaging_final") or []:
                 (member_name, member_dob, member_id, encounter_type,
-                 final_flag, final_readable, final_rule) = (list(later) + [None] * 7)[:7]
+                 final_flag, final_readable, final_rule, *final_llm) = (list(later) + [None] * 16)[:16]
                 fields = _ensure(str(page_name))
                 fields["hasFinal"] = True
                 if isinstance(confidences, dict):
@@ -727,11 +731,59 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields["finalCodeable"] = _CODEABLE_DISPLAY.get(category or "")
                 fields["finalDosFrom"] = _fmt_date(final_from) or NOT_FOUND
                 fields["finalDosTo"] = _fmt_date(final_to) if final_from else NOT_FOUND
+                # 2026-12-12 (overhaul): Final (LLM), the third layer -- only what the LLM answered.
+                fields["finalLlm"] = final_llm_fields(*final_llm)
     except Exception as exc:
         logger.warning("imaging overlay unavailable for %s: %s", folder_id, exc)
         return by_page
 
     return by_page
+
+
+
+def _truth(value: Any) -> bool | None:
+    text = str(value).strip().lower() if value is not None else ""
+    return True if text in ("true", "t", "1") else False if text in ("false", "f", "0") else None
+
+
+def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any = None, dos_to: Any = None,
+                     signed: Any = None, provider: Any = None, credentials: Any = None, member_match: Any = None,
+                     detail: Any = None) -> dict[str, Any] | None:
+    """2026-12-12 (overhaul): a page's Final (LLM) values for Page Details -- llm_final's answers
+    (DOS, signature, member match) and llm_encounter's page type. Only the fields the LLM answered
+    (``final_llm_detail``); None when it answered none."""
+    if isinstance(detail, str):
+        import json
+
+        try:
+            detail = json.loads(detail)
+        except ValueError:
+            detail = None
+    detail = detail if isinstance(detail, dict) else {}
+    out: dict[str, Any] = {}
+
+    def answered(key: str) -> bool:
+        return isinstance(detail.get(key), dict) and detail[key].get("method") in ("llm", "not_found", "non_codable")
+
+    if answered("page_type") and page_type:
+        out["pageType"] = compose_page_type(page_type, subtype) or None
+    if answered("dos"):
+        out["dosFrom"] = _fmt_date(dos_from) or NOT_FOUND
+        out["dosTo"] = _fmt_date(dos_to) if dos_from else NOT_FOUND
+    if answered("signature"):
+        signed_now = _truth(signed)
+        out["providerSignature"] = None if signed_now is None else "Yes" if signed_now else "No"
+        out["providerName"] = provider or None
+        out["providerCredentials"] = credentials or None
+    if answered("member"):
+        match = _truth(member_match)
+        out["memberMatch"] = None if match is None else "Yes" if match else "No"
+    if out:
+        out["confidences"] = {k: float(v["confidence"]) for k, v in detail.items()
+                              if isinstance(v, dict) and isinstance(v.get("confidence"), (int, float))}
+        out["reasons"] = {k: str(v.get("reason") or "")[:300] for k, v in detail.items()
+                          if isinstance(v, dict) and v.get("reason")}
+    return out or None
 
 
 def imaging_document(

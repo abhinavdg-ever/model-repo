@@ -1934,11 +1934,17 @@ IMAGING_FINAL_COLUMNS = (
     "is_readable",
     "readability_confidence",
     "readability_rule",
+    # 2026-12-12 (overhaul): Final (LLM), written by llm_final / llm_encounter (set_final_llm); listed
+    # here so imaging_final clears them (a new Final is not the one the LLM checked). Not in the CSV.
+    *("final_llm_page_type", "final_llm_page_subtype", "final_llm_dos_from", "final_llm_dos_to",
+      "final_llm_signature_present", "final_llm_provider_name", "final_llm_provider_credentials",
+      "final_llm_member_match", "final_llm_detail"),
 )
+FINAL_LLM_COLUMNS = tuple(c for c in IMAGING_FINAL_COLUMNS if c.startswith("final_llm_"))
 
 
 _IMAGING_FINAL_PRESENT: Optional[tuple[str, ...]] = None
-_IMAGING_FINAL_JSON = ("signers", "confidences", "review_fields")
+_IMAGING_FINAL_JSON = ("signers", "confidences", "review_fields", "final_llm_detail")
 
 
 def _imaging_final_columns(conn: Any) -> tuple[str, ...]:
@@ -1959,6 +1965,28 @@ def _imaging_final_columns(conn: Any) -> tuple[str, ...]:
             )
         _IMAGING_FINAL_PRESENT = tuple(c for c in IMAGING_FINAL_COLUMNS if c in present) if present else IMAGING_FINAL_COLUMNS
     return _IMAGING_FINAL_PRESENT
+
+
+@_dispatch
+def get_imaging_final_map(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
+    """page_id -> the page's imaging_final row (Final values; llm_final and llm_encounter read them)."""
+    return _by_page(conn, "SELECT * FROM imaging_final WHERE chart_id = %s", chart_id)
+
+
+@_dispatch
+def set_final_llm(conn: Any, *, chart_id: int, page_id: int, values: dict[str, Any]) -> None:
+    """2026-12-12 (overhaul): a page's Final (LLM) values -- only the final_llm_* columns named in
+    ``values`` change (llm_final writes its fields, llm_encounter the page type)."""
+    columns = [c for c in FINAL_LLM_COLUMNS if c in values and c in _imaging_final_columns(conn)]
+    if not columns:
+        return
+    params = [json.dumps(values[c], default=str) if c == "final_llm_detail" and values[c] is not None else values[c]
+              for c in columns]
+    conn.execute(
+        f"UPDATE imaging_final SET {', '.join(f'{c} = %s' for c in columns)}, updated_at = now() "
+        "WHERE chart_id = %s AND page_id = %s",
+        (*params, chart_id, page_id),
+    )
 
 
 @_dispatch

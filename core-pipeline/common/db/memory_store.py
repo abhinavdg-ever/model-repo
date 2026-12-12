@@ -81,6 +81,10 @@ DEFAULT_PIPELINE_STAGES: list[dict[str, Any]] = [
      "label": "Page Sequencing", "is_phase1": True},
     {"stage_name": "imaging_final", "pass_no": 1, "seq": 100,
      "label": "Final + Member Decision + Chart Quality", "is_phase1": True},
+    {"stage_name": "llm_final", "pass_no": 1, "seq": 105,
+     "label": "LLM: Final checks (Final (LLM))", "is_phase1": True},
+    {"stage_name": "llm_encounter", "pass_no": 1, "seq": 110,
+     "label": "LLM: Encounter consistency", "is_phase1": True},
 ]
 
 DONE_STATUSES = frozenset({"completed", "skipped"})
@@ -1338,6 +1342,15 @@ class MemoryStore(StoreBackend):
 
     def get_continuity_map(self, chart_id: int) -> dict[int, dict[str, Any]]:
         return self._chart_rows(self.continuity, chart_id)
+
+    def get_imaging_final_map(self, chart_id: int) -> dict[int, dict[str, Any]]:
+        return self._chart_rows(self.imaging_final, chart_id)
+
+    def set_final_llm(self, *, chart_id: int, page_id: int, values: dict[str, Any]) -> None:
+        with self._lock:
+            row = self.imaging_final.get(page_id)
+            if row is not None and row.get("chart_id") == chart_id:
+                row.update({k: v for k, v in values.items() if k.startswith("final_llm_")}, updated_at=_now())
 
     def upsert_imaging_final(self, *, chart_id: int, page_id: int, row: dict[str, Any]) -> None:
         with self._lock:

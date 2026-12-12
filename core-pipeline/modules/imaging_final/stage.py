@@ -97,7 +97,8 @@ def has_specialty(page_type: Optional[str], page_subtype: Optional[str] = None) 
 CONTENT_MARK = "duplicate_content_of_page_id:"
 DOS_NOTE = "blocked by date of service"
 
-FINAL_COLS = ["chart_name", "page_name", "page_number", *(c for c in IMAGING_FINAL_COLUMNS if c != "readability_rule")]
+FINAL_COLS = ["chart_name", "page_name", "page_number",
+              *(c for c in IMAGING_FINAL_COLUMNS if c != "readability_rule" and not c.startswith("final_llm_"))]
 
 # What a duplicate page takes from the page it duplicates. Every stage after
 # blank/junk skips duplicates, so these are empty on the duplicate itself. It
@@ -507,6 +508,19 @@ def member_and_quality(chart_id: int, chart_name: str, pages: list[dict[str, Any
     return decision.final_status, share
 
 
+def _page_layouts(chart_name: str, pages: list[dict[str, Any]]) -> dict[int, tuple[list[Any], list[dict[str, Any]]]]:
+    """Each page's positioned lines and section headers (Final OCR 2, else Final OCR 1): the
+    Progress Note sub-type rule reads them (pn_subtype.apply_dominant)."""
+    from modules.continuity.layout import load_pages, page_layout
+
+    final2, final1 = load_pages(chart_name, "final2"), load_pages(chart_name, "final1")
+    out: dict[int, tuple[list[Any], list[dict[str, Any]]]] = {}
+    for page in pages:
+        lines, headers, _engine = page_layout(final2.get(page["page_name"]), final1.get(page["page_name"]))
+        out[page["id"]] = (lines, headers)
+    return out
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
@@ -843,17 +857,15 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         if any(signature_counts.values()):
             logger.info("encounter signature: %s", signature_counts)
 
-        # 2026-12-07 (user): a Progress Note page's sub-type needs its header on the page, else the
-        # previous page's (same document), else Progress Note / Summary (pn_subtype.py).
+        # 2026-12-12 (user; overhaul doc stage 7): a Progress Note page's sub-type is its dominant
+        # recognised section header's L2 (pn_subtype.apply_dominant; replaces the 2026-12-07 rule).
         from modules.imaging_final import pn_subtype
 
-        # An Additional page carries no sub-type from the page before it (2026-12-07): alone.
+        # An Additional page carries no section from the page before it (2026-12-07): alone.
         subtype_documents = {**{doc: [pid for pid in pages if pid not in additional] for doc, pages in documents.items()},
                              **{("additional", pid): [pid] for pid in additional}}
-        subtype_counts = pn_subtype.apply(
-            rows, subtype_documents, texts,
-            {pid: page_result.family_of(classification.get(pid) or {}) or None for pid in rows})
-        if subtype_counts["carried"] or subtype_counts["fallback"]:
+        subtype_counts = pn_subtype.apply_dominant(rows, subtype_documents, _page_layouts(ctx.chart_name, ctx.pages))
+        if subtype_counts["dominant"] or subtype_counts["carried"]:
             logger.info("progress note sub-type: %s", subtype_counts)
 
         # Duplicates are skipped by every stage after blank/junk, so they have

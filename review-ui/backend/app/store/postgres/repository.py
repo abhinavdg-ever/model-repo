@@ -203,7 +203,17 @@ _OVERLAY_SQL: dict[str, str] = {
                                        -- 2026-12-10 (user: Extracted, LLM, Final for every metric).
                                        to_jsonb(f) ->> 'blank_junk_flag',
                                        to_jsonb(f) ->> 'is_readable',
-                                       to_jsonb(f) ->> 'readability_rule'
+                                       to_jsonb(f) ->> 'readability_rule',
+                                       -- 2026-12-12 (overhaul): Final (LLM), NULL until migrations/2026-12-12.sql.
+                                       to_jsonb(f) ->> 'final_llm_page_type',
+                                       to_jsonb(f) ->> 'final_llm_page_subtype',
+                                       to_jsonb(f) ->> 'final_llm_dos_from',
+                                       to_jsonb(f) ->> 'final_llm_dos_to',
+                                       to_jsonb(f) ->> 'final_llm_signature_present',
+                                       to_jsonb(f) ->> 'final_llm_provider_name',
+                                       to_jsonb(f) ->> 'final_llm_provider_credentials',
+                                       to_jsonb(f) ->> 'final_llm_member_match',
+                                       to_jsonb(f) -> 'final_llm_detail'
                                 FROM imaging_final f
                                 JOIN page_list p ON p.id = f.page_id
                                 JOIN chart_list c ON c.id = f.chart_id

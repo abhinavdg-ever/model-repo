@@ -398,6 +398,9 @@ class ImagingPageResult(BaseModel):
     finalProviderSigners: list[dict[str, Any]] | None = None
     finalProviderSignature: str | None = None
     finalProviderSignatureConfidence: float | None = None
+    # 2026-12-12 (overhaul): Final (LLM) -- {pageType, dosFrom, dosTo, providerSignature, providerName,
+    # providerCredentials, memberMatch, confidences, reasons}, only the fields the LLM answered.
+    finalLlm: dict[str, Any] | None = None
     finalDosFrom: str | None = None
     finalDosTo: str | None = None
     # Each Final value's confidence on the one scale (imaging_final.confidences, 2026-10-25:

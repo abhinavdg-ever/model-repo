@@ -164,7 +164,11 @@ INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
     -- 2026-12-12 (overhaul 6a): duplicates in their own stage, after continuity.
     ('duplicates',       1,  90, 'Duplicates',                                TRUE),
     ('page_sequencing',  1,  95, 'Page Sequencing',                           TRUE),
-    ('imaging_final',    1, 100, 'Final + Member Decision + Chart Quality',   TRUE);
+    ('imaging_final',    1, 100, 'Final + Member Decision + Chart Quality',   TRUE),
+    -- 2026-12-12 (overhaul stages 8-9): Final (LLM) -- one call per page in doubt, then one text
+    -- call per chart for page types that break their encounter.
+    ('llm_final',        1, 105, 'LLM: Final checks (Final (LLM))',           TRUE),
+    ('llm_encounter',    1, 110, 'LLM: Encounter consistency',                TRUE);
 -- rejection_logic (seq 120, is_phase1 = FALSE) is registered in Part 2.
 
 -- ---------------------------------------------------------------------
@@ -1139,6 +1143,19 @@ CREATE TABLE imaging_final (
     signature_present        BOOLEAN,
     seq                      INT,
     duplicate_of_page_id     BIGINT REFERENCES page_list(id) ON DELETE SET NULL,
+    -- 2026-12-12 (user; overhaul doc stages 8-9): Final (LLM), the third value layer after Extracted
+    -- and Final: llm_final's answers per page (member, signature, DOS) and llm_encounter's page-type
+    -- changes. NULL = not asked (Final stands). final_llm_detail: per field {method, model,
+    -- prompt_version, confidence, reason, proof} (method llm / rejected / not_sent).
+    final_llm_page_type            VARCHAR(100),
+    final_llm_page_subtype         VARCHAR(200),
+    final_llm_dos_from             DATE,
+    final_llm_dos_to               DATE,
+    final_llm_signature_present    BOOLEAN,
+    final_llm_provider_name        TEXT,
+    final_llm_provider_credentials TEXT,
+    final_llm_member_match         BOOLEAN,
+    final_llm_detail               JSONB,
     created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id)

@@ -1,0 +1,93 @@
+"""Overhaul phase 4 (2026-12-12, user; doc stages 8-9): llm_final -- one call per page in doubt holding the
+held cart and the final checks, at most 50% of the chart's pages (DOS pages always) -- and llm_encounter,
+one text call per chart for page types that break their encounter."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core-pipeline"))
+
+from modules.llm_assist import encounter_stage, final_stage  # noqa: E402
+
+PN = "Progress Note"
+
+
+def final(**kw):
+    row = {"page_type": PN, "page_subtype": "Assessment and Plan", "codability": "Codable", "signature_present": False,
+           "dos_from": "2024-03-14", "dos_to": "2024-03-14", "confidences": {"dos": 0.9, "provider": 0.8, "member": 0.9}}
+    row.update(kw)
+    return row
+
+
+def test_the_stages_run_last_in_order():
+    from apps.worker import runner
+
+    names = [s[0] for s in runner.STAGE_CHAIN]
+    assert names[-3:] == ["imaging_final", "llm_final", "llm_encounter"]
+
+
+def test_questions_signature_dos_member():
+    cont = {1: {"document_seq": 1, "pn_section": "note"}, 2: {"document_seq": 1, "pn_section": "note", "is_note_end": True}}
+    # Signed mid-note (page 1 is not the note end, page 2 is still Note).
+    q = final_stage.questions(1, final(signature_present=True), cont, [1, 2], {}, {"date_of_service_from": "2024-03-14"})
+    assert q == {"signature": ["signature mid-note"]}
+    # The note end unsigned; Final DOS differs from Extracted; a member flag in the cart.
+    q = final_stage.questions(2, final(), cont, [1, 2], {"member": [{"code": "M1"}]}, {"date_of_service_from": "2024-03-01"})
+    assert q["signature"] == ["last page of the note unsigned"]
+    assert q["dos"] == ["Final differs from Extracted"] and q["member"] == ["M1"]
+    # A signature on a Non-Codable page.
+    q = final_stage.questions(3, final(signature_present=True, codability="Non-Codable"), {}, [3], {}, None)
+    assert q == {"signature": ["signature on a non-codable page"]}
+    # Nothing in doubt: no call.
+    assert final_stage.questions(4, final(), {}, [4], {}, {"date_of_service_from": "2024-03-14"}) == {}
+
+
+def test_half_the_pages_least_sure_first_dos_pages_always():
+    asked = {1: {"signature": ["x"]}, 2: {"signature": ["x"]}, 3: {"member": ["M1"]}, 4: {"dos": ["low confidence"]},
+             5: {"dos": ["low confidence"]}}
+    finals = {1: final(confidences={"provider": 0.9}), 2: final(confidences={"provider": 0.3}),
+              3: final(confidences={"member": 0.5}), 4: final(), 5: final()}
+    sent, over = final_stage.choose(asked, finals, total_pages=6)
+    assert sent[:2] == [4, 5] and sent[2:] == [2] and set(over) == {1, 3}  # limit 3 of 6 pages
+
+
+def test_member_match_needs_name_and_dob_and_one_person():
+    member = {"provided_name": "Jane Smith", "provided_dob": "1950-01-02"}
+    text = "Patient: Jane Smith\nDOB: 01/02/1950\nJohn Doe"
+    ok = final_stage.check_member({"names": [{"value": "Jane Smith"}], "dobs": [{"value": "1950-01-02"}],
+                                   "matches_member": True, "confidence": 0.95}, final(), member, text)
+    assert ok["match"] is True and ok["confidence"] == 0.95  # min(0.90 + 0.20, 0.95)
+    two = final_stage.check_member({"names": [{"value": "Jane Smith"}, {"value": "John Doe"}],
+                                    "dobs": [{"value": "1950-01-02"}], "matches_member": True}, final(), member, text)
+    assert two["match"] is False and two["two_people"]
+    no_dob = final_stage.check_member({"names": [{"value": "Jane Smith"}], "dobs": [], "matches_member": True},
+                                      final(), member, text)
+    assert no_dob["match"] is False
+
+
+def test_a_signature_on_a_non_codable_page_is_no():
+    text = "Lab report\nElectronically signed by Dr A Jones MD"
+    got = final_stage.check_signature({"signed": "yes", "provider_name": "A Jones", "confidence": 0.9},
+                                      final(signature_present=True, codability="Non-Codable", provider_name="A Jones"), text)
+    assert got["signed"] is False and got["method"] == "non_codable"
+
+
+def test_encounter_parts_split_at_encounter_boundaries():
+    encounters = [[1] * 200, [2] * 150, [3] * 40, [4] * 400]
+    packed = encounter_stage.parts(encounters, 300)
+    assert [sum(map(len, p)) for p in packed] == [200, 190, 400]
+
+
+def test_encounter_changes_stay_in_the_family_and_the_taxonomy():
+    finals = {10: final(page_type="Lab Report (Lab Result)", page_subtype="Hematology Report"), 11: final()}
+    fam = {10: "Progress Note", 11: "Progress Note"}
+    kept, refused = encounter_stage.check(
+        [{"page": 5, "to": "Progress Note > Lab and Imaging Results", "reason": "a lab table inside the note"},
+         {"page": 6, "to": "Operative Note > Others"},
+         {"page": 6, "to": "Made Up"},
+         {"page": 99, "to": "Progress Note > Vitals"}],
+        {5: 10, 6: 11}, finals, fam)
+    assert kept[10]["to"] == "Progress Note > Lab and Imaging Results"
+    assert {r["why"] for r in refused} >= {"not a leaf of the taxonomy", "not a page of the list"}
+    assert 11 not in kept

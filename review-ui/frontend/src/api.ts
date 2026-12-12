@@ -264,6 +264,19 @@ export type ImagingPageResult = {
   finalProviderSigners?: { name?: string | null; credentials?: string | null; signatureDate?: string | null }[] | null;
   finalProviderSignature?: string | null;
   finalProviderSignatureConfidence?: number | null;
+  /** 2026-12-12 (overhaul): Final (LLM), the third layer -- only the fields the LLM answered
+   * (llm_final: DOS, signature, member match; llm_encounter: page type). */
+  finalLlm?: {
+    pageType?: string | null;
+    dosFrom?: string | null;
+    dosTo?: string | null;
+    providerSignature?: string | null;
+    providerName?: string | null;
+    providerCredentials?: string | null;
+    memberMatch?: string | null;
+    confidences?: Record<string, number>;
+    reasons?: Record<string, string>;
+  } | null;
   /** Each Final value's confidence (imaging_final.confidences): >= 0.8 good, 0.5–0.8
    * passable, < 0.5 review. Keys: page_type, codability, specialty, dos, encounter_type,
    * member, provider, blank_junk, handwriting. */

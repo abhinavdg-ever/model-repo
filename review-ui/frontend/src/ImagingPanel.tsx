@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type
 import { frozenNote, useChartFrozen } from "./chartFrozen";
 import GroundTruthBanner, { pageUpdate } from "./GroundTruthBanner";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, CircleMinus, Pencil, Plus, Save, X } from "lucide-react";
-import { finalView } from "./finalView";
+import { FINAL_LLM_ROWS, finalLlmAnswered, finalLlmView, finalView } from "./finalView";
 import {
   getChartGroundTruth,
   getFolderQaGroundTruth,
@@ -574,6 +574,9 @@ type CompareRow = {
   /** Admins (2026-12-09, user): Extracted as each X-Extracted mode returns it, shown as
    * Extracted (raw) and Extracted (LLM). Display only: ``extracted`` stays what the marks read. */
   extractedModes?: { raw: string; llm: string; llmChecked: boolean };
+  /** 2026-12-12 (overhaul): Final (LLM) -- the row's value with the LLM's Final answers; ``checked``
+   * when the LLM answered this row's question (else the Final value, plain). */
+  finalLlm?: { value: string; checked: boolean };
   processed: string;
   confidence: string;
   /** Ground-truth comparison; omit for fields the client sheet has no column for. */
@@ -1204,6 +1207,8 @@ function CompareSection({
   // Admins only (2026-12-09, user): Extracted (raw) and Extracted (LLM) side by side, before
   // Final. The tick reads Final.
   const modes = !finalOnly && rows.some((row) => row.extractedModes);
+  // 2026-12-12 (overhaul): Final (LLM) after Final, when the LLM answered anything on the page.
+  const llmFinal = !finalOnly && rows.some((row) => row.finalLlm?.checked);
   const extractedHeads = modes ? (
     <>
       <th scope="col">Extracted</th>
@@ -1234,6 +1239,7 @@ function CompareSection({
             <col className="col-field" />
             {finalOnly ? null : extractedCols}
             <col className="col-processed" />
+            {llmFinal ? <col className="col-processed" /> : null}
             {truthColumn ? <col className="col-gt" /> : null}
             {qa ? <col className="col-qa" /> : null}
           </colgroup>
@@ -1242,6 +1248,7 @@ function CompareSection({
             <col className="col-field" />
             {finalOnly ? null : extractedCols}
             <col className="col-processed" />
+            {llmFinal ? <col className="col-processed" /> : null}
             <col className="col-confidence" />
             <col className="col-gap" />
             <col className="col-gt" />
@@ -1254,6 +1261,7 @@ function CompareSection({
               <th scope="col">Field</th>
               {finalOnly ? null : extractedHeads}
               <th scope="col">{finalHeading}</th>
+              {llmFinal ? <th scope="col">Final (LLM)</th> : null}
               {truthColumn ? <th scope="col">Ground Truth</th> : null}
               {qa ? <th scope="col" className="qa-shade">QA Ground Truth</th> : null}
             </tr>
@@ -1262,6 +1270,7 @@ function CompareSection({
               <th scope="col">Field</th>
               {finalOnly ? null : extractedHeads}
               <th scope="col">{finalHeading}</th>
+              {llmFinal ? <th scope="col">Final (LLM)</th> : null}
               <th scope="col">Confidence</th>
               <th className="gt-gap" aria-hidden="true" />
               <th scope="col" className="gt-shade">
@@ -1296,6 +1305,17 @@ function CompareSection({
               <td>
                 <ValueWithNote value={row.shown ? row.shown(row.processed) : row.processed} note={row.note} />
               </td>
+              {llmFinal ? (
+                <td
+                  className={row.finalLlm?.checked ? "llm-checked" : undefined}
+                  title={row.finalLlm?.checked ? "Answered by the LLM (Final (LLM))" : undefined}
+                >
+                  <ValueWithNote
+                    value={row.shown ? row.shown(row.finalLlm?.value ?? row.processed) : (row.finalLlm?.value ?? row.processed)}
+                    note={row.note}
+                  />
+                </td>
+              ) : null}
               {compact ? null : <td><ConfidenceCell text={row.confidence} /></td>}
               {row.gtHidden || !truthColumn ? null : (
               <>
@@ -2345,6 +2365,34 @@ function withFinalFromDb(rows: PageRows, finalRows: PageRows): PageRows {
   return out;
 }
 
+/** 2026-12-12 (overhaul): each row's Final (LLM) value -- the row built from the page's Final (LLM)
+ * view (finalLlmView), so review-ui adds no rule of its own; the member rows show the LLM's member
+ * match after the Final value. */
+function withFinalLlm(
+  rows: PageRows,
+  page: ImagingPageResult,
+  sections: ImagingSectionsProcessed,
+  manifest: ImagingManifestDetails | null | undefined,
+  extraction: ExtractionReviewResponse | null,
+): PageRows {
+  const answered = finalLlmAnswered(page);
+  if (!answered.size) return rows;
+  const llmRows = pageCompareRows(finalLlmView(page), sections, manifest, extraction);
+  const out = { ...rows };
+  for (const key of Object.keys(rows) as (keyof PageRows)[]) {
+    out[key] = rows[key].map((row) => {
+      const kind = FINAL_LLM_ROWS[row.id];
+      const checked = Boolean(kind && answered.has(kind));
+      const llmRow = llmRows[key].find((each) => each.id === row.id);
+      // As withFinalFromDb: provider / member rows read the view's own values, the rest its final* fields.
+      let value = (FINAL_FROM_DB.has(row.id) ? llmRow?.extracted : llmRow?.processed) ?? row.processed;
+      if (kind === "member" && checked) value = `${row.processed} (LLM: member match ${page.finalLlm?.memberMatch ?? "unknown"})`;
+      return { ...row, finalLlm: { value: checked ? value : row.processed, checked } };
+    });
+  }
+  return out;
+}
+
 /** Admins (2026-12-09, user): Extracted, Extracted (LLM) and Final. Each Extracted is the row
  * built from that mode's copy of the page, so review-ui adds no rule of its own; Final,
  * Confidence and the marks stay the shown page's. */
@@ -2722,9 +2770,12 @@ function PageDetails({
     setVerdicts({});
   }, [page.pageNumber, page.fileName]);
 
-  const rows = withFinalFromDb(
-    withExtractedModes(pageCompareRows(page, sections, manifest, extraction), sections, manifest, extraction, extractedPages),
-    pageCompareRows(finalView(page), sections, manifest, extraction),
+  const rows = withFinalLlm(
+    withFinalFromDb(
+      withExtractedModes(pageCompareRows(page, sections, manifest, extraction), sections, manifest, extraction, extractedPages),
+      pageCompareRows(finalView(page), sections, manifest, extraction),
+    ),
+    page, sections, manifest, extraction,
   );
   const truthStored = storedGroundTruth(page.groundTruth);
   const stored: Record<string, string> = qaMode ? qaStoredValues(qaPage) : truthStored;

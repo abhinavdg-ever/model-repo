@@ -1,0 +1,388 @@
+"""Stage ``llm_final`` (2026-12-12, user; overhaul doc stage 8): Final (LLM), the third value layer.
+
+After imaging_final set the Final values, the pages still in doubt go to the LLM: ONE call per page
+holding all its questions -- the cart kv_extract's stages held (``staging/llm_flags.csv``: member M*,
+DOS D*, provider P*, continuity's split S1) and the final checks:
+
+* signature -- signed on a Non-Codable page; signed mid-way through a Progress Note (not its note end);
+  the note end of a Progress Note unsigned; a provider flag of the cart.
+* DOS -- the Final DOS differs from the page's Extracted DOS; a DOS flag of the cart; an in-page split.
+* member -- a member flag of the cart. The match stays No unless both name and DOB match the member.
+
+Page type is not asked (llm_page_type did; llm_encounter checks the chart after). Duplicates, Blank /
+Junk pages and very bad pages (readability Sure No) are never sent. At most ``final_check.max_pct``
+(50) % of the chart's pages, least sure first; a page with a DOS question always goes, outside it. The
+page's text, or its image when it is handwritten, mixed, a form, visual or read Low; with the previous
+page's Final type, DOS, signature and last lines (context only: no value is taken from it).
+
+Answers are checked as llm_assist's were (a DOS change needs its proof line on the page; a signer on
+the page; a name on the page) and stored in ``imaging_final.final_llm_*`` with ``final_llm_detail``
+{field: {method, model, prompt_version, confidence, reason}}. Confidence min(the Final one + 0.20, the
+LLM's). Not asked: NULL (Final stands).
+"""
+from __future__ import annotations
+
+import logging
+import math
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Optional
+
+from apps.worker.stages._support import mark_completed, stage_run
+from common import llm_checks, llm_flags, llm_usage
+from common.db import (
+    connect,
+    get_continuity_map,
+    get_dos_map,
+    get_imaging_final_map,
+    get_member_extraction_map,
+    get_ocr_texts,
+    get_provider_signature_map,
+    set_final_llm,
+)
+from modules.llm_assist import caller, cases, layout
+
+logger = logging.getLogger(__name__)
+
+STAGE = "llm_final"
+MODULE = "final"
+SET_ASIDE = ("blank", "junk", "duplicate")
+SURE_NO = ("R1", "R3", "R4", "R5")
+DEFAULTS = {"max_pct": 50.0, "prev_last_lines": 3}
+FIELDS = ("final_llm_dos_from", "final_llm_dos_to", "final_llm_signature_present", "final_llm_provider_name",
+          "final_llm_provider_credentials", "final_llm_member_match")
+
+
+def settings() -> dict[str, Any]:
+    from modules.llm_assist.stage import _canon_value
+
+    found = _canon_value("final_check", {}) or {}
+    return {**DEFAULTS, **{k: v for k, v in found.items() if k in DEFAULTS}}
+
+
+def _conf(final_row: dict[str, Any], key: str) -> Optional[float]:
+    found = final_row.get("confidences")
+    if isinstance(found, str):
+        import json
+
+        try:
+            found = json.loads(found)
+        except ValueError:
+            found = None
+    return cases.number((found or {}).get(key)) if isinstance(found, dict) else None
+
+
+def non_codable(final_row: dict[str, Any]) -> bool:
+    return str(final_row.get("codability") or "").strip().casefold().startswith("non")
+
+
+def questions(pid: int, final_row: dict[str, Any], cont: dict[int, dict[str, Any]], doc_pages: list[int],
+              cart: dict[str, list[dict[str, Any]]], extracted_dos: Optional[dict[str, Any]]) -> dict[str, list[str]]:
+    """{block: [flag, ...]} for one page: blocks ``signature``, ``dos``, ``member``."""
+    out: dict[str, list[str]] = {}
+    row = cont.get(pid) or {}
+    signed = bool(final_row.get("signature_present"))
+    sig: list[str] = []
+    if signed and non_codable(final_row):
+        sig.append("signature on a non-codable page")
+    if signed and row.get("pn_section") == "note" and not row.get("is_note_end"):
+        later = doc_pages[doc_pages.index(pid) + 1:] if pid in doc_pages else []
+        if any((cont.get(q) or {}).get("pn_section") == "note" for q in later):
+            sig.append("signature mid-note")
+    if row.get("is_note_end") and not signed:
+        sig.append("last page of the note unsigned")
+    for f in cart.get("provider") or ():
+        sig.append({"P1": "no signature found", "P4": "no signature found"}.get(str(f.get("code")), "low confidence"))
+    if sig:
+        out["signature"] = list(dict.fromkeys(sig))
+    dos: list[str] = []
+    for f in cart.get("dos") or ():
+        dos.append("differs from previous pages" if f.get("code") == "D6" else "low confidence")
+    own = (cases.iso((extracted_dos or {}).get("date_of_service_from")), cases.iso((extracted_dos or {}).get("date_of_service_to")))
+    final = (cases.iso(final_row.get("dos_from")), cases.iso(final_row.get("dos_to")))
+    if extracted_dos is not None and (final[0] or own[0]) and (final[0], final[1] or final[0]) != (own[0], own[1] or own[0]):
+        dos.append("Final differs from Extracted")
+    if cart.get("continuity"):
+        dos.append("two encounters on the page")
+    if dos:
+        out["dos"] = list(dict.fromkeys(dos))
+    if cart.get("member"):
+        out["member"] = [str(f.get("code")) for f in cart["member"]]
+    return out
+
+
+def choose(asked: dict[int, dict[str, list[str]]], finals: dict[int, dict[str, Any]], total_pages: int,
+           cfg: Optional[dict[str, Any]] = None) -> tuple[list[int], list[int]]:
+    """(the pages sent, the pages over the limit). DOS pages always go; the rest least sure first, up
+    to max_pct of the chart's pages (rounded up) in all."""
+    cfg = cfg or settings()
+    limit = math.ceil(total_pages * float(cfg["max_pct"]) / 100.0)
+    always = [pid for pid, q in asked.items() if "dos" in q]
+    rest = [pid for pid in asked if pid not in always]
+    key = {"signature": "provider", "dos": "dos", "member": "member"}
+
+    def least(pid: int) -> float:
+        values = [_conf(finals.get(pid) or {}, key[b]) for b in asked[pid]]
+        values = [v for v in values if v is not None]
+        return min(values) if values else 0.0
+
+    rest.sort(key=lambda pid: (least(pid), pid))
+    room = max(0, limit - len(always))
+    return always + rest[:room], rest[room:]
+
+
+def facts(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: dict[str, list[str]], *,
+          previous: Optional[tuple[dict[str, Any], Optional[str]]], position: str, encounter_first_dos: Optional[str],
+          extracted: dict[str, Any], staged_rows: Any) -> dict[str, Any]:
+    from modules.llm_assist.stage import candidates
+
+    cfg = settings()
+    prev_row, prev_text = previous or ({}, None)
+    prev_lines = [ln.strip() for ln in (prev_text or "").splitlines() if ln.strip()][-int(cfg["prev_last_lines"]):]
+    final_type = " > ".join(x for x in (final_row.get("page_type"), final_row.get("page_subtype")) if x) or "unknown"
+    dos_row = extracted.get("dos") or {}
+    sig_row = extracted.get("signature") or {}
+    member_row = extracted.get("member") or {}
+    out: dict[str, Any] = {
+        "prev_type": " > ".join(x for x in (prev_row.get("page_type"), prev_row.get("page_subtype")) if x) or "none",
+        "prev_dos": cases.iso(prev_row.get("dos_from")) or "none",
+        "prev_signed": bool(prev_row.get("signature_present")) if prev_row else "none",
+        "prev_last_lines": prev_lines or "none",
+        "final_type": final_type,
+        "final_dos": cases.iso(final_row.get("dos_from")) or "none",
+        "extracted_dos": cases.iso(dos_row.get("date_of_service_from")) or "none",
+        "position": position,
+    }
+    if "signature" in blocks:
+        out.update({
+            "extracted_signature": "yes" if sig_row.get("signature_present") else "no",
+            "extracted_sig_conf": cases.number(sig_row.get("confidence")),
+            "final_signature": "yes" if final_row.get("signature_present") else "no",
+            "final_sig_conf": _conf(final_row, "provider"),
+            "is_codable": not non_codable(final_row),
+            "credentials": [c.get("value") for c in candidates(staged_rows("provider_credentials"), "value") if c.get("value")] or "none",
+            "signature_flag": "; ".join(blocks["signature"]),
+        })
+    if "dos" in blocks:
+        out.update({
+            "extracted_dos_conf": cases.number(dos_row.get("confidence")),
+            "final_dos_conf": _conf(final_row, "dos"),
+            "encounter_first_dos": encounter_first_dos or "none",
+            "dos_candidates": candidates(staged_rows("dos"), "key", "tier", "sentence", "value", "dos_from", "dos_to") or "none",
+            "dos_flag": "; ".join(blocks["dos"]),
+        })
+    if "member" in blocks:
+        out.update({
+            "member_name": member_row.get("provided_name") or "unknown",
+            "member_dob": cases.iso(member_row.get("provided_dob")) or "unknown",
+            "name_candidates": candidates(staged_rows("name"), "key", "value") or "none",
+            "dob_candidates": candidates(staged_rows("dob"), "key", "value") or "none",
+        })
+    return out
+
+
+def check_dos(found: Any, final_row: dict[str, Any], page_text: str, numbered: list[dict[str, Any]]) -> dict[str, Any]:
+    """{method, from, to, confidence, reason}: method llm (a date), not_found, or rejected (Final stands)."""
+    from modules import confidence as conf
+    from modules.llm_assist.stage import dos_answer
+
+    if not isinstance(found, dict):
+        return {"method": "rejected", "reason": "no dos answer"}
+    adapted = {**found, "dos_from": None if found.get("not_found") else found.get("dos_from")}
+    own_from, own_to = cases.iso(final_row.get("dos_from")), cases.iso(final_row.get("dos_to"))
+    got = dos_answer(adapted, own_from, own_to, _conf(final_row, "dos"), numbered, page_text)
+    reason = str(found.get("reason") or "")[:300]
+    if got is None or "refused" in got or "no_proof" in got:
+        return {"method": "rejected", "reason": (got or {}).get("refused") or (got or {}).get("no_proof") or "not a date on the page"}
+    confidence = conf.after_llm(_conf(final_row, "dos"), found.get("confidence"))
+    if got.get("not_found"):
+        return {"method": "not_found", "from": None, "to": None, "confidence": confidence,
+                "wrong_because": got.get("wrong_because"), "reason": reason}
+    return {"method": "llm", "from": got["from"], "to": got["to"], "confidence": confidence,
+            "agrees": got["agrees"], "reason": reason}
+
+
+def check_signature(found: Any, final_row: dict[str, Any], page_text: str) -> dict[str, Any]:
+    from modules import confidence as conf
+    from modules.llm_assist.stage import provider_answer
+
+    if not isinstance(found, dict) or str(found.get("signed") or "").lower() not in ("yes", "no"):
+        return {"method": "rejected", "reason": "no signature answer"}
+    adapted = {**found, "signed": str(found["signed"]).lower() == "yes", "position": "end"}
+    got = provider_answer(adapted, page_text, bool(final_row.get("signature_present")), final_row.get("provider_name"),
+                          _conf(final_row, "provider"))
+    if got is None:
+        return {"method": "rejected", "reason": "the signature is not on this page"}
+    signed = bool(got["signed"]) and not non_codable(final_row)
+    return {"method": "llm" if signed == bool(got["signed"]) else "non_codable", "signed": signed,
+            "name": got.get("name") if signed else None, "credentials": got.get("credentials") if signed else None,
+            "confidence": conf.after_llm(_conf(final_row, "provider"), found.get("confidence")),
+            "agrees": signed == bool(final_row.get("signature_present")), "reason": str(found.get("reason") or "")[:300]}
+
+
+def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, Any], page_text: str) -> dict[str, Any]:
+    """The member match: Yes only when the LLM says so AND a patient name and DOB on the page are the
+    member's, and no second patient name / DOB is given (two -> No)."""
+    from modules import confidence as conf
+    from modules.member.engine import names_conflict
+
+    if not isinstance(found, dict):
+        return {"method": "rejected", "reason": "no member answer"}
+    names = [str((n or {}).get("value") or "").strip() for n in found.get("names") or [] if isinstance(n, dict)]
+    names = [n for n in names if n and cases.name_on_page(n, page_text)]
+    dobs = {cases.iso((d or {}).get("value")) for d in found.get("dobs") or [] if isinstance(d, dict)}
+    dobs.discard(None)
+    member_name, member_dob = member_row.get("provided_name") or "", cases.iso(member_row.get("provided_dob"))
+    two_people = any(names_conflict(a, b) for i, a in enumerate(names) for b in names[i + 1:]) or len(dobs) > 1
+    name_ok = bool(member_name) and any(not names_conflict(n, member_name) for n in names)
+    dob_ok = bool(member_dob) and member_dob in dobs
+    match = found.get("matches_member") is True and name_ok and dob_ok and not two_people
+    return {"method": "llm", "match": match, "names": len(names), "dobs": len(dobs), "two_people": two_people,
+            "confidence": conf.after_llm(_conf(final_row, "member"), found.get("confidence")),
+            "reason": "two patient names or DOBs" if two_people else str(found.get("reason") or "")[:300]}
+
+
+def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
+    from modules.extraction import staging as extraction_staging
+    from modules.llm_assist.page_type_stage import _image_instead
+    from modules.llm_assist.stage import _canon_value, status
+
+    with stage_run(chart_id, STAGE, force=force) as ctx:
+        with connect() as conn:
+            finals = get_imaging_final_map(conn, chart_id)
+            cont = get_continuity_map(conn, chart_id)
+            dos = get_dos_map(conn, chart_id)
+            members = get_member_extraction_map(conn, chart_id)
+            signatures = get_provider_signature_map(conn, chart_id)
+            raws = {e: get_ocr_texts(conn, chart_id, e) for e in layout.ENGINES}
+        staged = extraction_staging.read(ctx.chart_name)
+        pages = sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))
+        by_id = {p["id"]: p for p in pages}
+        texts = {p["id"]: layout.layout_text({e: raws[e].get(p["id"]) for e in layout.ENGINES})[0] for p in pages}
+        documents: dict[Any, list[int]] = {}
+        for p in pages:
+            seq = (cont.get(p["id"]) or {}).get("document_seq")
+            if seq is not None and (cont.get(p["id"]) or {}).get("segment_kind", "main") == "main":
+                documents.setdefault(seq, []).append(p["id"])
+        doc_of = {pid: doc for doc in documents.values() for pid in doc}
+        cart = llm_flags.read(ctx.chart_name)
+        sendable = {pid for pid, row in finals.items()
+                    if pid in by_id and str(row.get("blank_junk_flag") or "") not in SET_ASIDE
+                    and not (row.get("is_readable") is False and row.get("readability_rule") in SURE_NO)}
+        asked = {pid: q for pid in sendable
+                 if (q := questions(pid, finals[pid], cont, doc_of.get(pid) or [pid], cart.get(pid) or {}, dos.get(pid)))}
+        chosen, over = choose(asked, finals, len(pages))
+        on = bool(status("member")["ready"] or status("dos")["ready"] or status("provider")["ready"])
+
+        def staged_rows(page: dict[str, Any]):
+            sp = staged.page(page["page_name"]) if staged is not None else None
+            return lambda field: list(sp.rows(field)) if sp is not None else []
+
+        def previous_of(pid: int) -> Optional[tuple[dict[str, Any], Optional[str]]]:
+            i = next((k for k, p in enumerate(pages) if p["id"] == pid), 0)
+            for p in reversed(pages[:i]):
+                row = finals.get(p["id"]) or {}
+                if str(row.get("blank_junk_flag") or "") not in SET_ASIDE:
+                    return row, texts.get(p["id"])
+            return None
+
+        def position(pid: int) -> tuple[str, Optional[str]]:
+            doc = doc_of.get(pid)
+            if not doc:
+                return "not in a document", None
+            section = {"note": "Main", "additional": "Additional"}.get(str((cont.get(pid) or {}).get("pn_section") or ""), "Main")
+            first = cases.iso((finals.get(doc[0]) or {}).get("dos_from"))
+            return f"page {doc.index(pid) + 1} of {len(doc)}, {section}", first
+
+        def ask(pid: int) -> dict[str, Any]:
+            page, final_row = by_id[pid], finals[pid]
+            where, first_dos = position(pid)
+            extracted = {"dos": dos.get(pid), "signature": signatures.get(pid), "member": members.get(pid)}
+            values = facts(pid, page, final_row, asked[pid], previous=previous_of(pid), position=where,
+                           encounter_first_dos=first_dos, extracted=extracted, staged_rows=staged_rows(page))
+            names = ["final_page", *[b for b in ("member", "signature", "dos") if b in asked[pid]]]
+            codes = tuple(f.get("code") for fl in (cart.get(pid) or {}).values() for f in fl)
+            text = texts.get(pid)
+            if _image_instead(final_row, bool((text or "").strip())):
+                return caller.ask(names, values, module=MODULE, chart_id=chart_id, page_id=pid, codes=codes,
+                                  images=[("this page", caller.page_image(ctx.chart_name, page["page_name"]))])
+            return caller.ask(names, values, module=MODULE, text=text, chart_id=chart_id, page_id=pid, codes=codes)
+
+        answers: dict[int, dict[str, Any]] = {}
+        if on and chosen:
+            with ThreadPoolExecutor(max_workers=max(1, int(_canon_value("workers", 2)))) as pool:
+                futures = {pid: pool.submit(ask, pid) for pid in chosen}
+            answers = {pid: f.result() for pid, f in futures.items()}
+
+        check_rows: list[dict[str, Any]] = []
+        changed = 0
+        with connect() as conn:
+            for p in pages:
+                pid = p["id"]
+                if pid not in finals:
+                    continue
+                values, detail = _apply(pid, p, finals[pid], asked.get(pid) or {}, answers.get(pid), texts.get(pid) or "",
+                                        members.get(pid) or {}, staged_rows(p), check_rows,
+                                        not_sent=None if pid in answers else ("over the limit" if pid in over
+                                                                              else "LLM off or not configured"))
+                changed += int(any(d.get("method") in ("llm", "not_found", "non_codable") and d.get("agrees") is False
+                                   for d in detail.values() if isinstance(d, dict)))
+                old = finals[pid].get("final_llm_detail")
+                if isinstance(old, dict) and old.get("page_type"):
+                    detail["page_type"] = old["page_type"]
+                set_final_llm(conn, chart_id=chart_id, page_id=pid, values={**values, "final_llm_detail": detail or None})
+                if pid in ctx.todo:
+                    mark_completed(conn, ctx, pid)
+        llm_checks.record(ctx.chart_name, STAGE, check_rows)
+        llm_usage.record(ctx.chart_name, MODULE, STAGE, llm_checks.usage_rows(check_rows, MODULE, STAGE))
+        summary = {"pages_with_questions": len(asked), "sent": len(answers), "over_limit": len(over), "changed": changed,
+                   "llm_on": on}
+        logger.info("llm_final chart=%s %s", ctx.chart_name, summary)
+        return summary
+
+
+def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: dict[str, list[str]],
+           got: Optional[dict[str, Any]], page_text: str, member_row: dict[str, Any], staged_rows: Any,
+           check_rows: list[dict[str, Any]], *, not_sent: Optional[str]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The page's final_llm_* values and detail; a row per question in ``check_rows`` (no names, no DOB)."""
+    from modules.llm_assist.stage import candidates
+
+    values: dict[str, Any] = {f: None for f in FIELDS}
+    detail: dict[str, Any] = {}
+    if not blocks:
+        return values, detail
+    case = " ".join(f"{b}: {', '.join(v)}" for b, v in blocks.items())
+    if got is None:
+        for b in blocks:
+            detail[b] = {"method": "not_sent", "why": not_sent, "flags": blocks[b]}
+            check_rows.append(llm_checks.row(STAGE, page, b, case=case, sent=False, not_sent_why=not_sent or ""))
+        return values, detail
+    whole = got.get("json") if isinstance(got.get("json"), dict) else {}
+    stamp = {k: got.get(k) for k in ("model", "prompt_version")}
+    for b in blocks:
+        part = whole.get(b) if "error" not in got else None
+        if b == "dos":
+            numbered = candidates(staged_rows("dos"), "key", "tier", "sentence", "value", "dos_from", "dos_to")
+            res = check_dos(part, final_row, page_text, numbered)
+            if res["method"] in ("llm", "not_found"):
+                values["final_llm_dos_from"], values["final_llm_dos_to"] = res.get("from"), res.get("to")
+            kept = {"method": res["method"], "from": res.get("from"), "to": res.get("to")}
+            extracted = {"final_from": cases.iso(final_row.get("dos_from")), "final_to": cases.iso(final_row.get("dos_to"))}
+        elif b == "signature":
+            res = check_signature(part, final_row, page_text)
+            if res["method"] in ("llm", "non_codable"):
+                values.update(final_llm_signature_present=res["signed"], final_llm_provider_name=res.get("name"),
+                              final_llm_provider_credentials=res.get("credentials"))
+            kept = {"method": res["method"], "signed": res.get("signed")}
+            extracted = {"final_signed": bool(final_row.get("signature_present"))}
+        else:
+            res = check_member(part, final_row, member_row, page_text)
+            if res["method"] == "llm":
+                values["final_llm_member_match"] = res["match"]
+            kept = {"method": res["method"], "match": res.get("match"), "names": res.get("names"), "dobs": res.get("dobs")}
+            extracted = None
+        detail[b] = {**{k: v for k, v in res.items() if k not in ("name", "credentials")}, **stamp, "flags": blocks[b]}
+        check_rows.append(llm_checks.row(STAGE, page, b, case=case, sent=True, answer={**got, "json": None},
+                                         extracted=extracted, kept=kept, method=res["method"],
+                                         confidence=res.get("confidence"), agrees=res.get("agrees"),
+                                         error=got.get("error") or (res.get("reason") if res["method"] == "rejected" else None)))
+    return values, detail

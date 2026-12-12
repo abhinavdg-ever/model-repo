@@ -43,6 +43,8 @@ from modules.page_classify import stage as page_subtype
 from modules.continuity import stage as continuity
 from modules.continuity import dup_stage
 from modules.imaging_final import stage as imaging_final
+from modules.llm_assist import encounter_stage as llm_encounter
+from modules.llm_assist import final_stage as llm_final
 from modules.llm_assist import page_type_stage as llm_page_type
 from modules.sequencing import stage as page_sequencing
 from apps.worker.stages.utilities.download_blob import run_download
@@ -94,6 +96,10 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     ("page_sequencing", 1, page_sequencing.run),
     # Last: reads every stage above and writes each field's Final value.
     ("imaging_final", 1, imaging_final.run),
+    # 2026-12-12 (user; overhaul doc stages 8-9): Final (LLM) -- one call per page in doubt (the held
+    # cart and the final checks), then one text call per chart for page types that break their encounter.
+    ("llm_final", 1, llm_final.run),
+    ("llm_encounter", 1, llm_encounter.run),
 ]
 
 STAGE_NAMES = [f"{name}:{pass_no}" for name, pass_no, _ in STAGE_CHAIN]

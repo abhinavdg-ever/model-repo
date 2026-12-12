@@ -15,7 +15,7 @@
     ]
   },
   "progress_note_subtype_headers": {
-    "comment": "A Progress Note page (the classifier's L1) keeps its Final sub-type only when the page heads it: a line that starts with one of its headers followed by ':' or nothing else (arbitration.heading_regex). Else the previous page's sub-type in the same document is carried (a section running over the page break), else the fallback. exempt sub-types need no header (Signature is the note-end page's, set by continuity).",
+    "comment": "2026-12-12 (user; overhaul doc stage 7; imaging_final/pn_subtype.apply_dominant): a Final Progress Note page takes the L2 of its dominant recognised section header (stage 6 matches; the header lists below name each L2; the section covering most lines wins; a first header below the top third lets the lines above it count for the previous page's last recognised header; no header -> the previous page's last one; none -> unchanged; Signature kept). The rule below is retired. Was: A Progress Note page (the classifier's L1) keeps its Final sub-type only when the page heads it: a line that starts with one of its headers followed by ':' or nothing else (arbitration.heading_regex). Else the previous page's sub-type in the same document is carried (a section running over the page break), else the fallback. exempt sub-types need no header (Signature is the note-end page's, set by continuity).",
     "fallback": "Summary",
     "exempt": [
       "Summary",

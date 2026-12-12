@@ -233,6 +233,8 @@ STAGE_LABELS = {
     "duplicates": "Duplicates",
     "page_sequencing": "Page Sequencing",
     "imaging_final": "Final + Member Decision + Chart Quality",
+    "llm_final": "LLM: Final checks (Final (LLM))",
+    "llm_encounter": "LLM: Encounter consistency",
     "encounter_type": "Encounter Type (retired)",
     "download_blob": "Download",
 }

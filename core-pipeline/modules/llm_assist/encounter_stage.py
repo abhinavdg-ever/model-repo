@@ -1,0 +1,192 @@
+"""Stage ``llm_encounter`` (2026-12-12, user; overhaul doc stage 9, last): encounter consistency.
+
+One small text-only call per chart, after llm_final: every page in order, grouped by encounter (its
+number, Final type L1 > L2, all its recognised section headers in page order, DOS, Main or Additional,
+whether llm_final changed it) -- no page text, no images, duplicates and Blank / Junk pages left out.
+A chart over ``encounter_check.max_pages`` (300) pages is split into parts at encounter boundaries.
+
+The LLM returns only the pages whose type breaks their encounter, each with its new type and a reason.
+A change is kept only when the new type is a leaf of the taxonomy and stays in the page's own family
+or its encounter's (never an unrelated family). Kept changes go to ``imaging_final.final_llm_page_type``
+/ ``final_llm_page_subtype`` (``final_llm_detail.page_type``); the confidence is unchanged.
+"""
+from __future__ import annotations
+
+import logging
+from collections import Counter
+from typing import Any, Optional
+
+from apps.worker.stages._support import mark_completed, stage_run
+from common import llm_checks, llm_usage
+from common.db import connect, get_continuity_map, get_imaging_final_map, set_final_llm
+from modules.llm_assist import caller, cases
+
+logger = logging.getLogger(__name__)
+
+STAGE = "llm_encounter"
+MODULE = "encounter"
+TASK = "encounter_consistency"
+SET_ASIDE = ("blank", "junk", "duplicate")
+DEFAULTS = {"max_pages": 300}
+
+
+def settings() -> dict[str, Any]:
+    from modules.llm_assist.stage import _canon_value
+
+    found = _canon_value("encounter_check", {}) or {}
+    return {**DEFAULTS, **{k: v for k, v in found.items() if k in DEFAULTS}}
+
+
+def path_of(row: dict[str, Any]) -> str:
+    """The Final type as the taxonomy path (L1 > L2)."""
+    l1, l2 = str(row.get("page_type") or "").strip(), str(row.get("page_subtype") or "").strip()
+    return f"{l1} > {l2}" if l1 and l2 and l2 != "Others" else l1 or "unknown"
+
+
+def family(path: str) -> str:
+    return path.split(" > ")[0].strip().split(" (")[0]
+
+
+def changed_by_final(row: dict[str, Any]) -> bool:
+    detail = row.get("final_llm_detail")
+    if isinstance(detail, str):
+        import json
+
+        try:
+            detail = json.loads(detail)
+        except ValueError:
+            detail = None
+    return isinstance(detail, dict) and any(
+        isinstance(d, dict) and d.get("method") in ("llm", "not_found", "non_codable") and d.get("agrees") is False
+        for k, d in detail.items() if k != "page_type")
+
+
+def parts(encounters: list[list[int]], max_pages: int) -> list[list[list[int]]]:
+    """Encounters packed in order into parts of at most ``max_pages`` pages (an encounter is never split;
+    a longer one is a part of its own)."""
+    out: list[list[list[int]]] = []
+    size = 0
+    for enc in encounters:
+        if out and size + len(enc) <= max_pages:
+            out[-1].append(enc)
+            size += len(enc)
+        else:
+            out.append([enc])
+            size = len(enc)
+    return out
+
+
+def page_list(part: list[list[int]], finals: dict[int, dict[str, Any]], cont: dict[int, dict[str, Any]],
+              headers: dict[int, list[str]], numbers: dict[int, Any]) -> str:
+    lines = []
+    for k, enc in enumerate(part, start=1):
+        first = finals.get(enc[0]) or {}
+        lines.append(f"Encounter {cont.get(enc[0], {}).get('document_seq') or k} "
+                     f"({first.get('encounter_type') or 'unknown'}, {path_of(first)}):")
+        for pid in enc:
+            row = finals.get(pid) or {}
+            section = {"note": "Main", "additional": "Additional"}.get(str((cont.get(pid) or {}).get("pn_section") or ""), "Main")
+            heads = ", ".join(headers.get(pid) or []) or "none"
+            lines.append(f"{numbers.get(pid)} | {path_of(row)} | {heads} | {cases.iso(row.get('dos_from')) or 'none'} | "
+                         f"{section} | {'yes' if changed_by_final(row) else 'no'}")
+    return "\n".join(lines)
+
+
+def check(changes: Any, part_pages: dict[Any, int], finals: dict[int, dict[str, Any]],
+          encounter_family: dict[int, str]) -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]]]:
+    """({page_id: {to, from, reason}} kept, [refused {page, why}])."""
+    from modules.llm_assist import prompts
+
+    valid = {p.casefold(): p for p in prompts.page_type_paths()}
+    kept: dict[int, dict[str, Any]] = {}
+    refused: list[dict[str, Any]] = []
+    for c in changes if isinstance(changes, list) else []:
+        if not isinstance(c, dict):
+            continue
+        pid = part_pages.get(c.get("page")) or part_pages.get(str(c.get("page")))
+        to = valid.get(" ".join(str(c.get("to") or "").split()).casefold())
+        if pid is None:
+            refused.append({"page": c.get("page"), "why": "not a page of the list"})
+            continue
+        if to is None:
+            refused.append({"page": c.get("page"), "why": "not a leaf of the taxonomy"})
+            continue
+        from modules.llm_assist.stage import page_type_names
+
+        own = path_of(finals[pid])
+        if family(to) not in (family(own), encounter_family.get(pid)):
+            refused.append({"page": c.get("page"), "why": "an unrelated family"})
+            continue
+        if page_type_names(to) != (finals[pid].get("page_type"), finals[pid].get("page_subtype") or "Others"):
+            kept[pid] = {"to": to, "from": own, "reason": str(c.get("reason") or "")[:300]}
+    return kept, refused
+
+
+def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
+    from modules.continuity.layout import load_pages, section_headers
+    from modules.imaging_final.pn_subtype import recognised
+    from modules.llm_assist.stage import page_type_names, status
+
+    with stage_run(chart_id, STAGE, force=force) as ctx:
+        with connect() as conn:
+            finals = get_imaging_final_map(conn, chart_id)
+            cont = get_continuity_map(conn, chart_id)
+        pages = sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))
+        numbers = {p["id"]: p.get("page_number") for p in pages}
+        final2, final1 = load_pages(ctx.chart_name, "final2"), load_pages(ctx.chart_name, "final1")
+        headers = {p["id"]: [h["matched_canonical"] for h in recognised(section_headers(final2.get(p["page_name"]) or final1.get(p["page_name"])))]
+                   for p in pages}
+        encounters: dict[Any, list[int]] = {}
+        for p in pages:
+            row, c = finals.get(p["id"]) or {}, cont.get(p["id"]) or {}
+            if str(row.get("blank_junk_flag") or "") in SET_ASIDE or c.get("document_seq") is None:
+                continue
+            if c.get("segment_kind", "main") != "main":
+                continue
+            encounters.setdefault(c["document_seq"], []).append(p["id"])
+        ordered = list(encounters.values())
+        encounter_family = {}
+        for enc in ordered:
+            top = Counter(family(path_of(finals[pid])) for pid in enc).most_common(1)[0][0]
+            encounter_family.update({pid: top for pid in enc})
+        on = bool(status("page_type")["ready"])
+        kept: dict[int, dict[str, Any]] = {}
+        check_rows: list[dict[str, Any]] = []
+        calls = 0
+        for part in parts(ordered, int(settings()["max_pages"])) if on and ordered else []:
+            part_pages = {numbers[pid]: pid for enc in part for pid in enc}
+            got = caller.ask(TASK, {"page_list": page_list(part, finals, cont, headers, numbers)}, module=MODULE,
+                             chart_id=chart_id, codes=("E1",))
+            calls += 1
+            found = (got.get("json") or {}).get("changes") if "error" not in got else None
+            ok, refused = check(found, part_pages, finals, encounter_family)
+            for pid, change in ok.items():
+                kept[pid] = {**change, "model": got.get("model"), "prompt_version": got.get("prompt_version")}
+            first = {"id": part[0][0], "page_name": "", "page_number": numbers.get(part[0][0])}
+            check_rows.append(llm_checks.row(STAGE, first, "encounter_consistency", case=f"{sum(map(len, part))} pages",
+                                             sent=True, answer={**got, "json": None},
+                                             kept={"changes": len(ok), "refused": len(refused)},
+                                             method="llm" if found is not None else "rejected", error=got.get("error")))
+        with connect() as conn:
+            for p in pages:
+                pid = p["id"]
+                if pid not in finals:
+                    continue
+                detail = finals[pid].get("final_llm_detail")
+                detail = dict(detail) if isinstance(detail, dict) else {}
+                change = kept.get(pid)
+                if change:
+                    l1, l2 = page_type_names(change["to"])
+                    detail["page_type"] = {"method": "llm", **change}
+                    values = {"final_llm_page_type": l1, "final_llm_page_subtype": l2}
+                else:
+                    detail.pop("page_type", None)
+                    values = {"final_llm_page_type": None, "final_llm_page_subtype": None}
+                set_final_llm(conn, chart_id=chart_id, page_id=pid, values={**values, "final_llm_detail": detail or None})
+                if pid in ctx.todo:
+                    mark_completed(conn, ctx, pid)
+        llm_checks.record(ctx.chart_name, STAGE, check_rows)
+        llm_usage.record(ctx.chart_name, MODULE, STAGE, llm_checks.usage_rows(check_rows, MODULE, STAGE))
+        summary = {"encounters": len(ordered), "calls": calls, "changed": len(kept), "llm_on": on}
+        logger.info("llm_encounter chart=%s %s", ctx.chart_name, summary)
+        return summary

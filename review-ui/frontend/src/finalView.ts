@@ -20,3 +20,44 @@ export function finalView(page: ImagingPageResult): ImagingPageResult {
     providerSignatureConfidence: has ? page.finalProviderSignatureConfidence ?? null : null,
   };
 }
+
+/** The Page Details rows each Final (LLM) answer stands for (2026-12-12, overhaul). */
+export const FINAL_LLM_ROWS: Record<string, string> = {
+  page_type: "page_type", page_subtype: "page_type", codeable: "page_type",
+  dos_from: "dos", dos_to: "dos",
+  electronic_signature: "signature", provider_name: "signature", provider_credentials: "signature",
+  name: "member", dob: "member",
+};
+
+/** A page as Final (LLM) shows it (2026-12-12, overhaul): its Final view with the LLM's answers on top;
+ * a field the LLM did not answer keeps its Final value. */
+export function finalLlmView(page: ImagingPageResult): ImagingPageResult {
+  const base = finalView(page);
+  const llm = page.finalLlm;
+  if (!llm) return base;
+  return {
+    ...base,
+    ...(llm.pageType ? { finalPageType: llm.pageType } : {}),
+    ...(llm.dosFrom !== undefined ? { finalDosFrom: llm.dosFrom, finalDosTo: llm.dosTo } : {}),
+    ...(llm.providerSignature !== undefined
+      ? {
+          providerSignature: llm.providerSignature,
+          providerName: llm.providerName ?? null,
+          providerCredentials: llm.providerCredentials ?? null,
+          providerSigners: llm.providerName ? [{ name: llm.providerName, credentials: llm.providerCredentials ?? null }] : null,
+        }
+      : {}),
+  };
+}
+
+/** The Final (LLM) answer kinds a page holds ("page_type", "dos", "signature", "member"). */
+export function finalLlmAnswered(page: ImagingPageResult): Set<string> {
+  const llm = page.finalLlm;
+  const out = new Set<string>();
+  if (!llm) return out;
+  if (llm.pageType) out.add("page_type");
+  if (llm.dosFrom !== undefined) out.add("dos");
+  if (llm.providerSignature !== undefined) out.add("signature");
+  if (llm.memberMatch !== undefined) out.add("member");
+  return out;
+}
