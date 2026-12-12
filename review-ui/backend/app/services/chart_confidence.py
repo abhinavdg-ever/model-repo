@@ -302,7 +302,11 @@ def view_page(row: tuple) -> dict[str, Any]:
     if measured:
         page["measuredConfidences"] = {k: float(v) for k, v in measured.items() if _num(v) is not None}
     if has_final:
-        page.update(hasFinal=True, finalConfidences=_confidences(final_conf),
+        # Numbers only (2026-12-12): imaging_final.confidences also holds member_raw (nested, for
+        # calibration); ImagingPageResult.finalConfidences is {metric: number}, as rows.py reads it.
+        numeric = {k: float(v) for k, v in _confidences(final_conf).items()
+                   if isinstance(v, (int, float)) and not isinstance(v, bool)}
+        page.update(hasFinal=True, finalConfidences=numeric,
                     finalMemberName=final_name or None, finalMemberDob=(str(final_dob)[:10] if final_dob else None),
                     finalPageType=compose_page_type(final_type, final_sub) or None,
                     finalDosFrom=_fmt_date(final_from) or ROWS_NOT_FOUND,
