@@ -19,7 +19,7 @@ from typing import Any
 
 from apps.worker.stages._support import mark_completed, stage_run
 from common import llm_checks, llm_usage
-from common.db import connect, get_continuity_map, get_imaging_final_llm_map, set_imaging_final_llm
+from common.db import connect, get_continuity_map, get_imaging_final_llm_map, get_quality_map, set_imaging_final_llm
 from modules.llm_assist import caller, cases
 
 logger = logging.getLogger(__name__)
@@ -78,7 +78,7 @@ def parts(encounters: list[list[int]], max_pages: int) -> list[list[list[int]]]:
 
 
 def page_list(part: list[list[int]], finals: dict[int, dict[str, Any]], cont: dict[int, dict[str, Any]],
-              headers: dict[int, list[str]], numbers: dict[int, Any]) -> str:
+              headers: dict[int, list[str]], numbers: dict[int, Any], visual: frozenset = frozenset()) -> str:
     lines = []
     for k, enc in enumerate(part, start=1):
         first = finals.get(enc[0]) or {}
@@ -88,13 +88,14 @@ def page_list(part: list[list[int]], finals: dict[int, dict[str, Any]], cont: di
             row = finals.get(pid) or {}
             section = {"note": "Main", "additional": "Additional"}.get(str((cont.get(pid) or {}).get("pn_section") or ""), "Main")
             heads = ", ".join(headers.get(pid) or []) or "none"
-            lines.append(f"{numbers.get(pid)} | {path_of(row)} | {heads} | {cases.iso(row.get('dos_from')) or 'none'} | "
+            shown = f"{path_of(row)} (visual)" if pid in visual else path_of(row)
+            lines.append(f"{numbers.get(pid)} | {shown} | {heads} | {cases.iso(row.get('dos_from')) or 'none'} | "
                          f"{section} | {'yes' if changed_by_final(row) else 'no'}")
     return "\n".join(lines)
 
 
 def check(changes: Any, part_pages: dict[Any, int], finals: dict[int, dict[str, Any]],
-          encounter_family: dict[int, str]) -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]]]:
+          encounter_family: dict[int, str], visual: frozenset = frozenset()) -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]]]:
     """({page_id: {to, from, reason}} kept, [refused {page, why}])."""
     from modules.llm_assist import prompts
 
@@ -115,6 +116,10 @@ def check(changes: Any, part_pages: dict[Any, int], finals: dict[int, dict[str, 
         from modules.llm_assist.stage import page_type_names
 
         own = path_of(finals[pid])
+        # 2026-12-13 (user): a visual page inside a Progress Note encounter is never changed.
+        if pid in visual and encounter_family.get(pid) == "Progress Note":
+            refused.append({"page": c.get("page"), "why": "a visual page inside a Progress Note"})
+            continue
         if family(to) not in (family(own), encounter_family.get(pid)):
             refused.append({"page": c.get("page"), "why": "an unrelated family"})
             continue
@@ -132,6 +137,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         with connect() as conn:
             finals = get_imaging_final_llm_map(conn, chart_id)
             cont = get_continuity_map(conn, chart_id)
+            quality = get_quality_map(conn, chart_id)
         pages = sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))
         numbers = {p["id"]: p.get("page_number") for p in pages}
         final2, final1 = load_pages(ctx.chart_name, "final2"), load_pages(ctx.chart_name, "final1")
@@ -150,17 +156,20 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         for enc in ordered:
             top = Counter(family(path_of(finals[pid])) for pid in enc).most_common(1)[0][0]
             encounter_family.update({pid: top for pid in enc})
+        from modules.llm_assist.page_type_stage import page_kind
+
+        visual = frozenset(p["id"] for p in pages if page_kind(quality.get(p["id"]) or {}) == "visual")
         on = bool(status("page_type")["ready"])
         kept: dict[int, dict[str, Any]] = {}
         check_rows: list[dict[str, Any]] = []
         calls = 0
         for part in parts(ordered, int(settings()["max_pages"])) if on and ordered else []:
             part_pages = {numbers[pid]: pid for enc in part for pid in enc}
-            got = caller.ask(TASK, {"page_list": page_list(part, finals, cont, headers, numbers)}, module=MODULE,
+            got = caller.ask(TASK, {"page_list": page_list(part, finals, cont, headers, numbers, visual)}, module=MODULE,
                              chart_id=chart_id, codes=("E1",))
             calls += 1
             found = (got.get("json") or {}).get("changes") if "error" not in got else None
-            ok, refused = check(found, part_pages, finals, encounter_family)
+            ok, refused = check(found, part_pages, finals, encounter_family, visual)
             for pid, change in ok.items():
                 kept[pid] = {**change, "model": got.get("model"), "prompt_version": got.get("prompt_version")}
             first = {"id": part[0][0], "page_name": "", "page_number": numbers.get(part[0][0])}

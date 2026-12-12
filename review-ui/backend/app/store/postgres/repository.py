@@ -351,7 +351,7 @@ class PostgresFolderRepository(BlobPageImages, FolderRepository):
 
         from app.services import final_source
 
-        ready = self._table_exists("imaging_final_llm")
+        ready = final_source.prepare(self.database_url, self.db_schema) if final_source.llm() else ""
         queries = {name: (final_source.sql(extracted_mode.sql(sql), ready=ready), params)
                    for name, (sql, params) in queries.items()}
 
@@ -617,7 +617,7 @@ class PostgresFolderRepository(BlobPageImages, FolderRepository):
         # client's copy; services/final_source.py).
         from app.services import final_source
 
-        ready = self._table_exists("imaging_final_llm")
+        ready = final_source.prepare(self.database_url, self.db_schema) if final_source.llm() else ""
         statements = {name: final_source.sql(extracted_mode.sql(sql), ready=ready) for name, sql in _OVERLAY_SQL.items()}
 
         def fetch(name: str) -> tuple[str, list[tuple] | None]:

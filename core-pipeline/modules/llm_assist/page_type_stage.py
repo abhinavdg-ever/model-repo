@@ -50,6 +50,24 @@ def _image_instead(quality: dict[str, Any], has_text: bool) -> bool:
     return not has_text or kind in IMAGE_KINDS or doc_type in IMAGE_KINDS or grade == "low"
 
 
+def page_kind(quality: dict[str, Any]) -> str:
+    """The page's kind from the quality stage: printed, handwritten, mixed, form, visual ..."""
+    detail = quality.get("quality_detail") if isinstance(quality.get("quality_detail"), dict) else {}
+    return str(quality.get("document_type") or (detail or {}).get("document_type")
+               or quality.get("printed_or_handwritten") or "unknown").strip().lower()
+
+
+PROGRESS_NOTE = "Progress Note"
+
+
+def keeps_progress_note(kind: str, own: Optional[dict[str, Any]], previous: Optional[dict[str, Any]],
+                        following: Optional[dict[str, Any]]) -> bool:
+    """2026-12-13 (user: "Tell LLM not to change visual pages within the progress notes"): a visual page
+    whose own, previous or next type is a Progress Note keeps its type -- the LLM's change is refused."""
+    return kind == "visual" and any(str((row or {}).get("page_type") or "").strip() == PROGRESS_NOTE
+                                    for row in (own, previous, following))
+
+
 def encounter_types() -> list[str]:
     from modules.continuity import encounter
 
@@ -66,7 +84,7 @@ def encounter_of(kind: dict[str, Any]) -> Optional[dict[str, Any]]:
 
 
 def values(kind: dict[str, Any], *, headers: tuple[str, ...], previous: Optional[dict[str, Any]],
-           following: Optional[dict[str, Any]]) -> dict[str, Any]:
+           following: Optional[dict[str, Any]], page_kind: str = "unknown") -> dict[str, Any]:
     """The prompt's FACTS for one page."""
     from modules.llm_assist import prompts
     from modules.llm_assist.stage import page_type_candidates, page_type_path
@@ -75,6 +93,7 @@ def values(kind: dict[str, Any], *, headers: tuple[str, ...], previous: Optional
     model = encounter_of(kind) or {}
     prev_encounter = encounter_of(previous or {}) if previous else None
     return {
+        "page_kind": page_kind,
         "top_leaves_with_probabilities": [{k: c[k] for k in ("n", "path", "score") if k in c} for c in numbered],
         "section_headers": list(headers) or "none",
         "prev_type": page_type_path(previous or {}) if previous else "none (first page)",
@@ -141,7 +160,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             previous = kinds.get(content[i - 1]["id"]) if i > 0 else None
             following = kinds.get(content[i + 1]["id"]) if i + 1 < len(content) else None
             facts = values(kinds[pid], headers=tuple(headers.get(page["page_name"]) or ()), previous=previous,
-                           following=following)
+                           following=following, page_kind=page_kind(quality.get(pid) or {}))
             text = layout.layout_text(page_raws(pid))[0]
             if _image_instead(quality.get(pid) or {}, bool((text or "").strip())):
                 return caller.ask(TASK, facts, module=MODULE, images=[("this page", caller.page_image(ctx.chart_name, page["page_name"]))],
@@ -156,6 +175,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             with ThreadPoolExecutor(max_workers=max(1, int(_canon_value("workers", 2)))) as pool:
                 futures = {pid: pool.submit(ask, pid) for pid in flagged}
             answers = {pid: f.result() for pid, f in futures.items()}
+        for pid, got in list(answers.items()):
+            i = at[pid]
+            previous = kinds.get(content[i - 1]["id"]) if i > 0 else None
+            following = kinds.get(content[i + 1]["id"]) if i + 1 < len(content) else None
+            leaf = str(((got.get("json") or {}) if isinstance(got.get("json"), dict) else {}).get("leaf") or "")
+            if ("error" not in got and leaf.split(">")[0].strip() != PROGRESS_NOTE
+                    and keeps_progress_note(page_kind(quality.get(pid) or {}), kinds.get(pid), previous, following)):
+                answers[pid] = {**got, "error": "a visual page inside a Progress Note keeps its type"}
 
         rows, changed, kept = [], 0, {}
         for page in pages:
