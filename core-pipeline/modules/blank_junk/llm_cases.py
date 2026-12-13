@@ -13,6 +13,8 @@ compare (one case per page, in this order):
   bj_fax_cover        the word "fax" or "cover" on a kept page that is short, or in a
                       title-like line (5 words or fewer, no digits: "Fax Cover Sheet");
                       a fax header line with numbers is not enough (2026-12-12, user)    its text (image only with no text)
+  bj_placeholder      (2026-12-13, user: "LLM should handle ideally") a kept page that says its record is
+                      not here ("Note Not Downloaded", "has not been retrieved yet")       its text (image only with no text)
   bj_overturned       the rules' verdict goes against the model's top class, or the
                       model is unsure (p(junk) 35-65%)                                  this + previous page
   bj_low_confidence   any other page whose blank / junk confidence is below 90%
@@ -91,6 +93,22 @@ def new_lines(layout: Optional[str], previous_layout: Optional[str]) -> list[tup
             continue
         out.append((label, text))
     return out
+
+
+# A page that stands in for a record that is not in the chart (2026-12-13, user; a "Note Not Downloaded /
+# This document has not been retrieved yet" page, signed and dated, kept as a Progress Note).
+_PLACEHOLDER = re.compile(
+    r"\b(?:not\s+(?:been\s+)?(?:downloaded|retrieved|received|available|imported|scanned)(?:\s+yet)?|"
+    r"(?:document|note|report|record)\s+(?:is\s+)?(?:unavailable|pending\s+retrieval|not\s+found))\b",
+    re.IGNORECASE)
+
+
+def placeholder_line(text: Optional[str]) -> Optional[str]:
+    """The line that says the page's record is not here, else None."""
+    for line in (text or "").splitlines():
+        if _PLACEHOLDER.search(line):
+            return line.strip()
+    return None
 
 
 def fax_word(text: Optional[str], *, short: bool):
@@ -173,6 +191,12 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
                         {"header_text": found[0][:80], "is_known": found[1], "model_verdict": "main",
                          "model_conf": model_conf, "prev_verdict": prev_verdict, "prev_type": "unknown",
                          "next_verdict": _verdict(next_row), "next_type": "unknown"})
+    if main:
+        stub = placeholder_line(text)
+        if stub:
+            return Case("bj_placeholder", ("this",), {"placeholder_line": stub[:120], "model_conf": model_conf,
+                                                      "prev_verdict": prev_verdict, "next_verdict": _verdict(next_row)},
+                        send_text=True)
     if main:
         word = fax_word(text, short=bool(votes.get("is_short")))
         if word:

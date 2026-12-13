@@ -1,3 +1,4 @@
+import { lastBlankOrJunk } from "./finalView";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -158,6 +159,11 @@ const FINAL_OCR_BLANK_JUNK_SKIP_MESSAGE = "Skipped for Blank/Junk";
 function isBlankOrJunkYes(page: ImagingPageResult | null): boolean {
   const v = (page?.blankOrJunk || "").trim().toLowerCase();
   return v.startsWith("yes");
+}
+
+/** The page's last Blank / Junk word: Final (LLM)'s answer, else Final's, else the stage's. */
+function finalBlankOrJunkYes(page: ImagingPageResult | null): boolean {
+  return lastBlankOrJunk(page).trim().toLowerCase().startsWith("yes");
 }
 
 /** The ground truth calls the page blank or junk (Yes (Blank) / Yes (Junk)). */
@@ -608,7 +614,9 @@ export default function FolderViewer({
     if (highlightBlankJunk && !duplicate) {
       // Both the pipeline and the ground truth: green. The pipeline only: amber. The
       // ground truth only (a blank / junk page the pipeline missed): red.
-      const ours = isBlankOrJunkYes(imaging);
+      // 2026-12-13 (user: "the hamburger show basis the final no"): the last word -- Final (LLM)'s verdict when
+      // the LLM answered, else Final's, else the stage's.
+      const ours = finalBlankOrJunkYes(imaging);
       const truth = isBlankOrJunkTruth(imaging);
       if (ours && truth) marks.push("mark-blank-junk");
       else if (ours) marks.push("mark-blank-junk mark-bj-ours");

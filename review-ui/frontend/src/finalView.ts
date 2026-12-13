@@ -79,3 +79,9 @@ export function finalLlmAnswered(page: ImagingPageResult): Set<string> {
   if (llm.specialty !== undefined || llm.encounterType !== undefined) out.add("unjunked");
   return out;
 }
+
+/** The page's last Blank / Junk word (2026-12-13, user: "Still not totally fixed on Blank Junk"): Final (LLM)'s
+ * answer when the LLM gave one, else Final's, else the stage's. */
+export function lastBlankOrJunk(page: ImagingPageResult | null | undefined): string {
+  return String(page?.finalLlm?.blankOrJunk ?? page?.finalBlankOrJunk ?? page?.blankOrJunk ?? "");
+}

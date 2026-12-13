@@ -1980,6 +1980,19 @@ function scoringKey(): string {
   return `${readGroundTruthSource()}|${currentAccuracyBasis()}|${accuracyTruth()}`;
 }
 
+const BASIS_KEY = "accuracy.basis";
+
+/** The Accuracy page's last Extracted / Final / Final (LLM) choice, else Final (LLM). */
+function savedBasis(): AccuracyBasis {
+  try {
+    const got = localStorage.getItem(BASIS_KEY);
+    if (got === "raw" || got === "final" || got === "final_llm") return got;
+  } catch {
+    /* storage off */
+  }
+  return "final_llm";
+}
+
 const BASIS_CHOICES: { basis: AccuracyBasis; label: string }[] = [
   { basis: "raw", label: "Extracted" },
   { basis: "final", label: "Final" },
@@ -2162,16 +2175,22 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
     setAccuracyTruth(next);
     setTruth(next);
   };
-  // 2026-12-12 (user): opens on Final (LLM).
-  const [basis, setBasis] = useState<AccuracyBasis>("final_llm");
+  // 2026-12-12 (user): opens on Final (LLM). 2026-12-13 (user: "Refresh at top bring you back to the LLM Final
+  // or Final view or Extracted as per previous"): the last choice, kept across a refresh.
+  const [basis, setBasis] = useState<AccuracyBasis>(savedBasis);
   const changeBasis = (next: AccuracyBasis) => {
     setAccuracyBasis(next);
     setFinalOverride(next === "final_llm" ? "final_llm" : "final");
     setBasis(next);
+    try {
+      localStorage.setItem(BASIS_KEY, next);
+    } catch {
+      /* storage off: the choice lasts this visit only */
+    }
   };
   useEffect(() => {
-    setAccuracyBasis("final_llm");
-    setFinalOverride("final_llm");
+    setAccuracyBasis(basis);
+    setFinalOverride(basis === "final_llm" ? "final_llm" : "final");
     return () => {
       setAccuracyBasis("final");
       setFinalOverride(null); // back to the deployment's default

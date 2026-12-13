@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type
 import { frozenNote, useChartFrozen } from "./chartFrozen";
 import GroundTruthBanner, { pageUpdate } from "./GroundTruthBanner";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, CircleMinus, Pencil, Plus, Save, X } from "lucide-react";
-import { FINAL_LLM_ROWS, finalLlmAnswered, finalLlmSent, finalLlmView, finalView } from "./finalView";
+import { FINAL_LLM_ROWS, finalLlmAnswered, finalLlmSent, finalLlmView, finalView, lastBlankOrJunk } from "./finalView";
 import {
   getChartGroundTruth,
   getFolderQaGroundTruth,
@@ -2292,7 +2292,7 @@ function dosCompareRow(
     // the accuracy report: no tick or cross, even when the ground truth gives a date.
     // A duplicate is scored on its original's DOS.
     noMark:
-      (page.isDuplicate !== true && (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes")) ||
+      (page.isDuplicate !== true && lastBlankOrJunk(page).trim().toLowerCase().startsWith("yes")) ||
       (page.groundTruth ? (blankJunkTruth(page.groundTruth) ?? "").toLowerCase().startsWith("yes") : false),
   };
 }
@@ -3016,7 +3016,7 @@ function PageDetails({
   const bothBlankJunk =
     page.isDuplicate !== true &&
     !isInvoicePage(page) && // 2026-12-02 (user): an Invoice page is compared as any other page.
-    (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes") &&
+    lastBlankOrJunk(page).trim().toLowerCase().startsWith("yes") &&
     (page.groundTruth ? (blankJunkTruth(page.groundTruth) ?? "").toLowerCase().startsWith("yes") : false);
   const sectionProps = {
     marksOff: bothBlankJunk,
@@ -3783,7 +3783,7 @@ function documentRows(pages: ImagingPageResult[], encounters: StagedEncounter[] 
         ?? null,
       dosFrom: text(first.finalDosFrom),
       dosTo: text(first.finalDosTo),
-      junk: members.every((page) => (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes (junk)")),
+      junk: members.every((page) => lastBlankOrJunk(page).trim().toLowerCase().startsWith("yes (junk)")),
       sharedStart: first.sharedStart === true,
     });
   }
