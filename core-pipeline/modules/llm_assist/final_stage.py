@@ -242,13 +242,18 @@ def questions(pid: int, final_row: dict[str, Any], cont: dict[int, dict[str, Any
     return out
 
 
+# Member flags whose pages always go (M6: two different people above 0.95, 2026-12-13, user).
+ALWAYS_MEMBER = frozenset({"M6"})
+
+
 def choose(asked: dict[int, dict[str, list[str]]], finals: dict[int, dict[str, Any]], total_pages: int,
            cfg: Optional[dict[str, Any]] = None) -> tuple[list[int], list[int]]:
-    """(the pages sent, the pages over the limit). DOS pages always go; the rest least sure first, up
-    to max_pct of the chart's pages (rounded up) in all."""
+    """(the pages sent, the pages over the limit). DOS pages and two-people member pages (M6,
+    2026-12-13, user) always go; the rest least sure first, up to max_pct of the chart's pages
+    (rounded up) in all."""
     cfg = cfg or settings()
     limit = math.ceil(total_pages * float(cfg["max_pct"]) / 100.0)
-    always = [pid for pid, q in asked.items() if "dos" in q]
+    always = [pid for pid, q in asked.items() if "dos" in q or ALWAYS_MEMBER & set(q.get("member") or ())]
     rest = [pid for pid in asked if pid not in always]
     key = {"signature": "provider", "dos": "dos", "member": "member"}
 
@@ -353,9 +358,10 @@ def check_signature(found: Any, final_row: dict[str, Any], page_text: str) -> di
 
 def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, Any], page_text: str) -> dict[str, Any]:
     """The member match: Yes only when the LLM says so AND a patient name and DOB on the page are the
-    member's, and no second patient name / DOB is given (two -> No)."""
+    member's, and no second patient name / DOB is given (two -> No). Names that sound the same are one
+    person, kept as the spelling closest to the member's (2026-12-13, user)."""
     from modules import confidence as conf
-    from modules.member.engine import names_conflict
+    from modules.member.engine import distinct_people, names_conflict
 
     if not isinstance(found, dict):
         return {"method": "rejected", "reason": "no member answer"}
@@ -364,7 +370,8 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     dobs = {cases.iso((d or {}).get("value")) for d in found.get("dobs") or [] if isinstance(d, dict)}
     dobs.discard(None)
     member_name, member_dob = member_row.get("provided_name") or "", cases.iso(member_row.get("provided_dob"))
-    two_people = any(names_conflict(a, b) for i, a in enumerate(names) for b in names[i + 1:]) or len(dobs) > 1
+    names = distinct_people(names, member_name)
+    two_people = len(names) > 1 or len(dobs) > 1
     name_ok = bool(member_name) and any(not names_conflict(n, member_name) for n in names)
     dob_ok = bool(member_dob) and member_dob in dobs
     match = found.get("matches_member") is True and name_ok and dob_ok and not two_people
@@ -375,6 +382,33 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
             "confidence": conf.after_llm(_conf(final_row, "member"), found.get("confidence")),
             "reason": "two patient names or DOBs" if two_people else str(found.get("reason") or "")[:300]}
 
+
+
+def m6_fallback(codes: list[str], staged_rows: Any, member_row: dict[str, Any]
+                ) -> Optional[tuple[dict[str, Any], dict[str, Any]]]:
+    """2026-12-13 (user: "if LLM call fails all above 95% are sent"): an M6 page the LLM did not
+    answer (failed, rejected, not sent) keeps every name the model scored above the M6 threshold --
+    two different people, so the member match is No; the name kept is the one closest to the
+    member's. (values, detail), or None when the page is not M6."""
+    from common.llm_flags import threshold
+    from modules.member.engine import closest_name, distinct_people
+
+    if "M6" not in codes:
+        return None
+    above = float(threshold("M6", "model_score_above", 0.95))
+    strong: list[str] = []
+    for row in staged_rows("name") or []:
+        value = " ".join(str((row or {}).get("value") or "").split()) if isinstance(row, dict) else ""
+        score = row.get("model_score") if isinstance(row, dict) else None
+        if value and score is not None and float(score) > above and value not in strong:
+            strong.append(value)
+    member = str(member_row.get("provided_name") or "")
+    people = distinct_people(strong, member)
+    if len(people) < 2:
+        return None
+    values = {"member_match": False, "member_name": closest_name(people, member)}
+    return values, {"method": "m6_fallback", "match": False, "names": len(people), "two_people": True,
+                    "reason": "LLM gave no answer: two people above the model threshold"}
 
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     from modules.extraction import staging as extraction_staging
@@ -500,6 +534,9 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
         for b in blocks:
             detail[b] = {"method": "not_sent", "why": not_sent, "flags": blocks[b]}
             check_rows.append(llm_checks.row(STAGE, page, b, case=case, sent=False, not_sent_why=not_sent or ""))
+            if b == "member" and (fallback := m6_fallback(blocks[b], staged_rows, member_row)):
+                values.update(fallback[0])
+                detail[b] = {**detail[b], **fallback[1]}
         return values, detail
     whole = got.get("json") if isinstance(got.get("json"), dict) else {}
     stamp = {k: got.get(k) for k in ("model", "prompt_version")}
@@ -523,7 +560,11 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
                          "final_provider": final_row.get("provider_name")}
         else:
             res = check_member(part, final_row, member_row, page_text)
-            if res["method"] == "llm":
+            fallback = m6_fallback(blocks[b], staged_rows, member_row) if res["method"] != "llm" else None
+            if fallback:
+                values.update(fallback[0])
+                res = {**res, **fallback[1]}
+            elif res["method"] == "llm":
                 values["member_match"] = res["match"]
                 if res.get("name"):
                     values["member_name"] = res["name"]

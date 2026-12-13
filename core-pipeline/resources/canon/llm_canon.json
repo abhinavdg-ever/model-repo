@@ -15,6 +15,7 @@
     "M2": {"about": "2026-12-12 (user; overhaul doc stage 4): the manual name scan matches the member but key / value picked another name (any model score; was 0.90+)", "model_score_min": 0.0},
     "M4": {"about": "2026-12-12 (user; overhaul doc stage 4): the DOB the manual scan found and the DOB key / value chose differ"},
     "M5": {"about": "2026-12-12 (user; overhaul doc stage 4): the manual scan found a name, key / value none"},
+    "M6": {"about": "2026-12-13, user: two different people on the page, each a name the model scores above model_score_above (names that sound the same are one person); always sent to llm_final, the LLM gives every name and the member match is No when both are there", "model_score_above": 0.95},
     "P1": {"last_lines_share": 0.35},
     "P3": {"confidence_below": 0.40},
     "P4": {"score_min": 0.80},

@@ -294,7 +294,7 @@ def model_name_conflict(page: Any, staged_page: Any = None) -> Optional[dict[str
 
 
 def llm_flags_for(page: Any, staged_page: Any = None) -> list[dict[str, Any]]:
-    """M1-M5 (2026-12-06, user; llm_canon.json flags): the unsure member reads, held in the page's cart for
+    """M1-M6 (2026-12-06, user; llm_canon.json flags): the unsure member reads, held in the page's cart for
     llm_final (2026-12-12). M1 a name or DOB was read but its confidence is under 0.70 (0.40 before 2026-12-12); M2 two different people --
     the extraction model's patient name (model score 0.90+) and the name the manifest search found
     are both on the page and ``names_conflict`` says two people; M3 2+ names on the page that agree
@@ -325,6 +325,20 @@ def llm_flags_for(page: Any, staged_page: Any = None) -> list[dict[str, Any]]:
                        if not names_conflict(a, b) and _initial_only(a, b))
     if initial_only:
         out.append(flag("M3", confidence, pairs=initial_only))
+    # 2026-12-13 (user): M6 two different people, each a name row the model scores above 0.95
+    # (names that sound the same are one person); always sent to llm_final.
+    from modules.member.engine import distinct_people
+
+    above = float(threshold("M6", "model_score_above", 0.95))
+    strong: list[str] = []
+    for row in (staged_page.rows("name") if staged_page is not None else []):
+        value = " ".join(str((row or {}).get("value") or "").split()) if isinstance(row, dict) else ""
+        score = row.get("model_score") if isinstance(row, dict) else None
+        if value and score is not None and float(score) > above and value.casefold() not in {n.casefold() for n in strong}:
+            strong.append(value)
+    people = distinct_people(strong)
+    if len(people) > 1:
+        out.append(flag("M6", confidence, people=len(people)))
     # 2026-12-12 (user; overhaul doc stage 4): M4 the DOB the manual scan found (the member's) and the
     # DOB key / value chose differ; M5 the manual scan found a name and key / value none. Held in the
     # page's cart for llm_final (stage 8), not asked now.

@@ -395,6 +395,68 @@ def names_conflict(model: str, member: str) -> bool:
     return not all(any(_same_word(w, other) for other in long_) for w in short)
 
 
+
+def _soundex(word: str) -> str:
+    """Soundex of one name word ("Anderson" / "Andersen" -> A536), the first letter by its sound group."""
+    codes = {**dict.fromkeys("bfpv", "1"), **dict.fromkeys("cgjkqsxz", "2"), **dict.fromkeys("dt", "3"),
+             "l": "4", **dict.fromkeys("mn", "5"), "r": "6"}
+    letters = [c for c in word.casefold() if c.isalpha()]
+    if not letters:
+        return ""
+    # The first letter by its sound group, so "Kathy" / "Cathy" agree (classic Soundex keeps K / C).
+    out, last = codes.get(letters[0], letters[0].upper()), codes.get(letters[0], "")
+    for c in letters[1:]:
+        code = codes.get(c, "")
+        if code and code != last:
+            out += code
+        if c not in "hw":
+            last = code
+    return (out + "000")[:4]
+
+
+def sounds_same(a: str, b: str) -> bool:
+    """2026-12-13 (user: "if they sound same names - then keep one"): one person written two ways --
+    every word of the shorter name matches a word of the longer one (equal, an initial, an OCR slip,
+    or the same Soundex with a 60% alike spelling: "Kathy Andersen" / "Cathy Anderson")."""
+    wa = [w.casefold() for w in tokenize(a) if w]
+    wb = [w.casefold() for w in tokenize(b) if w]
+    if not wa or not wb:
+        return False
+    from difflib import SequenceMatcher
+
+    def alike(w: str, o: str) -> bool:
+        # Soundex alone is coarse ("John" / "Jane"): the spelling must also be 60% alike.
+        return _same_word(w, o) or (len(w) > 1 and len(o) > 1 and _soundex(w) == _soundex(o)
+                                    and SequenceMatcher(None, w, o).ratio() >= 0.6)
+
+    short, long_ = (wa, wb) if len(wa) <= len(wb) else (wb, wa)
+    return all(any(alike(w, o) for o in long_) for w in short)
+
+
+def closest_name(names: list[str], member: str) -> Optional[str]:
+    """The name written closest to the manifest member's (the first when there is no member)."""
+    from difflib import SequenceMatcher
+
+    if not names:
+        return None
+    target = " ".join(str(member or "").casefold().split())
+    if not target:
+        return names[0]
+    return max(names, key=lambda n: SequenceMatcher(None, " ".join(n.casefold().split()), target).ratio())
+
+
+def distinct_people(names: list[str], member: str = "") -> list[str]:
+    """``names`` with every set that sounds the same kept once, as the spelling closest to the member's."""
+    groups: list[list[str]] = []
+    for name in names:
+        for group in groups:
+            if any(sounds_same(name, other) for other in group):
+                group.append(name)
+                break
+        else:
+            groups.append([name])
+    return [closest_name(group, member) or group[0] for group in groups]
+
 def overlay_staged_fields(
     fields: dict[str, str],
     people: Optional[list[tuple[float, str, str]]],
