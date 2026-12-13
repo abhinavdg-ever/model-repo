@@ -237,7 +237,8 @@ def _names_under(agreed: str, page: FinalPage) -> tuple[str, str]:
 
 def _keep(page: FinalPage, rule: str, review: bool, document_tag: Optional[str] = None) -> FinalResult:
     # An L1 is never its own sub-type (rows written before page_names said Others).
-    repeated = _known(page.page_type) and page.page_subtype == page.page_type
+    repeated = (_known(page.page_type) and page.page_subtype == page.page_type
+                and page.page_subtype not in page_result.l2_names(page.page_type))  # Growth Chart > Growth Chart is real
     subtype = OTHERS if repeated else page.page_subtype
     codability, unsure = _final_codability(page, page.page_type, subtype, document_tag)
     return FinalResult(
