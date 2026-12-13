@@ -81,9 +81,19 @@ def _encounter_type(types: list[str]) -> Optional[str]:
     return max(dict.fromkeys(types), key=lambda t: counts[t])
 
 
+def _previous_main(pid: int, order: list[int], finals: dict[int, dict[str, Any]]) -> Optional[int]:
+    """The nearest page before ``pid`` (in page order) that Final keeps as Main, or None."""
+    if pid not in order:
+        return None
+    for q in reversed(order[:order.index(pid)]):
+        if str((finals.get(q) or {}).get("blank_junk_flag") or "") not in ("blank", "junk", "duplicate"):
+            return q if q in finals else None
+    return None
+
+
 def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: dict[int, Any],
                   kinds: dict[int, dict[str, Any]], dos: dict[int, dict[str, Any]],
-                  cont: Optional[dict[int, dict[str, Any]]] = None,
+                  cont: Optional[dict[int, dict[str, Any]]] = None, order: Optional[list[int]] = None,
                   ) -> dict[int, tuple[dict[str, Any], dict[str, Any]]]:
     """page_id -> (values, detail): the answers the stages' own LLM checks gave (readability, blank /
     junk, page type), as changes to the page's Final row."""
@@ -135,14 +145,29 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
             if new in ("blank", "junk"):
                 # 2026-12-13 (user: "in Final LLM should clear others"): as Final's own Blank / Junk pages --
                 # no page type, sub-type, DOS, encounter type or specialty, Non-Codable.
-                values.update(codability="Non-Codable", page_type=None, page_subtype=None, dos_from=None, dos_to=None,
-                              encounter_type=None, specialty=None)
+                # 2026-12-13 (user: "What's not applicable.. make it others"): the type is Others / Others,
+                # as Final's own junk pages.
+                values.update(codability="Non-Codable", page_type="Others", page_subtype="Others", dos_from=None,
+                              dos_to=None, encounter_type=None, specialty=None)
             elif flag in ("blank", "junk"):
-                kind, date_row = kinds.get(pid) or {}, dos.get(pid) or {}
-                values.update(page_type=kind.get("page_type"), page_subtype=kind.get("page_subtype"),
-                              codability=kind.get("codability"),
-                              dos_from=cases.iso(date_row.get("date_of_service_from")),
-                              dos_to=cases.iso(date_row.get("date_of_service_to")))
+                previous = _previous_main(pid, order or [], finals)
+                if previous is not None:
+                    # 2026-12-13 (user: "Please build"; 65240069_55025546 page 10): a page the LLM made
+                    # Main again carries its note on -- the previous Main page's Final type, codability,
+                    # encounter type, DOS and specialty (its own classification read it as junk).
+                    prev = finals[previous]
+                    subtype = prev.get("page_subtype")
+                    values.update(page_type=prev.get("page_type"),
+                                  page_subtype="Others" if str(subtype or "").casefold() == "signature" else subtype,
+                                  codability=prev.get("codability"), encounter_type=prev.get("encounter_type"),
+                                  dos_from=prev.get("dos_from"), dos_to=prev.get("dos_to"), specialty=prev.get("specialty"))
+                    detail["unjunked_from_page_id"] = previous
+                else:
+                    kind, date_row = kinds.get(pid) or {}, dos.get(pid) or {}
+                    values.update(page_type=kind.get("page_type"), page_subtype=kind.get("page_subtype"),
+                                  codability=kind.get("codability"),
+                                  dos_from=cases.iso(date_row.get("date_of_service_from")),
+                                  dos_to=cases.iso(date_row.get("date_of_service_to")))
             flag = new
         if bj:
             detail["blank_junk"] = {"method": "llm", **bj, "agrees": bj.get("flag") == row.get("blank_junk_flag")}
@@ -440,7 +465,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             raws = {e: get_ocr_texts(conn, chart_id, e) for e in layout.ENGINES}
         # The stages' own LLM answers first: Final (LLM) starts from Final with them applied, and the
         # pages sent below are chosen on those values.
-        from_stages = stage_answers(ctx.chart_name, finals, quality, kinds, dos, cont)
+        order = [p["id"] for p in sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))]
+        from_stages = stage_answers(ctx.chart_name, finals, quality, kinds, dos, cont, order)
         finals = {pid: {**row, **(from_stages.get(pid) or ({}, {}))[0]} for pid, row in finals.items()}
         staged = extraction_staging.read(ctx.chart_name)
         pages = sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))

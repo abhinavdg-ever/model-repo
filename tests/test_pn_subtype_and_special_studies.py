@@ -173,4 +173,22 @@ def test_an_llm_junk_answer_clears_the_pages_other_values(monkeypatch):
                   "specialty": "General", "dos_from": "2021-02-24", "codability": "Codable"}}
     values = final_stage.stage_answers("c", finals, {}, {}, {}, {})[1][0]
     assert values["blank_junk_flag"] == "junk" and values["codability"] == "Non-Codable"
-    assert all(values[k] is None for k in ("page_type", "page_subtype", "dos_from", "dos_to", "encounter_type", "specialty"))
+    assert (values["page_type"], values["page_subtype"]) == ("Others", "Others")  # 2026-12-13 (user): not Not Applicable
+    assert all(values[k] is None for k in ("dos_from", "dos_to", "encounter_type", "specialty"))
+
+
+def test_an_llm_unjunked_page_carries_its_note_on(monkeypatch):
+    """2026-12-13 (user: "Please build"; 65240069_55025546 page 10): a page the LLM makes Main again
+    takes the previous Main page's Final type, codability, encounter type, DOS and specialty."""
+    from common import llm_answers
+    from modules.llm_assist import final_stage
+
+    monkeypatch.setattr(llm_answers, "read", lambda chart, stage: {10: {"flag": "not_blank_junk", "method": "llm"}}
+                        if stage == "blank_junk" else {})
+    finals = {9: {"blank_junk_flag": "no", "page_type": "Progress Note", "page_subtype": "Signature", "codability": "Codable",
+                  "encounter_type": "Outpatient (F2F)", "dos_from": "2025-05-28", "dos_to": "2025-05-28", "specialty": "General"},
+              10: {"blank_junk_flag": "junk", "page_type": None, "page_subtype": None, "codability": "Non-Codable"}}
+    values = final_stage.stage_answers("c", finals, {}, {}, {}, {}, [9, 10])[10][0]
+    assert values["blank_junk_flag"] == "not_blank_junk"
+    assert (values["page_type"], values["page_subtype"], values["codability"]) == ("Progress Note", "Others", "Codable")
+    assert (values["encounter_type"], values["dos_from"], values["specialty"]) == ("Outpatient (F2F)", "2025-05-28", "General")

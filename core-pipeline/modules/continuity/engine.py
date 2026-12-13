@@ -1206,6 +1206,17 @@ def both_progress_notes(a: PageInput, b: PageInput) -> bool:
     return all((p.page_type or "").strip().casefold() == "progress note" for p in (a, b))
 
 
+SUPERBILL_TITLE = re.compile(r"\bsuper\s*bill\b", re.IGNORECASE)
+
+
+def is_superbill(page: PageInput) -> bool:
+    """The page is a superbill (2026-12-13, user): typed Administrative > Superbill, or "Superbill" in
+    its first lines (a superbill the classifier read as the note it bills)."""
+    if any("superbill" in (name or "").casefold() for name in (*page.names, page.page_type, page.page_subtype)):
+        return True
+    return bool(SUPERBILL_TITLE.search("\n".join((page.text or "").splitlines()[:15])))
+
+
 def _join_rules(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: bool) -> None:
     """2026-11-29 (user): b carries a's document on -- over the rules' score and the clue model
     alike (as the running header's rules; the running header may still break it after):
@@ -1221,6 +1232,16 @@ def _join_rules(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_opens: boo
     Never after a signed page (it ends its document), across a Demographics / summary / consent
     boundary, onto a visit heading or a printed "page 1 of N"."""
     if a.kind != "main" or b.kind != "main" or not gap.is_break:
+        return
+    # 2026-12-13 (user: "why is superbill separate encounter?"; 52759284_47616517 page 4): a superbill
+    # bills the visit before it -- it joins that page, even after the note's signature, when its date
+    # of service is the same (or it shows none).
+    if is_superbill(b) and not is_superbill(a) and (not b.dos_from or (a.dos_from and a.dos == b.dos)):
+        gap.is_break, gap.decided_by, gap.level = False, "decisive", "high"
+        gap.confidence = _ruled_confidence(gap, rules)
+        why = "a superbill joins the visit it bills (same date of service)"
+        gap.evidence["superbill"] = why
+        gap.flags.append(f"{why}: always joins the previous page")
         return
     if rules.signature_breaks and a.signed and not a_opens:
         return

@@ -230,8 +230,9 @@ class TestAgreedPageType:
                fp(2, "Operative Note", "Surgery Report", family="Operative Note", l2="Surgery Report",
                   seq=2, link="strong")]
         finals = [decide_final(p, doc) for p in doc]
-        assert [f.page_type for f in finals] == ["Operative Note"] * 2
-        assert finals[1].page_subtype == "Surgery Report"
+        # 2026-12-13 (user): a Progress Note > Signature page keeps its type (was Operative Note).
+        assert [f.page_type for f in finals] == [PN, "Operative Note"]
+        assert finals[0].page_subtype == "Signature" and finals[1].page_subtype == "Surgery Report"
 
     def test_a_demographics_page_running_on_makes_a_clinical_summary(self):
         doc = [fp(1, "Demographics", "Patient Information", family="Demographics", l2="Patient Information", seq=1),

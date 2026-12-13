@@ -2202,7 +2202,7 @@ function duplicateShown(value: string): string {
 }
 
 /** Progress Note section choices (2026-12-06, Overview step 11): Signature = the note-end page. */
-const NOTE_SECTION_CHOICES = ["Note", "Additional", "Signature"];
+const NOTE_SECTION_CHOICES = ["Main Note", "Signature", "Additional"];
 
 /** The page's Progress Note section tag: Note / Additional, Signature for the note-end page; Not
  * Applicable outside a Progress Note document. */
@@ -2210,8 +2210,11 @@ export function noteSectionLabel(page: Pick<ImagingPageResult, "noteSection" | "
   const section = (page.noteSection ?? "").trim().toLowerCase();
   if (!section) return "Not Applicable";
   if (page.isNoteEnd) return "Signature";
-  return section === "additional" ? "Additional" : "Note";
+  return section === "additional" ? "Additional" : "Main Note";
 }
+
+/** A Note Section answer folded for comparing: "Note" (before 2026-12-13) is "Main Note". */
+const foldNoteSection = (v: string) => { const t = v.trim().toLowerCase(); return t === "note" ? "main note" : t; };
 
 function sameValue(
   value: string,
@@ -2386,7 +2389,8 @@ function withFinalFromDb(rows: PageRows, finalRows: PageRows): PageRows {
 
 /** The Final (LLM) value of each row a Blank / Junk answer clears. */
 const JUNK_CLEARED: Record<string, string> = {
-  page_type: NOT_APPLICABLE, page_subtype: NOT_APPLICABLE, note_section: NOT_APPLICABLE, specialty: NOT_APPLICABLE,
+  // 2026-12-13 (user: "make it others"): the type of a junk page is Others / Others, as Final's own.
+  page_type: "Others", page_subtype: "Others", note_section: NOT_APPLICABLE, specialty: NOT_APPLICABLE,
   encounter: NOT_APPLICABLE, dos_from: NOT_FOUND, dos_to: NOT_FOUND, codeable: "Non-Codable",
 };
 
@@ -2699,18 +2703,6 @@ function pageCompareRows(
           processed: pipelineDup ? NOT_FOUND : fmtPageType(finalParts.subtype, pageTypeKnown),
           l2Of: "page_type",
         },
-        // 2026-12-06 (Overview step 11): Note / Additional / Signature (the note-end page) in a
-        // Progress Note document; the reviewer's answer is the note-end ground truth.
-        sameValue(noteSectionLabel(page), page.isNoteEnd ? fmtConfidence(page.noteEndConfidence, true) : "", {
-          id: "note_section",
-          label: "Note Section",
-          choices: NOTE_SECTION_CHOICES,
-          compare: (truth: string) => {
-            const expected = truth.trim().toLowerCase();
-            if (!expected || !page.noteSection) return null;
-            return expected === noteSectionLabel(page).toLowerCase() ? "match" : "mismatch";
-          },
-        }),
         {
           ...sameValue(fmtSpecialty(page.specialty, pageParts.family, pageTypeKnown), fmtConfidence(finalOr(page, "specialty", page.specialtyConfidence), pageTypeKnown && SPECIALTY_FAMILIES.has((finalParts.family ?? "").trim().toLowerCase())), {
             id: "specialty",
@@ -2730,6 +2722,21 @@ function pageCompareRows(
           }),
           ...(page.finalCodeable ? { processed: displayCodeable(page.finalCodeable) } : {}),
         },
+        ...(isScoringAdmin() ? [
+        // 2026-12-13 (user): below Codability, Main Note / Signature / Additional, admins only.
+        // 2026-12-06 (Overview step 11): Note / Additional / Signature (the note-end page) in a
+        // Progress Note document; the reviewer's answer is the note-end ground truth.
+        sameValue(noteSectionLabel(page), page.isNoteEnd ? fmtConfidence(page.noteEndConfidence, true) : "", {
+          id: "note_section",
+          label: "Note Section",
+          choices: NOTE_SECTION_CHOICES,
+          compare: (truth: string) => {
+            const expected = truth.trim().toLowerCase();
+            if (!expected || !page.noteSection) return null;
+            return foldNoteSection(expected) === foldNoteSection(noteSectionLabel(page)) ? "match" : "mismatch";
+          },
+        }),
+        ] : []),
     ],
     provider: [
         sameValue(

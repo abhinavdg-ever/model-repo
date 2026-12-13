@@ -419,6 +419,12 @@ def decide_final(
     # it keeps its own type only in other documents.
     if document and len(document) > 1 and _special_study(page) and agree_document_type(document)[0] != PROGRESS_NOTE:
         return _keep(page, "special_study_kept", False)
+    # 2026-12-13 (user: "make it a rule not to convert Progress Note Signature to other type";
+    # 65308488_55449263 page 2 became Clinical Summary > Summary): a page classified Progress Note >
+    # Signature keeps it in every document.
+    if (document and len(document) > 1 and _family(page) == PROGRESS_NOTE
+            and (page.page_subtype or "").strip().casefold() == "signature"):
+        return _keep(page, "pn_signature_kept", False)
     if document and len(document) > 1:
         agreed, basis = agree_document_type(document)
         if basis == "no_agreement":
