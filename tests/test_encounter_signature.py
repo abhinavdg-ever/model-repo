@@ -54,13 +54,14 @@ def test_the_sign_page_is_the_page_whose_signature_survived():
     assert [pid for pid, row in rows.items() if row["page_subtype"] == "Signature"] == [4]
 
 
-def test_a_short_unsigned_progress_note_is_a_non_codable_summary():
-    # 2026-12-11 (user: "a short progress note with no signature become Summary and not codable ... upto 5")
+def test_a_short_unsigned_progress_note_encounter_is_non_codable_and_stays_a_progress_note():
+    # 2026-12-11 (user: "upto 5"); 2026-12-13 (user: "Progress Note becoming Summary on no sign - Undo -
+    # Keep it Progress Note. Make that encounter Non Codable").
     rows, counts = _apply(set(), pages=(1, 2, 3, 4, 5), note_end=5)
     assert counts["unsigned_short_note"] == 1
-    assert all(r["page_type"] == "Clinical Summary" and r["page_subtype"] == "Summary"
-               and r["codability"] == "Non-Codable" and r["continuation_rule"] == "unsigned_short_note"
-               for r in rows.values())
+    assert all(r["page_type"] == "Progress Note" and r["codability"] == "Non-Codable"
+               and r["codability_rule"] == "unsigned_short_note" for r in rows.values())
+    assert all(r["page_subtype"] != "Summary" for r in rows.values())
 
 
 def test_a_long_or_signed_note_stays_a_progress_note():
@@ -69,3 +70,21 @@ def test_a_long_or_signed_note_stays_a_progress_note():
     # A signature anywhere (here mid-encounter, dropped by the one-per-encounter rule) keeps it a note.
     rows, counts = _apply({2}, note_end=4)
     assert counts["unsigned_short_note"] == 0 and rows[1]["page_type"] == "Progress Note"
+
+
+def test_final_turning_codability_round_reads_the_flipped_confidence():
+    # 2026-12-13 (user: "if Codable is being made non codable by final or changed - confidence of 99.5%
+    # doesn't make sense").
+    from modules.imaging_final import chart_codability
+
+    rows = {1: {"codability": "Non-Codable", "confidences": {"codability": 0.995}},
+            2: {"codability": "Codable", "confidences": {"codability": 0.995}},
+            3: {"codability": "Codable", "blank_junk_flag": "junk", "confidences": {"codability": 0.99}}}
+    classification = {1: {"classification_category": "codeable"}, 2: {"classification_category": "codeable"},
+                      3: {"classification_category": "non_codeable"}}
+    assert chart_codability.flipped_confidence(rows, classification) == 1
+    low = {1: {"codability": "Non-Codable", "confidences": {"codability": 0.45}}}
+    chart_codability.flipped_confidence(low, {1: {"classification_category": "codeable"}})
+    assert low[1]["confidences"]["codability"] == 0.30  # never under the floor
+    assert rows[1]["confidences"]["codability"] == 0.695  # 30 points off
+    assert rows[2]["confidences"]["codability"] == 0.995 and rows[3]["confidences"]["codability"] == 0.99

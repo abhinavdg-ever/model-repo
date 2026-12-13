@@ -381,8 +381,10 @@
         "Clinical Summary"
       ],
       "partial": [
-        "Progress Note > Summary"
-      ]
+        "Progress Note > Summary",
+        "Progress Note"
+      ],
+      "note": "2026-12-13 (user: summary and progress notes are partial match)."
     },
     "checklist": {
       "label": "Check list",
@@ -472,8 +474,10 @@
         "Clinical Summary"
       ],
       "partial": [
-        "Progress Note > Summary"
-      ]
+        "Progress Note > Summary",
+        "Progress Note"
+      ],
+      "note": "2026-12-13 (user: summary and progress notes are partial match)."
     },
     "clockdrawing": {
       "label": "Clock Drawing",
@@ -2400,8 +2404,10 @@
         "Clinical Summary"
       ],
       "partial": [
-        "Progress Note > Summary"
-      ]
+        "Progress Note > Summary",
+        "Progress Note"
+      ],
+      "note": "2026-12-13 (user: summary and progress notes are partial match)."
     },
     "patientcommunication": {
       "label": "Patient Communication",
@@ -2500,8 +2506,10 @@
         "Clinical Summary"
       ],
       "partial": [
-        "Progress Note > Summary"
-      ]
+        "Progress Note > Summary",
+        "Progress Note"
+      ],
+      "note": "2026-12-13 (user: summary and progress notes are partial match)."
     },
     "patinethistory": {
       "label": "Patinet History",
@@ -2958,9 +2966,10 @@
       "partial": [
         "Discharge Summary > History and Physical",
         "Discharge Summary > Consultation Note",
-        "Clinical Summary > After-Visit Summary"
+        "Clinical Summary > After-Visit Summary",
+        "Clinical Summary"
       ],
-      "note": "GT names the page family only; any Progress Note section is a full match. Our PN L2 comes from section tagging, not the model."
+      "note": "GT names the page family only; any Progress Note section is a full match. Our PN L2 comes from section tagging, not the model. 2026-12-13 (user: summary and progress notes are partial match)."
     },
     "progressnotes": {
       "label": "Progress Notes",
@@ -2972,9 +2981,10 @@
       "partial": [
         "Discharge Summary > History and Physical",
         "Discharge Summary > Consultation Note",
-        "Clinical Summary > After-Visit Summary"
+        "Clinical Summary > After-Visit Summary",
+        "Clinical Summary"
       ],
-      "note": "GT names the page family only; any Progress Note section is a full match. Our PN L2 comes from section tagging, not the model."
+      "note": "GT names the page family only; any Progress Note section is a full match. Our PN L2 comes from section tagging, not the model. 2026-12-13 (user: summary and progress notes are partial match)."
     },
     "psychiatricevaluation": {
       "label": "Psychiatric Evaluation",
@@ -3898,9 +3908,10 @@
       ],
       "partial": [
         "Progress Note > Summary",
-        "Discharge Summary"
+        "Discharge Summary",
+        "Progress Note"
       ],
-      "note": "2026-11-16 (user): from the GT page-type review."
+      "note": "2026-11-16 (user): from the GT page-type review. 2026-12-13 (user: summary and progress notes are partial match)."
     },
     "raferral": {
       "label": "raferral",
@@ -4531,9 +4542,10 @@
       ],
       "partial": [
         "Clinical Summary",
-        "Progress Note > Summary"
+        "Progress Note > Summary",
+        "Progress Note"
       ],
-      "note": "2026-11-16 (user): from the GT page-type review."
+      "note": "2026-11-16 (user): from the GT page-type review. 2026-12-13 (user: summary and progress notes are partial match)."
     },
     "patientreport": {
       "label": "patient report",

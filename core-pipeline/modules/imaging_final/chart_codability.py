@@ -68,15 +68,49 @@ def clear_non_codable_signatures(rows: dict[int, dict[str, Any]]) -> int:
     confidence is the codability's). imaging_final runs it here and again as its last step, after the
     duplicates, copies and sub-types that change rows later (2026-12-09, user: "Signature shouldn't
     be extracted from pages which are Noncodable"). The pages that had one."""
+    from modules import confidence as conf
+
     cleared = 0
     for row in rows.values():
         if row.get("codability") != NON_CODABLE:
             continue
-        if row.get("signature_present") or row.get("provider_name") or row.get("provider_credentials") or row.get("signers"):
-            cleared += 1
+        had = bool(row.get("signature_present") or row.get("provider_name") or row.get("provider_credentials")
+                   or row.get("signers"))
         row.update(signature_present=False, provider_name=None, provider_credentials=None, signers=None)
-        confidences = row.get("confidences") or {}
-        if confidences.get("codability") is not None:
+        confidences = row.get("confidences")
+        if not isinstance(confidences, dict):
+            confidences = row["confidences"] = {}
+        if had:
+            # 2026-12-13 (user): a signature this rule removed drops 30 points off its own confidence.
+            cleared += 1
+            dropped = conf.rule_drop(confidences.get("provider", row.get("provider_confidence")),
+                                     confidences.get("codability"))
+            if dropped is not None:
+                row["provider_confidence"] = confidences["provider"] = dropped
+        elif confidences.get("codability") is not None:
             row["provider_confidence"] = confidences["codability"]
             confidences["provider"] = confidences["codability"]
     return cleared
+
+
+def flipped_confidence(rows: dict[int, dict[str, Any]], classification: dict[int, dict[str, Any]]) -> int:
+    """2026-12-13 (user: "if Codable is being made non codable by final or changed - confidence of 99.5%
+    doesn't make sense"): a page whose Final codability differs from the classifier's (Extracted) drops
+    30 points off its codability confidence (confidence.rule_drop), never under the floor (0.30). Blank / junk /
+    duplicate pages keep theirs. Count."""
+    from modules import confidence as conf
+
+    extracted_of = {"codeable": CODABLE, "non_codeable": NON_CODABLE}
+    changed = 0
+    for pid, row in rows.items():
+        if row.get("blank_junk_flag") in SET_ASIDE:
+            continue
+        final = row.get("codability")
+        extracted = extracted_of.get(str((classification.get(pid) or {}).get("classification_category") or "").lower())
+        confidences = row.get("confidences")
+        if final in (CODABLE, NON_CODABLE) and extracted and final != extracted and isinstance(confidences, dict):
+            own = confidences.get("codability")
+            if own is not None:
+                confidences["codability"] = conf.rule_drop(own)
+                changed += 1
+    return changed

@@ -30,5 +30,6 @@ def test_a_non_codable_page_has_no_signature_in_final():
     rows = {1: _row("Administrative", "Others", "Non-Codable"), 2: _row("Progress Note", "Assessment", "Codable")}
     cc.apply(rows, [1, 2], {})
     assert rows[1]["signature_present"] is False and rows[1]["provider_name"] is None
-    assert rows[1]["confidences"]["provider"] == 0.8
+    # 2026-12-13 (user): a signature Final removes drops 30 points off its own confidence (0.95 -> 0.65).
+    assert rows[1]["confidences"]["provider"] == 0.65
     assert rows[2]["signature_present"] is True and rows[2]["provider_name"] == "Dr A"

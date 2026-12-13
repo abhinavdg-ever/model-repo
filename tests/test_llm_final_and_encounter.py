@@ -61,9 +61,14 @@ def test_member_match_needs_name_and_dob_and_one_person():
     two = final_stage.check_member({"names": [{"value": "Jane Smith"}, {"value": "John Doe"}],
                                     "dobs": [{"value": "1950-01-02"}], "matches_member": True}, final(), member, text)
     assert two["match"] is False and two["two_people"]
+    # 2026-12-13 (user): a page naming the member with no DOB on it matches on the name; a DOB printed
+    # must be the member's.
     no_dob = final_stage.check_member({"names": [{"value": "Jane Smith"}], "dobs": [], "matches_member": True},
                                       final(), member, text)
-    assert no_dob["match"] is False
+    assert no_dob["match"] is True
+    wrong_dob = final_stage.check_member({"names": [{"value": "Jane Smith"}], "dobs": [{"value": "1960-01-01"}],
+                                          "matches_member": True}, final(), member, text + "\n01/01/1960")
+    assert wrong_dob["match"] is False
 
 
 def test_a_signature_on_a_non_codable_page_is_no():

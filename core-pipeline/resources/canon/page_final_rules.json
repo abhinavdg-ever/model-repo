@@ -135,9 +135,6 @@
     }
   },
   "unsigned_short_note": {
-    "comment": "2026-12-11 (user): a Progress Note encounter of at most max_pages content pages with no page signed anywhere becomes this page type, Non-Codable (imaging_final/encounter_signature.py rule 7).",
-    "max_pages": 5,
-    "page_type": "Clinical Summary",
-    "page_subtype": "Summary"
-  }
-}
+    "comment": "2026-12-11 (user): a Progress Note encounter of at most max_pages content pages with no page signed anywhere is Non-Codable on every content page, its page types kept (2026-12-13, user: no longer Clinical Summary / Summary; imaging_final/encounter_signature.py rule 7).",
+    "max_pages": 5
+  }}

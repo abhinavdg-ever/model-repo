@@ -34,6 +34,46 @@ def _person_key(name: Any) -> str:
     return " ".join(sorted(w for w in words if len(w) > 1))
 
 
+_NAME_WORD = re.compile(r"[A-Za-z]+(?:['-][A-Za-z]+)*")
+# Words beside a name on its line that are not part of it (a key, a role, a title).
+_NOT_NAME = frozenset({"patient", "name", "client", "legal", "member", "pt", "dob", "mrn", "id", "acct", "account",
+                       "printed", "by", "for", "re", "date", "of", "birth", "sex", "age", "dr", "mr", "mrs", "ms",
+                       "md", "do", "np", "pa", "rn", "seen", "provider", "the", "and", "to", "from", "page"})
+
+
+def clean_name(name: str) -> str:
+    """2026-12-13 (user: the LLM gave "Robert B - 1076160"): the name's words only -- no numbers, IDs or
+    separators."""
+    return " ".join(_NAME_WORD.findall(str(name or "")))
+
+
+def full_name_on_page(name: str, text: str, max_words: int = 5) -> str:
+    """2026-12-13 (user: the LLM gave "King" or "Robert B" for "King Robert B - 1076160"): the whole name
+    as printed on the line that holds ``name`` -- the run of name words around it, stopping at a number,
+    a separator, a key ("Patient:") or a non-name word; ``name`` when it is not found or the run is longer
+    than ``max_words``."""
+    want = [w.casefold() for w in _NAME_WORD.findall(name or "")]
+    if not want:
+        return name
+    for line in (text or "").splitlines():
+        tokens = re.findall(r"[A-Za-z]+(?:['-][A-Za-z]+)*:?|\d+|[^\sA-Za-z\d]", line)
+        words = [t.casefold() for t in tokens]
+        for start in range(len(words) - len(want) + 1):
+            if words[start:start + len(want)] != want:
+                continue
+
+            def is_name(t: str) -> bool:
+                return bool(_NAME_WORD.fullmatch(t)) and t.casefold() not in _NOT_NAME
+
+            lo, hi = start, start + len(want)
+            while lo > 0 and is_name(tokens[lo - 1]):
+                lo -= 1
+            while hi < len(tokens) and is_name(tokens[hi]):
+                hi += 1
+            run = tokens[lo:hi]
+            return " ".join(run) if len(run) <= max_words else name
+    return name
+
 def name_on_page(name: str, text: str) -> bool:
     """Every word of the LLM's name is on the page (it may not invent one)."""
     words = re.findall(r"[a-z]+", (name or "").casefold())

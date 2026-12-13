@@ -889,6 +889,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         late = chart_codability.clear_non_codable_signatures(rows)
         if late:
             logger.info("non-codable signatures cleared late: %d", late)
+        flipped = chart_codability.flipped_confidence(rows, classification)
+        if flipped:
+            logger.info("codability turned round by Final (confidence flipped): %d", flipped)
 
         # Below the review line anywhere: the page needs review (2026-10-25, user).
         short = short_pages(ctx.chart_name)

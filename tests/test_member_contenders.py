@@ -116,3 +116,20 @@ def test_m2_without_an_llm_answer_keeps_both_names_and_no_match():
     values, _ = final_stage._apply(1, {"id": 1, "page_number": 57, "page_name": "57.jpg"}, {}, {"member": ["M1"]},
                                    None, "", member, staged, checks, not_sent="over the limit")
     assert values == {}
+
+
+def test_the_llm_name_has_no_numbers_and_is_the_whole_printed_name():
+    # 2026-12-13 (user; 52758099_47675132 pages 2 and 3: the LLM gave "Robert B - 1076160" and "King",
+    # both No, for "King Robert B - 1076160" with no DOB on the page).
+    from modules.llm_assist import cases
+
+    assert cases.clean_name("Robert B - 1076160") == "Robert B"
+    text = "Orthopedic Progress Note\nKing Robert B - 1076160\nReview of Systems"
+    assert cases.full_name_on_page("King", text) == "King Robert B"
+    assert cases.full_name_on_page("Robert B", text) == "King Robert B"
+    assert cases.full_name_on_page("Jane Smith", "Patient: Jane Smith DOB 01/02/1950") == "Jane Smith"
+    member = {"provided_name": "Robert King", "provided_dob": "1942-09-03"}
+    for given in ("Robert B - 1076160", "King"):
+        got = final_stage.check_member({"names": [{"value": given}], "dobs": [], "matches_member": True},
+                                       {}, member, text)
+        assert got["match"] is True and got["name"] == "King Robert B", (given, got)

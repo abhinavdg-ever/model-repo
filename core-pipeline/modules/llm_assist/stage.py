@@ -495,12 +495,38 @@ def _dos_key_re() -> "re.Pattern[str]":
     return re.compile(r"(?<![a-z])(" + "|".join(re.escape(w) for w in words) + r")(?![a-z])", re.IGNORECASE)
 
 
+# 2026-12-13 (user: 67997047_56076845 page 6, an eye-measurement table's "Date 11/14/2025" the LLM could
+# not overturn; "Date in the footer and all may still be service date ... Date in middle of a table
+# isn't"): a bare "Date" (or "dt" / "dd") inside a table -- a column the page repeats on
+# TABLE_DATE_ROWS+ lines, away from the header and footer (EDGE_SHARE of the lines at the top and at
+# the bottom) -- is no date-of-service proof, so it never keeps the LLM from removing that date. A bare
+# "Date" in a header or footer, or on its own, still is.
+GENERIC_DOS_KEYS = frozenset({"date", "dt", "dd"})
+TABLE_DATE_ROWS = 3
+EDGE_SHARE = 0.15
+
+
+def _table_date_lines(lines: list[str], key_re: "re.Pattern[str]") -> set[int]:
+    """The indices of the lines whose only date-of-service key is a bare "Date" inside a table."""
+    bare = [i for i, line in enumerate(lines)
+            if dates_on_page(line) and (keys := [k.casefold() for k in key_re.findall(line)])
+            and all(k in GENERIC_DOS_KEYS for k in keys)]
+    if len(bare) < TABLE_DATE_ROWS:
+        return set()
+    edge = max(1, int(len(lines) * EDGE_SHARE))
+    return {i for i in bare if edge <= i < len(lines) - edge}
+
+
 def dos_removal_refused(own_from: str, page_text: str) -> Optional[str]:
     """Why the LLM may not remove the Extracted DOS (None when it may): the date is printed on the page
-    on a line with a date-of-service key (the extractor's key lists) and no never-DOS word (DOB, print,
-    fax, amended, next / follow-up visit, signature)."""
+    on a line with a date-of-service key (the extractor's key lists; a bare "Date" inside a table not
+    counted) and no never-DOS word (DOB, print, fax, amended, next / follow-up visit, signature)."""
     key_re = _dos_key_re()
-    for line in (page_text or "").splitlines():
+    lines = (page_text or "").splitlines()
+    in_table = _table_date_lines(lines, key_re)
+    for i, line in enumerate(lines):
+        if i in in_table:
+            continue
         if own_from in dates_on_page(line) and key_re.search(line) and not _NEVER_DOS_RE.search(line):
             return f"the Extracted date is on the page beside a date-of-service key: {line.strip()[:120]!r}"
     return None

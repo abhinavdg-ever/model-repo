@@ -364,23 +364,28 @@ def check_signature(found: Any, final_row: dict[str, Any], page_text: str) -> di
 
 
 def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, Any], page_text: str) -> dict[str, Any]:
-    """The member match: Yes only when the LLM says so AND a patient name and DOB on the page are the
-    member's, and no second patient name / DOB is given (two -> No). Names that sound the same are one
+    """The member match: Yes only when the LLM says so AND a patient name on the page is the member's,
+    the page's DOB (when it shows one) is the member's, and no second patient name / DOB is given
+    (two -> No). Names that sound the same are one
     person, kept as the spelling closest to the member's (2026-12-13, user)."""
     from modules import confidence as conf
     from modules.member.engine import distinct_people, names_conflict
 
     if not isinstance(found, dict):
         return {"method": "rejected", "reason": "no member answer"}
-    names = [str((n or {}).get("value") or "").strip() for n in found.get("names") or [] if isinstance(n, dict)]
-    names = [n for n in names if n and cases.name_on_page(n, page_text)]
+    # 2026-12-13 (user): the name's words only (no numbers / IDs), widened to the whole name printed
+    # on its line ("King" -> "King Robert B").
+    names = [cases.clean_name((n or {}).get("value")) for n in found.get("names") or [] if isinstance(n, dict)]
+    names = [cases.full_name_on_page(n, page_text) for n in names if n and cases.name_on_page(n, page_text)]
     dobs = {cases.iso((d or {}).get("value")) for d in found.get("dobs") or [] if isinstance(d, dict)}
     dobs.discard(None)
     member_name, member_dob = member_row.get("provided_name") or "", cases.iso(member_row.get("provided_dob"))
     names = distinct_people(names, member_name)
     two_people = len(names) > 1 or len(dobs) > 1
     name_ok = bool(member_name) and any(not names_conflict(n, member_name) for n in names)
-    dob_ok = bool(member_dob) and member_dob in dobs
+    # 2026-12-13 (user: a page naming the member with no DOB on it was No): a DOB on the page must be the
+    # member's; a page with none matches on the name.
+    dob_ok = not dobs or (bool(member_dob) and member_dob in dobs)
     match = found.get("matches_member") is True and name_ok and dob_ok and not two_people
     name = next((n for n in names if member_name and not names_conflict(n, member_name)), names[0] if names else None)
     dob = member_dob if dob_ok else (sorted(dobs)[0] if dobs else None)

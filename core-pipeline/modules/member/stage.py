@@ -357,7 +357,7 @@ def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None
     member_dob = member_dob if member_dob is not None else get("provided_dob")
     confidence = _page_confidence(page, staged_page)
     out: list[dict[str, Any]] = []
-    if (name or dob) and confidence is not None and confidence < float(threshold("M1", "confidence_below", 0.40)):
+    if (name or dob) and confidence is not None and confidence < float(threshold("M1", "confidence_below", 0.50)):
         out.append(flag("M1", confidence))
     names = [name] if name else []
     for row in (staged_page.rows("name") if staged_page is not None else []):

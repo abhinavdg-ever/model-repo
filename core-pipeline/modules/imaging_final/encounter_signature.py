@@ -30,11 +30,12 @@
    signature rule 2 kept, not continuity's note-end page; an encounter with no surviving signature
    falls back to the note-end page, so it still has exactly one.
 
-7. **A short unsigned Progress Note is a Summary** (2026-12-11, user: "a short progress note with no
-   signature become Summary and not codable ... upto 5"): an encounter that is mostly Progress Note,
-   has at most ``unsigned_short_note.max_pages`` (5) content pages and no page signed anywhere (before
-   any rule dropped one) becomes Clinical Summary / Summary, Non-Codable, on its Progress Note pages
-   (``continuation_rule`` ``unsigned_short_note``; ``page_final_rules.json``).
+7. **A short unsigned Progress Note encounter is Non-Codable** (2026-12-11, user: "upto 5"; 2026-12-13,
+   user: "Progress Note becoming Summary on no sign - Undo - Keep it Progress Note. Make that encounter
+   Non Codable"): an encounter that is mostly Progress Note, has at most ``unsigned_short_note.max_pages``
+   (5) content pages and no page signed anywhere (before any rule dropped one) keeps its page types;
+   every content page of it is Non-Codable (``codability_rule`` ``unsigned_short_note``;
+   ``page_final_rules.json``).
 
 Runs on the Final rows after chart codability (a Non-Codable page already has no signature).
 provider_signature_results is never changed.
@@ -66,6 +67,10 @@ def signed(row: Optional[dict[str, Any]]) -> bool:
 
 
 def clear(row: dict[str, Any], confidence: Optional[float]) -> None:
+    """Drop the page's signature. Its confidence (2026-12-13, user: "Same drop confidence for pages whose
+    tags are removed"): the signature's own less 30 points (confidence.rule_drop), else ``confidence``."""
+    own = (row.get("confidences") or {}).get("provider", row.get("provider_confidence")) if signed(row) else None
+    confidence = conf.rule_drop(own, confidence)
     row.update(signature_present=False, provider_name=None, provider_credentials=None, signers=None)
     row["provider_confidence"] = confidence
     confidences = row.get("confidences")
@@ -80,14 +85,13 @@ def _unsigned_short_settings() -> dict[str, Any]:
     return got if isinstance(got, dict) else {}
 
 
-def _to_summary(row: dict[str, Any], settings: dict[str, Any]) -> None:
-    """An unsigned short Progress Note page: Clinical Summary / Summary, Non-Codable (rule 7)."""
+def _to_non_codable(row: dict[str, Any]) -> None:
+    """A page of an unsigned short Progress Note encounter: Non-Codable, its page type kept (rule 7). Its
+    confidence drops 30 points later, with every codability Final turned round
+    (chart_codability.flipped_confidence)."""
     from modules.imaging_final.chart_codability import CATEGORY, NON_CODABLE
 
-    page_type = str(settings.get("page_type") or "Clinical Summary")
-    subtype = str(settings.get("page_subtype") or "Summary")
-    row.update(page_type=page_type, page_subtype=subtype, model_type=f"{page_type} > {subtype}",
-               codability=NON_CODABLE, continuation_rule=UNSIGNED_SHORT_RULE, codability_rule=UNSIGNED_SHORT_RULE)
+    row.update(codability=NON_CODABLE, codability_rule=UNSIGNED_SHORT_RULE)
     row["classification_category"] = CATEGORY.get(NON_CODABLE) or row.get("classification_category")
 
 
@@ -171,8 +175,8 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
             sign_pages.add(keep)
         elif (notes and 2 * len(notes) > len(pages) and len(pages) <= max_pages
               and not any(pid in signed_at_start for pid in pages)):
-            for pid in notes:
-                _to_summary(rows[pid], settings)
+            for pid in pages:
+                _to_non_codable(rows[pid])
             counts["unsigned_short_note"] += 1
         elif note_end is not None:
             sign_pages.add(note_end)

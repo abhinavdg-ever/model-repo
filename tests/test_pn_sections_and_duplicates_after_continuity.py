@@ -311,7 +311,8 @@ class TestEncounterSignature:
         # 2026-12-09 (user): the later of the last page and the note end -- here the last page (4)
         assert [rows[p]["signature_present"] for p in (1, 2, 3, 4)] == [False, False, False, True]
         assert counts["kept_end"] == 1 and counts["encounter_dropped"] == 3
-        assert rows[1]["confidences"]["provider"] == 0.9
+        # 2026-12-13 (user): a dropped signature takes 30 points off its own confidence (0.95 -> 0.65).
+        assert rows[1]["confidences"]["provider"] == 0.65
         # 2026-12-11 (user: "every encounter should have exactly one sign"): the Sign Page follows the
         # signature that survived (4), not continuity's note end (3).
         assert rows[4]["page_subtype"] == "Signature" and rows[4]["continuation_rule"] == "note_end_signature"
