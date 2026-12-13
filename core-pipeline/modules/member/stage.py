@@ -279,7 +279,9 @@ def patient_key(field: str, row: dict[str, Any]) -> bool:
     from pathlib import Path
 
     key = " ".join(str(row.get("key") or "").split()).casefold()
-    if not key:
+    # 2026-12-13 (user; 65247852_55368110 page 3): a keyless read ("near:DOB", "near:MRN") is a name beside
+    # the patient's DOB / ID in the header or footer (member_name/extract.py extract_keyless): a patient's.
+    if not key or key.startswith("near:"):
         return True
     if field not in _PATIENT_KEYS:
         path = Path(__file__).resolve().parents[1] / "extraction" / f"member_{field}" / "keys.json"

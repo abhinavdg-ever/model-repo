@@ -104,3 +104,16 @@ def test_a_name_under_a_provider_key_is_not_a_second_person(monkeypatch):
     assert stage.member_field_raw(page, _StagedBoth([provider], []))["name"] == (0.9, "kv_row")
     patient = {**provider, "key": "Patient"}
     assert stage.member_field_raw(page, _StagedBoth([patient], []))["name"][0] < 0.9
+
+
+def test_a_keyless_name_beside_the_patients_dob_or_mrn_counts():
+    """2026-12-13 (user; 65247852_55368110 page 3): "near:DOB" / "near:MRN" rows (a name beside the
+    patient's DOB / ID in the header or footer) are a patient's, so two of them are two people (M2)."""
+    from modules.member.stage import contenders, patient_key
+
+    assert patient_key("name", {"key": "near:MRN"}) and patient_key("name", {"key": "near:DOB"})
+    assert not patient_key("name", {"key": "Provider"})
+    header = {"key": "near:DOB", "value": "Johnson Timothy", "accepted": True, "selected": True, "model_score": 0.9989}
+    footer = {"key": "near:MRN", "value": "Doubler, Timothy A", "accepted": True, "selected": False, "model_score": 0.9960}
+    people, _dates = contenders("Johnson Timothy", "1964-12-15", "Timothy Johnson", "1964-12-15", [header, footer], [])
+    assert len(people) == 2
