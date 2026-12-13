@@ -666,6 +666,8 @@ SHORT_V2_TIER = {"S4": 1, "S5": 1, "S6": 1, "S17": 1, "S1": 1, "S2": 1, "S3": 1,
 from modules.ocr.same_engine import ORDER as SAME_ENGINE_ORDER  # noqa: E402
 
 
+RETRIEVAL_SHEET = re.compile(r"\b(?:retrieved\s+by|records?\s+retrieval|retrieval\s+(?:request|cover|vendor))\b",
+                             re.IGNORECASE)
 CARE_TIMELINE_TITLE = re.compile(r"\bcare\s+timeline\b", re.IGNORECASE)
 TIMELINE_EVENT = re.compile(r"^\W*\d{1,2}/\d{1,2}(?:/\d{2,4})?\b.{0,12}?\b(?:admitted|discharged|transferred|arrived|"
                             r"departed|admission|discharge)\b", re.IGNORECASE)
@@ -862,6 +864,13 @@ def short_verdict(
     # over -- an event line of its own ("06/10 Discharged 1612") under a "Care Timeline" title on this
     # page or at the foot of the previous one -- is the note's content: Main, before every junk rule
     # (the words of "Discharged" are on the previous page's "Admission (Discharged) on ...").
+    # 2026-12-14 (user: "Just something related to retrieval primarily or cover pages and all will be junk";
+    # 66945142_55331561 page 34): a short records-retrieval sheet ("Retrieved by Scanning Sherpas", the patient's
+    # name / DOB / provider under it) is Junk / Cover Page, before every keep.
+    retrieval = RETRIEVAL_SHEET.search(text)
+    if retrieval:
+        step("SV")
+        return out(method.CODE_COVER_PAGE, "SV", f"records-retrieval sheet ('{retrieval.group(0)}') -> Junk / Cover Page", 1.0)
     timeline = care_timeline_tail(page_lines, texts.get(prev_id) or "" if prev_id is not None else "")
     if timeline:
         step("ST")

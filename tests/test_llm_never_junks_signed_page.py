@@ -28,3 +28,23 @@ def test_a_signed_signature_page_keeps_main(monkeypatch):
 def test_a_placeholder_is_still_junked(monkeypatch):
     values, _detail = _answers(monkeypatch, "bj_placeholder")
     assert values["blank_junk_flag"] == "junk"
+
+
+def test_an_invoice_page_keeps_main(monkeypatch):
+    from common import llm_answers
+
+    monkeypatch.setattr(llm_answers, "read", lambda chart, stage: (
+        {1: {"method": "llm", "flag": "junk", "junk_subtype": "Others", "task": "bj_low_confidence", "confidence": 0.95}}
+        if stage == "blank_junk" else {}))
+    monkeypatch.setattr("modules.imaging_final.stage.readability_llm", lambda q: None)
+    finals = {1: {"blank_junk_flag": "not_blank_junk", "page_type": "Invoice", "page_subtype": "Invoice Page"}}
+    values, detail = final_stage.stage_answers("chart", finals, {}, {}, {}, {}, [1])[1]
+    assert "blank_junk_flag" not in values and detail["blank_junk"]["method"] == "rejected"
+
+
+def test_an_invoice_page_is_not_sent():
+    from modules.blank_junk import llm_cases
+
+    row = {"flag": "not_blank_junk", "confidence": 0.5, "votes": {"rule": "O2", "is_short": True, "p_junk": 0.6}}
+    assert llm_cases.detect(row, text="Invoice\nAmount due $40", layout=None, previous_row=None,
+                            previous_layout=None, next_row=None, headers=()) is None

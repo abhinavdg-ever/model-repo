@@ -86,10 +86,13 @@ def _encounter_type(types: list[str]) -> Optional[str]:
 
 
 def _signed_or_sign_page(row: dict[str, Any]) -> bool:
-    """The page carries a provider signature in Final, or is a Progress Note / Signature page."""
+    """The page carries a provider signature in Final, is a Progress Note / Signature page, or an Invoice
+    page (2026-12-14, user: "Invoice page - please dont junk or send to LLM")."""
     if row.get("signature_present"):
         return True
     l1, l2 = path_of(row.get("page_type"), row.get("page_subtype"))[:2]
+    if l1 == "Invoice":
+        return True
     return l1 == "Progress Note" and str(l2 or row.get("page_subtype") or "").casefold() == "signature"
 
 
@@ -157,7 +160,7 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         if (bj and str(bj.get("flag") or "") in ("blank", "junk") and flag not in ("blank", "junk", "duplicate")
                 and bj.get("task") != "bj_placeholder" and _signed_or_sign_page(row)):
             detail["blank_junk"] = {"method": "rejected", "task": bj.get("task"), "flag": bj.get("flag"),
-                                    "error": "a signed page / Progress Note Signature page is never junked"}
+                                    "error": "a signed / Progress Note Signature / Invoice page is never junked"}
             bj = None
         if bj and flag != "duplicate" and bj.get("flag") and bj["flag"] != flag:
             new = str(bj["flag"])

@@ -402,7 +402,9 @@ function pageValues(
   const turns = orientationTurns(raw);
   const out: Record<string, string> = {
     "GT_Member Name": gtMember(gt?.memberName),
-    "Algo_Member Name": MEMBER_SIDE_TEXT[memberPipeline(raw.memberName, nameIsMember)],
+    // 2026-12-14 (user: "No (Multiple Patients)"): the member and another patient on the page.
+    "Algo_Member Name": memberNameConflict(raw, manifest)
+      ? "No (Multiple Patients)" : MEMBER_SIDE_TEXT[memberPipeline(raw.memberName, nameIsMember)],
     "GT_Member DOB": gtMember(gt?.memberDob),
     "Algo_Member DOB": MEMBER_SIDE_TEXT[memberPipeline(raw.memberDob, dobIsMember)],
     "GT_DOS From": text(gt?.dosFrom),

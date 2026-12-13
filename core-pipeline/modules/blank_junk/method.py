@@ -856,6 +856,7 @@ CHECK_NAMES = {
     "S17": "header plus a title (S-A9)",
     "S18": "its own lines repeated as a block on a neighbour (S-W5)",
     "S19": "care timeline carried over (2026-12-13): Main",
+    "S20": "records-retrieval sheet (2026-12-14): Junk / Cover Page",
     "V1": "card", "V2": "visual, under 20 words: keep",
     "G1": "card (visual-typed page or strong evidence)", "G2": "handwriting > 30%", "G3": "signature",
     "G4": "lab result", "G5": "medication list", "G6": "clinical content", "G7": "card", "G8": "fax header, unsigned",
@@ -878,7 +879,7 @@ LLM_ID = "O4"
 # The short page's old names -> IDs (stage.short_verdict).
 SHORT_IDS = {"SC": "S1", "SE": "S2", "SN": "S3", "SB": "S4", "SH": "S5", "SR": "S6", "S1": "S7", "S1S": "S8",
              "S2": "S9", "SF": "S10", "S3": "S11", "S4": "S12", "S5": "S13", "S6": "S14", "S7": "S15",
-             "ST": "S19"}
+             "ST": "S19", "SV": "S20"}
 
 
 # 2026-12-01 (user): the pass-1 rule (and reason tag) for a Visual page with no OCR text.
@@ -1877,11 +1878,10 @@ def _keep_invoice(verdict: Verdict, inputs: PageInputs) -> Verdict:
     table = invoice_table(inputs)
     terms = None if table is not None else terms_page(inputs)
     if terms is not None:
-        verdict.votes["invoice_not_kept"] = f"terms page ('{terms}' before the invoice)"
-        # The terms rule moved the model's Invoice to Junk / Others: flipped (2026-11-14).
-        return Verdict(CODE_OTHERS, conf.flipped(), verdict.rule,
-                       f"{verdict.reason}; terms page ('{terms}' before the invoice) -> Junk / Others", verdict.votes,
-                       strength=verdict.strength)
+        # 2026-12-14 (user: "Any communication from hospital to patient including their invoices, bills and all
+        # non clinical is not junk"; "Invoices all together ... are not junk"): every invoice is kept, its terms
+        # page too -- no longer Junk / Others.
+        verdict.votes["invoice_terms"] = f"terms page ('{terms}' before the invoice): kept"
     facility = None if table is not None or _invoice_wording(inputs) else FACILITY_WORDS.search(
         f"{inputs.text or ''}\n{inputs.prelim_text or ''}")
     if facility is not None:

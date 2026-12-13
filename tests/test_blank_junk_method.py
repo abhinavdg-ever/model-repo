@@ -433,18 +433,20 @@ class TestInvoiceKept:
             assert (v.code, v.rule) == (method.CODE_MAIN, "O2")
             assert method.is_invoice_page(v.reason) and v.confidence >= 0.9
 
-    def test_a_terms_page_is_junk_others(self):
-        """2026-11-14 (user): T&C, Terms and Conditions, Payment Terms, Payment Instructions ...
-        BEFORE the invoice wording -> Junk / Others."""
-        for words in ("T&C apply", "T & C", "Terms and Conditions", "TERMS & CONDITIONS", "Payment Terms: Net 30",
-                      "Terms of Payment", "Terms of Sale", "General Terms", "Standard terms",
-                      "Payment Instructions", "Terms &amp; Conditions"):
+    def test_a_terms_page_is_kept(self):
+        """2026-12-14 (user: a bill to the patient is not junk): a terms page is the bill's -- kept, no longer
+        Junk / Others (2026-11-14)."""
+        for words in ("T&C apply", "Terms and Conditions", "Payment Terms: Net 30", "Payment Instructions"):
             inputs = PageInputs(text=words + " " + INVOICE_TEXT, pass_no=2, bert=bert(0.99))
             v = method.post_process(decide(inputs), inputs)
-            assert v.code == classify.CODE_OTHERS and v.votes.get("invoice_not_kept"), words
-        # found in the Tesseract text too; a page with no invoice wording at all.
-        inputs = PageInputs(text=FILLER, prelim_text="terms and conditions", pass_no=2, bert=bert(0.99))
-        assert decide(inputs).code == classify.CODE_OTHERS
+            assert v.code == method.CODE_MAIN and v.votes.get("invoice_terms"), words
+
+    def test_a_records_retrieval_invoice_is_kept(self):
+        """2026-12-14 (user: "Invoices all together for both are not junk")."""
+        for words in ("Release of Information", "Copy fee", "Copies of medical records"):
+            inputs = PageInputs(text=words + " " + INVOICE_TEXT, pass_no=2, bert=bert(0.99))
+            v = method.post_process(decide(inputs), inputs)
+            assert v.code == method.CODE_MAIN and v.rule == "O2", words
         # "terms" alone is not a terms page.
         inputs = PageInputs(text="short term care " + INVOICE_TEXT, pass_no=2, bert=bert(0.99))
         assert decide(inputs).code == method.CODE_MAIN
@@ -481,9 +483,9 @@ class TestInvoiceKept:
         # invoice wording wins over the facility name.
         inputs = PageInputs(text="Mercy Hospital " + INVOICE_TEXT, pass_no=2, bert=bert(0.99))
         assert method.is_invoice_page(method.post_process(decide(inputs), inputs).reason)
-        # terms with no invoice wording stay Junk / Others.
+        # terms with no invoice wording: a hospital's page, kept (2026-12-14).
         inputs = PageInputs(text="Terms and Conditions. Mercy Hospital " + FILLER, pass_no=2, bert=bert(0.99))
-        assert decide(inputs).code == classify.CODE_OTHERS
+        assert decide(inputs).code == method.CODE_MAIN
 
     def test_a_card_the_model_calls_invoice_is_junk_cards(self):
         """2026-11-07 (user): an insurance card (card rule near miss, or the model's insurance-ID
@@ -617,10 +619,7 @@ class TestVerdictConfidence2026_11_14:
         inputs = PageInputs(text=INVOICE_TEXT, pass_no=2, bert=bert(0.97))
         v = method.post_process(decide(inputs), inputs)
         assert (v.code, v.rule, v.confidence) == (method.CODE_MAIN, "O2", 0.97)
-        terms = "Terms and Conditions apply. " + INVOICE_TEXT
-        inputs = PageInputs(text=terms, pass_no=2, bert=bert(0.97))
-        moved = method.post_process(decide(inputs), inputs)
-        assert (moved.code, moved.confidence) == (classify.CODE_OTHERS, 0.3)
+
 
 
 

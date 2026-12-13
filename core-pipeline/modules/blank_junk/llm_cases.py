@@ -98,9 +98,13 @@ def new_lines(layout: Optional[str], previous_layout: Optional[str]) -> list[tup
 # A page that stands in for a record that is not in the chart (2026-12-13, user; a "Note Not Downloaded /
 # This document has not been retrieved yet" page, signed and dated, kept as a Progress Note).
 _PLACEHOLDER = re.compile(
-    r"\b(?:not\s+(?:been\s+)?(?:downloaded|retrieved|received|available|imported|scanned)(?:\s+yet)?|"
+    r"\b(?:retrieved\s+by|records?\s+retrieval|retrieval\s+(?:request|cover|vendor)|"
+    r"not\s+(?:been\s+)?(?:downloaded|retrieved|received|available|imported|scanned)(?:\s+yet)?|"
     r"(?:document|note|report|record)\s+(?:is\s+)?(?:unavailable|pending\s+retrieval|not\s+found))\b",
     re.IGNORECASE)
+
+
+SURE_TO_CHANGE = 0.9
 
 
 def placeholder_line(text: Optional[str]) -> Optional[str]:
@@ -162,6 +166,10 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     if flag == "duplicate":
         return None
     votes = row.get("votes") or {}
+    # 2026-12-14 (user: "Invoice page - please dont junk or send to LLM"): a page the invoice step kept
+    # (O2, Page Type Invoice) never goes to the LLM.
+    if votes.get("rule") == "O2" or votes.get("invoice_evidence"):
+        return None
     p_junk = votes.get("p_junk")
     p = None if p_junk is None else float(p_junk)
     main = flag == "not_blank_junk"
@@ -203,6 +211,11 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
             return Case("bj_fax_cover", ("this",), {"matched_word": word.group(1).lower(), "model_verdict": "main",
                                                     "model_conf": model_conf, "next_verdict": _verdict(next_row),
                                                     "next_type": "unknown"}, send_text=True)
+    # 2026-12-14 (user: "LLM is screwing up Lab Pages and consent forms ... I am okay not sending all types of
+    # non short"): a long page the rules keep goes to the LLM only for a placeholder / retrieval or fax / cover clue
+    # (above), never for a disagreement or a low confidence.
+    if main and not votes.get("is_short"):
+        return None
     if p is not None:
         model_side = "junk" if p > 0.5 else "main"
         rule_side = "main" if main else "junk"
@@ -341,6 +354,17 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         got = answers[pid]
         value = (checked(cases[pid].task, got.get("json"), cases[pid].values.get("prev_verdict"))
                      if "error" not in got else None)
+        # 2026-12-14 (user: "Tell the LLM not to change decision unless very sure"): an answer that turns the
+        # verdict round stands only at the LLM's own confidence of SURE_TO_CHANGE or more.
+        if value is not None and value["flag"] != row.get("flag"):
+            raw = (got.get("json") or {}).get("confidence")
+            try:
+                sure = float(raw) >= SURE_TO_CHANGE
+            except (TypeError, ValueError):
+                sure = False
+            if not sure:
+                got = {**got, "error": f"not sure enough to change the verdict (confidence {raw}, needs {SURE_TO_CHANGE})"}
+                value = None
         agrees = None
         if value is not None:
             kept[pid] = {"flag": value["flag"], "junk_subtype": value["junk_subtype"],

@@ -65,10 +65,12 @@ def test_card_clue_not_sure():
 
 
 def test_overturned_rule_against_model_or_unsure():
-    assert detect(row(p_junk=0.8, rule="R4")).task == "bj_overturned"      # rules kept, the model says junk
+    # 2026-12-14 (user): a kept page goes for a disagreement only when it is short.
+    assert detect(row(p_junk=0.8, rule="R4", is_short=True)).task == "bj_overturned"  # rules kept, the model says junk
+    assert detect(row(p_junk=0.8, rule="R4")) is None                                  # ... a long page: never
     assert detect(row("junk", "Others", p_junk=0.1)).task == "bj_overturned"  # rules junked, the model says main
-    assert detect(row(p_junk=0.5)).task == "bj_overturned"                  # the model is unsure
-    assert detect(row(p_junk=0.1)) is None
+    assert detect(row(p_junk=0.5, is_short=True)).task == "bj_overturned"   # the model is unsure
+    assert detect(row(p_junk=0.1, is_short=True)) is None
     assert detect(row("duplicate", p_junk=0.9)) is None
 
 
@@ -84,10 +86,11 @@ def test_answers_are_capped_at_90_and_cards_map_to_junk_cards():
 
 def test_low_confidence_goes_to_the_llm():
     """2026-12-13 (user): a blank / junk confidence below 90% goes to the LLM."""
-    case = detect(row(p_junk=0.1, confidence=0.727))
+    case = detect(row(p_junk=0.1, confidence=0.727, is_short=True))
+    assert detect(row(p_junk=0.1, confidence=0.727)) is None  # a long kept page: never (2026-12-14, user)
     assert case.task == "bj_low_confidence" and case.images == ("this", "previous")
     assert case.values["confidence"] == 0.73
-    assert detect(row(p_junk=0.1, confidence=0.95)) is None
+    assert detect(row(p_junk=0.1, confidence=0.95, is_short=True)) is None
     assert detect(row("duplicate", p_junk=0.1, confidence=0.5)) is None
     from modules.llm_assist.stage import _canon_value  # noqa: F401  (the prompt exists)
     import json

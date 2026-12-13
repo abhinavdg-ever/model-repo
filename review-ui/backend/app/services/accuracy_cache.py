@@ -298,9 +298,13 @@ SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'll
        to_jsonb(f) ->> 'provider_confidence',
        -- 2026-12-13 (user: "Check for all the metrics"): the specialty (page type's partial match) and the
        -- member match (Final (LLM)'s two-people No), as the page view reads them.
-       to_jsonb(f) ->> 'specialty', to_jsonb(f) ->> 'member_match'
+       to_jsonb(f) ->> 'specialty', to_jsonb(f) ->> 'member_match',
+       -- 2026-12-14 (user: "If 2 names - Yes and No - it should match with GT = No as in frontend"): the page's
+       -- other names, so the summary sees the second person as the page view does.
+       to_jsonb(m) -> 'other_names'
   FROM chart_list c
   JOIN page_list p ON p.chart_id = c.id
+  LEFT JOIN member_extraction_results m ON m.page_id = p.id
   LEFT JOIN blank_junk_classification b ON b.page_id = p.id AND b.is_final
   LEFT JOIN page_classification pc ON pc.page_id = p.id
   LEFT JOIN dos_extraction_results d ON d.page_id = p.id
@@ -338,6 +342,8 @@ _LLM_INPUT_COLUMNS = (
     "to_jsonb(f) -> 'review_fields'", "TRUE", "to_jsonb(f) ->> 'member_name'",
     "to_jsonb(f) ->> 'member_dob'", "to_jsonb(f) ->> 'member_id'", "to_jsonb(f) ->> 'encounter_type'",
     "to_jsonb(f) ->> 'provider_confidence'", "to_jsonb(f) ->> 'specialty'", "to_jsonb(f) ->> 'member_match'",
+    # The other people Final (LLM) found, else the extraction's.
+    "COALESCE(to_jsonb(f) -> 'llm_detail' -> 'member' -> 'other_names', to_jsonb(m) -> 'other_names')",
 )
 _INPUT_FINAL_AT = 8
 _LLM_FINAL = (
@@ -347,6 +353,7 @@ _LLM_FINAL = (
   FROM imaging_final_llm f
   JOIN chart_list c ON c.id = f.chart_id
   JOIN page_list p ON p.id = f.page_id
+  LEFT JOIN member_extraction_results m ON m.page_id = f.page_id
  WHERE c.chart_name = ANY(%s)
 """
 )
@@ -415,8 +422,8 @@ def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, obj
     Invoice junk page keeps its DOS)."""
     out: dict[tuple[str, str], dict[str, object]] = {}
     for chart, page, flag, subtype, bj_conf, pt_conf, cod_conf, dos_conf, review, *final in rows:
-        has_final, member_name, member_dob, member_id, encounter_type, provider_conf, specialty, member_match = (
-            list(final) + [None] * 8)[:8]
+        has_final, member_name, member_dob, member_id, encounter_type, provider_conf, specialty, member_match, others = (
+            list(final) + [None] * 9)[:9]
         flag_text = str(flag or "").strip().lower()
         junk = flag_text in ("blank", "junk")
         invoice = flag_text == "junk" and str(subtype or "") == "Invoice"
@@ -440,6 +447,9 @@ def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, obj
                           finalMemberId=_text(member_id), finalEncounterType=_encounter_display(encounter_type),
                           finalProviderSignatureConfidence=_float(provider_conf),
                           finalSpecialty=_text(specialty), finalMemberMatch=_match_text(member_match))
+        names = [str(n).strip() for n in (others if isinstance(others, list) else []) if str(n or "").strip()]
+        if names:
+            values["memberOtherNames"] = names
         out[(str(chart), str(page))] = values
     return out
 
