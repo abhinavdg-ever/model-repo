@@ -25,15 +25,14 @@ export type Level = "high" | "medium" | "low";
 /** The page (and chart) zones on the 0-1 score (confidenceScores.json page_zones). */
 export const HIGH_AT = confidenceScores.page_zones.high_at;
 export const LOW_BELOW = confidenceScores.page_zones.medium_at;
-/** 2026-12-13 (user): Very High 27+ / 30 with every metric 4+; High 24+ (capped 89%); Medium 18+ with no
- * metric at 1 (capped 79%); Low the rest (capped 59%). confidenceScores.json page_zones. */
+/** 2026-12-13 (user): no caps. Very High 29+ / 30; High 25+ with no metric at 3 or below; Medium 18+ with
+ * no metric at 1; Low the rest. confidenceScores.json page_zones. */
 const ZONES = confidenceScores.page_zones;
 export function pageBucket(value: number, lowestScore: number): { level: Level; veryHigh: boolean; value: number } {
-  const cap = (v: number, c: number) => Math.min(v, c);
-  if (value >= ZONES.very_high_at && lowestScore >= ZONES.very_high_min_score) return { level: "high", veryHigh: true, value };
-  if (value >= HIGH_AT) return { level: "high", veryHigh: false, value: cap(value, ZONES.caps.high) };
-  if (value >= LOW_BELOW && lowestScore >= ZONES.medium_min_score) return { level: "medium", veryHigh: false, value: cap(value, ZONES.caps.medium) };
-  return { level: "low", veryHigh: false, value: cap(value, ZONES.caps.low) };
+  if (value >= ZONES.very_high_at) return { level: "high", veryHigh: true, value };
+  if (value >= HIGH_AT && lowestScore >= ZONES.high_min_score) return { level: "high", veryHigh: false, value };
+  if (value >= LOW_BELOW && lowestScore >= ZONES.medium_min_score) return { level: "medium", veryHigh: false, value };
+  return { level: "low", veryHigh: false, value };
 }
 
 /** Each metric's [lowest confidence %, score] rows, top first (confidenceScores.json). */

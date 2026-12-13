@@ -76,16 +76,16 @@ BLANK_JUNK_FEATURES = {"blank_junk", "codability"}
 
 
 def page_bucket(value: float, lowest_score: int) -> tuple[str, bool, float]:
-    """2026-12-13 (user): (level, very_high, value). Very High 27+ / 30 with every metric 4+ (value as
-    is); High 24+ (capped 0.89); Medium 18+ with no metric at 1 (capped 0.79); Low the rest (capped 0.59)."""
+    """2026-12-13 (user): (level, very_high, value), no caps. Very High 29+ / 30; High 25+ with no metric
+    at 3 or below; Medium 18+ with no metric at 1; Low the rest."""
     zones = _SCORES["page_zones"]
-    if value >= zones["very_high_at"] and lowest_score >= zones["very_high_min_score"]:
+    if value >= zones["very_high_at"]:
         return "high", True, value
-    if value >= HIGH_AT:
-        return "high", False, min(value, zones["caps"]["high"])
+    if value >= HIGH_AT and lowest_score >= zones["high_min_score"]:
+        return "high", False, value
     if value >= LOW_BELOW and lowest_score >= zones["medium_min_score"]:
-        return "medium", False, min(value, zones["caps"]["medium"])
-    return "low", False, min(value, zones["caps"]["low"])
+        return "medium", False, value
+    return "low", False, value
 
 
 def band(value: float) -> str:

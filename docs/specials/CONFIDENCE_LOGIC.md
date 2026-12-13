@@ -152,14 +152,15 @@ Low 2 / 1**.
 **Page**: the features' scores **weighted** -- Page Type and Codability 0.5 each, the rest 1
 (2026-12-13, user) -- over 5 x the weights (0-100%; 30 points on a full page), bucketed (2026-12-13, user):
 
-| Bucket | Points | Also | Page confidence |
-|---|---|---|---|
-| Very High | 27+ / 30 (90%) | every feature scored 4 or 5 | as scored |
-| High | 24+ / 30 (80%) | | capped at 89% |
-| Medium | 18+ / 30 (60%) | no feature scored 1 | capped at 79% |
-| Low | the rest | | capped at 59% |
+| Bucket | Points | Also |
+|---|---|---|
+| Very High | 29+ / 30 | |
+| High | 25+ / 30 | no feature scored 3 or below |
+| Medium | 18+ / 30 | no feature scored 1 |
+| Low | the rest | |
 
-A chart: its pages' (capped) values averaged, critical pages twice; High 80%+, Medium 60%+.
+No caps: the page's confidence is its points over the most. A chart: its pages' values averaged, critical
+pages twice; High 25 / 30 (83.3%)+, Medium 60%+.
 
 **Not Found** (2026-12-01, user): a value not found on the page -- DOS, encounter type, member name /
 DOB / ID -- reads **90%** (`not_found` / `member_not_found` in confidence_canon.json; review-ui reads

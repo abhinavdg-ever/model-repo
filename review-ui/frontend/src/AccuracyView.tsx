@@ -1451,10 +1451,10 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
                 <>
                 {/* 2026-12-13 (user): the chart-wise confidence tables removed. */}
                 <BandTables title="Page Confidence" unit="Page" rows={PAGE_BAND_ROWS}
-                  note="The page's score: each metric's confidence scored 1-5, added up and over the most it could reach (5 per metric), weighted (Page Type and Codability 0.5, the rest 1), Very High: 27+ of 30 points with every metric scored 4 or 5; High: 24+ (shown at most 89%); Medium: 18+ with no metric scored 1 (at most 79%); Low: the rest (at most 59%). Everything under 50% is one row. Each metric is coloured by its own score."
+                  note="The page's score: each metric's confidence scored 1-5, added up and over the most it could reach (5 per metric), weighted (Page Type and Codability 0.5, the rest 1), Very High: 29+ of 30 points; High: 25+ with no metric scored 3 or below; Medium: 18+ with no metric scored 1; Low: the rest. Everything under 50% is one row. Each metric is coloured by its own score."
                   bands={data.pageBands} metricBands={data.pageMetricBands} streams={data.pageStreams} />
                 <BandTables title="Page Buckets" unit="Page" rows={BUCKET_ROWS}
-                  note="Pages by bucket. Very High: every counted metric scored 5 and not a short page. Very High: 27+ of 30 points with every metric scored 4 or 5. High: 24+ (capped 89%). Medium: 18+ with no metric scored 1 (capped 79%). Low: the rest (capped 59%). Very High pages not included in High."
+                  note="Pages by bucket. Very High: every counted metric scored 5 and not a short page. Very High: 29+ of 30 points. High: 25+ with no metric scored 3 or below. Medium: 18+ with no metric scored 1. Low: the rest. Very High pages not included in High."
                   bands={data.bucketBands} metricBands={data.bucketMetricBands} streams={data.bucketStreams} />
                 </>
                 )}

@@ -36,8 +36,8 @@ def test_blank_junk_scores_by_its_table():
     from app.services.chart_confidence import metric_score
 
     assert [metric_score("blank_junk", v) for v in (0.99, 0.96, 0.92, 0.85, 0.5)] == [5, 4, 3, 2, 1]
-    # Every metric 4+ at 90%+ is Very High; a Blank / Junk of 80% (score 2) drops the page to High, capped 89%.
-    assert page_level({**HIGH, "blank_junk": 0.80}, False)[:2] == ("high", 0.89)
+    # A Blank / Junk of 80% (score 2) keeps the page out of High (2026-12-13: High needs no metric at 3 or below).
+    assert page_level({**HIGH, "blank_junk": 0.80}, False)[0] == "medium"
 
 
 def test_short_pages_from_staging(tmp_path, monkeypatch):
