@@ -38,3 +38,46 @@ def test_accuracy_reads_columns_not_whole_rows():
     assert got == ("(m.llm_name)::text, NULL::text, to_jsonb(f.signers), NULL::jsonb, TRUE, FALSE")
     view = ac.resolve_reads(ac._VIEW, {a: {"llm_method"} for a in ac._TABLE_OF})
     assert "to_jsonb(m)" not in view and "to_jsonb(pc)" not in view and "to_jsonb(f)" not in view
+
+
+def test_final_llm_reads_one_page_at_a_time():
+    """2026-12-13 (user: Final (LLM) slow): a page join reads Final (LLM) per page (LATERAL on
+    page_id), not the union of both tables for the whole database."""
+    from app.services import final_source
+
+    source = ("(SELECT l.\"page_id\" FROM imaging_final_llm l WHERE __L__ UNION ALL SELECT x.\"page_id\" "
+              "FROM imaging_final x WHERE __X__ AND NOT EXISTS (SELECT 1 FROM imaging_final_llm y "
+              "WHERE y.page_id = x.page_id))")
+    token = final_source.use("final_llm")
+    try:
+        joined = final_source.sql("SELECT 1 FROM page_list p LEFT JOIN imaging_final f ON f.page_id = p.id", ready=source)
+        plain = final_source.sql("SELECT 1 FROM imaging_final f", ready=source)
+    finally:
+        final_source.reset(token)
+    assert "LEFT JOIN LATERAL (SELECT" in joined and "l.page_id = p.id" in joined and "x.page_id = p.id" in joined
+    assert "__L__" not in plain and "WHERE TRUE" in plain
+
+
+def test_accuracy_final_llm_is_a_second_call_over_final():
+    """2026-12-13 (user: "2 calls - one for final and one with LLM"): a page with an
+    imaging_final_llm row takes its Final cells from it; one without keeps Final."""
+    from app.services import accuracy_cache as ac
+
+    names = [f"c{i}" for i in range(40)]
+    names[19] = "page_name"
+    for i, (name, _read) in enumerate(ac._LLM_FINAL_COLUMNS[:-1]):
+        names[20 + i] = name
+    names[-1] = "text"
+    final_row = ["chart"] + [None] * 39
+    final_row[19] = "1.jpg"
+    final_row[20] = "Final type"
+    other = list(final_row)
+    other[19] = "2.jpg"
+    hit = ("LLM type",) + (None,) * (len(ac._LLM_FINAL_COLUMNS) - 2) + ("rule",) + (["x"], True, "N", None, None, "F2F", "0.9")
+    llm = {("chart", "1.jpg"): hit}
+    rows = ac._with_llm_final([tuple(final_row), tuple(other)], names, llm)
+    assert rows[0][20] == "LLM type" and rows[0][-1] == "rule"
+    assert rows[1][20] == "Final type"
+    inputs = ac._inputs_with_llm_final([("chart", "1.jpg") + (None,) * 13, ("chart", "2.jpg") + (None,) * 13], llm)
+    assert inputs[0][8:] == (["x"], True, "N", None, None, "F2F", "0.9") and len(inputs[0]) == 15
+    assert inputs[1] == ("chart", "2.jpg") + (None,) * 13

@@ -306,6 +306,78 @@ SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'll
 """
 
 
+# Final (LLM), the second call (2026-12-13, user: "have like 2 calls - one for final and one with LLM"):
+# the report runs on Final (the view, as fast as Final), then this reads imaging_final_llm alone for the
+# same charts and its values replace Final's on every page it has a row for (a page without one keeps
+# Final, as final_source does). The reads are resolved like the view's (a missing column is NULL).
+# Each column: (the report column it replaces, the read).
+_LLM_FINAL_COLUMNS = (
+    ("final_page_type", "to_jsonb(f) ->> 'page_type'"),
+    ("final_page_subtype", "to_jsonb(f) ->> 'page_subtype'"),
+    ("final_category", "to_jsonb(f) ->> 'classification_category'"),
+    ("final_dos_from", "(to_jsonb(f) ->> 'dos_from')::date"),
+    ("final_dos_to", "(to_jsonb(f) ->> 'dos_to')::date"),
+    ("final_provider_name", "to_jsonb(f) ->> 'provider_name'"),
+    ("final_provider_credentials", "to_jsonb(f) ->> 'provider_credentials'"),
+    ("final_signers", "to_jsonb(f) -> 'signers'"),
+    ("final_provider_version", "to_jsonb(f) ->> 'provider_version'"),
+    ("final_signature_present", "to_jsonb(f) ->> 'signature_present'"),
+    ("final_confidences", "to_jsonb(f) -> 'confidences'"),
+    ("final_readability_rule", "to_jsonb(f) ->> 'readability_rule'"),
+)
+# The confidence inputs' Final cells (_PAGE_CONFIDENCE_INPUTS from review_fields on), in order.
+_LLM_INPUT_COLUMNS = (
+    "to_jsonb(f) -> 'review_fields'", "TRUE", "to_jsonb(f) ->> 'member_name'",
+    "to_jsonb(f) ->> 'member_dob'", "to_jsonb(f) ->> 'member_id'", "to_jsonb(f) ->> 'encounter_type'",
+    "to_jsonb(f) ->> 'provider_confidence'",
+)
+_INPUT_FINAL_AT = 8
+_LLM_FINAL = (
+    "SELECT c.chart_name, p.page_name, "
+    + ", ".join([read for _name, read in _LLM_FINAL_COLUMNS] + list(_LLM_INPUT_COLUMNS))
+    + """
+  FROM imaging_final_llm f
+  JOIN chart_list c ON c.id = f.chart_id
+  JOIN page_list p ON p.id = f.page_id
+ WHERE c.chart_name = ANY(%s)
+"""
+)
+
+
+def _llm_final(cur, names: list[str], columns: set[str]) -> dict[tuple[str, str], tuple]:
+    """(chart, page) -> the page's imaging_final_llm values (_LLM_FINAL_COLUMNS, then the inputs')."""
+    cur.execute(resolve_reads(_LLM_FINAL, {"f": columns}), (names,))
+    return {(str(row[0]), str(row[1])): tuple(row[2:]) for row in cur.fetchall()}
+
+
+def _with_llm_final(rows: list[tuple], names: list[str], llm: dict[tuple[str, str], tuple]) -> list[tuple]:
+    """The report rows with each page's Final cells from Final (LLM) where it has a row.
+    ``names``: the report's column names (the last one is final_readability_rule, unnamed there)."""
+    at = {name: i for i, name in enumerate(names)}
+    at["final_readability_rule"] = len(names) - 1
+    slots = [at[name] for name, _read in _LLM_FINAL_COLUMNS]
+    out = []
+    for row in rows:
+        hit = llm.get((str(row[0]), str(row[19])))
+        if hit is None:
+            out.append(row)
+            continue
+        cells = list(row)
+        for slot, value in zip(slots, hit):
+            cells[slot] = value
+        out.append(tuple(cells))
+    return out
+
+
+def _inputs_with_llm_final(rows: list[tuple], llm: dict[tuple[str, str], tuple]) -> list[tuple]:
+    """The confidence inputs with the Final cells from Final (LLM) where the page has a row."""
+    skip = len(_LLM_FINAL_COLUMNS)
+    out = []
+    for row in rows:
+        hit = llm.get((str(row[0]), str(row[1])))
+        out.append(row if hit is None else tuple(row[:_INPUT_FINAL_AT]) + tuple(hit[skip:]))
+    return out
+
 def _encounter_display(value: object) -> str | None:
     """imaging_final.encounter_type's code as review-ui shows it (store/rows.py _ENCOUNTER_DISPLAY)."""
     from app.store.rows import _ENCOUNTER_DISPLAY
@@ -697,19 +769,23 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
         with conn.cursor() as cur:
             from app.services import final_source
 
+            # Final (LLM) is a second call (_llm_final) over the Final report, never the view
+            # rebuilt on imaging_final_llm (2026-12-13, user: that was slow; Final was fine).
             ready = final_source.table_ready(cur, settings.database_url) if final_source.llm() else False
-            view = _views.get((settings.database_url, settings.db_schema), _VIEW)
-            # The columns of the view this request reads (the live one, or the body inlined for
-            # Final (LLM)), so the select names them instead of reading each row through to_jsonb.
-            inlined = bool(final_source.llm() and ready)
-            col_key = (settings.database_url, settings.db_schema, inlined)
+            # The view's columns, so the select names them instead of reading each row through to_jsonb.
+            col_key = (settings.database_url, settings.db_schema, False)
             if col_key not in _view_columns:
-                cur.execute(final_source.sql("SELECT * FROM v_accuracy_page LIMIT 0", ready=ready, view=view))
+                cur.execute("SELECT * FROM v_accuracy_page LIMIT 0")
                 _view_columns[col_key] = frozenset(d.name for d in cur.description)
             select = resolve_reads(_SELECT if extracted_mode.llm() else _SELECT_RAW,
                                    {"v_accuracy_page": set(_view_columns[col_key])})
-            cur.execute(final_source.sql(select, ready=ready, view=view), (names,))
+            cur.execute(select, (names,))
             rows = cur.fetchall()
+            report_columns = [d.name for d in cur.description]
+            llm_final: dict[tuple[str, str], tuple] = {}
+            if ready:
+                llm_final = _llm_final(cur, names, _columns(cur, "imaging_final_llm"))
+                rows = _with_llm_final(rows, report_columns, llm_final)
             cur.execute(_DUPLICATES, (names,))
             duplicates = {(str(chart), str(page)): (str(original), bool(full))
                           for chart, page, original, full in cur.fetchall()}
@@ -719,8 +795,8 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
             members = {str(chart): (_text(name), _iso(dob)) for chart, name, dob in cur.fetchall()}
             inputs = resolve_reads(extracted_mode.sql(_PAGE_CONFIDENCE_INPUTS),
                                    _table_columns.get((settings.database_url, settings.db_schema), {}))
-            cur.execute(final_source.sql(inputs, ready=ready), (names,))
-            confidence_inputs = _confidence_inputs(cur.fetchall())
+            cur.execute(inputs, (names,))
+            confidence_inputs = _confidence_inputs(_inputs_with_llm_final(cur.fetchall(), llm_final))
         from app.services.chart_confidence import view_pages
 
         every_page = view_pages(settings.database_url, settings.db_schema, names)

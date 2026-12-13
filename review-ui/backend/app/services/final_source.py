@@ -96,11 +96,32 @@ def _source(cur: Any) -> str:
         return ""
     llm = ", ".join(f'l."{name}"' if has else f'NULL::{kind} AS "{name}"' for name, kind, has in columns)
     final = ", ".join(f'x."{name}"' for name, _kind, _has in columns)
-    return (f"(SELECT {llm} FROM imaging_final_llm l UNION ALL SELECT {final} FROM imaging_final x "
-            "WHERE NOT EXISTS (SELECT 1 FROM imaging_final_llm y WHERE y.page_id = x.page_id))")
+    # __L__ / __X__: each branch's page filter, filled in by sql() (_page_source).
+    return (f"(SELECT {llm} FROM imaging_final_llm l WHERE __L__ UNION ALL SELECT {final} FROM imaging_final x "
+            "WHERE __X__ AND NOT EXISTS (SELECT 1 FROM imaging_final_llm y WHERE y.page_id = x.page_id))")
+
+
+def _page_source(source: str, page: Optional[str]) -> str:
+    """The source for one page (``page``: the outer page id, e.g. ``pl.id``), else for every page.
+    2026-12-13 (user: Final (LLM) Accuracy slow, Final fine): a UNION with a filtered branch is not
+    flattened, so Postgres built Final (LLM) for every page of the database before the join; read
+    per page (LATERAL) it is two index lookups on page_id."""
+    return (source.replace("__L__", f"l.page_id = {page}" if page else "TRUE")
+                  .replace("__X__", f"x.page_id = {page}" if page else "TRUE"))
 
 
 _JOIN = re.compile(r"\bimaging_final (f|fx)\b")
+# A join on the page: ``JOIN imaging_final f ON f.page_id = pl.id`` -> LATERAL on that page.
+_PAGE_JOIN = re.compile(r"\bJOIN imaging_final (f|fx) ON \1\.page_id = (\w+\.id)\b")
+
+
+def _swap(text: str, source: str) -> str:
+    if "__L__" not in source:
+        return _JOIN.sub(lambda m: f"{source} {m.group(1)}", text)
+    text = _PAGE_JOIN.sub(
+        lambda m: f"JOIN LATERAL {_page_source(source, m.group(2))} {m.group(1)} ON {m.group(1)}.page_id = {m.group(2)}",
+        text)
+    return _JOIN.sub(lambda m: f"{_page_source(source, None)} {m.group(1)}", text)
 
 
 def sql(statement: str, *, ready: Any = True, view: Optional[str] = None) -> str:
@@ -111,10 +132,10 @@ def sql(statement: str, *, ready: Any = True, view: Optional[str] = None) -> str
         return statement
     # ``ready``: table_ready's source (Final (LLM), else Final per page); True = the table alone.
     source = ready if isinstance(ready, str) else "imaging_final_llm"
-    out = _JOIN.sub(lambda m: f"{source} {m.group(1)}", statement)
+    out = _swap(statement, source)
     if view:
         body = view.split(" AS\n", 1)[1] if " AS\n" in view else view
-        body = _JOIN.sub(lambda m: f"{source} {m.group(1)}", body)
+        body = _swap(body, source)
         # 2026-12-13 (user: Final (LLM) accuracy 502): the view's LIKE '%...' patterns go into a
         # statement run with parameters, where psycopg reads every % as a placeholder.
         body = body.replace("%", "%%")
