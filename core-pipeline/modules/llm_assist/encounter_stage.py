@@ -120,7 +120,7 @@ def check(changes: Any, part_pages: dict[Any, int], finals: dict[int, dict[str, 
         if pid in visual and encounter_family.get(pid) == "Progress Note":
             refused.append({"page": c.get("page"), "why": "a visual page inside a Progress Note"})
             continue
-        if family(to) not in (family(own), encounter_family.get(pid)):
+        if pid in encounter_family and family(to) not in (family(own), encounter_family.get(pid)):
             refused.append({"page": c.get("page"), "why": "an unrelated family"})
             continue
         if page_type_names(to) != (finals[pid].get("page_type"), finals[pid].get("page_subtype") or "Others"):
@@ -154,8 +154,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         ordered = list(encounters.values())
         encounter_family = {}
         for enc in ordered:
-            top = Counter(family(path_of(finals[pid])) for pid in enc).most_common(1)[0][0]
-            encounter_family.update({pid: top for pid in enc})
+            # 2026-12-13 (user): the encounter's type is its Main section's; an Additional page (after
+            # the signature) may take any type.
+            main = [pid for pid in enc if str((cont.get(pid) or {}).get("pn_section") or "") != "additional"] or enc
+            top = Counter(family(path_of(finals[pid])) for pid in main).most_common(1)[0][0]
+            encounter_family.update({pid: top for pid in main})
         from modules.llm_assist.page_type_stage import page_kind
 
         visual = frozenset(p["id"] for p in pages if page_kind(quality.get(p["id"]) or {}) == "visual")

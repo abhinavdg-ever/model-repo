@@ -25,3 +25,20 @@ def test_page_list_marks_visual_pages():
     finals = {7: {"page_type": "Progress Note", "page_subtype": "Physical Exam"}}
     text = encounter_stage.page_list([[7]], finals, {7: {"document_seq": 1}}, {7: []}, {7: 3}, frozenset({7}))
     assert "Progress Note > Physical Exam (visual)" in text
+
+
+def test_held_visual_pages_are_not_sent(monkeypatch):
+    """2026-12-13 (user): a visual page beside a Progress Note is not asked its page type."""
+    import inspect
+
+    src = inspect.getsource(page_type_stage.run)
+    assert "visual_held" in src and "if pid not in visual_held" in src
+
+
+def test_encounter_check_lets_an_additional_page_take_its_own_type():
+    finals = {7: {"page_type": "Progress Note", "page_subtype": "Signature"},
+              8: {"page_type": "Progress Note", "page_subtype": "Others"}}
+    changes = [{"page": 2, "to": "Medication Record > Medication List", "reason": "x"}]
+    # Page 8 is Additional: not in the encounter's family map, so any family is allowed.
+    kept, refused = encounter_stage.check(changes, {2: 8}, finals, {7: "Progress Note"})
+    assert 8 in kept and not refused

@@ -25,7 +25,8 @@ pages; each page keeps its own names below it.
   Others. An Others page is placed the same way. Never L1 / L1.
 
   A special study (Holter, ECG, Audiology ...: ``page_final_rules.json`` keep_own_type) keeps its
-  own type in any document (``special_study_kept``, 2026-12-07, user); radiology does not.
+  own type in any document but a Progress Note (``special_study_kept``, 2026-12-07, user; inside a
+  Progress Note it is Progress Note > Lab and Imaging Results since 2026-12-13); radiology never.
 
   A Progress Note page never takes a Non-Codable family (2026-12-06, user: never a Consent
   or the like): it keeps its own type and sub-type (``progress_note_kept``); a Discharge
@@ -412,7 +413,10 @@ def decide_final(
     if document and len(document) > 1 and _family(page) == INVOICE:
         # An Invoice page keeps its own type in any document (2026-11-15, user).
         return _keep(page, "invoice_page", False)
-    if document and len(document) > 1 and _special_study(page):
+    # 2026-12-13 (user: "if it is same encounter, then why not all Progress Notes"): inside a Progress
+    # Note document a special study is placed like any page (Progress Note > Lab and Imaging Results);
+    # it keeps its own type only in other documents.
+    if document and len(document) > 1 and _special_study(page) and agree_document_type(document)[0] != PROGRESS_NOTE:
         return _keep(page, "special_study_kept", False)
     if document and len(document) > 1:
         agreed, basis = agree_document_type(document)

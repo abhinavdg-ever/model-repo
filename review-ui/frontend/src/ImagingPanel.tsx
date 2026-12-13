@@ -2377,8 +2377,7 @@ function withFinalFromDb(rows: PageRows, finalRows: PageRows): PageRows {
 }
 
 /** 2026-12-12 (overhaul): each row's Final (LLM) value -- the row built from the page's Final (LLM)
- * view (finalLlmView), so review-ui adds no rule of its own; the member rows show the LLM's member
- * match after the Final value. */
+ * view (finalLlmView), so review-ui adds no rule of its own. */
 function withFinalLlm(
   rows: PageRows,
   page: ImagingPageResult,
@@ -2397,9 +2396,9 @@ function withFinalLlm(
       const checked = Boolean(kind && answered.has(kind));
       const llmRow = llmRows[key].find((each) => each.id === row.id);
       // As withFinalFromDb: provider / member rows read the view's own values, the rest its final* fields.
-      let value = (FINAL_FROM_DB.has(row.id) ? llmRow?.extracted : llmRow?.processed) ?? row.processed;
+      const value = (FINAL_FROM_DB.has(row.id) ? llmRow?.extracted : llmRow?.processed) ?? row.processed;
+      // 2026-12-13 (user): no "(LLM: member match ...)" after the member rows' value.
       const scored = value;
-      if (kind === "member" && checked) value = `${row.processed} (LLM: member match ${page.finalLlm?.memberMatch ?? "unknown"})`;
       return { ...row, finalLlm: { value: checked ? value : row.processed, checked,
                                    sent: !checked && Boolean(kind && sent.has(kind)) },
                // The marks score Final (LLM): its value, and its own comparison (page type, DOS).

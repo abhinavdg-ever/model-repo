@@ -168,26 +168,34 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             return caller.ask(TASK, facts, module=MODULE, text=text, chart_id=chart_id, page_id=pid,
                               codes=tuple(f.get("code") for f in flagged[pid]))
 
-        answers: dict[int, dict[str, Any]] = {}
-        if on and flagged:
-            from modules.llm_assist.stage import _canon_value
-
-            with ThreadPoolExecutor(max_workers=max(1, int(_canon_value("workers", 2)))) as pool:
-                futures = {pid: pool.submit(ask, pid) for pid in flagged}
-            answers = {pid: f.result() for pid, f in futures.items()}
-        for pid, got in list(answers.items()):
+        # 2026-12-13 (user: "visual page under Progress Note -> don't send to LLM, only for page
+        # classification"): a visual page beside a Progress Note is not asked its page type.
+        def held(pid: int) -> bool:
             i = at[pid]
             previous = kinds.get(content[i - 1]["id"]) if i > 0 else None
             following = kinds.get(content[i + 1]["id"]) if i + 1 < len(content) else None
-            leaf = str(((got.get("json") or {}) if isinstance(got.get("json"), dict) else {}).get("leaf") or "")
-            if ("error" not in got and leaf.split(">")[0].strip() != PROGRESS_NOTE
-                    and keeps_progress_note(page_kind(quality.get(pid) or {}), kinds.get(pid), previous, following)):
-                answers[pid] = {**got, "error": "a visual page inside a Progress Note keeps its type"}
+            return keeps_progress_note(page_kind(quality.get(pid) or {}), kinds.get(pid), previous, following)
+
+        visual_held = {pid for pid in flagged if held(pid)}
+        answers: dict[int, dict[str, Any]] = {}
+        if on and set(flagged) - visual_held:
+            from modules.llm_assist.stage import _canon_value
+
+            with ThreadPoolExecutor(max_workers=max(1, int(_canon_value("workers", 2)))) as pool:
+                futures = {pid: pool.submit(ask, pid) for pid in flagged if pid not in visual_held}
+            answers = {pid: f.result() for pid, f in futures.items()}
 
         rows, changed, kept = [], 0, {}
         for page in pages:
             kind = kinds.get(page["id"])
-            if kind is not None:
+            if kind is not None and page["id"] in visual_held:
+                from modules.llm_assist.stage import page_type_path
+
+                rows.append(llm_checks.row(STAGE, page, "page_type",
+                                           case=" ".join(str(f.get("code")) for f in flagged[page["id"]]), sent=False,
+                                           not_sent_why="visual page inside a Progress Note (keeps its type)",
+                                           extracted={"path": page_type_path(kind)}))
+            elif kind is not None:
                 changed += _page_type_answer(page, kind, flagged.get(page["id"]), answers.get(page["id"]), rows, kept)
         llm_answers.record(ctx.chart_name, STAGE, kept)
         with connect() as conn:

@@ -65,22 +65,98 @@ def fp(page_id, page_type, subtype="Others", l2=None, family=None, names=()):
 
 
 class TestSpecialStudies:
-    def test_a_holter_page_inside_a_progress_note_keeps_its_type(self):
+    """2026-12-13 (user: "same encounter, then why not all Progress Notes"): inside a Progress Note a
+    special study is placed like any page; it keeps its own type in other documents (2026-12-07)."""
+
+    def test_a_holter_page_inside_a_progress_note_joins_the_note(self):
         holter = fp(2, f"{LAB} (Diagnostic Study)", "Holter Monitor Report", l2="Diagnostic Study", family=LAB,
                     names=("Holter Monitor Report", "Diagnostic Study", LAB))
-        doc = [fp(1, PN, "CC/HPI"), holter]
-        final = decide_final(holter, doc)
-        assert (final.page_type, final.page_subtype, final.continuation_rule) == (
-            f"{LAB} (Diagnostic Study)", "Holter Monitor Report", "special_study_kept")
+        final = decide_final(holter, [fp(1, PN, "CC/HPI"), holter])
+        assert final.page_type == PN and final.continuation_rule != "special_study_kept"
+        assert final.page_subtype == "Lab and Imaging Results"
 
     def test_ecg_and_audiology_alike(self):
         for leaf in ("Electrocardiogram (EKG/ECG) Report", "Audiogram and Hearing Loss Report"):
             page = fp(2, f"{LAB} (Diagnostic Study)", leaf, l2="Diagnostic Study", family=LAB,
                       names=(leaf, "Diagnostic Study", LAB))
-            assert decide_final(page, [fp(1, PN, "CC/HPI"), page]).continuation_rule == "special_study_kept"
+            assert decide_final(page, [fp(1, PN, "CC/HPI"), page]).page_type == PN
+
+    def test_a_special_study_keeps_its_type_in_another_document(self):
+        ds = "Discharge Summary"
+        holter = fp(3, f"{LAB} (Diagnostic Study)", "Holter Monitor Report", l2="Diagnostic Study", family=LAB,
+                    names=("Holter Monitor Report", "Diagnostic Study", LAB))
+        final = decide_final(holter, [fp(1, ds), fp(2, ds), holter])
+        assert final.continuation_rule == "special_study_kept"
 
     def test_a_ct_page_inside_a_progress_note_is_still_re_placed(self):
         ct = fp(2, f"{LAB} (Radiology Report)", "CT Scan Report", l2="Radiology Report", family=LAB,
                 names=("CT Scan Report", "Radiology Report", LAB))
         final = decide_final(ct, [fp(1, PN, "CC/HPI"), ct])
         assert final.page_type == PN and final.continuation_rule != "special_study_kept"
+
+
+def test_llm_page_type_keeps_the_documents_type(monkeypatch):
+    """2026-12-13 (user): in a multi-page document the LLM's answer changes only the sub-type under
+    Final's type; another type is kept in detail only."""
+    from common import llm_answers
+    from modules.llm_assist import final_stage
+
+    answers = {1: {"page_type": "Forms and Questionnaires", "page_subtype": "Assessment"},
+               2: {"page_type": PN, "page_subtype": "Vitals"},
+               3: {"page_type": "Forms and Questionnaires", "page_subtype": "Assessment"}}
+    monkeypatch.setattr(llm_answers, "read", lambda chart, stage: answers if stage == "llm_page_type" else {})
+    finals = {1: row("Physical Exam"), 2: row("Physical Exam"), 3: row("Summary", page_type="Clinical Summary")}
+    cont = {1: {"document_seq": 1}, 2: {"document_seq": 1}, 3: {"document_seq": 2}}
+    got = final_stage.stage_answers("c", finals, {}, {}, {}, cont)
+    assert "page_type" not in got[1][0] and got[1][1]["page_type"]["method"] == "rejected"
+    assert got[2][0]["page_subtype"] == "Vitals"
+    assert got[3][0]["page_type"] == "Forms and Questionnaires"  # a one-page document: the LLM's answer
+
+
+def test_llm_may_change_the_type_when_the_encounter_is_not_consistent(monkeypatch):
+    from common import llm_answers
+    from modules.llm_assist import final_stage
+
+    answers = {2: {"page_type": PN, "page_subtype": "Lab and Imaging Results"}}
+    monkeypatch.setattr(llm_answers, "read", lambda chart, stage: answers if stage == "llm_page_type" else {})
+    finals = {1: row("Physical Exam"), 2: row("Diagnostic Study", page_type=LAB), 3: row("Vitals")}
+    cont = {pid: {"document_seq": 1} for pid in finals}
+    got = final_stage.stage_answers("c", finals, {}, {}, {}, cont)
+    assert got[2][0]["page_type"] == PN
+
+
+def test_llm_medication_list_answer_is_placed_in_the_progress_note(monkeypatch):
+    """2026-12-13 (user): a medication list or problem list under a Progress Note becomes its sub-type,
+    as Final places pages (final_placement)."""
+    from common import llm_answers
+    from modules.llm_assist import final_stage
+
+    answers = {2: {"page_type": "Medication Record", "page_subtype": "Medication List",
+                   "classification_category": "non_codeable"},
+               3: {"page_type": "Problem List", "page_subtype": "Others"}}
+    monkeypatch.setattr(llm_answers, "read", lambda chart, stage: answers if stage == "llm_page_type" else {})
+    finals = {1: row("CC/HPI"), 2: row("Physical Exam"), 3: row("Diagnostic Study", page_type=LAB), 4: row("Vitals")}
+    cont = {pid: {"document_seq": 1} for pid in finals}
+    got = final_stage.stage_answers("c", finals, {}, {}, {}, cont)
+    assert (got[2][0]["page_type"], got[2][0]["page_subtype"]) == (PN, "Medication List")
+    assert (got[3][0]["page_type"], got[3][0]["page_subtype"]) == (PN, "Problem List")
+
+
+def test_additional_pages_take_their_own_type_and_do_not_break_consistency(monkeypatch):
+    """2026-12-13 (user): the encounter is its Main section; an Additional page (after the signature)
+    takes the LLM's answer as given; an unknown section counts as Main."""
+    from common import llm_answers
+    from modules.llm_assist import final_stage
+
+    answers = {2: {"page_type": "Forms and Questionnaires", "page_subtype": "Assessment"},
+               4: {"page_type": "Medication Record", "page_subtype": "Medication List"}}
+    monkeypatch.setattr(llm_answers, "read", lambda chart, stage: answers if stage == "llm_page_type" else {})
+    finals = {1: row("CC/HPI"), 2: row("Physical Exam"), 3: row("Signature"),
+              4: row("Others", page_type="Consent and Authorization")}
+    cont = {1: {"document_seq": 1, "pn_section": "note"}, 2: {"document_seq": 1},
+            3: {"document_seq": 1, "pn_section": "note"}, 4: {"document_seq": 1, "pn_section": "additional"}}
+    got = final_stage.stage_answers("c", finals, {}, {}, {}, cont)
+    # Main pages all Progress Note (the Additional Consent page does not count): page 2 keeps its type.
+    assert "page_type" not in got[2][0] and got[2][1]["page_type"]["method"] == "rejected"
+    # The Additional page takes the LLM's answer as given.
+    assert (got[4][0]["page_type"], got[4][0]["page_subtype"]) == ("Medication Record", "Medication List")
