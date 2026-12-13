@@ -1,0 +1,200 @@
+{
+  "comment": "2026-12-13 (user: \"For every metric have 1-5 and range basis the confidence accuracy I gave\"): each metric's confidence -> a score 1-5 through its own five ranges, cut where that metric's accuracy drops on the Confidence Analysis of 2026-12-13 (170 charts, 7,672 pages, Final (LLM)). Level: High 5, Medium 4 / 3, Low 2 / 1. A page's score = the sum of its metrics' scores / (5 x metrics). 'metrics': [lowest confidence %, score], top first. Kept identical in review-ui/frontend/src and review-ui/backend/app/data.",
+  "version": "2026-12-13b",
+  "score_from_accuracy": [
+    [
+      0.95,
+      5
+    ],
+    [
+      0.9,
+      4
+    ],
+    [
+      0.8,
+      3
+    ],
+    [
+      0.65,
+      2
+    ],
+    [
+      0,
+      1
+    ]
+  ],
+  "metrics": {
+    "member": [
+      [
+        95,
+        5
+      ],
+      [
+        80,
+        4
+      ],
+      [
+        70,
+        3
+      ],
+      [
+        50,
+        2
+      ],
+      [
+        0,
+        1
+      ]
+    ],
+    "dos": [
+      [
+        95,
+        5
+      ],
+      [
+        90,
+        4
+      ],
+      [
+        80,
+        3
+      ],
+      [
+        50,
+        2
+      ],
+      [
+        0,
+        1
+      ]
+    ],
+    "blank_junk": [
+      [
+        99,
+        5
+      ],
+      [
+        95,
+        4
+      ],
+      [
+        90,
+        3
+      ],
+      [
+        80,
+        2
+      ],
+      [
+        0,
+        1
+      ]
+    ],
+    "page_type": [
+      [
+        80,
+        5
+      ],
+      [
+        60,
+        4
+      ],
+      [
+        50,
+        3
+      ],
+      [
+        40,
+        2
+      ],
+      [
+        0,
+        1
+      ]
+    ],
+    "codability": [
+      [
+        80,
+        5
+      ],
+      [
+        60,
+        4
+      ],
+      [
+        50,
+        3
+      ],
+      [
+        40,
+        2
+      ],
+      [
+        0,
+        1
+      ]
+    ],
+    "provider": [
+      [
+        99,
+        5
+      ],
+      [
+        95,
+        4
+      ],
+      [
+        60,
+        3
+      ],
+      [
+        40,
+        2
+      ],
+      [
+        0,
+        1
+      ]
+    ],
+    "orientation": [
+      [
+        60,
+        5
+      ],
+      [
+        50,
+        4
+      ],
+      [
+        40,
+        3
+      ],
+      [
+        30,
+        2
+      ],
+      [
+        0,
+        1
+      ]
+    ]
+  },
+  "levels": {
+    "5": "high",
+    "4": "medium",
+    "3": "medium",
+    "2": "low",
+    "1": "low"
+  },
+  "page_zones": {
+    "comment": "A page's level on the same scale as a metric's: an average score of 4.5+ (rounds to 5) High = 90%+ of the most, 2.5+ (rounds to 3 / 4) Medium = 50%+, else Low.",
+    "high_at": 0.9,
+    "medium_at": 0.5
+  },
+  "weights": {
+    "comment": "2026-12-13 (user: \"a weight of 0.5 and 0.5 to page type and codability\"): each metric's weight in the page score; a metric not listed weighs 1.",
+    "page_type": 0.5,
+    "codability": 0.5
+  },
+  "codability_comment": "2026-12-13 (user: \"Codability make it same as Page Type\"): Codability scores on Page Type's ranges."
+}

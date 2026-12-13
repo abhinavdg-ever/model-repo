@@ -66,9 +66,14 @@ def test_the_signature_above_the_start_stays_in_final():
     rows = {2: row(), 3: dict(unsigned)}
     es.apply(rows, {1: [2, 3]}, {}, note_starts={2})
     assert rows[2]["signature_present"] is True
+    # 2026-12-13 (user): with no note start it still survives next to the unsigned last page (rule 2b);
+    # further back, behind a signed last page, it is dropped.
     rows = {2: row(), 3: dict(unsigned)}
     es.apply(rows, {1: [2, 3]}, {})
-    assert rows[2]["signature_present"] is False
+    assert rows[2]["signature_present"] is True
+    rows = {2: row(), 3: dict(unsigned), 4: {**row(), "signers": [{"name": "Dr A"}]}}
+    es.apply(rows, {1: [2, 3, 4]}, {})
+    assert rows[2]["signature_present"] is False and rows[4]["signature_present"] is True
 
 
 PAGE_3 = """Johnson Timothy (MRN 00102270) DOB: 01/08/1964
@@ -138,9 +143,14 @@ def test_a_mid_page_signature_on_the_encounters_last_page_closes_it():
     final = {5: row(False), 6: row(True)}
     es.apply(final, {3: [5, 6]}, {})
     assert final[6]["signature_present"] is True
+    # 2026-12-13 (user): next to the unsigned last page it is the encounter's one signature (rule 2b);
+    # further back, with a signed end, it is dropped.
     final = {5: row(True), 6: row(False)}
     counts = es.apply(final, {3: [5, 6]}, {})
-    assert final[5]["signature_present"] is False and counts["mid_page_dropped"] == 1
+    assert final[5]["signature_present"] is True and counts["kept_near_end"] == 1
+    final = {4: row(True), 5: row(False), 6: {**row(True), "signers": [{"name": "Dr E"}]}}
+    counts = es.apply(final, {3: [4, 5, 6]}, {})
+    assert final[4]["signature_present"] is False and counts["mid_page_dropped"] == 1
 
 
 def test_rerun_and_cluster_requests():
@@ -148,5 +158,33 @@ def test_rerun_and_cluster_requests():
     from apps.orchestrator_api.schemas import ClusterBatchRequest, RerunChartsRequest
 
     rerun = RerunChartsRequest.model_validate({"chart_names": "A_1, B_2\nA_1"})
-    assert rerun.chart_names == ["A_1", "B_2"] and (rerun.from_stage, rerun.through) == ("kv_extract", "imaging_final")
+    # 2026-12-13 (user): the whole chain by default, every LLM call included.
+    assert rerun.chart_names == ["A_1", "B_2"] and (rerun.from_stage, rerun.through) == ("rotation", "member_decision")
     assert ClusterBatchRequest.model_validate({"clusters": "C01, c01, C04"}).clusters == ["C01", "C04"]
+
+
+def test_a_default_rerun_is_a_plain_skip_ocr_run_of_the_whole_chain(monkeypatch):
+    # 2026-12-13 (user: "ensure rerun runs full including llm and marks complete"): no `only` -- the
+    # same path as any batch run with skip_ocr, so every stage runs and the chart ends completed.
+    from apps.orchestrator_api import main
+    from apps.orchestrator_api.schemas import RerunChartsRequest
+
+    seen = {}
+    monkeypatch.setattr(main, "_require_db", lambda: None)
+
+    class _Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(main, "connect", lambda: _Conn())
+    import common.db as db
+
+    monkeypatch.setattr(db, "charts_by", lambda conn, names=None, **k: [{"chart_name": n} for n in names])
+    monkeypatch.setattr(main, "_run_recorded", lambda rows, carrier, trigger, head, bg: seen.update(carrier=carrier) or {})
+    main.rerun_charts(RerunChartsRequest.model_validate({"chart_names": ["A_1"]}), None)
+    assert seen["carrier"].only is None and seen["carrier"].skip_ocr is True
+    main.rerun_charts(RerunChartsRequest.model_validate({"chart_names": ["A_1"], "from_stage": "dos_extract"}), None)
+    assert seen["carrier"].only[0].startswith("dos_extract") and seen["carrier"].only[-1].startswith("member_decision")

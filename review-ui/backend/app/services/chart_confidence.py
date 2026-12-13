@@ -2,6 +2,11 @@
 
 The same rule as the frontend's ``confidenceLevel.ts`` (keep the two in step):
 
+* 2026-12-13 (user: "Averages doesn't work"): each counted feature is scored 1-5 from its confidence
+  through its table in ``app/data/confidenceScores.json`` (the frontend's copy is identical); the
+  page's score is the sum over 5 x features (0-1), weighted (Page Type and Codability 0.5), banded by the page
+  zones (High 0.90+, Medium 0.50+, else Low; confidenceScores.json page_zones). The average / penalty rule below is history.
+
 * Features: the accuracy list's seven -- Member Verification (the average of Member Name and
   Member DOB), DOS, Blank / Junk, Page Type, Codability, Provider Signature, Orientation -- each
   from ``imaging_final.confidences``. A Blank / Junk or duplicate page counts Blank / Junk and
@@ -20,9 +25,34 @@ from __future__ import annotations
 import json
 from typing import Any, Iterable, Optional
 
-HIGH_AT = 0.8
-LOW_BELOW = 0.5
+from pathlib import Path
+
+_SCORES = json.loads((Path(__file__).resolve().parents[1] / "data" / "confidenceScores.json").read_text(encoding="utf-8"))
+METRIC_SCORES: dict[str, list[list[float]]] = _SCORES["metrics"]
+HIGH_AT = float(_SCORES["page_zones"]["high_at"])
+LOW_BELOW = float(_SCORES["page_zones"]["medium_at"])
 FLOOR = 0.2
+
+
+def metric_score(key: str, value: float) -> int:
+    """A feature's score 1-5 from its confidence (0-1) through its table; 1 under every row."""
+    pct = round(float(value) * 10000) / 100
+    for lowest, score in METRIC_SCORES.get(key, []):
+        if pct >= lowest:
+            return int(score)
+    return 1
+
+
+def metric_weight(key: str) -> float:
+    """A feature's weight in the page score (confidenceScores.json weights; 2026-12-13, user: Page Type
+    and Codability 0.5 each); 1 when not listed."""
+    found = (_SCORES.get("weights") or {}).get(key)
+    return float(found) if isinstance(found, (int, float)) else 1.0
+
+
+def score_level(score: int) -> str:
+    """High 5, Medium 4 / 3, Low 2 / 1."""
+    return "high" if score >= 5 else "medium" if score >= 3 else "low"
 # The % never contradicts the level (2026-11-19, user): Medium at most 79%, Low at most 49%.
 LEVEL_CAP = {"high": 1.0, "medium": 0.79, "low": 0.49}
 
@@ -57,9 +87,8 @@ FEATURE_CUTS = {"blank_junk": (0.99, 0.75), "provider": (0.99, 0.75), "orientati
 
 
 def band_for(key: str, value: float) -> str:
-    """A feature's level by its own cuts (FEATURE_CUTS), else the usual 80% / 50%."""
-    high_at, low_below = FEATURE_CUTS.get(key, (HIGH_AT, LOW_BELOW))
-    return "high" if value >= high_at else "medium" if value >= low_below else "low"
+    """A feature's level: its score's (2026-12-13, user; was its own cuts, FEATURE_CUTS)."""
+    return score_level(metric_score(key, value))
 
 
 def _num(value: Any) -> Optional[float]:
@@ -130,13 +159,12 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
 def _scored(values: dict[str, float], page_type: Any) -> Optional[tuple[str, float, bool]]:
     if not values:
         return None
-    # 2026-11-30 (user): the Page Score (the features' average) is the value; its band the level.
-    # 2026-12-01 (user): less 5 points for each feature below 75%.
-    # 2026-12-02 (user): Blank / Junk from below 95%.
-    low = sum(1 for k, v in values.items() if v < PENALTY_BELOW_FEATURE.get(k, PENALTY_BELOW))
-    score = round(max(FLOOR, sum(values.values()) / len(values) - PENALTY_EACH * low), 4)
-    # 2026-12-09 (user: "don't cap it at 79% ... keep the raw % of the 7 average, penalised for
-    # lower than x"): no Medium cap for a short page or a DOS below 75% (2026-12-02 to 12-09).
+    # 2026-12-13 (user: "add the scores ... and then normalize to 100"): each feature's score 1-5, the
+    # sum over 5 x features is the page's score; its band the level. (Was the features' average less
+    # 5 points per feature under 75%, 2026-11-30 to 12-12.)
+    # 2026-12-13 (user): weighted -- Page Type and Codability count half (metric_weight).
+    points = sum(metric_weight(k) * metric_score(k, v) for k, v in values.items())
+    score = round(points / (5 * sum(metric_weight(k) for k in values)), 4)
     return band(score), score, is_critical(page_type)
 
 

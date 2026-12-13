@@ -1561,6 +1561,10 @@ def _model_probs(inputs: PageInputs) -> tuple[Optional[float], Optional[float], 
 INDEX_TITLE = re.compile(r"^\W*(?:table\s+of\s+contents|contents|(?:document\s+|chart\s+|record\s+)?index"
                          r"|documents|documents?\s+list|list\s+of\s+documents)\W*$",
                          re.IGNORECASE | re.MULTILINE)
+# 2026-12-13 (user; 65308488_55449263 page 1, a fax cover letter: "Interactive Patient Chart Contents:" and
+# 18 dated entries): a few words before "Contents" make a title too ("Patient Chart Contents",
+# "Interactive Patient Chart Contents:"). Not "Index" -- "Body Mass Index" must never count.
+INDEX_TITLE_WIDE = re.compile(r"^\W*(?:[A-Za-z]+\s+){1,4}contents\W*$", re.IGNORECASE | re.MULTILINE)
 PAGE_NUMBER_LINE = re.compile(r"^(?=.*[A-Za-z]).*?(?:\.{2,}|\s)\s*\d{1,4}\s*$|\bpages?\s*\d{1,4}(?:\s*[-\u2013]\s*\d{1,4})?\b",
                               re.IGNORECASE)
 INDEX_MIN_PAGE_LINES = 3
@@ -1574,6 +1578,15 @@ INDEX_ENTRY_DATE = re.compile(r"(?<!\d)\d{1,2}/\d{1,2}/\d{2,4}(?!\d)|(?<!\d)\d{4
 INDEX_TOP_FRACTION = 1 / 3
 # Entries (page numbers or dates) must be at least this share of the lines after the title.
 INDEX_MIN_ENTRY_SHARE = 0.4
+# 2026-12-13 (user): a title lower down the page (a cover letter's list of the records it sends) is a
+# contents page when a long list follows it: this many entries, and this share of the lines after it.
+INDEX_LOW_MIN_ENTRIES = 8
+INDEX_LOW_MIN_ENTRY_SHARE = 0.6
+
+
+def _index_title(text: str) -> Optional[re.Match]:
+    """The contents title: INDEX_TITLE, else INDEX_TITLE_WIDE (words before "Contents")."""
+    return INDEX_TITLE.search(text or "") or INDEX_TITLE_WIDE.search(text or "")
 
 
 def _title_position(title_text: str, text: str, lines: Any = None) -> Optional[float]:
@@ -1586,7 +1599,7 @@ def _title_position(title_text: str, text: str, lines: Any = None) -> Optional[f
             return float(line.top)
     text_lines = [line for line in (text or "").splitlines() if line.strip()]
     for i, line in enumerate(text_lines):
-        if INDEX_TITLE.fullmatch(line.strip()):
+        if INDEX_TITLE.fullmatch(line.strip()) or INDEX_TITLE_WIDE.fullmatch(line.strip()):
             return i / max(1, len(text_lines))
     return None
 
@@ -1613,7 +1626,7 @@ def index_measure(text: str, headings: tuple[str, ...] = (), lines: Any = None) 
         return None
     from modules.blank_junk import evidence
 
-    title = INDEX_TITLE.search(text or "")
+    title = _index_title(text)
     title_text = title.group(0).strip() if title else next(
         (h for h in headings or () if INDEX_TITLE.fullmatch(str(h).strip())), "")
     position = _title_position(title_text, text, lines) or 0.0
@@ -1630,14 +1643,15 @@ def index_page(text: str, headings: tuple[str, ...] = (), lines: Any = None) -> 
     """Why the page is a contents / index page, or None: "Table of Contents" / "Contents" /
     "Index" as a title (a line of its own, or a section header) in the top third of the page,
     followed by 3+ entries with page numbers or dates (2026-11-20, user)."""
-    title = INDEX_TITLE.search(text or "")
+    title = _index_title(text)
     title_text = title.group(0).strip() if title else next(
         (h for h in headings or () if INDEX_TITLE.fullmatch(str(h).strip())), None)
     if not title_text:
         return None
     position = _title_position(title_text, text, lines)
-    if position is None or position > INDEX_TOP_FRACTION:
+    if position is None:
         return None
+    low = position > INDEX_TOP_FRACTION
     # The entries after the title (the whole page when the title is only a section header).
     after = (text or "")[title.end():] if title else (text or "")
     rest = [line.strip() for line in after.splitlines() if line.strip()]
@@ -1651,7 +1665,10 @@ def index_page(text: str, headings: tuple[str, ...] = (), lines: Any = None) -> 
     content = sum(1 for line in rest if not _entry(line) and len(re.findall(r"[A-Za-z0-9]+", line)) >= 4)
     if numbered < INDEX_MIN_ENTRY_SHARE * (numbered + content):
         return None
-    return f"'{title_text}' in the top third ({position:.0%} down) and {numbered} lines with page numbers or dates"
+    if low and (numbered < INDEX_LOW_MIN_ENTRIES or numbered < INDEX_LOW_MIN_ENTRY_SHARE * (numbered + content)):
+        return None
+    where = f"{position:.0%} down, a long list" if low else f"in the top third ({position:.0%} down)"
+    return f"'{title_text}' {where} and {numbered} lines with page numbers or dates"
 
 
 # 2026-12-05 (user): an EMR print's cover page (eClinicalWorks "Patient Medical Record": a

@@ -38,11 +38,16 @@ def test_non_visit_dos_is_the_page_date_or_not_found():
     assert not compare_fields({"DOS From": "2026-05-08"}, {"DOS From": "2026-08-05"}, ["DOS From"])["DOS From"]["match"]
 
 
-def test_page_confidence_penalty_and_not_found():
-    """2026-12-01 (user): 5 points off for each feature below 75%; a DOS not found reads 90%."""
-    from app.services.chart_confidence import page_level
+def test_page_confidence_scores_and_not_found():
+    """2026-12-13 (user): each feature scored 1-5, the page the sum over 5 x features; a DOS not
+    found reads 90%."""
+    from app.services.chart_confidence import metric_score, page_level
 
-    level, score, _ = page_level({"page_type": 0.9, "codability": 0.7, "blank_junk": 0.99, "orientation": 0.6,
-                                  "member_name": 0.9, "member_dob": 0.9, "provider": 0.99}, False)
-    # dos missing -> 0.90; average of 0.9, 0.9, 0.99, 0.9, 0.7, 0.99, 0.6 less 2 x 5 points.
-    assert score == round((0.9 + 0.9 + 0.99 + 0.9 + 0.7 + 0.99 + 0.6) / 7 - 0.10, 4)
+    values = {"page_type": 0.9, "codability": 0.7, "blank_junk": 0.99, "orientation": 0.6,
+              "member_name": 0.9, "member_dob": 0.9, "provider": 0.99}
+    _, score, _ = page_level(values, False)
+    # Page Type and Codability weigh 0.5 (2026-12-13, user): the most is 5 x 6.
+    points = (0.5 * metric_score("page_type", 0.9) + 0.5 * metric_score("codability", 0.7)
+              + metric_score("blank_junk", 0.99) + metric_score("orientation", 0.6) + metric_score("member", 0.9)
+              + metric_score("provider", 0.99) + metric_score("dos", 0.9))
+    assert score == round(points / 30, 4)

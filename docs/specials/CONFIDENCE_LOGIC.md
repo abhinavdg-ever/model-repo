@@ -61,7 +61,7 @@ All numbers are in `core-pipeline/resources/canon/confidence_canon.json` and rel
 
 | Field | Confidence |
 |---|---|
-| **Member name / DOB** | raw: the KV row the shown value came from: score x `model_score` (score 0: `model_score`); found by the rules / GLiNER with no row: 0.60; dropped by post-processing: 0.60 or lower. Then **calibrated** per source (section 5a); a name / DOB / ID **not found: 0.90** (`member_not_found`, 2026-11-23, user; 0.80 until 2026-12-01), or once fitted the measured chance "not found" is right |
+| **Member name / DOB** | raw: the KV row the shown value came from: score x `model_score` (score 0: `model_score`); found by the rules / GLiNER with no row: 0.60; dropped by post-processing: 0.60 or lower. Then **calibrated** per source (section 5a); a name / DOB / ID **not found: 0.90** (`member_not_found`, 2026-11-23, user; 0.80 until 2026-12-01), or once fitted the measured chance "not found" is right. **Another person / DOB beside it** (2026-12-13, user): KV Extract's own pick of another person, or a key / value name / DOB the model scores above 0.95 that is a different person / date -> the **lowest of their confidences less 10 points** (`MULTIPLE_DROP`; was the average of the two names, 2026-12-02) |
 | **Member ID** | the mean of every ID row KV Extract accepted and selected |
 | **Member verification (chart)** | not a confidence: the agreement rate (pages agreeing / pages checked), decided in Final from the Final member values of Main pages (2026-12-06; LLM answers change the pages counted) |
 | **Readability (page)** | the readability bands (2026-12-06): Sure No 0.90 + by margin, at most 0.99; Yes at the top (match 80%+, gibberish 15% or less) 0.90-0.99; other Yes 0.50-0.90 by margin, under 0.70 human review; Blank: the Blank verdict's; a Q1 page the LLM answered: the LLM's |
@@ -130,23 +130,32 @@ ocr_factor  = 0.5 + 0.5 x the page's OCR match rate
 
 **Features:** the seven accuracy metrics: Member Verification (the average of Member Name
 and DOB, 2026-11-23), DOS, Blank / Junk, Page Type, Codability, Provider Signature, Orientation. A Blank / Junk
-or duplicate page counts Blank / Junk and Codability only. Each feature is banded High / Medium /
-Low as in section 1.
+or duplicate page counts Blank / Junk and Codability only.
 
-**Page** (2026-11-30, user): the **Page Score** -- the plain average of the counted features'
-confidences (a feature with no confidence is left out; at least 20%), **less 5 points for each feature
-below 75%** (2026-12-01, user; Blank / Junk: below 95%, 2026-12-02) -- is the page's %, and its level
-is that score banded (no Medium cap: the 79% cap on a short page or a DOS below 75%, 2026-12-02, was
-removed 2026-12-09, user: "keep the raw % of the 7 average, penalised for lower than x"); (High 80%+, Medium 50-80%, Low under 50%). Shown as Page Confidence only (no
-separate Page Score since 2026-11-30). (2026-11-22 to 11-29 the level came from (High - Low) / features.)
+**Scores** (2026-12-13, user: "For every metric have 1-5 and range basis the confidence accuracy I
+gave"): each feature's confidence is scored **1-5 through its own five ranges** in
+`confidenceScores.json` (one file, identical in `review-ui/frontend/src` and
+`review-ui/backend/app/data`), cut where that metric's accuracy drops on the Confidence Analysis of
+2026-12-13 (170 charts, 7,672 pages, Final (LLM)). A level is its score's: **High 5, Medium 4 / 3,
+Low 2 / 1**.
 
-**Very High** (2026-12-04, user): a High page, not a short page, whose every counted feature reaches
-its own minimum -- Member 90% (a member not found reads 90%, so it still qualifies), DOS 95%, Page
-Type 80%, Codability 80%, Provider Signature 99%, Blank / Junk 95%, Orientation 75%
-(`VERY_HIGH_MIN` in review-ui `confidenceLevel.ts`). Shown as its own bucket: the page view's strip,
-the page and chart downloads ("Pages Very High"), and the Confidence Analysis' Page Buckets group
-(Very High / High / Medium / Low, High without the Very High pages). The page's level stays High
-everywhere else (colours, the chart score, the High / Medium / Low counts).
+| Feature | 5 | 4 | 3 | 2 | 1 |
+|---|---|---|---|---|---|
+| Member | 95%+ | 80-95% | 70-80% | 50-70% | <50% |
+| DOS | 95%+ | 90-95% | 80-90% | 50-80% | <50% |
+| Blank / Junk | 99%+ | 95-99% | 90-95% | 80-90% | <80% |
+| Page Type | 80%+ | 60-80% | 50-60% | 40-50% | <40% |
+| Codability (2026-12-13, user: as Page Type) | 80%+ | 60-80% | 50-60% | 40-50% | <40% |
+| Provider Signature | 99%+ | 95-99% | 60-95% | 40-60% | <40% |
+| Orientation | 60%+ | 50-60% | 40-50% | 30-40% | <30% |
+
+**Page**: the features' scores **weighted** -- Page Type and Codability 0.5 each, the rest 1
+(2026-12-13, user) -- over 5 x the weights (0-100%), banded on the same scale: **High 90%+** (an average
+score of 4.5+), **Medium 50%+** (2.5+), Low below. A Blank / Junk or duplicate page counts Blank / Junk
+and Codability only. Before 2026-12-13 it was the plain average of the confidences less 5 points per
+feature under 75%.
+
+**Very High**: a High page, not a short page, whose every counted feature scores 5.
 
 **Not Found** (2026-12-01, user): a value not found on the page -- DOS, encounter type, member name /
 DOB / ID -- reads **90%** (`not_found` / `member_not_found` in confidence_canon.json; review-ui reads
@@ -159,7 +168,7 @@ ground-truth Codable is a Match), so its own confidence stands.
 
 **Chart** (2026-11-23, user):
 
-1. **Score** (2026-11-30, user) = the average of its pages' **Page Scores**. A **critical page**
+1. **Score** (2026-11-30, user) = the average of its pages' scores (section 5, the 1-5 points since 2026-12-13). A **critical page**
    (Final page type Discharge Summary, Operative Note or Procedure Note) counts **twice**. (2026-11-23
    to 11-29: the pages' levels weighted High 1.0, Medium 0.6, Low 0.)
 2. **Level** = the score banded like any confidence (2026-11-23, user: no guardrails):

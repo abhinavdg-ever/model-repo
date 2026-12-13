@@ -256,17 +256,77 @@ def member_field_raw(page: Any, staged_page: Any = None) -> dict[str, tuple[Opti
         if isinstance(value, date):
             value = value.isoformat()
         out[field_id] = _field_raw(field_id, value, get(page, source), get(page, key_source), staged_page)
-    model = model_name_conflict(page, staged_page)
-    name_conf, name_source = out.get("name") or (None, "not_found")
-    if model is not None and name_conf is not None:
-        # 2026-12-02 (user): the member's name and the model's other person are both shown; the
-        # name's confidence is the average of the two rows'.
-        from modules.extraction.results import row_confidence
-
-        other = row_confidence(model)
-        if other is not None:
-            out["name"] = (round((float(name_conf) + float(other)) / 2, 4), name_source)
+    # 2026-12-13 (user: "In case of multiple names extracted - Make it lower of them - 10pp.. same with
+    # dob"): another person beside the page's name -- KV Extract's own pick (model_name_conflict) or a
+    # key / value name the model scores above flags.M2.model_score_above -- makes the name's confidence
+    # the lowest of theirs less 10 points; another DOB above it does the same for the DOB. (Was the
+    # average of the two names, 2026-12-02.)
+    for field_id, others in (("name", _other_names(page, staged_page, get(page, "detected_name", "extracted_name"))),
+                             ("dob", _other_dobs(staged_page, get(page, "detected_dob", "extracted_dob")))):
+        own, source = out.get(field_id) or (None, "not_found")
+        if own is not None and others:
+            out[field_id] = (conf.lowest_less([own, *others]), source)
     return out
+
+
+_PATIENT_KEYS: dict[str, frozenset[str]] = {}
+
+
+def patient_key(field: str, row: dict[str, Any]) -> bool:
+    """The row is read under the member's own key (the extractor's ``member_name`` / ``member_dob``
+    keys.json: Patient, Name, DOB ...) or under none -- not a Provider or another person's key."""
+    import json
+    from pathlib import Path
+
+    key = " ".join(str(row.get("key") or "").split()).casefold()
+    if not key:
+        return True
+    if field not in _PATIENT_KEYS:
+        path = Path(__file__).resolve().parents[1] / "extraction" / f"member_{field}" / "keys.json"
+        try:
+            _PATIENT_KEYS[field] = frozenset(" ".join(str(k).split()).casefold()
+                                             for k in json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            _PATIENT_KEYS[field] = frozenset()
+    return not _PATIENT_KEYS[field] or key in _PATIENT_KEYS[field]
+
+
+def _strong_rows(staged_page: Any, field: str) -> list[dict[str, Any]]:
+    """The key / value rows of ``field`` read under a patient key (``patient_key``) that the model
+    scores above flags.M2.model_score_above (0.95)."""
+    from common.llm_flags import threshold
+
+    if staged_page is None:
+        return []
+    above = float(threshold("M2", "model_score_above", 0.95))
+    return [r for r in staged_page.rows(field) if isinstance(r, dict) and str(r.get("value") or "").strip()
+            and r.get("model_score") is not None and float(r["model_score"]) > above and patient_key(field, r)]
+
+
+def _other_names(page: Any, staged_page: Any, name: Any) -> list[float]:
+    """The confidences of the other people named beside ``name`` (model_name_conflict, strong rows)."""
+    from modules.extraction.results import row_confidence
+    from modules.member.engine import names_conflict
+
+    name = " ".join(str(name or "").split())
+    if not name:
+        return []
+    rows = [r for r in _strong_rows(staged_page, "name") if names_conflict(" ".join(str(r["value"]).split()), name)]
+    model = model_name_conflict(page, staged_page)
+    if model is not None and all(model is not r for r in rows):
+        rows.append(model)
+    return [c for c in (row_confidence(r) for r in rows) if c is not None]
+
+
+def _other_dobs(staged_page: Any, dob: Any) -> list[float]:
+    """The confidences of the other DOBs (strong rows) beside ``dob``."""
+    from modules.extraction.results import row_confidence
+
+    own = dob.isoformat()[:10] if hasattr(dob, "isoformat") else _iso_dob(str(dob or "")) if dob else None
+    if not own:
+        return []
+    rows = [r for r in _strong_rows(staged_page, "dob") if (_iso_dob(str(r["value"])) or own) != own]
+    return [c for c in (row_confidence(r) for r in rows) if c is not None]
 
 
 def model_name_conflict(page: Any, staged_page: Any = None) -> Optional[dict[str, Any]]:
@@ -310,10 +370,10 @@ def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows
             return None
         return value.isoformat()[:10] if hasattr(value, "isoformat") else _iso_dob(str(value))
 
-    def strong(rows: Any) -> list[str]:
+    def strong(rows: Any, field: str) -> list[str]:
         out = []
         for row in rows or []:
-            if not isinstance(row, dict):
+            if not isinstance(row, dict) or not patient_key(field, row):
                 continue
             value = " ".join(str(row.get("value") or "").split())
             score = row.get("model_score")
@@ -324,12 +384,12 @@ def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows
     member_name = " ".join(str(member_name or "").split())
     name = " ".join(str(name or "").split())
     names = [name] if name and member_name and not names_conflict(name, member_name) else []
-    names += [n for n in strong(name_rows) if n.casefold() not in {x.casefold() for x in names}]
+    names += [n for n in strong(name_rows, "name") if n.casefold() not in {x.casefold() for x in names}]
     dates: list[str] = []
     own, wanted = iso(dob), iso(member_dob)
     if own and wanted and own == wanted:
         dates.append(own)
-    for value in strong(dob_rows):
+    for value in strong(dob_rows, "dob"):
         found = iso(value)
         if found and found not in dates:
             dates.append(found)
@@ -374,6 +434,9 @@ def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None
         out.append(flag("M2", confidence, people=len(people)))
     if len(dates) > 1:
         out.append(flag("M4", confidence, dobs=len(dates)))
+        # 2026-12-13 (user: "Page with M4 shouldn't run M1"): the low confidence is the two DOBs' own
+        # (member_field_raw: the lower less 10 points); M4 says it already.
+        out = [f for f in out if f["code"] != "M1"]
     # M5 the manual scan found a name and key / value none (2026-12-12, user; overhaul doc stage 4).
     if staged_page is not None:
         kv_names = [r for r in staged_page.rows("name") if isinstance(r, dict) and r.get("accepted") and r.get("value")]

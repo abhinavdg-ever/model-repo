@@ -979,8 +979,8 @@ def batch_run_cluster(body: ClusterBatchRequest, background_tasks: BackgroundTas
 def rerun_charts(body: RerunChartsRequest, background_tasks: BackgroundTasks) -> dict[str, Any]:
     """Rerun charts by name only, running the minimum (2026-12-09, user): each chart from its recorded
     Blob folder into its own Processed folder, OCR reused (``skip_ocr``: no Azure bill), page images
-    reused, and only the stages ``from_stage`` .. ``through`` (default kv_extract .. imaging_final:
-    everything after OCR). Unknown chart names are listed in ``charts_unknown`` and not run."""
+    reused, and the stages ``from_stage`` .. ``through`` (default the whole chain, rotation ..
+    member_decision, every LLM call included; 2026-12-13, user). Unknown chart names are listed in ``charts_unknown`` and not run."""
     from apps.worker.runner import STAGE_NAMES, resolve_stage
     from common.db import charts_by
 
@@ -997,8 +997,11 @@ def rerun_charts(body: RerunChartsRequest, background_tasks: BackgroundTasks) ->
     unknown = [name for name in body.chart_names if name not in known]
     if not rows:
         raise HTTPException(status_code=404, detail=f"No such chart: {', '.join(unknown)}")
-    carrier = ClusterBatchRequest(clusters=["-"], only=STAGE_NAMES[first:last + 1], skip_ocr=True,
-                                  skip_page_download=True)
+    # 2026-12-13 (user): the whole chain runs as a plain skip_ocr run (no `only`): the chart is cleared
+    # but its OCR, every stage runs, and the chart ends completed like any batch run.
+    whole = first == 0 and last == len(STAGE_NAMES) - 1
+    carrier = ClusterBatchRequest(clusters=["-"], only=None if whole else STAGE_NAMES[first:last + 1],
+                                  skip_ocr=True, skip_page_download=True)
     return _run_recorded(rows, carrier, "rerun",
                          {"charts_unknown": unknown or None, "from_stage": body.from_stage, "through": body.through},
                          background_tasks)

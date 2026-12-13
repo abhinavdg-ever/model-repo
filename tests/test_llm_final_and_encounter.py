@@ -52,7 +52,7 @@ def test_half_the_pages_least_sure_first_dos_pages_always():
     assert sent[:2] == [4, 5] and sent[2:] == [2] and set(over) == {1, 3}  # limit 3 of 6 pages
 
 
-def test_member_match_needs_name_and_dob_and_one_person():
+def test_member_match_needs_the_name_and_one_person():
     member = {"provided_name": "Jane Smith", "provided_dob": "1950-01-02"}
     text = "Patient: Jane Smith\nDOB: 01/02/1950\nJohn Doe"
     ok = final_stage.check_member({"names": [{"value": "Jane Smith"}], "dobs": [{"value": "1950-01-02"}],
@@ -68,7 +68,8 @@ def test_member_match_needs_name_and_dob_and_one_person():
     assert no_dob["match"] is True
     wrong_dob = final_stage.check_member({"names": [{"value": "Jane Smith"}], "dobs": [{"value": "1960-01-01"}],
                                           "matches_member": True}, final(), member, text + "\n01/01/1960")
-    assert wrong_dob["match"] is False
+    # 2026-12-13 (user: "doesn't matter DOB or ID"): the match is the name's alone.
+    assert wrong_dob["match"] is True and wrong_dob["dob"] == "1960-01-01"
 
 
 def test_a_signature_on_a_non_codable_page_is_no():

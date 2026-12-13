@@ -1,31 +1,55 @@
 /** Page and chart confidence levels (2026-11-19, user): High pages can skip review, Low pages
  * are looked at carefully.
  *
- * Only the features of the final accuracy list count (2026-11-19, user): Member Verification,
- * DOS, Blank / Junk, Page Type, Codability, Provider Signature, Orientation. Each has its Final
- * confidence (Member Verification: the average of Member Name and Member DOB), banded as
- * everywhere: High >= 0.80, Medium 0.50-0.80, Low < 0.50. A feature with no confidence
- * (nothing read, a default value) is not counted.
+ * 2026-12-13 (user: "Averages doesn't work"): each of the seven metrics -- Member Verification, DOS,
+ * Blank / Junk, Page Type, Codability, Provider Signature, Orientation -- is SCORED 1-5 from its own
+ * confidence through its table in confidenceScores.json (its own five ranges, cut where its accuracy
+ * drops on the Confidence Analysis of 2026-12-13).
+ * A metric's level is its score's: High 5, Medium 4 / 3, Low 2 / 1. The page's score is the sum of its
+ * metrics' scores, weighted (Page Type and Codability 0.5, the rest 1), over 5 x the weights (0-100%), its level by the page zones (confidenceScores.json page_zones: High 90%+, an average score
+ * of 4.5+; Medium 50%+, 2.5+; else Low). A Blank / Junk or duplicate page counts only Blank / Junk and Codability. Very High: a
+ * High page with every metric at 5, not a short page.
  *
- * Page (2026-11-30, user): the Page Score -- the plain average of the counted fields' confidences,
- * less 5 points for each field below 75% (Blank / Junk: below 95%; 2026-12-01 / 12-02, user), never
- * capped (the short-page / low-DOS Medium cap of 12-02 removed 2026-12-09, user) -- is the page's %, and its level is that score banded (High 80%+, Medium 50-80%, Low under 50%).
- * (2026-11-22 to 11-29 the level was NPS-like: (High fields - Low fields) / fields; still reported
- * as ``nps``.) A Blank / Junk or duplicate page counts only what matters for it: Blank / Junk and
- * Codability.
- *
- * Chart (2026-11-30, user): the average of its pages' scores, a critical page (CRITICAL_PAGE_TYPES,
- * its Final page type) counting twice, banded the same way. (2026-11-23 to 11-29: the pages' levels
- * weighted High 1.0, Medium 0.6, Low 0.)
+ * Chart: the average of its pages' scores, a critical page (CRITICAL_PAGE_TYPES, its Final page type)
+ * counting twice, banded by the same zones.
+ * (Before 2026-12-13: the page was the plain average of the confidences less 5 points per field
+ * under 75%.)
  */
 import type { ImagingPageResult } from "./api";
 import { finalView } from "./finalView";
 import { scoreFinalOnly } from "./clientView";
+import confidenceScores from "./confidenceScores.json";
 
 export type Level = "high" | "medium" | "low";
 
-export const HIGH_AT = 0.8;
-export const LOW_BELOW = 0.5;
+/** The page (and chart) zones on the 0-1 score (confidenceScores.json page_zones). */
+export const HIGH_AT = confidenceScores.page_zones.high_at;
+export const LOW_BELOW = confidenceScores.page_zones.medium_at;
+
+/** Each metric's [lowest confidence %, score] rows, top first (confidenceScores.json). */
+export const METRIC_SCORES: Record<string, number[][]> = confidenceScores.metrics;
+/** Each metric's weight in the page score (confidenceScores.json weights; 2026-12-13, user: Page Type
+ * and Codability 0.5 each); a metric not listed weighs 1. */
+export function metricWeight(key: string): number {
+  const found = (confidenceScores.weights as Record<string, unknown>)[key];
+  return typeof found === "number" ? found : 1;
+}
+/** A metric score's level: High 5, Medium 4 / 3, Low 2 / 1. */
+export function scoreLevel(score: number): Level {
+  return score >= 5 ? "high" : score >= 3 ? "medium" : "low";
+}
+/** A metric's score 1-5 from its confidence (0-1) through its table; 1 under every row. */
+export function metricScore(key: string, value: number): number {
+  const pct = Math.round(value * 10000) / 100;
+  for (const [lowest, score] of METRIC_SCORES[key] ?? []) if (pct >= lowest) return score;
+  return 1;
+}
+/** The score a band of measured accuracy earns (score_from_accuracy): for the Confidence Analysis's
+ * suggested scores. */
+export function scoreForAccuracy(accuracy: number): number {
+  for (const [lowest, score] of confidenceScores.score_from_accuracy) if (accuracy >= lowest) return score;
+  return 1;
+}
 /** No confidence is shown below this (2026-11-19, user). */
 export const FLOOR = 0.2;
 
@@ -92,10 +116,9 @@ export const FEATURE_CUTS: Record<string, [number, number]> = {
 /** The features with 1-point bands from 95% in the Confidence Analysis. */
 export const STRICT_FEATURES = new Set(["blank_junk", "provider", "orientation"]);
 
-/** A feature's level by its own cuts (FEATURE_CUTS), else the usual 80% / 50%. */
+/** A feature's level: its score's (2026-12-13, user; was its own cuts, FEATURE_CUTS). */
 export function bandFor(key: string, value: number): Level {
-  const [highAt, lowBelow] = FEATURE_CUTS[key] ?? [HIGH_AT, LOW_BELOW];
-  return value >= highAt ? "high" : value >= lowBelow ? "medium" : "low";
+  return scoreLevel(metricScore(key, value));
 }
 
 /** Very High (2026-12-04, user): a High page whose every counted field reaches its own minimum --
@@ -106,18 +129,20 @@ export const VERY_HIGH_MIN: Record<string, number> = {
   member: 0.9, dos: 0.95, page_type: 0.8, codability: 0.8, provider: 0.99, orientation: 0.75, blank_junk: 0.95,
 };
 
-export type FieldConfidence = { key: string; label: string; value: number; level: Level };
+export type FieldConfidence = { key: string; label: string; value: number; level: Level; score: number };
 export type PageConfidence = {
   level: Level | null;
   value: number | null;
   /** (High fields - Low fields) / fields, -1..+1 (2026-11-22). */
   nps?: number | null;
-  /** Page Score (2026-11-25, user): the plain average of the same fields' confidences. A number
-   * beside the level only: colours and levels stay the level's. */
+  /** Page Score: the fields' scores over 5 x fields, 0-1 (2026-12-13, user; the same as ``value``). */
   score: number | null;
+  /** The fields' scores added up, and the most they could reach (5 x fields). */
+  points?: number;
+  maxPoints?: number;
   counts: Record<Level, number>;
   fields: FieldConfidence[];
-  /** Every counted field at its VERY_HIGH_MIN, not a short page (a High page). */
+  /** Every counted field scored 5, not a short page (a High page; 2026-12-13). */
   veryHigh?: boolean;
 };
 
@@ -355,23 +380,21 @@ export function pageConfidence(page: ImagingPageResult): PageConfidence {
     if (only && !only.has(key)) continue;
     const value = fieldValue(page, key);
     if (value == null) continue;
-    fields.push({ key, label, value, level: bandFor(key, value) });
+    const score = metricScore(key, value);
+    fields.push({ key, label, value, level: scoreLevel(score), score });
   }
   const counts: Record<Level, number> = { high: 0, medium: 0, low: 0 };
   for (const f of fields) counts[f.level] += 1;
   if (!fields.length) return { level: null, value: null, nps: null, score: null, counts, fields };
-  // 2026-11-30 (user): the level and % are the Page Score's (the average of the fields); the NPS-like
-  // count stays as ``nps`` for reference.
   const nps = npsScore(counts)!;
-  // 2026-12-01 (user): 5 points off for each field below 75%.
-  const low = fields.filter((f) => f.value < (PENALTY_BELOW_FEATURE[f.key] ?? PENALTY_BELOW)).length;
-  const average = fields.reduce((sum, f) => sum + f.value, 0) / fields.length;
-  let score = round4(Math.max(FLOOR, average - PENALTY_EACH * low));
-  // 2026-12-09 (user: "don't cap it at 79% ... keep the raw % of the 7 average, penalised for lower
-  // than x"): no Medium cap for a short page or a DOS below 75% (2026-12-02 to 12-09).
+  // 2026-12-13 (user: "add the scores ... and then normalize to 100"): the fields' scores over 5 x fields.
+  // 2026-12-13 (user): weighted -- Page Type and Codability count half (metricWeight).
+  const points = Math.round(100 * fields.reduce((sum, f) => sum + metricWeight(f.key) * f.score, 0)) / 100;
+  const maxPoints = 5 * fields.reduce((sum, f) => sum + metricWeight(f.key), 0);
+  const score = round4(points / maxPoints);
   const veryHigh = band(score) === "high" && !(page.reviewFields ?? []).includes(SHORT_PAGE)
-    && fields.every((f) => f.value >= (VERY_HIGH_MIN[f.key] ?? HIGH_AT));
-  return { level: band(score), value: score, nps: nps.nps, score, counts, fields, veryHigh };
+    && fields.every((f) => f.score === 5);
+  return { level: band(score), value: score, nps: nps.nps, score, points, maxPoints, counts, fields, veryHigh };
 }
 
 /** A page's bucket as shown: Very High, else its level. */
@@ -390,7 +413,7 @@ export function isCriticalPageType(pageType: string | null | undefined): boolean
 }
 
 /** A chart's (or any set of pages') confidence (2026-11-30, user): the average of its pages' Page
- * Scores, a critical page counting twice, banded like any confidence (High 80%+, Medium 50-80%, Low
+ * Scores, a critical page counting twice, banded by the page zones (High 90%+, Medium 50-90%, Low
  * under 50%). No guardrails. */
 export function chartScore(pages: { level: Level; value: number; critical: boolean }[]):
     { value: number; level: Level; reason: string; criticalLow: number } | null {

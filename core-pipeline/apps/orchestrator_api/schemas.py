@@ -428,8 +428,12 @@ class RerunChartsRequest(BaseModel):
 
     chart_names: list[str] = Field(..., description="Chart name(s) (list, or one comma-separated string).",
                                    examples=[["52765461_44709796"], "52765461_44709796, 52759708_47675146"])
-    from_stage: str = Field("kv_extract", description=f"First stage to run (default kv_extract: everything after OCR). {_STAGE_HELP}")
-    through: str = Field("imaging_final", description=f"Last stage to run. {_STAGE_HELP}")
+    # 2026-12-13 (user: "ensure rerun runs full including llm and marks complete"): the whole chain by
+    # default, OCR reused -- the rotation, readability, blank / junk, page-type, Final (LLM) and encounter
+    # LLM calls all run again, and page sequencing and the chart member decision after them (was
+    # kv_extract .. imaging_final, which left Final (LLM), the sequence and the decision stale).
+    from_stage: str = Field("rotation", description=f"First stage to run (default rotation: the whole chain, OCR reused). {_STAGE_HELP}")
+    through: str = Field("member_decision", description=f"Last stage to run (default member_decision, the last). {_STAGE_HELP}")
 
     @field_validator("chart_names", mode="before")
     @classmethod

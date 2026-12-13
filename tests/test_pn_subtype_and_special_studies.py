@@ -160,3 +160,17 @@ def test_additional_pages_take_their_own_type_and_do_not_break_consistency(monke
     assert "page_type" not in got[2][0] and got[2][1]["page_type"]["method"] == "rejected"
     # The Additional page takes the LLM's answer as given.
     assert (got[4][0]["page_type"], got[4][0]["page_subtype"]) == ("Medication Record", "Medication List")
+
+
+def test_an_llm_junk_answer_clears_the_pages_other_values(monkeypatch):
+    """2026-12-13 (user: "in Final LLM should clear others"): as Final's own Blank / Junk pages."""
+    from common import llm_answers
+    from modules.llm_assist import final_stage
+
+    monkeypatch.setattr(llm_answers, "read", lambda chart, stage: {1: {"flag": "junk", "method": "llm"}}
+                        if stage == "blank_junk" else {})
+    finals = {1: {**row("Summary", page_type="Clinical Summary"), "blank_junk_flag": "no", "encounter_type": "Outpatient",
+                  "specialty": "General", "dos_from": "2021-02-24", "codability": "Codable"}}
+    values = final_stage.stage_answers("c", finals, {}, {}, {}, {})[1][0]
+    assert values["blank_junk_flag"] == "junk" and values["codability"] == "Non-Codable"
+    assert all(values[k] is None for k in ("page_type", "page_subtype", "dos_from", "dos_to", "encounter_type", "specialty"))

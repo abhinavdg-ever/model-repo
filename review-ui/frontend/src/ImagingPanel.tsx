@@ -22,7 +22,7 @@ import {
   savePageSequences,
 } from "./api";
 import { asManifestMember, credentialsVerdict, isInvoicePage, memberNameConflict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
-import { MEMBER_NOT_FOUND, NOT_FOUND_CONFIDENCE, levelLabel, pageConfidence, pageLevelLabel } from "./confidenceLevel";
+import { MEMBER_NOT_FOUND, NOT_FOUND_CONFIDENCE, bandFor, levelLabel, metricScore, pageConfidence, pageLevelLabel } from "./confidenceLevel";
 import {
   duplicateDisplayConfidence,
   formatDuplicateLabel,
@@ -302,9 +302,6 @@ function fmtMeasurement(
   return `Score: ${score.toFixed(0)}/100`;
 }
 
-/** One scale for every confidence (core-pipeline/modules/confidence.py). */
-const GOOD_AT = 80;
-const REVIEW_BELOW = 50;
 
 /** A Final value's confidence when the run stored one, else the Extracted value's. */
 const MEMBER_CONF_KEYS = ["member_name", "member_dob", "member_id"];
@@ -327,14 +324,25 @@ function finalOr(page: ImagingPageResult, key: string, extracted: number | null 
   return typeof stored === "number" ? stored : extracted ?? null;
 }
 
-/** A confidence cell coloured by its band: good (>= 80%), passable, review (< 50%). */
-function ConfidenceCell({ text }: { text: string }) {
+/** The scored metric (confidenceScores.json) a Page Details row's confidence belongs to. */
+const ROW_METRIC: Record<string, string> = {
+  "Member Name": "member", "Member DOB": "member", "Member ID": "member", "DOS From": "dos", "DOS To": "dos",
+  "Is Blank or Junk?": "blank_junk", "Page Type": "page_type", "Is Codable or Not Codable?": "codability",
+  "Provider Signature": "provider", "Text Orientation": "orientation",
+};
+
+/** A confidence cell coloured by its metric's own score (2026-12-13, user: "I dont want a blanket 80,
+ * and 50 ... personalized on metric"): High 5, Medium 4 / 3, Low 2 / 1, with the score in the tooltip.
+ * A row that is not one of the seven metrics is not coloured. */
+function ConfidenceCell({ text, label }: { text: string; label?: string }) {
   const match = /^(\d+(?:\.\d+)?)%$/.exec(text.trim());
-  if (!match) return <>{text}</>;
-  const pct = Number(match[1]);
-  const band = pct >= GOOD_AT ? "good" : pct >= REVIEW_BELOW ? "passable" : "review";
+  const metric = label ? ROW_METRIC[label] : undefined;
+  if (!match || !metric) return <>{text}</>;
+  const value = Number(match[1]) / 100;
+  const level = bandFor(metric, value);
+  const band = level === "high" ? "good" : level === "medium" ? "passable" : "review";
   return (
-    <span className={`conf-band conf-${band}`} title={band === "review" ? "Below 50%: review this value" : band}>
+    <span className={`conf-band conf-${band}`} title={`Score ${metricScore(metric, value)}/5 (${levelLabel(level)})`}>
       {text}
     </span>
   );
@@ -1321,7 +1329,7 @@ function CompareSection({
                   />
                 </td>
               ) : null}
-              {compact ? null : <td><ConfidenceCell text={row.confidence} /></td>}
+              {compact ? null : <td><ConfidenceCell text={row.confidence} label={row.label} /></td>}
               {row.gtHidden || !truthColumn ? null : (
               <>
               {compact ? null : <td className="gt-gap" aria-hidden="true" rowSpan={row.gtRowSpan} />}
@@ -2376,6 +2384,12 @@ function withFinalFromDb(rows: PageRows, finalRows: PageRows): PageRows {
   return out;
 }
 
+/** The Final (LLM) value of each row a Blank / Junk answer clears. */
+const JUNK_CLEARED: Record<string, string> = {
+  page_type: NOT_APPLICABLE, page_subtype: NOT_APPLICABLE, note_section: NOT_APPLICABLE, specialty: NOT_APPLICABLE,
+  encounter: NOT_APPLICABLE, dos_from: NOT_FOUND, dos_to: NOT_FOUND, codeable: "Non-Codable",
+};
+
 /** 2026-12-12 (overhaul): each row's Final (LLM) value -- the row built from the page's Final (LLM)
  * view (finalLlmView), so review-ui adds no rule of its own. */
 function withFinalLlm(
@@ -2389,9 +2403,17 @@ function withFinalLlm(
   const sent = finalLlmSent(page);
   if (!answered.size && !sent.size) return rows;
   const llmRows = pageCompareRows(finalLlmView(page), sections, manifest, extraction);
+  // 2026-12-13 (user: "in Final LLM should clear others"): a page the LLM calls Blank or Junk shows no
+  // page type, sub-type, note section, specialty, encounter type or DOS in Final (LLM), and is
+  // Non-Codable -- as Final shows its own Blank / Junk pages (the pipeline writes them so).
+  const llmJunk = answered.has("blank_junk") && /^\s*yes/i.test(String(page.finalLlm?.blankOrJunk ?? ""))
+    && !/^\s*yes/i.test(String(page.finalBlankOrJunk ?? page.blankOrJunk ?? ""));
   const out = { ...rows };
   for (const key of Object.keys(rows) as (keyof PageRows)[]) {
     out[key] = rows[key].map((row) => {
+      if (llmJunk && JUNK_CLEARED[row.id] !== undefined) {
+        return { ...row, finalLlm: { value: JUNK_CLEARED[row.id], checked: true } };
+      }
       const kind = FINAL_LLM_ROWS[row.id];
       const checked = Boolean(kind && answered.has(kind));
       const llmRow = llmRows[key].find((each) => each.id === row.id);
@@ -2402,7 +2424,11 @@ function withFinalLlm(
       return { ...row, finalLlm: { value: checked ? value : row.processed, checked,
                                    sent: !checked && Boolean(kind && sent.has(kind)) },
                // The marks score Final (LLM): its value, and its own comparison (page type, DOS).
-               ...(checked && !scoreExtractedOnly() ? { scored, compare: llmRow?.compare ?? row.compare } : {}) };
+               // 2026-12-13 (user: "Yes Junk is not matching with Yes Blank"): Blank / Junk scores the
+               // Final (LLM) verdict itself (any Yes against any Yes), not the stored one its row was built on.
+               ...(checked && !scoreExtractedOnly()
+                 ? { scored, compare: row.id === "blank_junk" ? blankJunkCompare(scored, scored) : llmRow?.compare ?? row.compare }
+                 : {}) };
     });
   }
   return out;
@@ -4033,15 +4059,23 @@ function PageConfidenceStrip({ page }: { page: ImagingPageResult }) {
   const pc = pageConfidence(page);
   // 2026-11-29 (user): the page confidence strip is for admins only.
   if (!pc.level || !isScoringAdmin()) return null;
-  const detail = pc.fields.map((f) => `${f.label}: ${Math.round(f.value * 100)}% (${levelLabel(f.level)})`).join("\n");
+  // 2026-12-13 (user): each metric's score 1-5 from its confidence; the page's points over the most.
+  const detail = pc.fields.map((f) => `${f.label}: ${Math.round(f.value * 100)}% -> ${f.score}/5 (${levelLabel(f.level)})`).join("\n");
   return (
     <div className={`confidence-strip level-${pc.level}${finalOnly ? " is-final-only" : ""}`} title={detail}>
       <span>
         <strong>Page Confidence:</strong> {pageLevelLabel(pc)}
-        {pc.value != null ? ` (${Math.round(pc.value * 100)}%)` : ""}
+        {pc.value != null ? ` (${Math.round(pc.value * 100)}%${pc.points != null ? ` · ${pc.points}/${pc.maxPoints}` : ""})` : ""}
       </span>
       <span>
         <strong>Fields:</strong> High {pc.counts.high} · Medium {pc.counts.medium} · Low {pc.counts.low}
+      </span>
+      <span className="confidence-strip-scores">
+        {pc.fields.map((f) => (
+          <span key={f.key} className={`confidence-score level-${f.level}`} title={`${f.label}: ${Math.round(f.value * 100)}%`}>
+            {f.label} {f.score}
+          </span>
+        ))}
       </span>
     </div>
   );

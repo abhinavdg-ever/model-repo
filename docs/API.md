@@ -307,9 +307,15 @@ curl -X POST localhost:8001/api/charts/batch-run-cluster -H 'Content-Type: appli
 ### Rerun charts by name, the minimum: `POST /api/charts/rerun` (2026-12-09)
 
 Only chart names: each chart from its recorded Blob folder into its own Processed folder, OCR
-reused (no Azure charge), page images reused, and only the stages `from_stage` .. `through`
-(default `kv_extract` .. `imaging_final`: everything after OCR). Name an earlier or later
-`from_stage` (e.g. `dos_extract`, `continuity`, `imaging_final`) to run less or more. Unknown names
+reused (no OCR engine runs again), page images reused, and the stages `from_stage` .. `through`.
+Default (2026-12-13, user: "rerun runs full including llm and marks complete"): the whole chain,
+`rotation` .. `member_decision`, run as a plain `skip_ocr` run -- quality and rotation re-measured, the
+readability rule and every LLM call (rotation, readability, blank / junk, page type, Final (LLM),
+encounter) redone, page sequencing and the member decision on the new values, and the chart ends
+`completed` like any batch run. (Before: `kv_extract` .. `imaging_final`, which left Final (LLM), the
+sequence and the member decision stale.) A page whose re-measured quality now routes it to Azure gets
+its Final OCR 2 then (billed per page, usually none). Name a later `from_stage` (e.g. `dos_extract`,
+`continuity`, `imaging_final`) to run less. Unknown names
 come back in `charts_unknown`. A range with no OCR-side stage (rotation .. section_headers) leaves
 quality and OCR alone (2026-12-10: it used to re-measure quality and reopen OCR pages it then
 skipped, so the chart stayed `processing`).

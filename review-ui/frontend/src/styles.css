@@ -7068,6 +7068,13 @@ input {
 .confidence-strip strong { font-weight: 600; margin-right: 0.3rem; color: var(--neutral-700, inherit); }
 .confidence-strip.level-high { border-color: var(--status-success-fg); background: var(--status-success-bg); color: var(--status-success-fg); }
 .confidence-strip.level-low { border-color: var(--status-error-fg); background: var(--status-error-bg); color: var(--status-error-fg); }
+/* 2026-12-13 (user): each metric's score 1-5 as a small chip, coloured by its level. */
+.confidence-strip-scores { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }
+.confidence-score { font-size: 0.72rem; padding: 0 0.35rem; border-radius: 0.6rem; border: 1px solid currentColor; white-space: nowrap; }
+.confidence-score.level-high { color: var(--status-success-fg); }
+.confidence-score.level-medium { color: var(--status-warning-fg, #a36a00); }
+.confidence-score.level-low { color: var(--status-error-fg); }
+.confidence-score-differs { font-weight: 700; text-decoration: underline dotted; }
 .confidence-strip.is-final-only { max-width: calc(13.5rem + 2 * 12.5rem + 7.128rem + 0.55rem + 4rem); }
 /* Chart Details (2026-11-19, user): a "Details" button like OCR / Imaging, left of them; the card. */
 .chart-glance-pill { padding: 0.1rem 0.45rem; border-radius: 999px; font-weight: 600;

@@ -1,6 +1,7 @@
 """2026-12-02 (user): the member found by the manifest search and KV Extract's own pick of another
 person are both kept (member Yes, other No) unless one name is a close match or contained in the
-other; the name's confidence is the average of the two rows'."""
+other; 2026-12-13 (user): the name's confidence is the lower of the two less 10 points (was their
+average), and the same for a second DOB."""
 import sys
 from pathlib import Path
 
@@ -41,7 +42,32 @@ def test_model_name_conflict_row_and_average(monkeypatch):
     from modules.extraction.results import row_confidence
 
     other = row_confidence(rows[0])
-    assert stage.member_field_raw(page, _Staged(rows))["name"] == (round((0.9 + other) / 2, 4), "kv_row")
+    assert stage.member_field_raw(page, _Staged(rows))["name"] == (round(max(0.3, min(0.9, other) - 0.10), 4), "kv_row")
+
+
+class _StagedBoth:
+    def __init__(self, names, dobs):
+        self._rows = {"name": names, "dob": dobs}
+
+    def rows(self, field_id):
+        return self._rows.get(field_id, [])
+
+
+def test_a_second_strong_name_or_dob_takes_the_lower_less_10_points(monkeypatch):
+    from modules.extraction.results import row_confidence
+
+    monkeypatch.setattr(stage, "_field_raw", lambda f, *a: (0.9, "kv_row") if f in ("name", "dob") else (None, "not_found"))
+    other_name = {"value": "Paula Kord", "accepted": True, "selected": False, "model_score": 0.99, "score": 0.97}
+    same_name = {"value": "Kimberly S Anderson", "accepted": True, "selected": True, "model_score": 0.99, "score": 0.99}
+    other_dob = {"value": "04/02/1961", "accepted": True, "selected": False, "model_score": 0.98, "score": 0.98}
+    weak_dob = {"value": "05/05/1970", "accepted": True, "selected": False, "model_score": 0.6, "score": 0.6}
+    page = {"extracted_name": "Kimberly Anderson", "extracted_dob": "1950-01-01", "other_names": []}
+    out = stage.member_field_raw(page, _StagedBoth([other_name, same_name], [other_dob, weak_dob]))
+    assert out["name"] == (round(min(0.9, row_confidence(other_name)) - 0.10, 4), "kv_row")
+    assert out["dob"] == (round(min(0.9, row_confidence(other_dob)) - 0.10, 4), "kv_row")
+    # The same person only, and a weak second DOB: untouched.
+    alone = stage.member_field_raw(page, _StagedBoth([same_name], [weak_dob]))
+    assert alone["name"] == (0.9, "kv_row") and alone["dob"] == (0.9, "kv_row")
 
 
 def _record(model_score):
@@ -68,3 +94,13 @@ def test_sure_model_pick_makes_a_wrong_member_page():
 def test_unsure_model_pick_is_ignored():
     page = _record(0.9)
     assert page.other_names == [] and page.page_verified
+
+
+def test_a_name_under_a_provider_key_is_not_a_second_person(monkeypatch):
+    # Only rows read under the member's own keys (Patient, Name, ... keys.json) count.
+    monkeypatch.setattr(stage, "_field_raw", lambda f, *a: (0.9, "kv_row") if f == "name" else (None, "not_found"))
+    provider = {"key": "Provider", "value": "Jane Doe", "accepted": True, "selected": True, "model_score": 0.99, "score": 1.0}
+    page = {"extracted_name": "Karen Romero", "other_names": []}
+    assert stage.member_field_raw(page, _StagedBoth([provider], []))["name"] == (0.9, "kv_row")
+    patient = {**provider, "key": "Patient"}
+    assert stage.member_field_raw(page, _StagedBoth([patient], []))["name"][0] < 0.9

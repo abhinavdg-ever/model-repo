@@ -17,7 +17,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { CALIBRATED_FEATURES, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, type Level } from "./confidenceLevel";
+import { CALIBRATED_FEATURES, HIGH_AT, LOW_BELOW, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, metricScore, scoreForAccuracy, scoreLevel, type Level } from "./confidenceLevel";
 import { downloadXlsx, formatBatchLabel, formatRunLabel, getAccuracyReport, getAllQaGroundTruth, saveCalibration } from "./api";
 import { accuracyTruth, isQaUser, setAccuracyTruth, type AccuracyTruth } from "./qaColumn";
 import { qaGroundTruth } from "./ImagingPanel";
@@ -1090,7 +1090,7 @@ const BANDS: [string, number][] = [
 ];
 
 /** The % bands as table rows, coloured by the level each band falls in. */
-const BAND_ROWS: [string, string][] = BANDS.map(([label, lo]) => [label, lo >= 0.8 ? "high" : lo >= 0.5 ? "medium" : "low"]);
+const BAND_ROWS: [string, string][] = BANDS.map(([label, lo]) => [label, lo >= HIGH_AT ? "high" : lo >= LOW_BELOW ? "medium" : "low"]);
 /** 2026-12-04 (user): the page buckets, Very High (every field at its own minimum) apart from High. */
 const BUCKET_ROWS: [string, string][] = [["Very High", "high"], ["High", "high"], ["Medium", "medium"], ["Low", "low"]];
 const bucketIndex = (pc: { level: Level | null; veryHigh?: boolean }) =>
@@ -1117,6 +1117,31 @@ function metricBands(id: MetricId): [string, number][] {
   const feature = METRIC_FEATURE[id];
   return TOP_FEATURES.has(feature) ? TOP_BANDS : STRICT_FEATURES.has(feature) ? STRICT_BANDS : BANDS;
 }
+
+/** 2026-12-13 (user): the score each band would earn on these pages -- the bands pooled from the
+ * bottom so accuracy never falls as confidence rises (pool adjacent violators, a Partial counting
+ * half), each pool scored by its accuracy (confidenceScores.json score_from_accuracy). null: a band
+ * with no pages. ``buckets`` and the result are top band first. */
+function suggestedScores(buckets: LevelScore[]): (number | null)[] {
+  const pools: { idx: number[]; n: number; right: number }[] = [];
+  for (let i = buckets.length - 1; i >= 0; i -= 1) {
+    const b = buckets[i];
+    if (!b.pages) continue;
+    pools.push({ idx: [i], n: b.pages, right: b.yes + 0.5 * b.maybe });
+    while (pools.length > 1) {
+      const a = pools[pools.length - 2];
+      const c = pools[pools.length - 1];
+      if (a.right / a.n < c.right / c.n) break;
+      pools.splice(pools.length - 2, 2, { idx: [...a.idx, ...c.idx], n: a.n + c.n, right: a.right + c.right });
+    }
+  }
+  const out: (number | null)[] = buckets.map(() => null);
+  for (const pool of pools) for (const i of pool.idx) out[i] = scoreForAccuracy(pool.right / pool.n);
+  return out;
+}
+
+/** The scores, top first, for the accuracy-by-score tables. */
+const SCORES = [5, 4, 3, 2, 1] as const;
 
 /** 2026-11-24 (user): fit Page Type / Codability's confidence curves on these pages' raw
  * confidences and verdicts (yes 1, partial 0.5, no 0). feature -> {knots, pages}; a feature with
@@ -1205,6 +1230,9 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
     const cross: Record<Level, LevelScore> = { high: emptyScore(), medium: emptyScore(), low: emptyScore() };
     const byMetric = new Map<MetricId, Record<Level, LevelScore>>();
     for (const metric of LIVE_METRICS) byMetric.set(metric.id, { high: emptyScore(), medium: emptyScore(), low: emptyScore() });
+    // 2026-12-13 (user): per metric, its pages by their score 5..1.
+    const scoreBuckets = new Map<MetricId, LevelScore[]>();
+    for (const metric of LIVE_METRICS) scoreBuckets.set(metric.id, SCORES.map(emptyScore));
     // Per metric, its pages by their own confidence band (BANDS, top first).
     const deciles = new Map<MetricId, LevelScore[]>();
     for (const metric of LIVE_METRICS) deciles.set(metric.id, Array.from({ length: metricBands(metric.id).length }, emptyScore));
@@ -1261,6 +1289,7 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
           perFeature.set(key, counts);
           addVerdict(byMetric.get(metric.id)![level], verdict);
           addVerdict(deciles.get(metric.id)![bandIndex(value, metricBands(metric.id))], verdict);
+          addVerdict(scoreBuckets.get(metric.id)![5 - metricScore(key, value)], verdict);
         }
       }
     }
@@ -1293,7 +1322,7 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
     const chartMean = chartValues.length ? Math.round((100 * chartValues.reduce((s, x) => s + x, 0)) / chartValues.length) : null;
     return { pageLevels, total, level: score?.level ?? null, reason: score?.reason ?? null, pageBands, pageMetricBands, pageStreams,
              bucketBands, bucketMetricBands, bucketStreams, chartBands, chartMetricBands, chartMean,
-             mean: score ? Math.round(100 * score.value) : null, perFeature, cross, byMetric, pooled, deciles, agreement };
+             mean: score ? Math.round(100 * score.value) : null, perFeature, cross, byMetric, pooled, deciles, scoreBuckets, agreement };
   }, [open, rows]);
 
   return (
@@ -1329,6 +1358,9 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
                 {tab !== "overview" ? (() => {
                   const metric = LIVE_METRICS.find((m) => m.id === tab)!;
                   const buckets = data.deciles.get(metric.id)!;
+                  const feature = METRIC_FEATURE[metric.id];
+                  const suggested = suggestedScores(buckets);
+                  const byScore = data.scoreBuckets.get(metric.id)!;
                   const partial = buckets.some((b) => b.maybe > 0);
                   const all = buckets.reduce((t, b) => ({ pages: t.pages + b.pages, yes: t.yes + b.yes, maybe: t.maybe + b.maybe, no: t.no + b.no }), emptyScore());
                   return (
@@ -1340,13 +1372,16 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
                         <CopySectionTable />
                       </h3>
                       <p className="chart-details-note">
-                        Pages with ground truth, grouped by this metric's own confidence. Accuracy should rise with
-                        confidence. No confidence is below 20%.
+                        Pages with ground truth, grouped by this metric's own confidence. Score: the 1-5 the band
+                        earns now (High 5, Medium 4 / 3, Low 2 / 1). Suggested: the score these pages would give
+                        it (bands pooled so accuracy never falls as confidence rises; 5 at 95%+ accuracy, 4 at
+                        90%+, 3 at 80%+, 2 at 65%+, else 1).
                       </p>
                       <table className="chart-details-table">
                         <thead>
                           <tr>
-                            <th>Confidence</th><th className="num">Pages</th><th className="num">Match</th>
+                            <th>Confidence</th><th className="num">Score</th><th className="num">Suggested</th>
+                            <th className="num">Pages</th><th className="num">Match</th>
                             {partial ? <th className="num">Partial</th> : null}
                             <th className="num">No Match</th><th className="num">Accuracy</th>
                           </tr>
@@ -1354,10 +1389,14 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
                         <tbody>
                           {metricBands(metric.id).map(([label, lo], i) => {
                             const b = buckets[i];
-                            const level = bandFor(METRIC_FEATURE[metric.id], lo);
+                            const level = bandFor(feature, lo);
+                            const now = metricScore(feature, lo);
+                            const next = suggested[i];
                             return (
                               <tr key={label}>
                                 <td className={`level-text-${level}`}>{label}</td>
+                                <td className={`num level-text-${scoreLevel(now)}`}>{now}</td>
+                                <td className={`num${next != null && next !== now ? " confidence-score-differs" : ""}`}>{next ?? "—"}</td>
                                 <td className="num">{b.pages.toLocaleString()}</td>
                                 <td className="num">{b.yes.toLocaleString()}</td>
                                 {partial ? <td className="num">{b.maybe.toLocaleString()}</td> : null}
@@ -1367,11 +1406,39 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
                             );
                           })}
                           <tr className="chart-details-total">
-                            <td>Total</td><td className="num">{all.pages.toLocaleString()}</td>
+                            <td>Total</td><td /><td /><td className="num">{all.pages.toLocaleString()}</td>
                             <td className="num">{all.yes.toLocaleString()}</td>
                             {partial ? <td className="num">{all.maybe.toLocaleString()}</td> : null}
                             <td className="num">{all.no.toLocaleString()}</td><td className="num">{scorePct(all)}</td>
                           </tr>
+                        </tbody>
+                      </table>
+                      <h3>{metric.label}: accuracy by score</h3>
+                      <p className="chart-details-note">
+                        The same pages by the score their confidence earns. Accuracy should fall from 5 to 1.
+                      </p>
+                      <table className="chart-details-table">
+                        <thead>
+                          <tr>
+                            <th>Score</th><th className="num">Pages</th><th className="num">Match</th>
+                            {partial ? <th className="num">Partial</th> : null}
+                            <th className="num">No Match</th><th className="num">Accuracy</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {SCORES.map((sc, i) => {
+                            const b = byScore[i];
+                            return (
+                              <tr key={sc}>
+                                <td className={`level-text-${scoreLevel(sc)}`}>{sc} ({levelLabel(scoreLevel(sc))})</td>
+                                <td className="num">{b.pages.toLocaleString()}</td>
+                                <td className="num">{b.yes.toLocaleString()}</td>
+                                {partial ? <td className="num">{b.maybe.toLocaleString()}</td> : null}
+                                <td className="num">{b.no.toLocaleString()}</td>
+                                <td className="num">{scorePct(b)}</td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </section>
@@ -1385,10 +1452,10 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
                   charts={data.chartBands.map((b) => b.charts)}
                   metricBands={data.chartMetricBands} streams={data.chartBands.map((b) => b.streams)} />
                 <BandTables title="Page Confidence" unit="Page"
-                  note="The average of the page's metric confidences, banded (High 80%+, Medium 50-80%, Low under 50%). Colours everywhere follow this."
+                  note="The page's score: each metric's confidence scored 1-5, added up and over the most it could reach (5 per metric), weighted (Page Type and Codability 0.5, the rest 1), banded on the metrics' scale: High 90%+ (an average score of 4.5+), Medium 50%+ (2.5+), Low below. Each metric is coloured by its own score."
                   bands={data.pageBands} metricBands={data.pageMetricBands} streams={data.pageStreams} />
                 <BandTables title="Page Buckets" unit="Page" rows={BUCKET_ROWS}
-                  note="Pages by bucket. Very High: every counted field at its own minimum (Member 90%+, DOS 95%+, Page Type and Codability 80%+, Provider Signature 99%+, Blank / Junk 95%+, Orientation 75%+) and not a short page. High, Medium, Low: the Page Score banded (80%+, 50-80%, under 50%), Very High pages not included in High."
+                  note="Pages by bucket. Very High: every counted metric scored 5 and not a short page. High, Medium, Low: the page's score banded (90%+, 50-90%, under 50%), Very High pages not included in High."
                   bands={data.bucketBands} metricBands={data.bucketMetricBands} streams={data.bucketStreams} />
                 </>
                 )}

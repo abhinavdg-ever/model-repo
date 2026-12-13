@@ -324,9 +324,15 @@ class TestEncounterSignature:
         rows = {1: self.row(signed=True), 2: self.row(signed=True), 3: self.row()}
         es.apply(rows, {1: [1, 2, 3]}, {})
         assert [rows[p]["signature_present"] for p in (1, 2, 3)] == [True, False, False]
+        rows = {1: self.row(signed=True), 2: self.row(), 3: self.row(), 4: self.row()}
+        es.apply(rows, {1: [1, 2, 3, 4]}, {})
+        assert [rows[p]["signature_present"] for p in (1, 2, 3, 4)] == [True, False, False, False]
+        # 2026-12-13 (user): a signed page next to the unsigned last page keeps it (rule 2b).
         rows = {1: self.row(), 2: self.row(signed=True), 3: self.row()}
         counts = es.apply(rows, {1: [1, 2, 3]}, {})
-        assert not any(r["signature_present"] for r in rows.values()) and counts["no_signature"] == 1
+        assert [rows[p]["signature_present"] for p in (1, 2, 3)] == [False, True, False] and counts["kept_near_end"] == 1
+        rows = {1: self.row(), 2: self.row(), 3: self.row()}
+        assert es.apply(rows, {1: [1, 2, 3]}, {})["no_signature"] == 1
 
     def test_a_duplicate_carries_its_originals_signature(self):
         """2026-12-09 (user: "its anchor page has Yes - copy that from anchor page too"): a duplicate
@@ -367,11 +373,15 @@ class TestEncounterSignature:
     def test_a_mid_page_signature_is_dropped(self):
         from modules.imaging_final import encounter_signature as es
 
-        # More of the encounter follows (page 2): dropped. On the encounter's last page it closes the
-        # encounter and stays (2026-12-09, user).
-        rows = {1: self.row(signed=True, mid=True), 2: self.row()}
+        # More of the encounter follows (page 2) and page 2 is signed: dropped. On the encounter's last
+        # page it closes the encounter and stays (2026-12-09, user); as the encounter's only signature it
+        # stays too (2026-12-13, user, rule 2b).
+        rows = {1: self.row(signed=True, mid=True), 2: self.row(signed=True)}
         counts = es.apply(rows, {1: [1, 2]}, {})
         assert rows[1]["signature_present"] is False and counts["mid_page_dropped"] == 1
+        rows = {1: self.row(signed=True, mid=True), 2: self.row()}
+        counts = es.apply(rows, {1: [1, 2]}, {})
+        assert rows[1]["signature_present"] is True and counts["kept_near_end"] == 1
         rows = {1: self.row(signed=True, mid=True)}
         es.apply(rows, {1: [1]}, {})
         assert rows[1]["signature_present"] is True

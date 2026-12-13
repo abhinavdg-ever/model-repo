@@ -31,12 +31,31 @@ def test_the_note_end_when_the_last_page_is_unsigned():
 
 
 def test_the_first_page_when_neither_end_is_signed():
-    assert _kept({1, 2}, note_end=3) == [1]
+    assert _kept({1}, note_end=3) == [1]
+    # Page 2 is far from the end of a 6-page encounter: the first page.
+    rows = _rows({1, 2}, pages=(1, 2, 3, 4, 5, 6))
+    encounter_signature.apply(rows, {1: [1, 2, 3, 4, 5, 6]}, {6: {"is_note_end": True}})
+    assert [pid for pid, row in rows.items() if row["signature_present"]] == [1]
 
 
-def test_a_middle_page_never_survives():
-    assert _kept({2}, note_end=3) == []
-    assert _kept({2, 3}) == []  # no note end: the last page (4) unsigned, the first (1) unsigned
+def test_an_unsigned_end_takes_the_first_signature_from_the_back_within_one_page():
+    # 2026-12-13 (user; 52759284_47616517 page 7, signed mid-page, a superbill after it): from the back,
+    # the first signed page within one page of the note-end page or of the last page (rule 2b), after
+    # the end and the first page ("1) Note, End 2) First 3) then backwards middle").
+    assert _kept({2}, note_end=3) == [2]
+    assert _kept({2, 3}) == [3]  # no note end: page 3 is next to the last page (4)
+    assert _kept({1, 2}, note_end=3) == [1]  # a signed first page comes before a middle page
+    assert _kept({2}) == []  # two pages from the last page, no note end
+
+
+def test_a_mid_page_signature_that_is_the_only_one_comes_back():
+    rows = _rows({3})
+    rows[3]["signers"] = [{"name": "A B", "mid_page": True}]
+    rows[3]["confidences"] = {"provider": 0.97}
+    counts = encounter_signature.apply(rows, {1: [1, 2, 3, 4]}, {})
+    assert rows[3]["signature_present"] and rows[3]["provider_name"] == "A B"
+    assert rows[3]["confidences"]["provider"] == 0.97 and rows[3]["page_subtype"] == "Signature"
+    assert counts["kept_near_end"] == 1 and counts["unsigned_short_note"] == 0
 
 
 def _apply(signed_pages, pages=(1, 2, 3, 4), note_end=None):

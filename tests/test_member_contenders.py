@@ -133,3 +133,16 @@ def test_the_llm_name_has_no_numbers_and_is_the_whole_printed_name():
         got = final_stage.check_member({"names": [{"value": given}], "dobs": [], "matches_member": True},
                                        {}, member, text)
         assert got["match"] is True and got["name"] == "King Robert B", (given, got)
+
+
+def test_an_m4_page_drops_m1(monkeypatch):
+    # 2026-12-13 (user): a page with two DOBs is sent as M4, not also as M1.
+    from modules.member import stage
+
+    monkeypatch.setattr(stage, "_page_confidence", lambda *a: 0.2)
+    page = {"extracted_name": "Kimberly Anderson", "extracted_dob": "1958-10-18"}
+    one = _Staged({"dob": [_row("10/18/1958", 0.9996, True)]})
+    assert "M1" in _codes(page, one, **MEMBER)
+    two = _Staged({"dob": [_row("03/03/1945", 0.9974), _row("10/18/1958", 0.9996, True)]})
+    codes = _codes(page, two, **MEMBER)
+    assert "M4" in codes and "M1" not in codes

@@ -5,7 +5,11 @@
    (``mid_page`` on each signer, ``modules/extraction/results.py``); Extracted keeps what was read.
 2. **One signature per encounter** (a continuity document): the signed one of the document's last page
    and the note-end page (continuity ``is_note_end``), the later first (2026-12-09, user); else the
-   first (top) page's; else none. Every other page of the encounter -- middle pages, Additional pages -- reads
+   first (top) page's; else (2b, 2026-12-13, user: "1) Note, End 2) First 3) then backwards middle"):
+   from the last page back,
+   the first signed page (mid-page or not) within one page of the note-end page or of the last page,
+   so a superbill or admin page after the signed page does not lose it (not a lab page kept in the
+   note, not a Non-Codable page); else none. Every other page of the encounter -- middle pages, Additional pages -- reads
    Signature No (confidence ``conf.not_found()``, 0.90).
 3. **The note-end page is the Progress Note's Signature page**: Final ``Progress Note / Signature``
    (``continuation_rule`` ``note_end_signature``). It comes from continuity, not from the page
@@ -60,6 +64,15 @@ SIGNATURE_KEYS = frozenset(("provider_name", "provider_credentials", "signers", 
 def is_mid_page(row: dict[str, Any]) -> bool:
     signers = row.get("signers")
     return isinstance(signers, list) and any(isinstance(s, dict) and s.get("mid_page") for s in signers)
+
+
+def _lab_or_instructions(row: dict[str, Any]) -> bool:
+    """A lab / results or patient-instructions page, or a lab page kept inside the note (lab_in_note):
+    its signature in the middle of a note is never the encounter's (2026-12-09, user)."""
+    from modules.imaging_final.lab_in_note import RULE as LAB_IN_NOTE
+
+    kind = f"{row.get('page_type') or ''} {row.get('page_subtype') or ''}".casefold()
+    return row.get("continuation_rule") == LAB_IN_NOTE or "instruction" in kind or "lab" in kind
 
 
 def signed(row: Optional[dict[str, Any]]) -> bool:
@@ -122,10 +135,13 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
     order (imaging_final._documents); ``continuity``: page id -> its continuity row. Counts per rule."""
     counts = {"mid_page_dropped": 0, "encounter_dropped": 0, "kept_end": 0, "kept_first": 0,
               "no_signature": 0, "signature_page": 0, "signature_not_note_end": 0, "lab_in_note_dropped": 0,
-              "unsigned_short_note": 0}
+              "unsigned_short_note": 0, "kept_near_end": 0}
     not_found = conf.not_found()
     # Rule 7 asks whether a page was signed anywhere, before any rule here dropped a signature.
     signed_at_start = {pid for pid, row in rows.items() if signed(row)}
+    # Rule 2b keeps a dropped signature when it is its encounter's only one: each signed page's values.
+    original = {pid: ({k: rows[pid].get(k) for k in SIGNATURE_KEYS},
+                      (rows[pid].get("confidences") or {}).get("provider")) for pid in signed_at_start}
     # 2026-12-09 (user: "the sign before the end of the encounter should be considered ... using layout,
     # not hardcoding"): a mid-page signature on its encounter's last page or note-end page closes the
     # encounter -- nothing of it comes after; what is below is the note's tail (Additional
@@ -165,7 +181,28 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
         ends = [pid for pid in dict.fromkeys(p for p in (pages[-1], note_end) if p is not None)
                 if signed(rows[pid])]
         keep = ends[0] if ends else pages[0] if signed(rows[pages[0]]) else None
-        counts["kept_end" if ends else "kept_first" if keep is not None else "no_signature"] += 1
+        if ends:
+            counts["kept_end"] += 1
+        elif keep is not None:
+            counts["kept_first"] += 1
+        else:
+            # Rule 2b (2026-12-13, user: "1) Note, End 2) First 3) then backwards middle ... provided its
+            # in 1 page from note end page ... or end page"): with the end and the first page unsigned,
+            # from the last page back, the first page that was signed (mid-page or not, before any rule
+            # here dropped it) within one page of the note-end page or of the last page. Not a lab,
+            # results or instructions page (_lab_or_instructions), nor a Non-Codable page.
+            anchors = {len(pages) - 1} | ({pages.index(note_end)} if note_end is not None else set())
+            keep = next((pid for k, pid in reversed(list(enumerate(pages))) if any(abs(k - a) <= 1 for a in anchors)
+                         and pid in original and not _lab_or_instructions(rows[pid])
+                         and rows[pid].get("codability") != "Non-Codable"), None)
+            if keep is not None:
+                values, provider = original[keep]
+                rows[keep].update(values)
+                if isinstance(rows[keep].get("confidences"), dict) and provider is not None:
+                    rows[keep]["confidences"]["provider"] = provider
+                counts["kept_near_end"] += 1
+        if keep is None:
+            counts["no_signature"] += 1
         for pid in pages:
             if pid != keep and signed(rows[pid]):
                 clear(rows[pid], not_found)

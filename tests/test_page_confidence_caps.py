@@ -1,6 +1,5 @@
-"""2026-12-09 (user: "don't cap it at 79% ... keep the raw % of the 7 average, penalised for lower
-than x"): no Medium cap for a short page or a DOS below 75% (2026-12-02 to 12-09); a field below 75%
-loses 5 points, Blank / Junk from below 95%."""
+"""2026-12-09 (user): no Medium cap for a short page; 2026-12-13 (user): a page's value is its
+features' 1-5 scores over 5 x features (confidenceScores.json)."""
 import json
 import sys
 from pathlib import Path
@@ -22,17 +21,22 @@ def test_a_short_page_keeps_its_average():
     assert page_level(HIGH, False, review_fields=["short_page"]) == page_level(HIGH, False)
 
 
-def test_a_low_dos_is_penalised_not_capped():
+def test_a_low_dos_scores_lower():
+    # 2026-12-13 (user): a DOS of 70% scores 2 against 95%'s 5: three points off the page.
+    from app.services.chart_confidence import metric_score
+
     _, plain, _ = page_level(HIGH, False)
     level, score, _ = page_level({**HIGH, "dos": 0.70}, False)
-    # the average drops by (0.95 - 0.70) / 7 and the DOS below 75% costs 5 points -- no 79% cap
-    assert level == "high" and score == round(plain - 0.25 / 7 - 0.05, 4)
+    drop = metric_score("dos", 0.95) - metric_score("dos", 0.70)
+    assert drop > 0 and round((plain - score) * 30) == drop  # the most: 5 x 6 (two halves)
 
 
-def test_blank_junk_penalised_below_95():
+def test_blank_junk_scores_by_its_table():
+    # 2026-12-13 (user): Blank / Junk 99%+ scores 5, 90-99% 4, below 2.
+    _, at_99, _ = page_level({**HIGH, "blank_junk": 0.99}, False)
     _, at_96, _ = page_level({**HIGH, "blank_junk": 0.96}, False)
-    _, at_94, _ = page_level({**HIGH, "blank_junk": 0.94}, False)
-    assert round(at_96 - at_94, 4) > 0.05
+    _, at_80, _ = page_level({**HIGH, "blank_junk": 0.80}, False)
+    assert round((at_99 - at_96) * 35) == 1 and round((at_96 - at_80) * 35) == 2
 
 
 def test_short_pages_from_staging(tmp_path, monkeypatch):
