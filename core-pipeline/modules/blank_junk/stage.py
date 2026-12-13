@@ -666,6 +666,27 @@ SHORT_V2_TIER = {"S4": 1, "S5": 1, "S6": 1, "S17": 1, "S1": 1, "S2": 1, "S3": 1,
 from modules.ocr.same_engine import ORDER as SAME_ENGINE_ORDER  # noqa: E402
 
 
+CARE_TIMELINE_TITLE = re.compile(r"\bcare\s+timeline\b", re.IGNORECASE)
+TIMELINE_EVENT = re.compile(r"^\W*\d{1,2}/\d{1,2}(?:/\d{2,4})?\b.{0,12}?\b(?:admitted|discharged|transferred|arrived|"
+                            r"departed|admission|discharge)\b", re.IGNORECASE)
+
+
+def care_timeline_tail(page_lines: list[str], previous_text: str) -> Optional[str]:
+    """2026-12-13 (user): the page's first care-timeline event line that the previous page does not
+    have, when a "Care Timeline" title is on this page or in the previous page's last 8 lines; else None."""
+    previous_lines = [line for line in (previous_text or "").splitlines() if line.strip()]
+    titled = any(CARE_TIMELINE_TITLE.search(line) for line in page_lines) or any(
+        CARE_TIMELINE_TITLE.search(line) for line in previous_lines[-8:])
+    if not titled:
+        return None
+    seen = {_line_key(line) for line in previous_lines}
+    for line in page_lines:
+        cells = " ".join(part.strip() for part in line.split("|") if part.strip())
+        if TIMELINE_EVENT.search(cells) and _line_key(line) not in seen:
+            return cells.strip()
+    return None
+
+
 def short_verdict(
     pid: int,
     *,
@@ -836,6 +857,15 @@ def short_verdict(
     repeated_joined = _joined(repeated_keys)
     own_headings = tuple(h for h in own.headings or ()
                          if not _line_on(_line_key(str(h)), set(repeated_keys), repeated_joined))
+
+    # 2026-12-13 (user: "Still marked junk"; 65242907_55368110 pages 32 and 52): a care timeline carried
+    # over -- an event line of its own ("06/10 Discharged 1612") under a "Care Timeline" title on this
+    # page or at the foot of the previous one -- is the note's content: Main, before every junk rule
+    # (the words of "Discharged" are on the previous page's "Admission (Discharged) on ...").
+    timeline = care_timeline_tail(page_lines, texts.get(prev_id) or "" if prev_id is not None else "")
+    if timeline:
+        step("ST")
+        return out(CODE_MAIN, "ST", f"care timeline carried over ('{timeline[:60]}') -> Main", 1.0)
 
     # 2026-11-28 (user, Blank / Junk v2): each check is its own function; v1 runs them in today's
     # order (first that fires decides), v2 in tiers -- strong junk, keeps, weak junk, then the model.
