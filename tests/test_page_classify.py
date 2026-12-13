@@ -213,7 +213,10 @@ class TestAgreedPageType:
                   under={"Clinical Summary": {"l2": "Index Page"}}),
                lab(3, seq=3, link="strong")]
         finals = [decide_final(p, doc) for p in doc]
-        assert [(f.page_type, f.page_subtype) for f in finals[1:]] == [("Clinical Summary", "Summary")] * 2
+        # 2026-12-06 (user): a Progress Note page never takes a Non-Codable family: it keeps its own
+        # type (progress_note_kept); the lab page is re-placed to a valid Clinical Summary > Summary.
+        assert [(f.page_type, f.page_subtype) for f in finals[1:]] == [(PN, "Vitals"), ("Clinical Summary", "Summary")]
+        assert finals[1].continuation_rule == "progress_note_kept"
 
     def test_inside_a_progress_note_a_page_keeps_its_own_name_when_the_note_has_it(self):
         doc = [fp(1, PN, seq=1),
@@ -236,7 +239,9 @@ class TestAgreedPageType:
                fp(3, "Medication Record", "Medication List", family="Medication Record", l2="Medication List",
                   seq=3, link="strong")]
         finals = [decide_final(p, doc) for p in doc]
-        assert [(f.page_type, f.page_subtype) for f in finals] == [("Clinical Summary", "Summary")] * 3
+        # The Progress Note page keeps its own type (2026-12-06, user: progress_note_kept).
+        assert [(f.page_type, f.page_subtype) for f in finals] == [
+            ("Clinical Summary", "Summary"), (PN, "Assessment and Plan"), ("Clinical Summary", "Summary")]
         alone = [fp(1, "Demographics", "Patient Information", family="Demographics", seq=1),
                  fp(2, "Demographics", "Insurance", family="Demographics", seq=2, link="strong")]
         assert decide_final(alone[1], alone).page_type == "Demographics"
@@ -320,7 +325,14 @@ class TestAgreedPageType:
         doc = [fp(1, "Medication Record", "Medication List", family="Medication Record", seq=1),
                fp(2, PN, "Prescription Page", family=PN, names=("Prescription Page", PN), seq=2, link="strong")]
         final = decide_final(doc[1], doc)
-        assert (final.page_type, final.page_subtype) == ("Medication Record", "Prescription Page")
+        # A Progress Note page under a Medication Record keeps its own type (2026-12-06, user).
+        assert (final.page_type, final.page_subtype) == (PN, "Prescription Page")
+        assert final.continuation_rule == "progress_note_kept"
+        # A page of another family takes the L2 it has under the document.
+        other = [doc[0], fp(2, "Clinical Summary", "Prescription Page", family="Clinical Summary",
+                            names=("Prescription Page",), seq=2, link="strong")]
+        placed = decide_final(other[1], other)
+        assert (placed.page_type, placed.page_subtype) == ("Medication Record", "Prescription Page")
 
     def test_codability_is_the_final_types_not_the_pages_own(self):
         # The page's own (Extracted) category says Non-Codable; its Final type,
