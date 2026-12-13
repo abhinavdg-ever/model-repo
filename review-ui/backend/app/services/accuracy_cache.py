@@ -40,6 +40,44 @@ from app.services.imaging_overlays import (
 )
 
 _ready: set[tuple[str, str]] = set()
+# The view as created for each database: every to_jsonb(row) ->> 'column' read resolved to the column
+# itself, or NULL where the database has no such column (2026-12-13, user: the report query called
+# to_jsonb on whole rows for every page, about 12 minutes on the VM).
+_views: dict[tuple[str, str], str] = {}
+_view_columns: dict[tuple[str, str, bool], frozenset[str]] = {}
+_table_columns: dict[tuple[str, str], dict[str, set[str]]] = {}
+
+_TABLE_OF = {"m": "member_extraction_results", "d": "dos_extraction_results",
+             "b": "blank_junk_classification", "pc": "page_classification",
+             "q": "ocr_quality_results", "f": "imaging_final"}
+_JSONB_READ = re.compile(r"to_jsonb\((\w+)\) (->>?) '(\w+)'")
+_VIEW_HAS = re.compile(r"to_jsonb\(v_accuracy_page\) \? '(\w+)'")
+
+
+def _columns(cur, table: str) -> set[str]:
+    cur.execute("SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = %s AND table_schema = ANY(current_schemas(false))", (table,))
+    return {str(r[0]) for r in cur.fetchall()}
+
+
+def resolve_reads(sql_text: str, columns: dict[str, set[str]]) -> str:
+    """``to_jsonb(x) ->> 'col'`` -> ``x.col::text`` (``-> 'col'`` -> ``to_jsonb(x.col)``), or a typed
+    NULL where ``x`` has no such column; ``to_jsonb(v_accuracy_page) ? 'col'`` -> TRUE / FALSE."""
+    def one(m: re.Match) -> str:
+        alias, op, col = m.groups()
+        have = columns.get(alias)
+        if have is None:
+            return m.group(0)
+        if col not in have:
+            return "NULL::text" if op == "->>" else "NULL::jsonb"
+        ref = col if alias == "v_accuracy_page" else f"{alias}.{col}"
+        return f"({ref})::text" if op == "->>" else f"to_jsonb({ref})"
+
+    out = _JSONB_READ.sub(one, sql_text)
+    have = columns.get("v_accuracy_page")
+    if have is not None:
+        out = _VIEW_HAS.sub(lambda m: "TRUE" if m.group(1) in have else "FALSE", out)
+    return out
 _ready_lock = threading.Lock()
 
 logger = logging.getLogger("review_ui.accuracy")
@@ -364,11 +402,14 @@ def _ensure(conn, database_url: str, db_schema: str) -> None:
             return
         with conn.cursor() as cur:
             cur.execute("DROP TABLE IF EXISTS accuracy_snapshot")
+            _table_columns[key] = {alias: _columns(cur, table) for alias, table in _TABLE_OF.items()}
+            view = resolve_reads(_VIEW, _table_columns[key])
+            _views[key] = view
             # A view the database already has in a newer shape must not stop the report: the
             # replace is tried inside a savepoint and the existing view kept when it fails.
             cur.execute("SAVEPOINT accuracy_view")
             try:
-                cur.execute(_VIEW)
+                cur.execute(view)
                 cur.execute("RELEASE SAVEPOINT accuracy_view")
             except Exception as exc:  # noqa: BLE001
                 cur.execute("ROLLBACK TO SAVEPOINT accuracy_view")
@@ -657,8 +698,17 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
             from app.services import final_source
 
             ready = final_source.table_ready(cur, settings.database_url) if final_source.llm() else False
-            cur.execute(final_source.sql(_SELECT if extracted_mode.llm() else _SELECT_RAW, ready=ready, view=_VIEW),
-                        (names,))
+            view = _views.get((settings.database_url, settings.db_schema), _VIEW)
+            # The columns of the view this request reads (the live one, or the body inlined for
+            # Final (LLM)), so the select names them instead of reading each row through to_jsonb.
+            inlined = bool(final_source.llm() and ready)
+            col_key = (settings.database_url, settings.db_schema, inlined)
+            if col_key not in _view_columns:
+                cur.execute(final_source.sql("SELECT * FROM v_accuracy_page LIMIT 0", ready=ready, view=view))
+                _view_columns[col_key] = frozenset(d.name for d in cur.description)
+            select = resolve_reads(_SELECT if extracted_mode.llm() else _SELECT_RAW,
+                                   {"v_accuracy_page": set(_view_columns[col_key])})
+            cur.execute(final_source.sql(select, ready=ready, view=view), (names,))
             rows = cur.fetchall()
             cur.execute(_DUPLICATES, (names,))
             duplicates = {(str(chart), str(page)): (str(original), bool(full))
@@ -667,7 +717,9 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
             # found only when it is this member's (2026-10-27, user).
             cur.execute(_MANIFEST_MEMBERS, (names,))
             members = {str(chart): (_text(name), _iso(dob)) for chart, name, dob in cur.fetchall()}
-            cur.execute(final_source.sql(extracted_mode.sql(_PAGE_CONFIDENCE_INPUTS), ready=ready), (names,))
+            inputs = resolve_reads(extracted_mode.sql(_PAGE_CONFIDENCE_INPUTS),
+                                   _table_columns.get((settings.database_url, settings.db_schema), {}))
+            cur.execute(final_source.sql(inputs, ready=ready), (names,))
             confidence_inputs = _confidence_inputs(cur.fetchall())
         from app.services.chart_confidence import view_pages
 
