@@ -376,6 +376,11 @@ def _with_llm_final(rows: list[tuple], names: list[str], llm: dict[tuple[str, st
             if name in ("blank_junk_flag", "algo_is_readable") and value in (None, ""):
                 continue
             cells[slot] = value
+        # 2026-12-13 (user: "Non Codable not match"): a page Final (LLM) calls Blank / Junk is Non-Codable (older
+        # runs left its category as Final's).
+        flag_at = at.get("blank_junk_flag")
+        if flag_at is not None and str(cells[flag_at] or "").strip().lower() in ("blank", "junk") and "final_category" in at:
+            cells[at["final_category"]] = "non_codeable"
         out.append(tuple(cells))
     return out
 

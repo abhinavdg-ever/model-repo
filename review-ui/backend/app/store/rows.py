@@ -794,6 +794,10 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
         # 2026-12-13 (user: "not junked did not take the type of the progress note or of the previous page"):
         # a page the LLM made Main again shows what the pipeline gave it (the previous Main page's type,
         # codability, DOS, specialty and encounter type), not Final's junk values.
+        if str(blank_junk_flag or "").strip().lower() in ("blank", "junk"):
+            # 2026-12-13 (user: "Non Codable not match"): a page the LLM junked is Non-Codable, scored as such.
+            out["codeable"] = "Non-Codable"
+            out["pageType"] = compose_page_type(page_type or "Others", subtype or "Others") or None
         if str(blank_junk_flag or "").strip().lower() not in ("blank", "junk", "duplicate"):
             if page_type:
                 out["pageType"] = compose_page_type(page_type, subtype) or None
@@ -814,6 +818,16 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
         out["providerSignature"] = None if signed_now is None else "Yes" if signed_now else "No"
         out["providerName"] = provider or None
         out["providerCredentials"] = credentials or None
+    # 2026-12-13 (user: "Anyone else compares final?"): the codability and specialty Final (LLM) holds, also when
+    # a rule (not an LLM answer) set them -- a Progress Note always Codable, a type's fixed specialty.
+    if category and "codeable" not in out:
+        out["codeable"] = _CODEABLE_DISPLAY.get(str(category))
+    if specialty and "specialty" not in out:
+        out["specialty"] = specialty
+    member_detail = detail.get("member") if isinstance(detail.get("member"), dict) else {}
+    if member_detail.get("other_names"):
+        # 2026-12-13 (user): the other people the LLM (or the contenders) found, shown beside the member as No.
+        out["memberOtherNames"] = [str(n) for n in member_detail["other_names"] if str(n or "").strip()]
     if answered("member"):
         match = _truth(member_match)
         out["memberMatch"] = None if match is None else "Yes" if match else "No"

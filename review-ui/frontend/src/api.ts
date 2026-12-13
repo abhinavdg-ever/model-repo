@@ -282,6 +282,8 @@ export type ImagingPageResult = {
     providerName?: string | null;
     providerCredentials?: string | null;
     memberMatch?: string | null;
+    /** The other people on the page the LLM found (shown beside the member as No). */
+    memberOtherNames?: string[];
     /** A page the LLM made Main again (2026-12-13): the specialty and encounter type the pipeline gave it. */
     specialty?: string | null;
     encounterType?: string | null;

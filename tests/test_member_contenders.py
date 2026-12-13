@@ -132,7 +132,8 @@ def test_the_llm_name_has_no_numbers_and_is_the_whole_printed_name():
     for given in ("Robert B - 1076160", "King"):
         got = final_stage.check_member({"names": [{"value": given}], "dobs": [], "matches_member": True},
                                        {}, member, text)
-        assert got["match"] is True and got["name"] == "King Robert B", (given, got)
+        # 2026-12-13 (user: "If name near manifest make it manifest or one in Final"): no Final name -> the manifest's.
+        assert got["match"] is True and got["name"] == "Robert King", (given, got)
 
 
 def test_an_m4_page_drops_m1(monkeypatch):

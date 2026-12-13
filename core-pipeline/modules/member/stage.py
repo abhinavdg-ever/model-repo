@@ -355,6 +355,23 @@ def model_name_conflict(page: Any, staged_page: Any = None) -> Optional[dict[str
                  and " ".join(str(row.get("value") or "").split()).casefold() == others[0].casefold()), None)
 
 
+def with_contenders(others: Any, name: Any, dob: Any, member_name: Any, member_dob: Any, staged_page: Any
+                    ) -> Optional[list[str]]:
+    """2026-12-13 (user: "Extracted should show the 2 entries no? why only llm?"): the page's other names plus
+    every contender that is not the member (``contenders``: key / value rows above 0.95, keyless ones too),
+    so Extracted shows the second patient the LLM is asked about. Names of one person are kept once."""
+    from modules.member.engine import names_conflict, sounds_same
+
+    out = [str(n) for n in (others or []) if str(n or "").strip()]
+    if staged_page is not None and member_name:
+        people, _dates = contenders(name, dob, member_name, member_dob, list(staged_page.rows("name")),
+                                    list(staged_page.rows("dob")))
+        for person in people:
+            if names_conflict(person, str(member_name)) and not any(sounds_same(person, o) for o in out):
+                out.append(person)
+    return out or (others if others is not None else None)
+
+
 def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows: Any, dob_rows: Any
                ) -> tuple[list[str], list[str]]:
     """2026-12-13 (user: M2 names and M4 DOBs, through key / value and the manifest search): the page's patient contenders --
@@ -923,7 +940,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         provided_name=manifest.get("member_name"),
                         provided_dob=provided_dob,
                         provided_external_member_id=manifest.get("external_member_id"),
-                        other_names=page.other_names,
+                        other_names=with_contenders(page.other_names, page.detected_name, page.detected_dob,
+                                                    manifest.get("member_name"), provided_dob,
+                                                    staged.page(page.page_name)),
                         matched_member_list_id=(
                             manifest.get("id") if page.page_verified else None
                         ),

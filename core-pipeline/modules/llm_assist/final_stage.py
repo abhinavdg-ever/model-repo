@@ -151,7 +151,8 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
                 # no page type, sub-type, DOS, encounter type or specialty, Non-Codable.
                 # 2026-12-13 (user: "What's not applicable.. make it others"): the type is Others / Others,
                 # as Final's own junk pages.
-                values.update(codability="Non-Codable", page_type="Others", page_subtype="Others", dos_from=None,
+                values.update(codability="Non-Codable", classification_category=CATEGORY.get("Non-Codable"),
+                              page_type="Others", page_subtype="Others", dos_from=None,
                               dos_to=None, encounter_type=None, specialty=None)
             elif flag in ("blank", "junk"):
                 previous = _previous_main(pid, order or [], finals)
@@ -420,9 +421,16 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     name_ok = bool(member_name) and any(not names_conflict(n, member_name) for n in names)
     match = found.get("matches_member") is not False and name_ok and not two_people
     name = next((n for n in names if member_name and not names_conflict(n, member_name)), names[0] if names else None)
+    # 2026-12-13 (user: "If name near manifest make it manifest or one in Final"): the member's own name is shown
+    # as Final spelled it (when Final's is the member's), else as the manifest has it -- never the LLM's rewording.
+    if name and member_name and not names_conflict(name, member_name):
+        final_name = str(final_row.get("member_name") or "")
+        name = final_name if final_name and not names_conflict(final_name, member_name) else member_name
+    # The other people, as the LLM read them (shown beside the member's name as No).
+    others = [n for n in names if not member_name or names_conflict(n, member_name)]
     dob = member_dob if member_dob and member_dob in dobs else (sorted(dobs)[0] if dobs else None)
     return {"method": "llm", "match": match, "name": name, "dob": dob, "names": len(names), "dobs": len(dobs),
-            "two_people": two_people,
+            "two_people": two_people, "other_names": [n for n in others if n != name],
             "confidence": conf.after_llm(_conf(final_row, "member"), found.get("confidence")),
             "reason": "two patient names" if two_people else str(found.get("reason") or "")[:300]}
 
@@ -445,10 +453,11 @@ def member_fallback(codes: list[str], staged_rows: Any, member_row: dict[str, An
     if len(people) < 2:  # 2026-12-13 (user): DOBs never decide the member match
         return None
     values: dict[str, Any] = {"member_match": False}
-    if people:
-        values["member_name"] = closest_name(people, member)
+    kept_name = closest_name(people, member) if people else None
+    if kept_name:
+        values["member_name"] = kept_name
     return values, {"method": "contenders_fallback", "match": False, "names": len(people), "dobs": len(dates),
-                    "two_people": len(people) > 1,
+                    "two_people": len(people) > 1, "other_names": [n for n in people if n != kept_name],
                     "reason": "LLM gave no answer: two people above the model threshold"}
 
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:

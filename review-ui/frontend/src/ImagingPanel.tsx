@@ -2415,7 +2415,7 @@ function withFinalLlm(
 ): PageRows {
   const answered = finalLlmAnswered(page);
   const sent = finalLlmSent(page);
-  if (!answered.size && !sent.size) return rows;
+  if (!page.finalLlm) return rows;
   const llmRows = pageCompareRows(finalLlmView(page), sections, manifest, extraction);
   // 2026-12-13 (user: "in Final LLM should clear others"): a page the LLM calls Blank or Junk shows no
   // page type, sub-type, note section, specialty, encounter type or DOS in Final (LLM), and is
@@ -2425,23 +2425,31 @@ function withFinalLlm(
   const out = { ...rows };
   for (const key of Object.keys(rows) as (keyof PageRows)[]) {
     out[key] = rows[key].map((row) => {
+      const llmRow = llmRows[key].find((each) => each.id === row.id);
       if (llmJunk && JUNK_CLEARED[row.id] !== undefined) {
-        return { ...row, finalLlm: { value: JUNK_CLEARED[row.id], checked: true } };
+        // 2026-12-13 (user: "Non Codable not match"): the codability row scores Final (LLM)'s Non-Codable, not
+        // Final's value.
+        const scoredJunk = !scoreExtractedOnly()
+          ? { scored: JUNK_CLEARED[row.id], compare: llmRow?.compare ?? row.compare } : {};
+        return { ...row, finalLlm: { value: JUNK_CLEARED[row.id], checked: true }, ...scoredJunk };
       }
       const kind = FINAL_LLM_ROWS[row.id];
       const checked = Boolean(kind && answered.has(kind));
-      const llmRow = llmRows[key].find((each) => each.id === row.id);
       // As withFinalFromDb: provider / member rows read the view's own values, the rest its final* fields.
       const value = (FINAL_FROM_DB.has(row.id) ? llmRow?.extracted : llmRow?.processed) ?? row.processed;
       // 2026-12-13 (user): no "(LLM: member match ...)" after the member rows' value.
       const scored = value;
-      return { ...row, finalLlm: { value: checked ? value : row.processed, checked,
+      return { ...row, finalLlm: { value: checked ? value : llmRow?.processed ?? row.processed, checked,
                                    sent: !checked && Boolean(kind && sent.has(kind)) },
                // The marks score Final (LLM): its value, and its own comparison (page type, DOS).
                // 2026-12-13 (user: "Yes Junk is not matching with Yes Blank"): Blank / Junk scores the
                // Final (LLM) verdict itself (any Yes against any Yes), not the stored one its row was built on.
-               ...(checked && !scoreExtractedOnly()
-                 ? { scored, compare: row.id === "blank_junk" ? blankJunkCompare(scored, scored) : llmRow?.compare ?? row.compare }
+               // 2026-12-13 (user: "Anyone else compares final?"): every row scores Final (LLM) -- also a value
+               // Final (LLM) changed without an LLM answer (Progress Note codability, a type's specialty); a
+               // field it left alone is Final's there, so its mark is unchanged.
+               ...(llmRow && !scoreExtractedOnly()
+                 ? { scored: checked ? scored : llmRow.processed ?? row.processed,
+                     compare: row.id === "blank_junk" && checked ? blankJunkCompare(scored, scored) : llmRow.compare ?? row.compare }
                  : {}) };
     });
   }

@@ -117,3 +117,31 @@ def test_a_keyless_name_beside_the_patients_dob_or_mrn_counts():
     footer = {"key": "near:MRN", "value": "Doubler, Timothy A", "accepted": True, "selected": False, "model_score": 0.9960}
     people, _dates = contenders("Johnson Timothy", "1964-12-15", "Timothy Johnson", "1964-12-15", [header, footer], [])
     assert len(people) == 2
+
+
+def test_extracted_other_names_carry_the_second_contender():
+    """2026-12-13 (user: "Extracted should show the 2 entries no?")."""
+    from modules.member.stage import with_contenders
+
+    class Staged:
+        def rows(self, field):
+            return ([{"key": "near:DOB", "value": "Johnson Timothy", "accepted": True, "model_score": 0.9989},
+                     {"key": "near:MRN", "value": "Doubler, Timothy A", "accepted": True, "model_score": 0.9960}]
+                    if field == "name" else [])
+
+    assert with_contenders([], "Johnson Timothy", "1964-12-15", "Timothy Johnson", "1964-12-15", Staged()) == [
+        "Doubler, Timothy A"]
+    assert with_contenders(None, "Johnson Timothy", None, "Timothy Johnson", None, None) is None
+
+
+def test_the_llm_member_name_is_finals_or_the_manifests():
+    """2026-12-13 (user: "If name near manifest make it manifest or one in Final")."""
+    from modules.llm_assist.final_stage import check_member
+
+    page = "Johnson Timothy  DOB 12/15/1964\\nTimothy A Johnson seen today"
+    found = {"names": [{"value": "Timothy A Johnson"}], "matches_member": True, "confidence": 0.9}
+    member_row = {"provided_name": "Timothy Johnson", "provided_dob": "1964-12-15"}
+    got = check_member(found, {"member_name": "Johnson Timothy"}, member_row, page.replace("\\\\n", "\\n"))
+    assert got["name"] == "Johnson Timothy" and got["match"] is True
+    got = check_member(found, {"member_name": None}, member_row, page.replace("\\\\n", "\\n"))
+    assert got["name"] == "Timothy Johnson"
