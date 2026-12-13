@@ -68,8 +68,9 @@ def test_member_cart_m4_dob_differs_and_m5_manual_name_only():
     from modules.member.stage import llm_flags_for
 
     page = {"extracted_name": "Jane Smith", "extracted_dob": "1950-01-02", "confidence": 0.9}
-    staged = _Staged({"dob": [{"value": "03/04/1960", "accepted": True, "selected": True}]})
-    codes = [f["code"] for f in llm_flags_for(page, staged)]
+    # 2026-12-13 (user): M4 = two DOBs among the direct match (the member's DOB) and key / value DOBs above 0.95.
+    staged = _Staged({"dob": [{"value": "03/04/1960", "accepted": True, "selected": True, "model_score": 0.99}]})
+    codes = [f["code"] for f in llm_flags_for(page, staged, member_name="Jane Smith", member_dob="1950-01-02")]
     assert "M4" in codes and "M5" in codes
     same = _Staged({"dob": [{"value": "01/02/1950", "accepted": True, "selected": True}],
                     "name": [{"value": "Jane Smith", "accepted": True, "selected": True}]})

@@ -242,14 +242,19 @@ def questions(pid: int, final_row: dict[str, Any], cont: dict[int, dict[str, Any
     return out
 
 
-# Member flags whose pages always go (M6: two different people above 0.95, 2026-12-13, user).
-ALWAYS_MEMBER = frozenset({"M6"})
+# Member flags whose pages always go (2026-12-13, user): M2 two or more people, M4 two or more DOBs
+# among the direct match and the key / value rows above 0.95.
+ALWAYS_MEMBER = frozenset({"M2", "M4"})
+MEMBER_FLAG_TEXT = {"M1": "low confidence", "M2": "two different people read as the patient with high scores",
+                    "M3": "names that agree only through an initial",
+                    "M4": "two different DOBs read as the patient's with high scores",
+                    "M5": "the name was found only by the member search"}
 
 
 def choose(asked: dict[int, dict[str, list[str]]], finals: dict[int, dict[str, Any]], total_pages: int,
            cfg: Optional[dict[str, Any]] = None) -> tuple[list[int], list[int]]:
-    """(the pages sent, the pages over the limit). DOS pages and two-people member pages (M6,
-    2026-12-13, user) always go; the rest least sure first, up to max_pct of the chart's pages
+    """(the pages sent, the pages over the limit). DOS pages and two-people / two-DOB member pages
+    (M2 / M4, 2026-12-13, user) always go; the rest least sure first, up to max_pct of the chart's pages
     (rounded up) in all."""
     cfg = cfg or settings()
     limit = math.ceil(total_pages * float(cfg["max_pct"]) / 100.0)
@@ -313,6 +318,8 @@ def facts(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: dic
             "member_dob": cases.iso(member_row.get("provided_dob")) or "unknown",
             "name_candidates": candidates(staged_rows("name"), "key", "value") or "none",
             "dob_candidates": candidates(staged_rows("dob"), "key", "value") or "none",
+            # Why the page was sent, in words (2026-12-13).
+            "member_flag": "; ".join(dict.fromkeys(MEMBER_FLAG_TEXT.get(c, "low confidence") for c in blocks["member"])),
         })
     return out
 
@@ -384,31 +391,28 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
 
 
 
-def m6_fallback(codes: list[str], staged_rows: Any, member_row: dict[str, Any]
-                ) -> Optional[tuple[dict[str, Any], dict[str, Any]]]:
-    """2026-12-13 (user: "if LLM call fails all above 95% are sent"): an M6 page the LLM did not
-    answer (failed, rejected, not sent) keeps every name the model scored above the M6 threshold --
-    two different people, so the member match is No; the name kept is the one closest to the
-    member's. (values, detail), or None when the page is not M6."""
-    from common.llm_flags import threshold
-    from modules.member.engine import closest_name, distinct_people
+def member_fallback(codes: list[str], staged_rows: Any, member_row: dict[str, Any]
+                    ) -> Optional[tuple[dict[str, Any], dict[str, Any]]]:
+    """2026-12-13 (user: "if LLM call fails all above 95% are sent"): an M2 / M4 page the LLM did not
+    answer (failed, rejected, not sent) keeps every contender (the direct match and the key / value
+    rows above 0.95, member.stage.contenders) -- two people or two DOBs, so the member match is No; the
+    name kept is the one closest to the member's. (values, detail), or None when there is nothing to keep."""
+    from modules.member.engine import closest_name
+    from modules.member.stage import contenders
 
-    if "M6" not in codes:
+    if not ALWAYS_MEMBER & set(codes):
         return None
-    above = float(threshold("M6", "model_score_above", 0.95))
-    strong: list[str] = []
-    for row in staged_rows("name") or []:
-        value = " ".join(str((row or {}).get("value") or "").split()) if isinstance(row, dict) else ""
-        score = row.get("model_score") if isinstance(row, dict) else None
-        if value and score is not None and float(score) > above and value not in strong:
-            strong.append(value)
     member = str(member_row.get("provided_name") or "")
-    people = distinct_people(strong, member)
-    if len(people) < 2:
+    people, dates = contenders(member_row.get("extracted_name"), member_row.get("extracted_dob"), member,
+                               member_row.get("provided_dob"), staged_rows("name"), staged_rows("dob"))
+    if len(people) < 2 and len(dates) < 2:
         return None
-    values = {"member_match": False, "member_name": closest_name(people, member)}
-    return values, {"method": "m6_fallback", "match": False, "names": len(people), "two_people": True,
-                    "reason": "LLM gave no answer: two people above the model threshold"}
+    values: dict[str, Any] = {"member_match": False}
+    if people:
+        values["member_name"] = closest_name(people, member)
+    return values, {"method": "contenders_fallback", "match": False, "names": len(people), "dobs": len(dates),
+                    "two_people": len(people) > 1,
+                    "reason": "LLM gave no answer: two people or two DOBs above the model threshold"}
 
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     from modules.extraction import staging as extraction_staging
@@ -534,7 +538,7 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
         for b in blocks:
             detail[b] = {"method": "not_sent", "why": not_sent, "flags": blocks[b]}
             check_rows.append(llm_checks.row(STAGE, page, b, case=case, sent=False, not_sent_why=not_sent or ""))
-            if b == "member" and (fallback := m6_fallback(blocks[b], staged_rows, member_row)):
+            if b == "member" and (fallback := member_fallback(blocks[b], staged_rows, member_row)):
                 values.update(fallback[0])
                 detail[b] = {**detail[b], **fallback[1]}
         return values, detail
@@ -560,7 +564,7 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
                          "final_provider": final_row.get("provider_name")}
         else:
             res = check_member(part, final_row, member_row, page_text)
-            fallback = m6_fallback(blocks[b], staged_rows, member_row) if res["method"] != "llm" else None
+            fallback = member_fallback(blocks[b], staged_rows, member_row) if res["method"] != "llm" else None
             if fallback:
                 values.update(fallback[0])
                 res = {**res, **fallback[1]}

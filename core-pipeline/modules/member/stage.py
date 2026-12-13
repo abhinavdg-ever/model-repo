@@ -293,12 +293,58 @@ def model_name_conflict(page: Any, staged_page: Any = None) -> Optional[dict[str
                  and " ".join(str(row.get("value") or "").split()).casefold() == others[0].casefold()), None)
 
 
-def llm_flags_for(page: Any, staged_page: Any = None) -> list[dict[str, Any]]:
-    """M1-M6 (2026-12-06, user; llm_canon.json flags): the unsure member reads, held in the page's cart for
-    llm_final (2026-12-12). M1 a name or DOB was read but its confidence is under 0.70 (0.40 before 2026-12-12); M2 two different people --
-    the extraction model's patient name (model score 0.90+) and the name the manifest search found
-    are both on the page and ``names_conflict`` says two people; M3 2+ names on the page that agree
-    only through an initial ("J Smith" / "Jane Smith"). Numbers only, never a name."""
+def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows: Any, dob_rows: Any
+               ) -> tuple[list[str], list[str]]:
+    """2026-12-13 (user: M2 names and M4 DOBs, through key / value and the manifest search): the page's patient contenders --
+    the direct match (the name / DOB the page carries when it is the manifest member's) and every key /
+    value row the model scores above ``flags.M2.model_score_above`` (0.95). (people, dates): names that
+    sound the same or are forms of each other are one person, kept as the spelling closest to the
+    member's; dates are compared as YYYY-MM-DD."""
+    from common.llm_flags import threshold
+    from modules.member.engine import distinct_people, names_conflict
+
+    above = float(threshold("M2", "model_score_above", 0.95))
+
+    def iso(value: Any) -> Optional[str]:
+        if not value:
+            return None
+        return value.isoformat()[:10] if hasattr(value, "isoformat") else _iso_dob(str(value))
+
+    def strong(rows: Any) -> list[str]:
+        out = []
+        for row in rows or []:
+            if not isinstance(row, dict):
+                continue
+            value = " ".join(str(row.get("value") or "").split())
+            score = row.get("model_score")
+            if value and score is not None and float(score) > above:
+                out.append(value)
+        return out
+
+    member_name = " ".join(str(member_name or "").split())
+    name = " ".join(str(name or "").split())
+    names = [name] if name and member_name and not names_conflict(name, member_name) else []
+    names += [n for n in strong(name_rows) if n.casefold() not in {x.casefold() for x in names}]
+    dates: list[str] = []
+    own, wanted = iso(dob), iso(member_dob)
+    if own and wanted and own == wanted:
+        dates.append(own)
+    for value in strong(dob_rows):
+        found = iso(value)
+        if found and found not in dates:
+            dates.append(found)
+    return distinct_people(names, member_name), dates
+
+
+def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None, member_dob: Any = None
+                  ) -> list[dict[str, Any]]:
+    """M1-M5 (2026-12-06, user; llm_canon.json flags): the unsure member reads, held in the
+    page's cart for llm_final (2026-12-12). M1 a name or DOB was read but its confidence is under 0.70;
+    M3 2+ names on the page that agree only through an initial ("J Smith" / "Jane Smith"); M5 the manual
+    scan found a name and key / value none; M2 two or more people among the contenders (the direct
+    match and the key / value names above 0.95, ``contenders``), M4 two or more DOBs among them -- both
+    always sent (2026-12-13, user; M2 and M4 folded in). ``member_name`` / ``member_dob``: the manifest's
+    (a member_extraction_results row carries them as provided_*). Numbers only, never a name."""
     from common.llm_flags import flag, threshold
     from modules.member.engine import names_conflict
 
@@ -307,15 +353,12 @@ def llm_flags_for(page: Any, staged_page: Any = None) -> list[dict[str, Any]]:
 
     name = " ".join(str(get("detected_name") or get("extracted_name") or "").split())
     dob = get("detected_dob") or get("extracted_dob")
+    member_name = member_name if member_name is not None else get("provided_name")
+    member_dob = member_dob if member_dob is not None else get("provided_dob")
     confidence = _page_confidence(page, staged_page)
     out: list[dict[str, Any]] = []
     if (name or dob) and confidence is not None and confidence < float(threshold("M1", "confidence_below", 0.40)):
         out.append(flag("M1", confidence))
-    model = model_name_conflict(page, staged_page)
-    score = (model or {}).get("model_score")
-    if (model is not None and score is not None and float(score) >= float(threshold("M2", "model_score_min", 0.90))
-            and names_conflict(str(model.get("value") or ""), name)):
-        out.append(flag("M2", confidence, model_score=float(score)))
     names = [name] if name else []
     for row in (staged_page.rows("name") if staged_page is not None else []):
         value = " ".join(str((row or {}).get("value") or "").split())
@@ -325,29 +368,14 @@ def llm_flags_for(page: Any, staged_page: Any = None) -> list[dict[str, Any]]:
                        if not names_conflict(a, b) and _initial_only(a, b))
     if initial_only:
         out.append(flag("M3", confidence, pairs=initial_only))
-    # 2026-12-13 (user): M6 two different people, each a name row the model scores above 0.95
-    # (names that sound the same are one person); always sent to llm_final.
-    from modules.member.engine import distinct_people
-
-    above = float(threshold("M6", "model_score_above", 0.95))
-    strong: list[str] = []
-    for row in (staged_page.rows("name") if staged_page is not None else []):
-        value = " ".join(str((row or {}).get("value") or "").split()) if isinstance(row, dict) else ""
-        score = row.get("model_score") if isinstance(row, dict) else None
-        if value and score is not None and float(score) > above and value.casefold() not in {n.casefold() for n in strong}:
-            strong.append(value)
-    people = distinct_people(strong)
+    rows = (lambda f: staged_page.rows(f)) if staged_page is not None else (lambda f: [])
+    people, dates = contenders(name, dob, member_name, member_dob, rows("name"), rows("dob"))
     if len(people) > 1:
-        out.append(flag("M6", confidence, people=len(people)))
-    # 2026-12-12 (user; overhaul doc stage 4): M4 the DOB the manual scan found (the member's) and the
-    # DOB key / value chose differ; M5 the manual scan found a name and key / value none. Held in the
-    # page's cart for llm_final (stage 8), not asked now.
+        out.append(flag("M2", confidence, people=len(people)))
+    if len(dates) > 1:
+        out.append(flag("M4", confidence, dobs=len(dates)))
+    # M5 the manual scan found a name and key / value none (2026-12-12, user; overhaul doc stage 4).
     if staged_page is not None:
-        member_dob = _iso_dob(str(dob)) if dob and not hasattr(dob, "isoformat") else (dob.isoformat() if dob else None)
-        kv_dobs = {_iso_dob(str(r.get("value") or "")) for r in staged_page.rows("dob") if isinstance(r, dict) and _chosen(r)}
-        kv_dobs.discard(None)
-        if member_dob and kv_dobs and member_dob not in kv_dobs:
-            out.append(flag("M4", confidence, kv_dobs=len(kv_dobs)))
         kv_names = [r for r in staged_page.rows("name") if isinstance(r, dict) and r.get("accepted") and r.get("value")]
         if name and not kv_names and not any(f["code"] == "M2" for f in out):
             out.append(flag("M5", confidence))
@@ -836,7 +864,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         ),
                     )
                     mark_completed(conn, ctx, page_id)
-                    found_flags = llm_flags_for(page, staged.page(page.page_name))
+                    found_flags = llm_flags_for(page, staged.page(page.page_name),
+                                                member_name=manifest.get("member_name"), member_dob=provided_dob)
                     if found_flags:
                         flagged[page_id] = found_flags
                 except Exception as exc:  # one bad page must not sink the chart
