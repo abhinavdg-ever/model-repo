@@ -255,6 +255,10 @@ class PageDate:
     # weak_last, keyless ...) and whether the old-date rule picked it -- for the LLM flags D2 / D3.
     tier: str = ""
     old_rule: bool = False
+    # 2026-12-13 (user): two different dates each scored above 0.80 -- (the rival count, the score gap);
+    # the page is flagged D7 (always sent to the LLM) and its confidence cut by the gap.
+    strong_rivals: int = 0
+    strong_gap: Optional[float] = None
 
     @property
     def stored_confidence(self) -> float:
@@ -311,6 +315,62 @@ def kv_dated(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+STRONG_SCORE = 0.80
+# A patient banner line (name, DOB, MRN ...): its date is the chart's, not the note's (2026-12-13, user).
+_BANNER = re.compile(r"\b(?:DOB|D\.O\.B\.?|date of birth|MRN|medical record (?:number|no))\b", re.IGNORECASE)
+
+
+STICKY_MIN_PAGES = 3
+
+
+def banner_line(item: dict[str, Any]) -> bool:
+    """The candidate's sentence is a patient banner (it carries a DOB or MRN)."""
+    return bool(_BANNER.search(str(item.get("sentence") or "")))
+
+
+def _sentence_key(item: dict[str, Any]) -> str:
+    return " ".join(str(item.get("sentence") or "").lower().split())
+
+
+def _header(item: dict[str, Any]) -> bool:
+    region = str(item.get("region") or "")
+    return not region or "header" in region  # no region: older staging
+
+
+def is_sticky(item: dict[str, Any]) -> bool:
+    """A sticky header date: marked by ``mark_sticky``, or a header patient banner line."""
+    return bool(item.get("sticky")) or (_header(item) and banner_line(item))
+
+
+def mark_sticky(kv_dates: dict[str, list[dict[str, Any]]]) -> None:
+    """2026-12-13 (user: "sticky header dates get the last preference"): a header date that is a
+    patient banner (DOB / MRN on its line) or whose line repeats on ``STICKY_MIN_PAGES`` pages or
+    more is marked ``sticky``; ``kv_page_date`` takes it only when the page has no other date."""
+    pages_of: dict[str, set[str]] = {}
+    for name, items in (kv_dates or {}).items():
+        for it in items or ():
+            key = _sentence_key(it)
+            if key:
+                pages_of.setdefault(key, set()).add(name)
+    for items in (kv_dates or {}).values():
+        for it in items or ():
+            if not _header(it):
+                continue
+            if banner_line(it) or len(pages_of.get(_sentence_key(it), ())) >= STICKY_MIN_PAGES:
+                it["sticky"] = True
+
+
+def strong_penalty(gap: float) -> float:
+    """2026-12-13 (user: "penalize basis the difference"): the factor on the confidence of a pick
+    with a rival above 0.80: ``floor`` at no gap, rising by ``slope`` per point of gap, never above 1.
+    llm_canon.json flags.D7 floor / slope."""
+    from common.llm_flags import threshold
+
+    floor = float(threshold("D7", "floor", 0.60))
+    slope = float(threshold("D7", "slope", 2.0))
+    return max(floor, min(1.0, floor + slope * max(0.0, gap)))
+
+
 def kv_page_date(
     candidates: list[dict[str, Any]], kind: str = "other", prof: Optional[DosProfile] = None,
     *, relaxed: bool = False,
@@ -336,7 +396,13 @@ def kv_page_date(
     ]
     if not dated:
         return None
-    item = min(dated, key=lambda it: (rank[_group(it, prof, rank)], -score(it)))
+    # 2026-12-13 (user): a sticky header date (patient banner, a header line repeated on every page;
+    # mark_sticky) gets the last preference: taken only when the page has no other date.
+    own = [it for it in dated if not is_sticky(it)]
+    item = min(own or dated, key=lambda it: (rank[_group(it, prof, rank)], -score(it)))
+    # Two different dates each scored above 0.80: flagged D7 and the confidence cut by the gap.
+    strong = [it for it in dated if score(it) > STRONG_SCORE and it.get("tier") not in ("admit", "discharge")]
+    strong_dates = {str(it["iso"]) for it in strong}
     if item.get("tier") in ("admit", "discharge"):
         # The admit / discharge backup (a misclassified discharge page) keeps the pair.
         return admit_discharge_date(_kv_stay(dated), prof)
@@ -352,6 +418,14 @@ def kv_page_date(
     found = PageDate(iso, iso_to if is_pair else iso, kv_confidence(item, prof, conflict=bool(rivals)),
                      str(item.get("keyword") or ""), "kv", is_pair=is_pair, reported=kv_reported(source, dated),
                      tier=group)
+    if len(strong_dates) >= 2 and item in strong:
+        best_rival = max(score(it) for it in strong if str(it["iso"]) != iso)
+        gap = round(abs(score(item) - best_rival), 4)
+        factor = strong_penalty(gap)
+        found.strong_rivals = len(strong_dates) - 1
+        found.strong_gap = gap
+        found.confidence *= factor
+        found.reported = (found.reported if found.reported is not None else conf.backup()) * factor
     if (not relaxed and item.get("tier") == "weak" and score(item) <= prof.weak_min_score
             and prof.weak_edge_max_confidence > 0):
         # 2026-12-02 (user): a weak date kept by weak_edge: its model score (2026-12-04), capped.
@@ -583,7 +657,8 @@ def llm_flags(page_text: str, found: Optional[PageDate], candidates: list[dict[s
        date) and its confidence is under 0.30;
     D3 the pick is a date before 2020 taken by the old-date rule;
     D4 a DOS label is on the page but no date was read;
-    D5 2+ different dates in the page kind's top key/value priority group and the pick under 0.50.
+    D5 2+ different dates in the page kind's top key/value priority group and the pick under 0.50;
+    D7 two different dates each scored above 0.80 (2026-12-13, user): always sent.
     """
     from common.llm_flags import flag, threshold
 
@@ -604,6 +679,8 @@ def llm_flags(page_text: str, found: Optional[PageDate], candidates: list[dict[s
                       if prof.label_class.get(_letters(m.group(0).lower())) == "encounter"), None)
         if label:
             out.append(flag("D4", None, **numbers, label=label[:40]))
+    if found is not None and found.strong_rivals:
+        out.append(flag("D7", conf_, **numbers, rivals=found.strong_rivals, gap=found.strong_gap))
     groups = prof.kv_priority.get(kind) or prof.kv_priority.get("other") or []
     rank = {name: i for i, group in enumerate(groups) for name in group}
     dated = [it for it in kv_dated(candidates) if _group(it, prof, rank) in rank]
@@ -635,6 +712,7 @@ def detect_dos_per_page(
     without one is "other". ``signature_dates`` maps a page name to its signature dates.
     """
     prof = profile()
+    mark_sticky(kv_dates or {})
     pages: list[dict] = []
     founds: list[Optional[PageDate]] = []
     for page in split_ocr_into_pages(text):

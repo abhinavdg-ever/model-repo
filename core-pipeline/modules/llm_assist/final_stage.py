@@ -228,7 +228,7 @@ def questions(pid: int, final_row: dict[str, Any], cont: dict[int, dict[str, Any
         out["signature"] = list(dict.fromkeys(sig))
     dos: list[str] = []
     for f in cart.get("dos") or ():
-        dos.append("differs from previous pages" if f.get("code") == "D6" else "low confidence")
+        dos.append({"D6": "differs from previous pages", "D7": "two strong dates"}.get(str(f.get("code")), "low confidence"))
     own = (cases.iso((extracted_dos or {}).get("date_of_service_from")), cases.iso((extracted_dos or {}).get("date_of_service_to")))
     final = (cases.iso(final_row.get("dos_from")), cases.iso(final_row.get("dos_to")))
     if extracted_dos is not None and (final[0] or own[0]) and (final[0], final[1] or final[0]) != (own[0], own[1] or own[0]):

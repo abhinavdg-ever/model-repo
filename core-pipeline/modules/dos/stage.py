@@ -217,6 +217,7 @@ def _kv_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "iso_to": iso_to if is_iso_date(iso_to) and iso_to > iso else "",
                 "raw": raw,
                 "sentence": row.get("sentence") or "",
+                "region": row.get("region") or "",
                 "tier": row.get("tier") or "",
                 "keyword": row.get("key") or "",
                 "confidence": row.get("model_score") if row.get("model_score") is not None else row.get("score"),

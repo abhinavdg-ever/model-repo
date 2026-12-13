@@ -10,6 +10,7 @@
     "D2": {"confidence_below": 0.30, "weak_sources": ["edge", "edge_tesseract", "dictation", "signature", "keyword_pass"], "weak_tiers": ["weak", "weak_last", "keyless"]},
     "D5": {"min_dates": 2, "confidence_below": 0.50},
     "D6": {"about": "2026-12-09, user: a Progress Note page whose DOS differs from both neighbouring Progress Notes' DOS"},
+    "D7": {"about": "2026-12-13, user: two different dates each scored above 0.80; a sticky header date (patient banner with DOB / MRN, or a header line on 3+ pages) is the pick only when the page has no other date (dos_logic.mark_sticky); its confidence x (floor + slope x score gap), at most 1; always sent", "floor": 0.60, "slope": 2.0},
     "M1": {"about": "2026-12-12 (user; overhaul doc stage 4): a member name or DOB under 70% (was 40%); held in the cart for llm_final", "confidence_below": 0.70},
     "M2": {"about": "2026-12-12 (user; overhaul doc stage 4): the manual name scan matches the member but key / value picked another name (any model score; was 0.90+)", "model_score_min": 0.0},
     "M4": {"about": "2026-12-12 (user; overhaul doc stage 4): the DOB the manual scan found and the DOB key / value chose differ"},
