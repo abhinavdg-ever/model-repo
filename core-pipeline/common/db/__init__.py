@@ -1096,7 +1096,9 @@ def page_blocks_prelim(
 # the catalog is read first (no table lock); the ALTER runs only when a column is really missing, and
 # gives up after 5 s (logged) instead of blocking the chart.
 def _ensure_columns(conn: Any, table: str, columns: Sequence[str], ddl: Sequence[str]) -> None:
-    present = {r[0] for r in conn.execute(
+    # Rows are dicts (dict_row) on a pooled connection, tuples on a plain one (2026-12-13: r[0] on a
+    # dict raised KeyError and the blank / junk write never started).
+    present = {(r["column_name"] if isinstance(r, dict) else r[0]) for r in conn.execute(
         "SELECT column_name FROM information_schema.columns "
         "WHERE table_schema = current_schema() AND table_name = %s", (table,)).fetchall()}
     if all(c in present for c in columns):
