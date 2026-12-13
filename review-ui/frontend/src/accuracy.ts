@@ -1148,6 +1148,11 @@ function yesNo(value: string | null | undefined): "yes" | "no" | null {
  * names otherwise): both are shown, the member (Yes) and that name (No), and the name is scored
  * as No. The other name, else null. */
 export function memberNameConflict(page: ImagingPageResult, manifest: ImagingManifestDetails | null | undefined): string | null {
+  // 2026-12-13 (user: "Check for all the metrics"): Final (LLM)'s No (a second patient on the page) is a
+  // conflict too, in the page view and the summary alike.
+  if (page.finalMemberMatch === "No" && manifest?.member && nameMatchesManifest(page.memberName, manifest.member)) {
+    return (page.memberOtherNames ?? []).map((n) => n.trim()).find(Boolean) ?? "another patient";
+  }
   const other = (page.memberOtherNames ?? []).map((n) => n.trim()).find(Boolean);
   if (!other || !manifest?.member || !nameMatchesManifest(page.memberName, manifest.member)) return null;
   return other;

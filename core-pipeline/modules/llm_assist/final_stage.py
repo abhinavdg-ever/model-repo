@@ -33,6 +33,10 @@ from typing import Any, Optional
 
 from apps.worker.stages._support import mark_completed, stage_run
 from common import llm_checks, llm_flags, llm_usage
+from modules.page_classify.type_specialty import fixed_specialty
+from modules.imaging_final.stage import _progress_note_always_codable
+from modules.page_classify.arbitration import path_of
+from modules.page_classify.taxonomy import CATEGORY
 from common.db import (
     connect,
     get_continuity_map,
@@ -529,20 +533,39 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
         check_rows: list[dict[str, Any]] = []
         changed = 0
+        pending: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
+        for p in pages:
+            pid = p["id"]
+            if pid not in finals:
+                continue
+            values, detail = _apply(pid, p, finals[pid], asked.get(pid) or {}, answers.get(pid), texts.get(pid) or "",
+                                    members.get(pid) or {}, staged_rows(p), check_rows,
+                                    not_sent=None if pid in answers else ("over the limit" if pid in over
+                                                                          else "LLM off or not configured"))
+            changed += int(any(d.get("method") in ("llm", "not_found", "non_codable") and d.get("agrees") is False
+                               for d in detail.values() if isinstance(d, dict)))
+            own_values, own_detail = from_stages.get(pid) or ({}, {})
+            merged = {**own_values, **values}
+            # 2026-12-13 (user: "Also on LLM winning"): a type the LLM gave with a fixed specialty takes it
+            # (Optical Biometry -> Ophthalmology), so Final (LLM) never keeps a carried-over one.
+            if "page_type" in merged or "page_subtype" in merged:
+                fixed = fixed_specialty(merged.get("page_subtype"), merged.get("page_type"))
+                if fixed:
+                    merged["specialty"] = fixed
+            # 2026-12-13 (user): a Progress Note page is Codable in Final (LLM) too (imaging_final
+            # _progress_note_always_codable), also when the LLM gave the type or carried it onto an un-junked page.
+            view = {**finals[pid], **merged}
+            if (_progress_note_always_codable() and str(view.get("blank_junk_flag") or "") not in SET_ASIDE
+                    and path_of(view.get("page_type"), view.get("page_subtype"))[0] == "Progress Note"
+                    and view.get("codability") != "Codable"):
+                merged.update(codability="Codable", classification_category=CATEGORY.get("Codable"))
+            pending[pid] = (merged, {**own_detail, **detail})
         with connect() as conn:
             for p in pages:
                 pid = p["id"]
-                if pid not in finals:
+                if pid not in pending:
                     continue
-                values, detail = _apply(pid, p, finals[pid], asked.get(pid) or {}, answers.get(pid), texts.get(pid) or "",
-                                        members.get(pid) or {}, staged_rows(p), check_rows,
-                                        not_sent=None if pid in answers else ("over the limit" if pid in over
-                                                                              else "LLM off or not configured"))
-                changed += int(any(d.get("method") in ("llm", "not_found", "non_codable") and d.get("agrees") is False
-                                   for d in detail.values() if isinstance(d, dict)))
-                own_values, own_detail = from_stages.get(pid) or ({}, {})
-                merged = {**own_values, **values}
-                full_detail = {**own_detail, **detail}
+                merged, full_detail = pending[pid]
                 if merged or full_detail:
                     set_imaging_final_llm(conn, chart_id=chart_id, page_id=pid,
                                           values={**merged, "llm_detail": full_detail or None})

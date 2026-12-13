@@ -81,3 +81,18 @@ def test_accuracy_final_llm_is_a_second_call_over_final():
     inputs = ac._inputs_with_llm_final([("chart", "1.jpg") + (None,) * 13, ("chart", "2.jpg") + (None,) * 13], llm)
     assert inputs[0][8:] == (["x"], True, "N", None, None, "F2F", "0.9") and len(inputs[0]) == 15
     assert inputs[1] == ("chart", "2.jpg") + (None,) * 13
+
+
+def test_the_summary_scores_final_llm_blank_junk():
+    """2026-12-13 (user: "The app still shows them as wrong in summary"): an un-junked page is scored on
+    Final (LLM)'s verdict; a page Final (LLM) gives none keeps the report's."""
+    from app.services import accuracy_cache as ac
+
+    names = ["chart"] + [f"c{i}" for i in range(1, 19)] + ["page_name"] + [n for n, _r in ac._LLM_FINAL_COLUMNS[:-1]] + ["text"]
+    at = names.index("blank_junk_flag")
+    row = ["chart"] + [None] * (len(names) - 1)
+    row[19], row[at] = "30.png", "junk"
+    width = len(ac._LLM_FINAL_COLUMNS)
+    unjunked = tuple("not_blank_junk" if n == "blank_junk_flag" else None for n, _r in ac._LLM_FINAL_COLUMNS)
+    assert ac._with_llm_final([tuple(row)], names, {("chart", "30.png"): unjunked + (None,) * 7})[0][at] == "not_blank_junk"
+    assert ac._with_llm_final([tuple(row)], names, {("chart", "30.png"): (None,) * (width + 7)})[0][at] == "junk"

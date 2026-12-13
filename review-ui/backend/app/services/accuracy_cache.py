@@ -295,7 +295,10 @@ SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'll
        -- (finalView scores member / encounter / provider on these, never the extraction's).
        f.page_id IS NOT NULL, to_jsonb(f) ->> 'member_name', to_jsonb(f) ->> 'member_dob',
        to_jsonb(f) ->> 'member_id', to_jsonb(f) ->> 'encounter_type',
-       to_jsonb(f) ->> 'provider_confidence'
+       to_jsonb(f) ->> 'provider_confidence',
+       -- 2026-12-13 (user: "Check for all the metrics"): the specialty (page type's partial match) and the
+       -- member match (Final (LLM)'s two-people No), as the page view reads them.
+       to_jsonb(f) ->> 'specialty', to_jsonb(f) ->> 'member_match'
   FROM chart_list c
   JOIN page_list p ON p.chart_id = c.id
   LEFT JOIN blank_junk_classification b ON b.page_id = p.id AND b.is_final
@@ -323,13 +326,18 @@ _LLM_FINAL_COLUMNS = (
     ("final_provider_version", "to_jsonb(f) ->> 'provider_version'"),
     ("final_signature_present", "to_jsonb(f) ->> 'signature_present'"),
     ("final_confidences", "to_jsonb(f) -> 'confidences'"),
+    # 2026-12-13 (user: "The app still shows them as wrong in summary"): a page the LLM made Main again (or
+    # Blank / Junk) is scored on Final (LLM)'s verdict, as the page shows it. Kept when Final (LLM) has none.
+    ("blank_junk_flag", "to_jsonb(f) ->> 'blank_junk_flag'"),
+    # The LLM's readability (Final (LLM)); kept when it has none.
+    ("algo_is_readable", "to_jsonb(f) ->> 'is_readable'"),
     ("final_readability_rule", "to_jsonb(f) ->> 'readability_rule'"),
 )
 # The confidence inputs' Final cells (_PAGE_CONFIDENCE_INPUTS from review_fields on), in order.
 _LLM_INPUT_COLUMNS = (
     "to_jsonb(f) -> 'review_fields'", "TRUE", "to_jsonb(f) ->> 'member_name'",
     "to_jsonb(f) ->> 'member_dob'", "to_jsonb(f) ->> 'member_id'", "to_jsonb(f) ->> 'encounter_type'",
-    "to_jsonb(f) ->> 'provider_confidence'",
+    "to_jsonb(f) ->> 'provider_confidence'", "to_jsonb(f) ->> 'specialty'", "to_jsonb(f) ->> 'member_match'",
 )
 _INPUT_FINAL_AT = 8
 _LLM_FINAL = (
@@ -355,6 +363,7 @@ def _with_llm_final(rows: list[tuple], names: list[str], llm: dict[tuple[str, st
     ``names``: the report's column names (the last one is final_readability_rule, unnamed there)."""
     at = {name: i for i, name in enumerate(names)}
     at["final_readability_rule"] = len(names) - 1
+    at.setdefault("algo_is_readable", len(names) - 2)
     slots = [at[name] for name, _read in _LLM_FINAL_COLUMNS]
     out = []
     for row in rows:
@@ -363,7 +372,9 @@ def _with_llm_final(rows: list[tuple], names: list[str], llm: dict[tuple[str, st
             out.append(row)
             continue
         cells = list(row)
-        for slot, value in zip(slots, hit):
+        for (name, _read), slot, value in zip(_LLM_FINAL_COLUMNS, slots, hit):
+            if name in ("blank_junk_flag", "algo_is_readable") and value in (None, ""):
+                continue
             cells[slot] = value
         out.append(tuple(cells))
     return out
@@ -377,6 +388,12 @@ def _inputs_with_llm_final(rows: list[tuple], llm: dict[tuple[str, str], tuple])
         hit = llm.get((str(row[0]), str(row[1])))
         out.append(row if hit is None else tuple(row[:_INPUT_FINAL_AT]) + tuple(hit[skip:]))
     return out
+
+def _match_text(value: object) -> str | None:
+    """imaging_final_llm.member_match as the page view shows it: Yes / No, else None."""
+    text = str(value).strip().lower() if value is not None else ""
+    return "Yes" if text in ("true", "t", "1") else "No" if text in ("false", "f", "0") else None
+
 
 def _encounter_display(value: object) -> str | None:
     """imaging_final.encounter_type's code as review-ui shows it (store/rows.py _ENCOUNTER_DISPLAY)."""
@@ -393,7 +410,8 @@ def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, obj
     Invoice junk page keeps its DOS)."""
     out: dict[tuple[str, str], dict[str, object]] = {}
     for chart, page, flag, subtype, bj_conf, pt_conf, cod_conf, dos_conf, review, *final in rows:
-        has_final, member_name, member_dob, member_id, encounter_type, provider_conf = (list(final) + [None] * 6)[:6]
+        has_final, member_name, member_dob, member_id, encounter_type, provider_conf, specialty, member_match = (
+            list(final) + [None] * 8)[:8]
         flag_text = str(flag or "").strip().lower()
         junk = flag_text in ("blank", "junk")
         invoice = flag_text == "junk" and str(subtype or "") == "Invoice"
@@ -415,7 +433,8 @@ def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, obj
             values.update(hasFinal=True, finalMemberName=_text(member_name),
                           finalMemberDob=(str(member_dob)[:10] if member_dob else None),
                           finalMemberId=_text(member_id), finalEncounterType=_encounter_display(encounter_type),
-                          finalProviderSignatureConfidence=_float(provider_conf))
+                          finalProviderSignatureConfidence=_float(provider_conf),
+                          finalSpecialty=_text(specialty), finalMemberMatch=_match_text(member_match))
         out[(str(chart), str(page))] = values
     return out
 

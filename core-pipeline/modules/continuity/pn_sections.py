@@ -201,6 +201,13 @@ def apply(rows: list[dict[str, Any]], pages: Sequence[Any],
         doc_pages = [pages[i] for i in content]
         rule_k, rule_reason = note_end(doc_pages, family)
         k, reason, prob = _decide(doc_pages, rule_k, rule_reason)
+        # 2026-12-13 (user: "Progress Note Signature Page can't become Superbill or non codable types";
+        # 52759284_47616517 page 8): a superbill joined to its visit is never the note end -- the page before it
+        # is, and the superbill is Additional.
+        from modules.continuity.engine import is_superbill
+
+        while k > 0 and is_superbill(doc_pages[k]):
+            k -= 1
         end_index = content[k]
         confidence = CONFIDENCE.get(reason) if reason in CONFIDENCE else round(float(prob or 0.0), 4)
         for i in members:

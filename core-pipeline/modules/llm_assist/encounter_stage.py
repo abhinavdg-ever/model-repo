@@ -196,8 +196,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     detail = dict(detail) if isinstance(detail, dict) else {}
                     l1, l2 = page_type_names(change["to"])
                     detail["encounter_page_type"] = {"method": "llm", **change}
-                    set_imaging_final_llm(conn, chart_id=chart_id, page_id=pid,
-                                          values={"page_type": l1, "page_subtype": l2, "llm_detail": detail})
+                    values = {"page_type": l1, "page_subtype": l2, "llm_detail": detail}
+                    # 2026-12-13 (user): the new type's fixed specialty, if it has one (type_specialty.py).
+                    from modules.page_classify.type_specialty import fixed_specialty
+
+                    if fixed_specialty(l2, l1):
+                        values["specialty"] = fixed_specialty(l2, l1)
+                    set_imaging_final_llm(conn, chart_id=chart_id, page_id=pid, values=values)
                 if pid in ctx.todo:
                     mark_completed(conn, ctx, pid)
         llm_checks.record(ctx.chart_name, STAGE, check_rows)

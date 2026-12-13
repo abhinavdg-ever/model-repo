@@ -61,6 +61,7 @@ from modules import confidence as conf
 from modules.continuity.engine import document_finals
 from modules.imaging_final.final_dos import final_dos, selected_kv_dos
 from modules.page_classify import result as page_result
+from modules.page_classify.type_specialty import fixed_specialty
 from modules.page_classify.arbitration import FinalPage, decide_final, note_sections, packets, path_of
 from modules.non_codable_credentials import only_non_codable
 from modules.page_classify.taxonomy import CATEGORY
@@ -279,6 +280,14 @@ def _documents(
                 (int(row.get("seq") or 0), page["id"])
             )
     return {doc: [pid for _, pid in sorted(members)] for doc, members in documents.items()}
+
+
+def _progress_note_always_codable() -> bool:
+    """page_final_rules.json ``progress_note_always_codable.enabled`` (2026-12-13, user; on)."""
+    from modules.imaging_final.pn_subtype import _RULES
+
+    got = (_RULES.get() or {}).get("progress_note_always_codable")
+    return bool(got.get("enabled", True)) if isinstance(got, dict) else True
 
 
 def encounter_specialties(
@@ -586,7 +595,6 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             finals = document_finals([own[pid] for pid in (note_pages or document_pages)])
             for pid in document_pages:
                 carried[pid] = finals
-        specialty_of = encounter_specialties(documents, classification)
         # An Invoice page's vote weight is its blank / junk verdict's older number (as before).
         junk_weights = blank_junk_weights(ctx.chart_name)
         final_pages = {
@@ -676,6 +684,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             downgraded = codability == "Codable" and only_non_codable(
                 _document_signature(section_pages.get(page_id) or document_of.get(page_id) or [page_id], signatures)
             ) is not None
+            # 2026-12-13 (user: "Progress Note codable irrespective of encounter and sign for now"): a Progress
+            # Note page is Codable -- no credential downgrade (signed_codable_progress_note in page_final_rules.json).
+            progress_note = path_of(verdict.page_type, verdict.page_subtype)[0] == "Progress Note"
+            if progress_note and _progress_note_always_codable():
+                codability, downgraded = "Codable", False
             if downgraded:
                 codability = "Non-Codable"
                 non_codable_pages += 1
@@ -736,8 +749,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 "duplicate_of_page_id": None,
                 # The page's own, like the sub-type; not carried across the document.
                 # Unknown on a classified page the axes gave no specialty.
+                # 2026-12-13 (user: "continue logic shouldn't change speciality"): the page's own specialty
+                # (no longer its encounter's first page's), a type with a fixed one taking it (type_specialty).
                 "specialty": (
-                    (specialty_of.get(page_id) if page_id in specialty_of else page_result.stored(kind).get("specialty"))
+                    fixed_specialty(verdict.page_subtype, verdict.page_type)
+                    or (own_specialty if (own_specialty := page_result.stored(kind).get("specialty"))
+                        not in (None, "", "Unknown", "Others") else None)
                     or (DEFAULT_SPECIALTY if kind else None)
                 ) if with_specialty else None,
             }

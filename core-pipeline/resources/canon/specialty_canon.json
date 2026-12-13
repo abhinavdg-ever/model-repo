@@ -660,5 +660,37 @@
    "page_type": "Discharge Summary",
    "specialty": "Behavioral Health"
   }
+ },
+ "type_specialty": {
+  "comment": "2026-12-13 (user: \"how is this cardiology man? We can hardcode for some subtypes\"; a Corneal Topography page read as Cardiology): a page of one of these types has this specialty, whatever its letterhead, words or encounter say. Vascular studies (ABI, duplex, Doppler, plethysmography), Laryngoscopy and Sudoscan have no specialty in the list and stay as read.",
+  "Corneal Topography": "Ophthalmology",
+  "Optical Biometry (IOL Calculation)": "Ophthalmology",
+  "Optical Coherence Tomography Report": "Ophthalmology",
+  "Visual Field Report": "Ophthalmology",
+  "Cardiac Catheterization Report": "Cardiology",
+  "Echocardiogram Report": "Cardiology",
+  "Electrocardiogram (EKG/ECG) Report": "Cardiology",
+  "Holter Monitor Report": "Cardiology",
+  "Stress Test": "Cardiology",
+  "Pacemaker Device Report": "Cardiology",
+  "Telemetry Report": "Cardiology",
+  "Audiogram and Hearing Loss Report": "Audiology",
+  "Videonystagmography Report": "Audiology",
+  "Colonoscopy Report": "Gastroenterology",
+  "Endoscopy Report": "Gastroenterology",
+  "Esophageal Manometry Report": "Gastroenterology",
+  "Esophagogastroduodenoscopy (EGD) Report": "Gastroenterology",
+  "Sigmoidoscopy Report": "Gastroenterology",
+  "Bronchoscopy Report": "Pulmonology",
+  "Pulmonary Function Test": "Pulmonology",
+  "Sleep Study Report": "Pulmonology",
+  "Split Night Study Report": "Pulmonology",
+  "Titration Report": "Pulmonology",
+  "Oximetry Report": "Pulmonology",
+  "Cystoscopy Report": "Urology",
+  "Electroencephalogram Report": "Neurology",
+  "Electromyography and Nerve Conduction": "Neurology",
+  "Neurocognitive Screening Examination": "Neurology",
+  "Behavioral Assessment": "Behavioral Health"
  }
 }

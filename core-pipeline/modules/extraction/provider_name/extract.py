@@ -248,6 +248,10 @@ def _tokens(text: str) -> list[str]:
 
 def accept_name(text: str) -> str:
     """Person name part only: 2-4 words, no label/credential junk."""
+    # 2026-12-13 (user; 52759284_47616517 page 7): a number is never part of a person's name -- "Heights 7003
+    # Pearl" (an address) read as "Heights Pearl" once the tokens dropped the digits.
+    if re.search(r"\d", text or ""):
+        return ""
     catalog = load_suffixes()
     tokens = _tokens(text)
     while tokens and tokens[0].casefold() in _NON_NAME:
@@ -391,6 +395,9 @@ def _looks_like_credential(piece: str) -> bool:
     return any(ch.isupper() for ch in letters)
 
 
+_STREET_WORDS = frozenset({"rd", "rd.", "ste", "ste.", "st", "st.", "ave", "blvd", "hwy", "pkwy"})
+
+
 def parse_trailing_suffixes(tail: str) -> str:
     catalog = load_suffixes()
     if not catalog:
@@ -410,6 +417,9 @@ def parse_trailing_suffixes(tail: str) -> str:
         for width in range(min(4, len(tokens) - index), 0, -1):
             piece = " ".join(tokens[index : index + width])
             key = _norm_suffix(piece)
+            # "Pearl Rd": a street word written as a word ("Rd", "Ste") is the address, not the RD credential.
+            if piece.casefold() in _STREET_WORDS and not piece.isupper():
+                break
             if key in catalog and _looks_like_credential(piece):
                 matched = (width, catalog[key])
                 break

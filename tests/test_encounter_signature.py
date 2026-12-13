@@ -73,9 +73,19 @@ def test_the_sign_page_is_the_page_whose_signature_survived():
     assert [pid for pid, row in rows.items() if row["page_subtype"] == "Signature"] == [4]
 
 
-def test_a_short_unsigned_progress_note_encounter_is_non_codable_and_stays_a_progress_note():
+def test_a_short_unsigned_progress_note_encounter_keeps_its_codability_while_rule_7_is_on_hold():
+    # 2026-12-13 (user: "Progress Note not being codable basis signature - put that condition on hold").
+    rows, counts = _apply(set(), pages=(1, 2, 3, 4, 5), note_end=5)
+    assert counts["unsigned_short_note"] == 0
+    assert all(r.get("codability_rule") != "unsigned_short_note" for r in rows.values())
+
+
+def test_a_short_unsigned_progress_note_encounter_is_non_codable_and_stays_a_progress_note(monkeypatch):
     # 2026-12-11 (user: "upto 5"); 2026-12-13 (user: "Progress Note becoming Summary on no sign - Undo -
-    # Keep it Progress Note. Make that encounter Non Codable").
+    # Keep it Progress Note. Make that encounter Non Codable"). Rule 7 switched back on.
+    from modules.imaging_final import encounter_signature
+
+    monkeypatch.setattr(encounter_signature, "_unsigned_short_settings", lambda: {"enabled": True, "max_pages": 5})
     rows, counts = _apply(set(), pages=(1, 2, 3, 4, 5), note_end=5)
     assert counts["unsigned_short_note"] == 1
     assert all(r["page_type"] == "Progress Note" and r["codability"] == "Non-Codable"
@@ -107,3 +117,11 @@ def test_final_turning_codability_round_reads_the_flipped_confidence():
     assert low[1]["confidences"]["codability"] == 0.30  # never under the floor
     assert rows[1]["confidences"]["codability"] == 0.695  # 30 points off
     assert rows[2]["confidences"]["codability"] == 0.995 and rows[3]["confidences"]["codability"] == 0.99
+
+
+
+def test_progress_note_is_codable_for_now():
+    # 2026-12-13 (user: "Progress Note codable irrespective of encounter and sign for now").
+    from modules.imaging_final.stage import _progress_note_always_codable
+
+    assert _progress_note_always_codable() is True

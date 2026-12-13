@@ -134,7 +134,13 @@
       ]
     }
   },
+  "progress_note_always_codable": {
+    "enabled": true,
+    "comment": "2026-12-13 (user: \"Progress Note codable irrespective of encounter and sign for now\"): every Progress Note page is Codable in Final and Final (LLM), whatever its encounter's credentials or signature. false brings back the credential downgrade."
+  },
   "unsigned_short_note": {
+    "enabled": false,
+    "comment_enabled": "2026-12-13 (user: \"Progress Note not being codable basis signature - put that condition on hold for now.. go back to old\"): off; an unsigned short Progress Note encounter keeps its own codability. true turns rule 7 back on.",
     "comment": "2026-12-11 (user): a Progress Note encounter of at most max_pages content pages with no page signed anywhere is Non-Codable on every content page, its page types kept (2026-12-13, user: no longer Clinical Summary / Summary; imaging_final/encounter_signature.py rule 7).",
     "max_pages": 5
   }}

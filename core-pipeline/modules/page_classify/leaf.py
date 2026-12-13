@@ -586,6 +586,12 @@ def predict(text: str, headings: tuple[str, ...] = ()) -> Optional[page_result.P
            else page_result.MODEL if decision.how in ("agree", "model")
            else page_result.RULE if decision.how == "priority" else page_result.CANON)
     specialty, specialty_conf, specialty_by = page_specialty(model, text, headings)
+    # 2026-12-13 (user): a type with a fixed specialty (type_specialty.py: Corneal Topography -> Ophthalmology).
+    from modules.page_classify.type_specialty import fixed_specialty
+
+    fixed = fixed_specialty(l3, l2)
+    if fixed:
+        specialty, specialty_conf, specialty_by = fixed, max(float(specialty_conf or 0), 0.95), "type"
     # 2026-11-24 (user): codability's own confidence -- the model's probability for every type with
     # this codability, checked against both approaches' firsts (agreement.py).
     agree_cfg = agreement.settings(((settings.get("confidence") or {}).get("agreement")))

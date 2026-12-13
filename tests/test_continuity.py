@@ -517,8 +517,8 @@ class TestStage:
             assert rows[second]["page_type"] == "Discharge Summary"
             # A Progress Note has no place under Discharge Summary: Others, never L1 / L1.
             assert rows[second]["page_subtype"] == "Others"
-            # The encounter's first specialty, carried to every page.
-            assert rows[first]["specialty"] == rows[second]["specialty"] == "Cardiology"
+            # Each page keeps its own specialty: continuity never changes it (2026-12-13, user).
+            assert (rows[first]["specialty"], rows[second]["specialty"]) == ("Cardiology", "Neurology")
             assert rows[second]["page_type_source"] == "continuation"
             assert rows[second]["continuation_rule"] == "agreed_first_page"
             assert rows[second]["codability"] == "Discharge"

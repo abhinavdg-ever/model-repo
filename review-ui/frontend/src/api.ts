@@ -267,6 +267,8 @@ export type ImagingPageResult = {
   /** 2026-12-12 (user): Final (LLM), imaging_final_llm -- only the fields the LLM answered
    * (readability, blank / junk, page type, DOS, signature, member; llm_encounter's page type). */
   hasFinalLlm?: boolean | null;
+  /** 2026-12-13: Final (LLM)'s member match (Yes / No); No when the LLM found a second patient. */
+  finalMemberMatch?: string | null;
   finalLlm?: {
     pageType?: string | null;
     codeable?: string | null;
@@ -280,6 +282,9 @@ export type ImagingPageResult = {
     providerName?: string | null;
     providerCredentials?: string | null;
     memberMatch?: string | null;
+    /** A page the LLM made Main again (2026-12-13): the specialty and encounter type the pipeline gave it. */
+    specialty?: string | null;
+    encounterType?: string | null;
     /** Fields sent to the LLM whose answer was not used (rejected, ambiguous, failed). */
     sent?: string[];
     confidences?: Record<string, number>;

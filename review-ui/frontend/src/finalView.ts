@@ -28,6 +28,8 @@ export const FINAL_LLM_ROWS: Record<string, string> = {
   electronic_signature: "signature", provider_name: "signature", provider_credentials: "signature",
   name: "member", dob: "member",
   blank_junk: "blank_junk", visibility: "readability",
+  // 2026-12-13 (user): a page the LLM made Main again takes the previous Main page's values on these too.
+  specialty: "unjunked", encounter: "unjunked",
 };
 
 /** A page as Final (LLM) shows it (2026-12-12, overhaul): its Final view with the LLM's answers on top;
@@ -43,7 +45,10 @@ export function finalLlmView(page: ImagingPageResult): ImagingPageResult {
     ...(llm.blankOrJunk !== undefined ? { finalBlankOrJunk: llm.blankOrJunk } : {}),
     ...(llm.readable !== undefined ? { finalReadable: llm.readable } : {}),
     ...(llm.memberName !== undefined ? { memberName: llm.memberName ?? null, memberDob: llm.memberDob ?? null } : {}),
+    ...(llm.memberMatch !== undefined ? { finalMemberMatch: llm.memberMatch ?? null } : {}),
     ...(llm.dosFrom !== undefined ? { finalDosFrom: llm.dosFrom, finalDosTo: llm.dosTo } : {}),
+    ...(llm.specialty !== undefined ? { finalSpecialty: llm.specialty } : {}),
+    ...(llm.encounterType !== undefined ? { encounterType: llm.encounterType ?? null } : {}),
     ...(llm.providerSignature !== undefined
       ? {
           providerSignature: llm.providerSignature,
@@ -71,5 +76,6 @@ export function finalLlmAnswered(page: ImagingPageResult): Set<string> {
   if (llm.memberMatch !== undefined) out.add("member");
   if (llm.blankOrJunk !== undefined) out.add("blank_junk");
   if (llm.readable !== undefined) out.add("readability");
+  if (llm.specialty !== undefined || llm.encounterType !== undefined) out.add("unjunked");
   return out;
 }

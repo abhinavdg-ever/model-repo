@@ -752,7 +752,8 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
 FINAL_LLM_OVERLAY_COLUMNS = (
     "page_type", "page_subtype", "dos_from", "dos_to", "signature_present", "provider_name",
     "provider_credentials", "member_match", "llm_detail", "blank_junk_flag", "is_readable",
-    "readability_confidence", "classification_category", "member_name", "member_dob",
+    "readability_confidence", "classification_category", "member_name", "member_dob", "specialty",
+    "encounter_type",
 )
 
 
@@ -766,7 +767,7 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
                      signed: Any = None, provider: Any = None, credentials: Any = None, member_match: Any = None,
                      detail: Any = None, blank_junk_flag: Any = None, readable: Any = None,
                      readability_confidence: Any = None, category: Any = None, member_name: Any = None,
-                     member_dob: Any = None) -> dict[str, Any] | None:
+                     member_dob: Any = None, specialty: Any = None, encounter_type: Any = None) -> dict[str, Any] | None:
     """2026-12-12 (user): a page's Final (LLM) values for Page Details, from imaging_final_llm -- the
     fields the LLM answered (``llm_detail``: readability, blank / junk, page type, DOS, signature,
     member, the encounter check's page type); None when it answered none. The rest of the row is a
@@ -790,6 +791,19 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
             out["codeable"] = _CODEABLE_DISPLAY.get(str(category))
     if answered("blank_junk"):
         out["blankOrJunk"] = _blank_junk_ui(blank_junk_flag, None)[0] if blank_junk_flag else None
+        # 2026-12-13 (user: "not junked did not take the type of the progress note or of the previous page"):
+        # a page the LLM made Main again shows what the pipeline gave it (the previous Main page's type,
+        # codability, DOS, specialty and encounter type), not Final's junk values.
+        if str(blank_junk_flag or "").strip().lower() not in ("blank", "junk", "duplicate"):
+            if page_type:
+                out["pageType"] = compose_page_type(page_type, subtype) or None
+            if category:
+                out["codeable"] = _CODEABLE_DISPLAY.get(str(category))
+            out["dosFrom"] = _fmt_date(dos_from) or NOT_FOUND
+            out["dosTo"] = _fmt_date(dos_to) if dos_from else NOT_FOUND
+            out["specialty"] = specialty or None
+            key = str(encounter_type or "").strip().lower()
+            out["encounterType"] = (_ENCOUNTER_DISPLAY.get(key, encounter_type) or None) if key else None
     if answered("readability"):
         out["readable"] = _truth(readable)
     if answered("dos"):

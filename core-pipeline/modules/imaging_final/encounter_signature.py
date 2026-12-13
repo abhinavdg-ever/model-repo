@@ -210,7 +210,7 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
         notes = [pid for pid in pages if _family(rows[pid]) == PROGRESS_NOTE]
         if keep is not None:
             sign_pages.add(keep)
-        elif (notes and 2 * len(notes) > len(pages) and len(pages) <= max_pages
+        elif (settings.get("enabled", True) and notes and 2 * len(notes) > len(pages) and len(pages) <= max_pages
               and not any(pid in signed_at_start for pid in pages)):
             for pid in pages:
                 _to_non_codable(rows[pid])
@@ -230,3 +230,4 @@ def apply(rows: dict[int, dict[str, Any]], documents: dict[int, list[int]],
             row["continuation_rule"] = NOT_FROM_CLASSIFIER_RULE
             counts["signature_not_note_end"] += 1
     return counts
+
