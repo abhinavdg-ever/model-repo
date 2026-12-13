@@ -85,6 +85,14 @@ def _encounter_type(types: list[str]) -> Optional[str]:
     return max(dict.fromkeys(types), key=lambda t: counts[t])
 
 
+def _signed_or_sign_page(row: dict[str, Any]) -> bool:
+    """The page carries a provider signature in Final, or is a Progress Note / Signature page."""
+    if row.get("signature_present"):
+        return True
+    l1, l2 = path_of(row.get("page_type"), row.get("page_subtype"))[:2]
+    return l1 == "Progress Note" and str(l2 or row.get("page_subtype") or "").casefold() == "signature"
+
+
 def _previous_main(pid: int, order: list[int], finals: dict[int, dict[str, Any]]) -> Optional[int]:
     """The nearest page before ``pid`` (in page order) that Final keeps as Main, or None."""
     if pid not in order:
@@ -142,6 +150,14 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         bj = blank_junk.get(pid)
         if bj and bj.get("method") == "rejected":
             detail["blank_junk"] = {"method": "rejected", "task": bj.get("task"), "error": bj.get("error")}
+            bj = None
+        # 2026-12-13 (user: "Progress Note Signature Page junked ... have some post processing to get it back"): the
+        # LLM never junks a page Final keeps signed, or a Progress Note / Signature page -- unless it is a
+        # placeholder for a record not in the chart (bj_placeholder).
+        if (bj and str(bj.get("flag") or "") in ("blank", "junk") and flag not in ("blank", "junk", "duplicate")
+                and bj.get("task") != "bj_placeholder" and _signed_or_sign_page(row)):
+            detail["blank_junk"] = {"method": "rejected", "task": bj.get("task"), "flag": bj.get("flag"),
+                                    "error": "a signed page / Progress Note Signature page is never junked"}
             bj = None
         if bj and flag != "duplicate" and bj.get("flag") and bj["flag"] != flag:
             new = str(bj["flag"])
