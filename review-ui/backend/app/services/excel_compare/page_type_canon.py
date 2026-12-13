@@ -109,3 +109,38 @@ def verdict(label: str, page_type: str, page_subtype: str) -> Optional[str]:
         else:
             marks.append("mismatch")
     return max(marks, key=_RANK.get) if marks else None
+
+
+# 2026-12-13 (user: "if the Page Type matches with speciality then make it a partial match.. Opthamology
+# Note with Speciality Opthal"): a label naming the page's specialty ("Ophthalmology Note" on an
+# Ophthalmology page) is at least a Partial. The label's note words are dropped; the rest is compared
+# with the specialty spelling-tolerantly (h's dropped, edit distance at most 20% of the longer).
+_NOTE_WORDS = {"note", "notes", "visit", "consult", "consultation", "report", "reports", "data", "record",
+               "records", "progress", "office", "clinic", "follow", "up", "evaluation", "exam"}
+_NO_SPECIALTY = {"", "general", "notapplicable", "unknown", "notfound", "others", "na"}
+
+
+def _stem(value: str) -> str:
+    words = [w for w in re.findall(r"[a-z]+", (value or "").lower()) if w not in _NOTE_WORDS]
+    return "".join(words).replace("h", "")
+
+
+def _distance(a: str, b: str) -> int:
+    row = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, row[0] = row[0], i
+        for j, cb in enumerate(b, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (ca != cb))
+    return row[-1]
+
+
+def specialty_partial(label: str, specialty: str) -> bool:
+    """The ground-truth label names the page's specialty (Partial)."""
+    spec = _stem(specialty)
+    if re.sub(r"[^a-z]", "", (specialty or "").lower()) in _NO_SPECIALTY or len(spec) < 4:
+        return False
+    for name in _names(label):
+        stem = _stem(name)
+        if len(stem) >= 4 and _distance(stem, spec) <= max(1, round(0.2 * max(len(stem), len(spec)))):
+            return True
+    return False

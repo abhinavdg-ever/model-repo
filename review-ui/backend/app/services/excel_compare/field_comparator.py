@@ -363,10 +363,15 @@ def _page_type_canon(gt_raw, system_row):
     ]
     found = [verdict(gt_raw, family, sub) for family, sub in sides if family]
     found = [v for v in found if v]
-    if not found:
-        return None
     order = {"match": 3, "partial": 2, "mismatch": 1}
-    return max(found, key=order.get)
+    best = max(found, key=order.get) if found else None
+    # 2026-12-13 (user): a label naming the page's specialty is at least a Partial.
+    from .page_type_canon import specialty_partial
+
+    specialties = [_raw_value(system_row, "Specialty"), _alternate(system_row, "Specialty")]
+    if best != "match" and any(specialty_partial(gt_raw, s) for s in specialties if s):
+        return "partial"
+    return best
 
 
 def _alternate(row, field_name):

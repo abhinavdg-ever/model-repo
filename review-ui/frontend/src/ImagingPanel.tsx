@@ -556,6 +556,16 @@ function fmtContinuation(page: ImagingPageResult, pages: readonly ImagingPageRes
   return text;
 }
 
+/** 2026-12-13 (user): a three-level type shows its L1 / L2 as the Page Type and the part in
+ * brackets as the Subtype -- "Lab Report" + "Diagnostic Study (Echocardiogram Report)" reads
+ * "Lab Report / Diagnostic Study" + "Echocardiogram Report". Display only: matching reads the stored
+ * parts. */
+function shownParts(family: string | null | undefined, subtype: string | null | undefined): { family: string | null; subtype: string | null } {
+  const inner = /^(.+?)\s*\((.+)\)\s*$/.exec((subtype ?? "").trim());
+  if (!family || !inner) return { family: family ?? null, subtype: subtype ?? null };
+  return { family: `${family} / ${inner[1].trim()}`, subtype: inner[2].trim() };
+}
+
 function fmtPageType(value: string | null | undefined, processed = true): string {
   if (!processed) return YET_TO_PROCESS;
   if (value === null || value === undefined || value === "") return NOT_FOUND;
@@ -2663,14 +2673,14 @@ function pageCompareRows(
           },
         }),
         {
-          ...sameValue(pipelineDup ? NOT_FOUND : fmtPageType(pageParts.family, pageTypeKnown), fmtConfidence(finalOr(page, "page_type", page.pageTypeConfidence), pageTypeKnown), {
+          ...sameValue(pipelineDup ? NOT_FOUND : fmtPageType(shownParts(pageParts.family, pageParts.subtype).family, pageTypeKnown), fmtConfidence(finalOr(page, "page_type", page.pageTypeConfidence), pageTypeKnown), {
             id: "page_type",
             label: "Page Type",
             truth: bits.pageType,
             choices: PAGE_L1_CHOICES,
             key: true,
           }),
-          processed: pipelineDup ? NOT_FOUND : fmtPageType(finalParts.family, pageTypeKnown),
+          processed: pipelineDup ? NOT_FOUND : fmtPageType(shownParts(finalParts.family, finalParts.subtype).family, pageTypeKnown),
           // A page Blank / Junk or Duplicate (Yes) on both sides is a Match whatever its type;
           // on one side only, the types are compared (2026-12-02, user; pageTypeOut).
           // Not Found only while empty: the reviewer can still type a type over it.
@@ -2684,9 +2694,9 @@ function pageCompareRows(
             // 2026-12-02 (user): both sides out = Match; one side only: compared as any page.
             if (typeOut.gt && typeOut.pipeline && pageTypeKnown) return "match";
             if (!truth.trim() || !pageTypeKnown) return null;
-            const final = pageTypeVerdict(truth, finalParts.family, finalParts.subtype, page.pageTypeSemantic);
+            const final = pageTypeVerdict(truth, finalParts.family, finalParts.subtype, page.pageTypeSemantic, page.finalSpecialty ?? page.specialty);
             if (scoreFinalOnly()) return final === "match" || final === "partial" || final === "mismatch" ? final : null;
-            const own = pageTypeVerdict(truth, pageParts.family, pageParts.subtype, page.pageTypeSemantic);
+            const own = pageTypeVerdict(truth, pageParts.family, pageParts.subtype, page.pageTypeSemantic, page.specialty);
             if (scoreExtractedOnly()) return own === "match" || own === "partial" || own === "mismatch" ? own : null;
             if (final === "match" || own === "match") return "match";
             if (final === "partial" || own === "partial") return "partial";
@@ -2694,13 +2704,13 @@ function pageCompareRows(
           },
         },
         {
-          ...sameValue(pipelineDup ? NOT_FOUND : fmtPageType(pageParts.subtype, pageTypeKnown), fmtConfidence(page.subtypeConfidence, pageTypeKnown), {
+          ...sameValue(pipelineDup ? NOT_FOUND : fmtPageType(shownParts(pageParts.family, pageParts.subtype).subtype, pageTypeKnown), fmtConfidence(page.subtypeConfidence, pageTypeKnown), {
             id: "page_subtype",
             label: "Page Subtype",
             choices: PAGE_L2_ALL,
             noMark: true,
           }),
-          processed: pipelineDup ? NOT_FOUND : fmtPageType(finalParts.subtype, pageTypeKnown),
+          processed: pipelineDup ? NOT_FOUND : fmtPageType(shownParts(finalParts.family, finalParts.subtype).subtype, pageTypeKnown),
           l2Of: "page_type",
         },
         {
@@ -4013,7 +4023,7 @@ function DocSummary({
               </td>
               <td>
                 <GtCell
-                  text={typeOutShown ? NOT_FOUND : fmtPageType(pageParts.family, typeKnown)}
+                  text={typeOutShown ? NOT_FOUND : fmtPageType(shownParts(pageParts.family, pageParts.subtype).family, typeKnown)}
                   bits={bits.pageType}
                 />
                 <ConfLine
@@ -4027,7 +4037,7 @@ function DocSummary({
               </td>
               <td>
                 <GtCell
-                  text={typeOutShown ? NOT_FOUND : fmtPageType(pageParts.subtype, typeKnown)}
+                  text={typeOutShown ? NOT_FOUND : fmtPageType(shownParts(pageParts.family, pageParts.subtype).subtype, typeKnown)}
                   bits={bits.pageType}
                 />
               </td>

@@ -150,13 +150,16 @@ Low 2 / 1**.
 | Orientation | 60%+ | 50-60% | 40-50% | 30-40% | <30% |
 
 **Page**: the features' scores **weighted** -- Page Type and Codability 0.5 each, the rest 1
-(2026-12-13, user) -- over 5 x the weights (0-100%; 30 points on a full page). **High**: 90%+ (27 of 30) and every feature scored 4 or 5;
-**Medium**: 60%+ (18 of 30) and no feature scored 1; else **Low** (2026-12-13, user). A chart is banded
-on its value alone (90% / 60%). A Blank / Junk or duplicate page counts Blank / Junk
-and Codability only. Before 2026-12-13 it was the plain average of the confidences less 5 points per
-feature under 75%.
+(2026-12-13, user) -- over 5 x the weights (0-100%; 30 points on a full page), bucketed (2026-12-13, user):
 
-**Very High**: a High page, not a short page, whose every counted feature scores 5.
+| Bucket | Points | Also | Page confidence |
+|---|---|---|---|
+| Very High | 27+ / 30 (90%) | every feature scored 4 or 5 | as scored |
+| High | 24+ / 30 (80%) | | capped at 89% |
+| Medium | 18+ / 30 (60%) | no feature scored 1 | capped at 79% |
+| Low | the rest | | capped at 59% |
+
+A chart: its pages' (capped) values averaged, critical pages twice; High 80%+, Medium 60%+.
 
 **Not Found** (2026-12-01, user): a value not found on the page -- DOS, encounter type, member name /
 DOB / ID -- reads **90%** (`not_found` / `member_not_found` in confidence_canon.json; review-ui reads

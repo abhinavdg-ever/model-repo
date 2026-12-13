@@ -21,9 +21,14 @@ def _expected(values, only_bj=False):
         v.setdefault("dos", 0.9)
     scores = {k: metric_score(k, x) for k, x in v.items()}
     score = round(sum(metric_weight(k) * s for k, s in scores.items()) / (5 * sum(metric_weight(k) for k in v)), 4)
-    lowest = min(scores.values())  # 2026-12-13 (user): High needs every score 4+, Medium none at 1
-    return ("high" if score >= HIGH_AT and lowest >= 4 else "medium" if score >= LOW_BELOW and lowest >= 2
-            else "low"), score
+    lowest = min(scores.values())  # 2026-12-13 (user): Very High / High (capped 0.89) / Medium (0.79) / Low (0.59)
+    if score >= 0.9 and lowest >= 4:
+        return "high", score
+    if score >= HIGH_AT:
+        return "high", min(score, 0.89)
+    if score >= LOW_BELOW and lowest >= 2:
+        return "medium", min(score, 0.79)
+    return "low", min(score, 0.59)
 
 
 def test_page_level_is_the_scores_over_the_most():
@@ -53,7 +58,7 @@ def test_chart_level_is_the_average_of_page_scores():
     from app.services.chart_confidence import chart_level
 
     out = chart_level([("high", 0.95, False)] * 3 + [("medium", 0.6, False)])
-    assert (out["level"], out["value"]) == ("medium", 0.8625)
+    assert (out["level"], out["value"]) == ("high", 0.8625)  # High from 80% (2026-12-13)
     assert chart_level([("high", 1.0, False)] * 2)["level"] == "high"
     assert chart_level([("high", 0.9, True), ("low", 0.3, False)])["value"] == 0.7  # (2 x 0.9 + 0.3) / 3
     assert chart_level([("low", 0.2, False)] * 4)["value"] == 0.2
@@ -117,16 +122,19 @@ def test_page_type_and_codability_weigh_half():
 
     assert (metric_weight("page_type"), metric_weight("codability"), metric_weight("dos")) == (0.5, 0.5, 1.0)
     # DOS 5 (weight 1), member not found 4 (1), Page Type 1 (0.5): (5 + 4 + 0.5) / (5 x 2.5) = 0.76.
-    assert page_level({"dos": 0.96, "page_type": 0.1}, False)[1] == 0.76
+    # 0.76 with a metric at 1: Low, capped at 59% (2026-12-13, user).
+    assert page_level({"dos": 0.96, "page_type": 0.1}, False)[:2] == ("low", 0.59)
+    assert page_level({"dos": 0.96, "page_type": 0.55}, False)[:2] == ("high", 0.84)
 
 
-def test_a_weak_metric_caps_the_page():
-    """2026-12-13 (user): 27+ / 30 is High only when no metric scores 3 or below; a metric at 1 keeps
-    a page out of Medium."""
-    from app.services.chart_confidence import page_band
+def test_page_buckets_and_caps():
+    """2026-12-13 (user): Very High 27+ / 30 with every metric 4+; High 24+ capped 89%; Medium 18+ with
+    no metric at 1 capped 79%; Low the rest capped 59%."""
+    from app.services.chart_confidence import page_bucket
 
-    assert page_band(0.93, 4) == "high"
-    assert page_band(0.93, 3) == "medium"
-    assert page_band(0.70, 2) == "medium"
-    assert page_band(0.70, 1) == "low"
-    assert page_band(0.55, 5) == "low"
+    assert page_bucket(0.93, 4) == ("high", True, 0.93)
+    assert page_bucket(0.93, 3) == ("high", False, 0.89)
+    assert page_bucket(0.82, 1) == ("high", False, 0.82)
+    assert page_bucket(0.70, 2) == ("medium", False, 0.70)
+    assert page_bucket(0.85 - 0.1, 1) == ("low", False, 0.59)
+    assert page_bucket(0.55, 5) == ("low", False, 0.55)

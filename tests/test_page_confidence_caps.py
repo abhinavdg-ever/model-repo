@@ -33,10 +33,11 @@ def test_a_low_dos_scores_lower():
 
 def test_blank_junk_scores_by_its_table():
     # 2026-12-13 (user): Blank / Junk 99%+ scores 5, 90-99% 4, below 2.
-    _, at_99, _ = page_level({**HIGH, "blank_junk": 0.99}, False)
-    _, at_96, _ = page_level({**HIGH, "blank_junk": 0.96}, False)
-    _, at_80, _ = page_level({**HIGH, "blank_junk": 0.80}, False)
-    assert round((at_99 - at_96) * 35) == 1 and round((at_96 - at_80) * 35) == 2
+    from app.services.chart_confidence import metric_score
+
+    assert [metric_score("blank_junk", v) for v in (0.99, 0.96, 0.92, 0.85, 0.5)] == [5, 4, 3, 2, 1]
+    # Every metric 4+ at 90%+ is Very High; a Blank / Junk of 80% (score 2) drops the page to High, capped 89%.
+    assert page_level({**HIGH, "blank_junk": 0.80}, False)[:2] == ("high", 0.89)
 
 
 def test_short_pages_from_staging(tmp_path, monkeypatch):

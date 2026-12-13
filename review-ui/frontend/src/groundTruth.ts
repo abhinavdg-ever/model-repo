@@ -522,13 +522,48 @@ function pageTypeMark(
 
 /** One ground-truth page-type label against a predicted page type / sub-type:
  * the same rules as the accuracy report (``pageTypeMark``). */
+// 2026-12-13 (user: "if the Page Type matches with speciality then make it a partial match"): a label
+// naming the page's specialty ("Ophthalmology Note" on an Ophthalmology page) is at least a Partial.
+// As backend page_type_canon.specialty_partial: note words dropped, h's dropped, edit distance <= 20%.
+const NOTE_WORDS = new Set(["note", "notes", "visit", "consult", "consultation", "report", "reports", "data", "record",
+  "records", "progress", "office", "clinic", "follow", "up", "evaluation", "exam"]);
+const NO_SPECIALTY = new Set(["", "general", "notapplicable", "unknown", "notfound", "others", "na"]);
+const specialtyStem = (v: string) => (v.toLowerCase().match(/[a-z]+/g) ?? []).filter((w) => !NOTE_WORDS.has(w)).join("").replace(/h/g, "");
+function editDistance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j += 1) next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    row = next;
+  }
+  return row[b.length];
+}
+export function specialtyPartial(gt: string | null | undefined, specialty: string | null | undefined): boolean {
+  const spec = specialtyStem(text(specialty));
+  if (NO_SPECIALTY.has(text(specialty).toLowerCase().replace(/[^a-z]/g, "")) || spec.length < 4) return false;
+  return pageTypeNames(gt).some((name) => {
+    const stem = specialtyStem(name);
+    return stem.length >= 4 && editDistance(stem, spec) <= Math.max(1, Math.round(0.2 * Math.max(stem.length, spec.length)));
+  });
+}
+const withSpecialty = (mark: MatchMark | null, gt: string | null | undefined, specialty?: string | null): MatchMark | null =>
+  mark !== "match" && specialty && specialtyPartial(gt, specialty) ? "partial" : mark;
+
+function specialtyBits(bits: GtBit[], gt: string | null | undefined, specialty?: string | null): GtBit[] {
+  const label = text(gt);
+  if (!label || !specialty || !specialtyPartial(gt, specialty)) return bits;
+  if (bits.length === 0) return bit(label, "partial");
+  return bits.map((b) => (b.mark === "match" ? b : { ...b, mark: "partial" }));
+}
+
 export function pageTypeVerdict(
   gt: string | null | undefined,
   pageType: string | null | undefined,
   pageSubtype: string | null | undefined,
   semantic?: number | null,
+  specialty?: string | null,
 ): MatchMark | null {
-  return pageTypeMark(gt, [pageType, pageSubtype], true, semantic)[0]?.mark ?? null;
+  return withSpecialty(pageTypeMark(gt, [pageType, pageSubtype], true, semantic)[0]?.mark ?? null, gt, specialty);
 }
 
 function rotationMark(
@@ -649,6 +684,8 @@ export function groundTruthBits(input: {
   pageTypeKnown: boolean;
   /** Backend semantic similarity of the ground-truth page type (accuracy report). */
   pageTypeSemantic?: number | null;
+  /** 2026-12-13: the page's specialty (a label naming it is a Partial). */
+  pageSpecialty?: string | null;
   isCodeable: string | null | undefined;
   codeableKnown: boolean;
   actualSequence: number | null | undefined;
@@ -685,7 +722,8 @@ export function groundTruthBits(input: {
     pageType:
       invoiceFlag(gt.isInvoice) && input.pageTypeKnown && /^\s*invoice\b/i.test(text(input.pageType))
         ? bit(text(gtPageTypeLabel(gt)) || "Invoice", "match")
-        : pageTypeMark(gtPageTypeLabel(gt), [input.pageType, input.pageSubtype], input.pageTypeKnown, input.pageTypeSemantic),
+        : specialtyBits(pageTypeMark(gtPageTypeLabel(gt), [input.pageType, input.pageSubtype], input.pageTypeKnown, input.pageTypeSemantic),
+                        gtPageTypeLabel(gt), input.pageTypeKnown ? input.pageSpecialty : null),
     codeable: codeableMark(gt.codeable, input.isCodeable, input.codeableKnown),
     pageSequence: sequenceMark(gt.pageSequence, input.actualSequence, input.sequenceKnown),
   };

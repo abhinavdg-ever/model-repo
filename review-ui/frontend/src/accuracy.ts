@@ -770,6 +770,7 @@ function pageScores(
     pageSubtype: parts.subtype,
     pageTypeKnown: Boolean(sections.junk || sections.codeable),
     pageTypeSemantic: page.pageTypeSemantic,
+    pageSpecialty: page.specialty,
     isCodeable: page.isCodeable,
     codeableKnown:
       Boolean(sections.codeable) ||
@@ -795,6 +796,7 @@ function pageScores(
     pageType: finalParts.family,
     pageSubtype: finalParts.subtype,
     pageTypeSemantic: finalType === text(page.pageType) ? page.pageTypeSemantic : null,
+    pageSpecialty: page.finalSpecialty ?? page.specialty,
     isCodeable: text(page.finalCodeable) || page.isCodeable,
     dosFrom: finalFrom || null,
     dosTo: finalTo || null,

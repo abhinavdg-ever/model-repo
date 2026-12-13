@@ -25,12 +25,15 @@ export type Level = "high" | "medium" | "low";
 /** The page (and chart) zones on the 0-1 score (confidenceScores.json page_zones). */
 export const HIGH_AT = confidenceScores.page_zones.high_at;
 export const LOW_BELOW = confidenceScores.page_zones.medium_at;
-/** 2026-12-13 (user): a page's level also needs its weakest metric: High every score 4+, Medium none at 1. */
-const HIGH_MIN_SCORE = confidenceScores.page_zones.high_min_score;
-const MEDIUM_MIN_SCORE = confidenceScores.page_zones.medium_min_score;
-export function pageBand(value: number, lowestScore: number): Level {
-  if (value >= HIGH_AT && lowestScore >= HIGH_MIN_SCORE) return "high";
-  return value >= LOW_BELOW && lowestScore >= MEDIUM_MIN_SCORE ? "medium" : "low";
+/** 2026-12-13 (user): Very High 27+ / 30 with every metric 4+; High 24+ (capped 89%); Medium 18+ with no
+ * metric at 1 (capped 79%); Low the rest (capped 59%). confidenceScores.json page_zones. */
+const ZONES = confidenceScores.page_zones;
+export function pageBucket(value: number, lowestScore: number): { level: Level; veryHigh: boolean; value: number } {
+  const cap = (v: number, c: number) => Math.min(v, c);
+  if (value >= ZONES.very_high_at && lowestScore >= ZONES.very_high_min_score) return { level: "high", veryHigh: true, value };
+  if (value >= HIGH_AT) return { level: "high", veryHigh: false, value: cap(value, ZONES.caps.high) };
+  if (value >= LOW_BELOW && lowestScore >= ZONES.medium_min_score) return { level: "medium", veryHigh: false, value: cap(value, ZONES.caps.medium) };
+  return { level: "low", veryHigh: false, value: cap(value, ZONES.caps.low) };
 }
 
 /** Each metric's [lowest confidence %, score] rows, top first (confidenceScores.json). */
@@ -399,10 +402,9 @@ export function pageConfidence(page: ImagingPageResult): PageConfidence {
   const points = Math.round(100 * fields.reduce((sum, f) => sum + metricWeight(f.key) * f.score, 0)) / 100;
   const maxPoints = 5 * fields.reduce((sum, f) => sum + metricWeight(f.key), 0);
   const score = round4(points / maxPoints);
-  const level = pageBand(score, Math.min(...fields.map((f) => f.score)));
-  const veryHigh = level === "high" && !(page.reviewFields ?? []).includes(SHORT_PAGE)
-    && fields.every((f) => f.score === 5);
-  return { level, value: score, nps: nps.nps, score, points, maxPoints, counts, fields, veryHigh };
+  const bucket = pageBucket(score, Math.min(...fields.map((f) => f.score)));
+  return { level: bucket.level, value: bucket.value, nps: nps.nps, score: bucket.value, points, maxPoints, counts, fields,
+           veryHigh: bucket.veryHigh };
 }
 
 /** A page's bucket as shown: Very High, else its level. */

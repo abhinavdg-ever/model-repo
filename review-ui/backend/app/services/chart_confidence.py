@@ -75,13 +75,17 @@ FEATURES = ["member", "dos", "blank_junk", "page_type", "codability", "provider"
 BLANK_JUNK_FEATURES = {"blank_junk", "codability"}
 
 
-def page_band(value: float, lowest_score: int) -> str:
-    """2026-12-13 (user): High at HIGH_AT with every metric scored 4+, Medium at LOW_BELOW with none at
-    1, else Low (confidenceScores.json page_zones)."""
+def page_bucket(value: float, lowest_score: int) -> tuple[str, bool, float]:
+    """2026-12-13 (user): (level, very_high, value). Very High 27+ / 30 with every metric 4+ (value as
+    is); High 24+ (capped 0.89); Medium 18+ with no metric at 1 (capped 0.79); Low the rest (capped 0.59)."""
     zones = _SCORES["page_zones"]
-    if value >= HIGH_AT and lowest_score >= zones["high_min_score"]:
-        return "high"
-    return "medium" if value >= LOW_BELOW and lowest_score >= zones["medium_min_score"] else "low"
+    if value >= zones["very_high_at"] and lowest_score >= zones["very_high_min_score"]:
+        return "high", True, value
+    if value >= HIGH_AT:
+        return "high", False, min(value, zones["caps"]["high"])
+    if value >= LOW_BELOW and lowest_score >= zones["medium_min_score"]:
+        return "medium", False, min(value, zones["caps"]["medium"])
+    return "low", False, min(value, zones["caps"]["low"])
 
 
 def band(value: float) -> str:
@@ -175,7 +179,8 @@ def _scored(values: dict[str, float], page_type: Any) -> Optional[tuple[str, flo
     scores = {k: metric_score(k, v) for k, v in values.items()}
     points = sum(metric_weight(k) * s for k, s in scores.items())
     score = round(points / (5 * sum(metric_weight(k) for k in values)), 4)
-    return page_band(score, min(scores.values())), score, is_critical(page_type)
+    level, _very_high, value = page_bucket(score, min(scores.values()))
+    return level, value, is_critical(page_type)
 
 
 def _found(value: Any) -> bool:
