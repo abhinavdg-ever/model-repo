@@ -1,6 +1,6 @@
 """The blank / junk LLM, asked inside the blank / junk stage (2026-12-12, user; overhaul doc stage 3).
 
-The model and rules run first; six doubtful cases then go to the LLM, each with the images it needs to
+The model and rules run first; seven doubtful cases then go to the LLM, each with the images it needs to
 compare (one case per page, in this order):
 
   bj_card             the card rule found a card clue but is not sure (was B3)           this page's image
@@ -14,6 +14,8 @@ compare (one case per page, in this order):
                       a fax header line with numbers is not enough (2026-12-12, user)    its text (image only with no text)
   bj_overturned       the rules' verdict goes against the model's top class, or the
                       model is unsure (p(junk) 35-65%)                                  this + previous page
+  bj_low_confidence   any other page whose blank / junk confidence is below 90%
+                      (2026-12-13, user)                                                this + previous page
 
 Duplicates are not decided here (the duplicates step after continuity). The answer is the page's LLM
 verdict (``blank_junk_classification.llm_*``), its confidence the LLM's at most 0.90
@@ -36,6 +38,7 @@ FOOTER_BAND = 0.92
 HEADER_ONLY_MAX_LINES = 2
 TITLE_MAX_WORDS = 5
 UNSURE = (0.35, 0.65)
+LOW_CONFIDENCE = 0.90  # 2026-12-13 (user): a blank / junk confidence below 90% goes to the LLM
 _FAX_WORD = re.compile(r"\b(fax|cover)\b", re.IGNORECASE)
 _LAYOUT_LINE = re.compile(r"^y=(\d+(?:\.\d+)?)\s+(?:\[([a-z_]+)\]\s*)?(.*)$")
 
@@ -178,6 +181,14 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
                          "rule_code": votes.get("rule") or "rules", "rule_verdict": _verdict(row) if not row.get("subtype")
                          else f"junk / {row['subtype']}", "rule_reason": str(row.get("reason") or "")[:160],
                          "prev_verdict": prev_verdict, "subtypes": list(SUBTYPES)})
+    confidence = row.get("confidence")
+    below = float(threshold("bj_low_confidence", "confidence_below", LOW_CONFIDENCE))
+    if confidence is not None and float(confidence) < below:
+        return Case("bj_low_confidence", ("this", "previous"),
+                    {"verdict": _verdict(row) if not row.get("subtype") else f"junk / {row['subtype']}",
+                     "confidence": round(float(confidence), 2), "model_conf": model_conf,
+                     "reason": str(row.get("reason") or "")[:160], "prev_verdict": prev_verdict,
+                     "subtypes": list(SUBTYPES)})
     return None
 
 

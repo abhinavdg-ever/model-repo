@@ -80,3 +80,18 @@ def test_answers_are_capped_at_90_and_cards_map_to_junk_cards():
     assert lc.checked("bj_card", {"verdict": "card_back", "confidence": 0.8})["junk_subtype"] == "Cards"
     assert lc.checked("bj_card", {"verdict": "not_card", "confidence": 0.8})["flag"] == "not_blank_junk"
     assert lc.checked("bj_overturned", {"verdict": "maybe"}) is None
+
+
+def test_low_confidence_goes_to_the_llm():
+    """2026-12-13 (user): a blank / junk confidence below 90% goes to the LLM."""
+    case = detect(row(p_junk=0.1, confidence=0.727))
+    assert case.task == "bj_low_confidence" and case.images == ("this", "previous")
+    assert case.values["confidence"] == 0.73
+    assert detect(row(p_junk=0.1, confidence=0.95)) is None
+    assert detect(row("duplicate", p_junk=0.1, confidence=0.5)) is None
+    from modules.llm_assist.stage import _canon_value  # noqa: F401  (the prompt exists)
+    import json
+    from pathlib import Path
+    tasks = json.loads((Path(__file__).resolve().parents[1] / "core-pipeline/resources/canon/llm_prompts.json")
+                       .read_text(encoding="utf-8"))["tasks"]
+    assert "{confidence}" in tasks["bj_low_confidence"]
