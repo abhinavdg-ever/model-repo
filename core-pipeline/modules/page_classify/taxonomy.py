@@ -21,6 +21,7 @@ L1_CODEABILITY = {
     "Consent and Authorization": "non_codeable",
     "Administrative": "non_codeable",
     "Demographics": "codeable",  # 2026-12-01 (user): Codable (was Non-Codable)
+    "Growth Chart": "non_codeable",  # 2026-12-06 (user): its own family, no sub-types
 }
 
 # codability label -> page_classification.classification_category

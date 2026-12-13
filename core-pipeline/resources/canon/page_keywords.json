@@ -343,6 +343,33 @@
    "negative": [],
    "edited": false
   },
+  "Administrative > Policy": {
+   "deciding": [
+    "financial policy",
+    "office policy",
+    "office policies",
+    "no show policy",
+    "cancellation policy",
+    "patient rights and responsibilities",
+    "billing and patient responsibilities",
+    "financial agreement"
+   ],
+   "must_have": [],
+   "good_to_have": [
+    "policy",
+    "payment",
+    "co-payments",
+    "deductible",
+    "self-pay",
+    "collections",
+    "missed appointment",
+    "returned check",
+    "responsible party"
+   ],
+   "shared": [],
+   "negative": [],
+   "edited": true
+  },
   "Administrative > Others": {
    "deciding": [
     "fax cover sheet",
@@ -1177,14 +1204,71 @@
    "negative": [],
    "edited": false
   },
-  "Forms and Questionnaires > Questionnaire": {
+  "Forms and Questionnaires > Checklist": {
    "deciding": [
     "check list",
+    "surgical safety checklist",
+    "procedure checklist",
+    "preprocedure checklist",
+    "pre-procedure checklist",
+    "pre-op checklist",
+    "pre-surgical screening checklist",
+    "practice checklist"
+   ],
+   "must_have": [],
+   "good_to_have": [
+    "checklist",
+    "initials",
+    "staff initials",
+    "verified",
+    "confirmed",
+    "time out",
+    "N/A"
+   ],
+   "shared": [],
+   "negative": [],
+   "edited": true
+  },
+  "Growth Chart": {
+   "deciding": [],
+   "must_have": [],
+   "good_to_have": [],
+   "shared": [],
+   "negative": [],
+   "edited": false
+  },
+  "Growth Chart > Growth Chart": {
+   "deciding": [
+    "Growth chart",
+    "length-for-age",
+    "stature-for-age",
+    "weight-for-age",
+    "head circumference-for-age",
+    "weight-for-length",
+    "BMI-for-age"
+   ],
+   "must_have": [],
+   "good_to_have": [
+    "percentile",
+    "percentiles",
+    "birth to 24 months",
+    "birth to 36 months",
+    "2 to 20 years",
+    "CDC",
+    "WHO",
+    "stature",
+    "head circumference",
+    "growth record"
+   ],
+   "shared": [],
+   "negative": [],
+   "edited": true
+  },
+  "Forms and Questionnaires > Questionnaire": {
+   "deciding": [
     "preventive health checklist",
     "intake form",
     "patient history form",
-    "pre-op checklist",
-    "Growth chart",
     "Mini-Mental State Exam",
     "health history form"
    ],
@@ -1201,12 +1285,6 @@
     "acknowledgment",
     "pre-admission testing",
     "health maintenance",
-    "percentile",
-    "stature-for-age",
-    "length-for-age",
-    "weight-for-age",
-    "head circumference-for-age",
-    "BMI-for-age",
     "Mini-Mental",
     "Folstein",
     "orientation",
@@ -1222,7 +1300,6 @@
     "close your eyes",
     "intersecting pentagons",
     "3-stage command",
-    "Checklist",
     "Forms",
     "Questionnaire"
    ],
@@ -3746,6 +3823,35 @@
    ],
    "negative": [],
    "edited": false
+  },
+  "Procedure Note > Colonoscopy": {
+   "deciding": [
+    "colonoscopy procedure note",
+    "procedure performed: colonoscopy",
+    "re: colonoscopy procedure"
+   ],
+   "must_have": [],
+   "good_to_have": [
+    "colonoscope",
+    "scope was advanced",
+    "cecum was reached",
+    "cecum reached",
+    "withdrawal time",
+    "boston bowel preparation",
+    "monitored anesthesia care",
+    "propofol",
+    "cold snare",
+    "polypectomy",
+    "terminal ileum",
+    "retroflexion",
+    "estimated blood loss",
+    "complications",
+    "specimens",
+    "colonoscopy"
+   ],
+   "shared": [],
+   "negative": [],
+   "edited": true
   },
   "Procedure Note > Cardiac Procedure": {
    "deciding": [],

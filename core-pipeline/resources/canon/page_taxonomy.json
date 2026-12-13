@@ -20,6 +20,7 @@
       "Patient Communication",
       "Administrative",
       "Pharmacy Note",
+      "Growth Chart",
       "Others"
     ],
     "L2": {
@@ -71,6 +72,7 @@
         "Office Procedure",
         "Pathology Procedure",
         "Endoscopy (EGD)",
+        "Colonoscopy",
         "Cardiac Procedure",
         "Others"
       ],
@@ -138,6 +140,7 @@
       "Forms and Questionnaires": [
         "Assessment",
         "Questionnaire",
+        "Checklist",
         "Others"
       ],
       "Provider Letter": [
@@ -158,11 +161,15 @@
         "Billing & Invoices",
         "Patient Registration",
         "Superbill",
+        "Policy",
         "Others"
       ],
       "Pharmacy Note": [
         "Summary",
         "Others"
+      ],
+      "Growth Chart": [
+        "Growth Chart"
       ]
     },
     "L3": {
@@ -382,6 +389,7 @@
     "Procedure Note > Office Procedure": "codeable",
     "Procedure Note > Pathology Procedure": "codeable",
     "Procedure Note > Endoscopy (EGD)": "codeable",
+    "Procedure Note > Colonoscopy": "codeable",
     "Procedure Note > Cardiac Procedure": "codeable",
     "Procedure Note > Others": "codeable",
     "Discharge Summary > Depart/Discharge Note": "discharge",
@@ -431,6 +439,7 @@
     "Problem List > Others": "non_codeable",
     "Forms and Questionnaires > Assessment": "non_codeable",
     "Forms and Questionnaires > Questionnaire": "non_codeable",
+    "Forms and Questionnaires > Checklist": "non_codeable",
     "Forms and Questionnaires > Others": "non_codeable",
     "Provider Letter > Referral Letter": "codeable",
     "Provider Letter > Consultation Letter": "codeable",
@@ -445,9 +454,11 @@
     "Administrative > Billing & Invoices": "non_codeable",
     "Administrative > Patient Registration": "non_codeable",
     "Administrative > Superbill": "non_codeable",
+    "Administrative > Policy": "non_codeable",
     "Administrative > Others": "non_codeable",
     "Pharmacy Note > Summary": "non_codeable",
-    "Pharmacy Note > Others": "non_codeable"
+    "Pharmacy Note > Others": "non_codeable",
+    "Growth Chart > Growth Chart": "non_codeable"
   },
   "legacy_L1": {
     "Lab Report/Result": "Lab Report",

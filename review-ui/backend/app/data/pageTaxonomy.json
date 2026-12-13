@@ -18,6 +18,7 @@
     "Patient Communication",
     "Administrative",
     "Pharmacy Note",
+    "Growth Chart",
     "Others"
   ],
   "L2": {
@@ -69,6 +70,7 @@
       "Office Procedure",
       "Pathology Procedure",
       "Endoscopy (EGD)",
+      "Colonoscopy",
       "Cardiac Procedure",
       "Others"
     ],
@@ -136,6 +138,7 @@
     "Forms and Questionnaires": [
       "Assessment",
       "Questionnaire",
+      "Checklist",
       "Others"
     ],
     "Provider Letter": [
@@ -156,11 +159,15 @@
       "Billing & Invoices",
       "Patient Registration",
       "Superbill",
+      "Policy",
       "Others"
     ],
     "Pharmacy Note": [
       "Summary",
       "Others"
+    ],
+    "Growth Chart": [
+      "Growth Chart"
     ],
     "Others": []
   },

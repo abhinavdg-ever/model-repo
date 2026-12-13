@@ -30,7 +30,7 @@ class TestTaxonomy:
     def test_the_label_space_is_the_one_names_come_from(self):
         space = taxonomy.label_space()
         assert taxonomy.version() == "v29.3"
-        assert len(space["L1"]) == 18 and "Pharmacy Note" in space["L1"] and "Lab Report" in space["L1"] and "Others" in space["L1"]
+        assert len(space["L1"]) == 19 and "Growth Chart" in space["L1"] and "Pharmacy Note" in space["L1"] and "Lab Report" in space["L1"] and "Others" in space["L1"]
         assert "Lab Result" in taxonomy.l2_names("Lab Report")
         assert "Lab and Imaging Results" in taxonomy.l2_names(PN)
         assert PN not in taxonomy.l2_names(PN)  # an L1 is never its own sub-type
@@ -193,6 +193,17 @@ class TestAgreedPageType:
         # Every Progress Note page is Codable (2026-10-26, user), the billing page too.
         assert (med.page_type, med.page_subtype, med.codability) == (PN, "Medication List", "Codable")
         assert (bill.page_type, bill.page_subtype, bill.codability) == (PN, "Others", "Codable")
+
+    def test_a_form_inside_a_progress_note_is_progress_note_others(self):
+        """2026-12-06 (user): a questionnaire, any form or a growth chart in a Progress Note is Others."""
+        doc = [fp(1, PN, seq=1),
+               fp(2, "Forms and Questionnaires", "Questionnaire", family="Forms and Questionnaires",
+                  names=("Questionnaire", "Forms and Questionnaires"), l2="Questionnaire", seq=2, link="strong"),
+               fp(3, "Growth Chart", "Growth Chart", family="Growth Chart",
+                  names=("Growth Chart",), l2="Growth Chart", seq=3, link="strong")]
+        form, growth = decide_final(doc[1], doc), decide_final(doc[2], doc)
+        assert (form.page_type, form.page_subtype) == (PN, "Others")
+        assert (growth.page_type, growth.page_subtype) == (PN, "Others")
 
     def test_a_page_that_becomes_a_clinical_summary_is_clinical_summary_summary(self):
         """2026-11-01 (user): a re-placed page always has a valid L1 > L2."""
