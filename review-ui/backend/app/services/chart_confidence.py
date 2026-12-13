@@ -75,6 +75,15 @@ FEATURES = ["member", "dos", "blank_junk", "page_type", "codability", "provider"
 BLANK_JUNK_FEATURES = {"blank_junk", "codability"}
 
 
+def page_band(value: float, lowest_score: int) -> str:
+    """2026-12-13 (user): High at HIGH_AT with every metric scored 4+, Medium at LOW_BELOW with none at
+    1, else Low (confidenceScores.json page_zones)."""
+    zones = _SCORES["page_zones"]
+    if value >= HIGH_AT and lowest_score >= zones["high_min_score"]:
+        return "high"
+    return "medium" if value >= LOW_BELOW and lowest_score >= zones["medium_min_score"] else "low"
+
+
 def band(value: float) -> str:
     return "high" if value >= HIGH_AT else "medium" if value >= LOW_BELOW else "low"
 
@@ -163,9 +172,10 @@ def _scored(values: dict[str, float], page_type: Any) -> Optional[tuple[str, flo
     # sum over 5 x features is the page's score; its band the level. (Was the features' average less
     # 5 points per feature under 75%, 2026-11-30 to 12-12.)
     # 2026-12-13 (user): weighted -- Page Type and Codability count half (metric_weight).
-    points = sum(metric_weight(k) * metric_score(k, v) for k, v in values.items())
+    scores = {k: metric_score(k, v) for k, v in values.items()}
+    points = sum(metric_weight(k) * s for k, s in scores.items())
     score = round(points / (5 * sum(metric_weight(k) for k in values)), 4)
-    return band(score), score, is_critical(page_type)
+    return page_band(score, min(scores.values())), score, is_critical(page_type)
 
 
 def _found(value: Any) -> bool:

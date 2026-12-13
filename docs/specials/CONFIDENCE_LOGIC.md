@@ -150,8 +150,9 @@ Low 2 / 1**.
 | Orientation | 60%+ | 50-60% | 40-50% | 30-40% | <30% |
 
 **Page**: the features' scores **weighted** -- Page Type and Codability 0.5 each, the rest 1
-(2026-12-13, user) -- over 5 x the weights (0-100%), banded on the same scale: **High 90%+** (an average
-score of 4.5+), **Medium 50%+** (2.5+), Low below. A Blank / Junk or duplicate page counts Blank / Junk
+(2026-12-13, user) -- over 5 x the weights (0-100%; 30 points on a full page). **High**: 90%+ (27 of 30) and every feature scored 4 or 5;
+**Medium**: 60%+ (18 of 30) and no feature scored 1; else **Low** (2026-12-13, user). A chart is banded
+on its value alone (90% / 60%). A Blank / Junk or duplicate page counts Blank / Junk
 and Codability only. Before 2026-12-13 it was the plain average of the confidences less 5 points per
 feature under 75%.
 

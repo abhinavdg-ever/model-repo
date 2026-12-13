@@ -19,14 +19,16 @@ def _expected(values, only_bj=False):
         v.pop("member_id", None)
         v["member"] = (sum(names) + 0.9 * (2 - len(names))) / 2 if names else 0.9
         v.setdefault("dos", 0.9)
-    score = round(sum(metric_weight(k) * metric_score(k, x) for k, x in v.items())
-                  / (5 * sum(metric_weight(k) for k in v)), 4)
-    return ("high" if score >= HIGH_AT else "medium" if score >= LOW_BELOW else "low"), score
+    scores = {k: metric_score(k, x) for k, x in v.items()}
+    score = round(sum(metric_weight(k) * s for k, s in scores.items()) / (5 * sum(metric_weight(k) for k in v)), 4)
+    lowest = min(scores.values())  # 2026-12-13 (user): High needs every score 4+, Medium none at 1
+    return ("high" if score >= HIGH_AT and lowest >= 4 else "medium" if score >= LOW_BELOW and lowest >= 2
+            else "low"), score
 
 
 def test_page_level_is_the_scores_over_the_most():
     """2026-12-13 (user): each feature scored 1-5 through its own five ranges (confidenceScores.json),
-    the page's value the sum over 5 x features, banded (High 0.90+, Medium 0.50+)."""
+    the page's value the sum over 5 x features, banded (High 0.90+ with every score 4+, Medium 0.60+ with none at 1)."""
     from app.services.chart_confidence import page_level
 
     best = {"member_name": 0.96, "member_dob": 0.97, "dos": 0.96, "page_type": 0.85, "codability": 0.9,
@@ -116,3 +118,15 @@ def test_page_type_and_codability_weigh_half():
     assert (metric_weight("page_type"), metric_weight("codability"), metric_weight("dos")) == (0.5, 0.5, 1.0)
     # DOS 5 (weight 1), member not found 4 (1), Page Type 1 (0.5): (5 + 4 + 0.5) / (5 x 2.5) = 0.76.
     assert page_level({"dos": 0.96, "page_type": 0.1}, False)[1] == 0.76
+
+
+def test_a_weak_metric_caps_the_page():
+    """2026-12-13 (user): 27+ / 30 is High only when no metric scores 3 or below; a metric at 1 keeps
+    a page out of Medium."""
+    from app.services.chart_confidence import page_band
+
+    assert page_band(0.93, 4) == "high"
+    assert page_band(0.93, 3) == "medium"
+    assert page_band(0.70, 2) == "medium"
+    assert page_band(0.70, 1) == "low"
+    assert page_band(0.55, 5) == "low"

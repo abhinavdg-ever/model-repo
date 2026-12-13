@@ -25,6 +25,13 @@ export type Level = "high" | "medium" | "low";
 /** The page (and chart) zones on the 0-1 score (confidenceScores.json page_zones). */
 export const HIGH_AT = confidenceScores.page_zones.high_at;
 export const LOW_BELOW = confidenceScores.page_zones.medium_at;
+/** 2026-12-13 (user): a page's level also needs its weakest metric: High every score 4+, Medium none at 1. */
+const HIGH_MIN_SCORE = confidenceScores.page_zones.high_min_score;
+const MEDIUM_MIN_SCORE = confidenceScores.page_zones.medium_min_score;
+export function pageBand(value: number, lowestScore: number): Level {
+  if (value >= HIGH_AT && lowestScore >= HIGH_MIN_SCORE) return "high";
+  return value >= LOW_BELOW && lowestScore >= MEDIUM_MIN_SCORE ? "medium" : "low";
+}
 
 /** Each metric's [lowest confidence %, score] rows, top first (confidenceScores.json). */
 export const METRIC_SCORES: Record<string, number[][]> = confidenceScores.metrics;
@@ -392,9 +399,10 @@ export function pageConfidence(page: ImagingPageResult): PageConfidence {
   const points = Math.round(100 * fields.reduce((sum, f) => sum + metricWeight(f.key) * f.score, 0)) / 100;
   const maxPoints = 5 * fields.reduce((sum, f) => sum + metricWeight(f.key), 0);
   const score = round4(points / maxPoints);
-  const veryHigh = band(score) === "high" && !(page.reviewFields ?? []).includes(SHORT_PAGE)
+  const level = pageBand(score, Math.min(...fields.map((f) => f.score)));
+  const veryHigh = level === "high" && !(page.reviewFields ?? []).includes(SHORT_PAGE)
     && fields.every((f) => f.score === 5);
-  return { level: band(score), value: score, nps: nps.nps, score, points, maxPoints, counts, fields, veryHigh };
+  return { level, value: score, nps: nps.nps, score, points, maxPoints, counts, fields, veryHigh };
 }
 
 /** A page's bucket as shown: Very High, else its level. */
