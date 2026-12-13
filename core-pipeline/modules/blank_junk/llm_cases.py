@@ -5,7 +5,8 @@ compare (one case per page, in this order):
 
   bj_card             the card rule found a card clue but is not sure (was B3)           this page's image
   bj_blank_with_text  verdict Blank, but more than 10 characters of text                 this + previous page
-  bj_spill_over       a short page junked because its text is on the previous page       this + previous page
+  bj_spill_over       a short page junked because its text is on the previous page, or
+                      (S6 / S16, after a Main page) for having almost no words of its own  this + previous page
   bj_header_only      a kept short page whose only new text (beyond the previous page,
                       the header / footer bands and the stamp lines) is 1-2 lines, one
                       of them a header                                                  previous, this, next page
@@ -32,6 +33,10 @@ MODULE = "blank_junk"
 SUBTYPES = ("Cards", "Continuation", "Cover Page", "Letter/Fax", "Record Request/Transmittal", "Invoice", "Others")
 # Short-page rules that junk a page because its text is on the previous / next page (stage.short_verdict).
 SPILL_RULES = ("S5", "SR", "S17", "S18")
+# 2026-12-13 (user; 65242907_55368110 page 52 "Care Timeline", 65240069_55025546 page 10 "Flu-like
+# symptoms"): a short page junked for having (almost) no words of its own after a Main page may be
+# the note's tail carried over -- it goes to the continuation question too.
+TAIL_RULES = ("S6", "S16")
 MIN_BLANK_CHARS = 10
 HEADER_BAND = 0.15
 FOOTER_BAND = 0.92
@@ -157,8 +162,10 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
         return Case("bj_blank_with_text", ("this", "previous"),
                     {"char_count": len((text or "").strip()), "model_conf": model_conf,
                      "prev_verdict": prev_verdict, "subtypes": list(SUBTYPES)})
-    if flag == "junk" and votes.get("short_rule") in SPILL_RULES:
-        return Case("bj_spill_over", ("this", "previous"), {"prev_verdict": prev_verdict})
+    rule = votes.get("short_rule")
+    if flag == "junk" and (rule in SPILL_RULES or (rule in TAIL_RULES and prev_verdict == "main")):
+        return Case("bj_spill_over", ("this", "previous"),
+                    {"prev_verdict": prev_verdict, "reason": str(row.get("reason") or "")[:160]})
     if main and votes.get("is_short"):
         found = header_line(new_lines(layout, previous_layout), headers)
         if found:
@@ -192,9 +199,16 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     return None
 
 
-def checked(task: str, found: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+# 2026-12-13 (user: "It has to unjunk in these cases"; 65242907_55368110 page 52, 65240069_55025546 page
+# 10): the questions after a Main page also ask whether the page continues that note; yes -> Main,
+# whatever the verdict (the LLM called a carried-over "Care Timeline" box junk while describing it).
+CONTINUES_TASKS = ("bj_spill_over", "bj_overturned", "bj_low_confidence", "bj_blank_with_text")
+
+
+def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[str] = None) -> Optional[dict[str, Any]]:
     """{flag, junk_subtype, confidence} from the answer, or None when it is not usable. A card answer:
-    card front / back -> Junk / Cards, not a card -> Main. Confidence: the LLM's, at most 0.90."""
+    card front / back -> Junk / Cards, not a card -> Main. Confidence: the LLM's, at most 0.90. After
+    a Main page, ``continues_note`` true makes the page Main (CONTINUES_TASKS)."""
     from modules import confidence as conf
     from modules.blank_junk.stage import SUBTYPE_DB
 
@@ -206,6 +220,8 @@ def checked(task: str, found: Optional[dict[str, Any]]) -> Optional[dict[str, An
         subtype = "Cards" if verdict == "junk" else None
     else:
         subtype = None
+    if task in CONTINUES_TASKS and prev_verdict == "main" and found.get("continues_note") is True:
+        verdict = "main"
     flag = {"main": "not_blank_junk", "junk": "junk", "blank": "blank"}.get(verdict)
     if flag is None:
         return None
@@ -299,7 +315,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
                                           not_sent_why="BLANK_JUNK_LLM off or not configured", extracted=based_on))
             continue
         got = answers[pid]
-        value = checked(cases[pid].task, got.get("json")) if "error" not in got else None
+        value = (checked(cases[pid].task, got.get("json"), cases[pid].values.get("prev_verdict"))
+                     if "error" not in got else None)
         agrees = None
         if value is not None:
             kept[pid] = {"flag": value["flag"], "junk_subtype": value["junk_subtype"],
