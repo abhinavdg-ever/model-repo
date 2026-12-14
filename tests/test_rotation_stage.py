@@ -93,7 +93,7 @@ def test_the_llm_answer_must_be_a_quarter_turn():
 def test_rotation_confidence_after_the_llm():
     from modules import confidence as conf
 
-    assert conf.rotation_after_llm(0.5, None, 0.95) == 0.7
+    assert conf.rotation_after_llm(0.5, None, 0.95) == 0.75
     assert conf.rotation_after_llm(0.8, None, 0.95) == 0.9
     assert conf.rotation_after_llm(0.8, None, 0.6) == 0.6
     assert conf.rotation_after_llm(None, None, 0.95) == 0.9

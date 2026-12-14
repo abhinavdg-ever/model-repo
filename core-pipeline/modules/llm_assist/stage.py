@@ -335,7 +335,7 @@ def _raised(value: float, module: Optional[float]) -> float:
     original wasn't"): raise_max 0.20, and the LLM never takes a confidence over ``high_ceiling``
     (0.90) unless the previous one was already over it (no previous one: not over it)."""
     if module is not None and value > module:
-        value = min(value, module + _canon_number("raise_max", 0.20))
+        value = min(value, module + _canon_number("raise_max", 0.25))
     ceiling = _canon_number("high_ceiling", 0.90)
     if (module is None or module <= ceiling) and value > ceiling:
         value = ceiling

@@ -35,7 +35,7 @@ def test_no_answer_cache_every_call_is_asked(monkeypatch):
 
 
 def test_confidence_is_the_higher_of_capped_llm_and_previous():
-    assert stage.combined_confidence(0.99, 0.5, False) == 0.7  # +0.20 at most (2026-12-11)
+    assert stage.combined_confidence(0.99, 0.5, False) == 0.75  # +0.25 at most (2026-12-14)
     assert stage.combined_confidence(0.99, 0.8, False) == 0.9  # at most 0.90 unless it was over (2026-12-11)
     assert stage.combined_confidence(0.6, 0.9, False) == 0.9
     assert stage.combined_confidence(0.7, 0.98, True) == 0.98

@@ -74,9 +74,10 @@ def test_m2_two_people_among_the_contenders():
 def test_m4_two_dobs_among_the_contenders():
     page = {"extracted_name": "Kimberly Anderson", "extracted_dob": "1958-10-18", "confidence": 0.95}
     two = _Staged({"dob": [_row("03/03/1945", 0.9974), _row("10/18/1958", 0.9996, True)]})
-    assert "M4" in _codes(page, two, **MEMBER)
+    # 2026-12-14 (user: only low confidence or 2 names go): M4 is off.
+    assert "M4" not in _codes(page, two, **MEMBER)
     direct = _Staged({"dob": [_row("03/03/1945", 0.97)]})
-    assert "M4" in _codes(page, direct, **MEMBER)
+    assert "M4" not in _codes(page, direct, **MEMBER)
     same = _Staged({"dob": [_row("10/18/1958", 0.99, True), _row("1958-10-18", 0.98)]})
     assert "M4" not in _codes(page, same, **MEMBER)
     weak = _Staged({"dob": [_row("03/03/1945", 0.90)]})
@@ -146,4 +147,4 @@ def test_an_m4_page_drops_m1(monkeypatch):
     assert "M1" in _codes(page, one, **MEMBER)
     two = _Staged({"dob": [_row("03/03/1945", 0.9974), _row("10/18/1958", 0.9996, True)]})
     codes = _codes(page, two, **MEMBER)
-    assert "M4" in codes and "M1" not in codes
+    assert "M4" not in codes and "M1" not in codes  # M4 off since 2026-12-14; two DOBs still drop M1

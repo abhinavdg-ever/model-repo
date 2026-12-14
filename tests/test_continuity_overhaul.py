@@ -54,7 +54,7 @@ def test_candidates_least_sure_first_one_per_pair():
 
 def test_llm_answer_confidence_and_note_end_move():
     got = llm_check.checked({"break": True, "section": "main", "split_inside_b": False, "confidence": 0.95}, 0.55)
-    assert got["confidence"] == 0.75 and got["break"] is True
+    assert got["confidence"] == 0.8 and got["break"] is True
     assert llm_check.checked({"break": "yes"}, 0.5) is None
     rows = [{"page_id": 1, "document_seq": 1, "pn_section": "note", "is_note_end": True, "note_end_reason": "model"},
             {"page_id": 2, "document_seq": 1, "pn_section": "additional", "is_note_end": False},

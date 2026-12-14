@@ -446,8 +446,13 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     # 2026-12-14 (user; 52750469_47615993 page 2: "Anderson Stephen" twice -> two people): a name that is already
     # the member's is kept as the LLM gave it; only another name is widened to its whole printed run.
     provided = str(member_row.get("provided_name") or "")
-    names = [n if provided and not names_conflict(n, provided) else cases.full_name_on_page(n, page_text)
-             for n in names if n and cases.name_on_page(n, page_text)]
+    # 2026-12-14: the member's name is widened too ("King" -> "King Robert B") unless the widened run is no
+    # longer the member's ("Deceased Anderson Stephen Result type").
+    def widened(n: str) -> str:
+        wide = cases.full_name_on_page(n, page_text)
+        return n if provided and not names_conflict(n, provided) and names_conflict(wide, provided) else wide
+
+    names = [widened(n) for n in names if n and cases.name_on_page(n, page_text)]
     names = list(dict.fromkeys(names))
     dobs = {cases.iso((d or {}).get("value")) for d in found.get("dobs") or [] if isinstance(d, dict)}
     dobs.discard(None)
@@ -460,6 +465,10 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     from modules.member.stage import is_person_name
 
     names = [n for n in names if is_person_name(n)]
+    # 2026-12-14 (user: "It should be taking only when full names are present"): "Tracy" alone names nobody.
+    from modules.member.stage import is_full_name
+
+    names = [n for n in names if is_full_name(n)]
     names = distinct_people(names, member_name)
     # 2026-12-13 (user: "I just need LLM to extract member.. doesn't matter DOB or ID"): the match is
     # the name's alone -- one patient, the member's name. The DOB is kept as a value (the member's when

@@ -62,8 +62,13 @@ def full_name_on_page(name: str, text: str, max_words: int = 5) -> str:
             if words[start:start + len(want)] != want:
                 continue
 
+            # 2026-12-14 (user; 70088443_56513704 page 2: "Tracy has completed"): a lowercase word beside a
+            # capitalised name is prose, not part of the name.
+            cased = any(c.isupper() for c in tokens[start])
+
             def is_name(t: str) -> bool:
-                return bool(_NAME_WORD.fullmatch(t)) and t.casefold() not in _NOT_NAME
+                return (bool(_NAME_WORD.fullmatch(t)) and t.casefold() not in _NOT_NAME
+                        and not (cased and t.islower()))
 
             lo, hi = start, start + len(want)
             while lo > 0 and is_name(tokens[lo - 1]):

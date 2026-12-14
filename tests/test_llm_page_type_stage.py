@@ -30,7 +30,7 @@ def test_answer_is_a_leaf_with_confidence_min_original_plus_020():
     got = page_type_stage.answer({"leaf": "Lab Report > Lab Result > Hematology Report", "confidence": 0.95,
                                   "encounter_type": None}, KIND)
     assert got["page_subtype"] == "Hematology Report" and not got["agrees"]
-    assert got["confidence"] == 0.7  # min(0.50 + 0.20, 0.95)
+    assert got["confidence"] == 0.75  # min(0.50 + 0.25, 0.95)
     assert got["encounter"] is None
     assert page_type_stage.answer({"leaf": "Made Up Type", "confidence": 0.9}, KIND) is None
 
@@ -38,7 +38,7 @@ def test_answer_is_a_leaf_with_confidence_min_original_plus_020():
 def test_the_answers_encounter_type_is_the_pages_extracted_encounter():
     got = page_type_stage.answer({"leaf": "Progress Note > Vitals", "confidence": 0.8,
                                   "encounter_type": "inpatient", "encounter_confidence": 0.9}, KIND)
-    assert got["encounter"]["class"] == "Inpatient" and got["encounter"]["p"] == 0.75  # min(0.55 + 0.20, 0.9)
+    assert got["encounter"]["class"] == "Inpatient" and got["encounter"]["p"] == 0.8  # min(0.55 + 0.25, 0.9)
     assert got["encounter"]["model_class"] == "Outpatient (F2F)"
     # 2026-12-12 (user): continuity reads the model's encounter; the LLM's goes to Final (LLM) only.
     stored = {**KIND, "llm_detail": {"encounter": got["encounter"]}}
@@ -71,7 +71,8 @@ def test_member_cart_m4_dob_differs_and_m5_manual_name_only():
     # 2026-12-13 (user): M4 = two DOBs among the direct match (the member's DOB) and key / value DOBs above 0.95.
     staged = _Staged({"dob": [{"value": "03/04/1960", "accepted": True, "selected": True, "model_score": 0.99}]})
     codes = [f["code"] for f in llm_flags_for(page, staged, member_name="Jane Smith", member_dob="1950-01-02")]
-    assert "M4" in codes and "M5" in codes
+    # 2026-12-14 (user: "very rare scenarios of low confidence or 2 names going"): M4 and M5 are off.
+    assert "M4" not in codes and "M5" not in codes
     same = _Staged({"dob": [{"value": "01/02/1950", "accepted": True, "selected": True}],
                     "name": [{"value": "Jane Smith", "accepted": True, "selected": True}]})
     assert not {"M4", "M5"} & {f["code"] for f in llm_flags_for(page, same)}

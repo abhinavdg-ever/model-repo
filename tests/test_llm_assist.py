@@ -70,8 +70,8 @@ def test_messages_ask_flags_facts_page_and_give():
 def test_confidence_agree_and_change():
     assert stage.combined_confidence(0.6, 0.8, True) == 0.9  # 0.92, at most 0.90 (2026-12-11)
     assert stage.combined_confidence(0.99, 0.8, True) == 0.9  # at most 0.90 unless it was over (2026-12-11)
-    assert stage.combined_confidence(0.99, 0.2, False) == 0.4  # +0.20 at most (2026-12-11)
-    assert stage.combined_confidence(0.7, 0.2, False) == 0.4  # +0.20 at most (2026-12-11)
+    assert stage.combined_confidence(0.99, 0.2, False) == 0.45  # +0.25 at most (2026-12-14)
+    assert stage.combined_confidence(0.7, 0.2, False) == 0.45  # +0.25 at most (2026-12-14)
     assert stage.stated({}) == 0.5
 
 

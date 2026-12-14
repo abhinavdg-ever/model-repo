@@ -134,3 +134,29 @@ def test_another_person_is_shown_first_name_first():
     got = final_stage.check_member({"names": [{"value": "Anderson Stephen"}, {"value": "Hart, Stephen R"}]},
                                    final(), member, text)
     assert got["other_names"] == ["Stephen R Hart"] and got["match"] is False
+
+
+def test_member_llm_takes_full_names_only_and_raises_at_most_25():
+    """2026-12-14 (user; 70088443_56513704 page 2: "Tracy has completed", 90% on a Not Found)."""
+    from modules import confidence as conf
+    from modules.llm_assist import cases
+    from modules.member.stage import is_full_name
+    assert cases.full_name_on_page("Tracy", "Tracy has completed the program") == "Tracy"
+    assert cases.full_name_on_page("King", "King Robert B - 1076160") == "King Robert B"
+    assert is_full_name("Tracy Jones") and is_full_name("Hart Stephen R")
+    assert not is_full_name("Tracy") and not is_full_name("J Smith")
+    member = {"provided_name": "Tracy Jones"}
+    got = final_stage.check_member({"names": [{"value": "Tracy"}], "matches_member": False, "confidence": 0.9},
+                                   final(), member, "Tracy has completed the program")
+    assert got["names"] == 0 and got["match"] is False and got["other_names"] == []
+    assert conf.after_llm(None, 0.9) <= 0.30 and conf.after_llm(0.5, 0.9) == 0.75
+
+
+def test_a_medication_instruction_is_not_a_name():
+    """2026-12-14 (user; 70088443_56513704: the LLM gave "MOUTH EVERY DAY")."""
+    from modules.member.stage import is_full_name
+    assert not is_full_name("MOUTH EVERY DAY") and is_full_name("Tracy Jones")
+    member = {"provided_name": "Tracy Jones"}
+    got = final_stage.check_member({"names": [{"value": "MOUTH EVERY DAY"}], "matches_member": False},
+                                   final(), member, "TAKE 1 TABLET BY MOUTH EVERY DAY FOR MOOD")
+    assert got["names"] == 0 and got["other_names"] == []

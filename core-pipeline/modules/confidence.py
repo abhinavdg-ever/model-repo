@@ -386,7 +386,7 @@ def _clip(value: float) -> float:
 
 
 # --- after an LLM check (2026-12-12, user; overhaul doc "Confidence and LLM rules") ------------------
-# Every LLM-checked value takes the lower of its original confidence + raise_max (0.20) and the LLM's.
+# Every LLM-checked value takes the lower of its original confidence + raise_max (0.25 since 2026-12-14) and the LLM's.
 # Rotation, readability and blank / junk use a high_ceiling (0.90) cut instead. The numbers are
 # llm_canon.json confidence.raise_max / high_ceiling / missing_confidence.
 
@@ -411,11 +411,12 @@ def llm_stated(value: Any) -> float:
 
 
 def after_llm(original: Optional[float], llm: Any) -> float:
-    """min(original + raise_max, LLM). No original: the LLM's, at most high_ceiling."""
+    """min(original + raise_max (0.25), LLM); no original counts as 0."""
     stated = llm_stated(llm)
-    if original is None:
-        return round(min(stated, _llm_number("high_ceiling", 0.90)), 4)
-    return round(min(_clip(float(original)) + _llm_number("raise_max", 0.20), stated), 4)
+    # 2026-12-14 (user: "the final confidence I thought was extracted + 25 at max"): no original (Extracted Not
+    # Found) reads as 0, so the LLM's value is at most raise_max.
+    base = 0.0 if original is None else _clip(float(original))
+    return _out(min(base + _llm_number("raise_max", 0.25), stated))
 
 
 def after_llm_capped(llm: Any) -> float:

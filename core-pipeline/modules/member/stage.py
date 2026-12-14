@@ -374,6 +374,20 @@ def is_person_name(value: Any) -> bool:
     return bool(text) and not NOT_A_PERSON.search(text)
 
 
+_NOT_NAME_WORDS = frozenset(['an', 'and', 'apply', 'are', 'as', 'assessment', 'at', 'be', 'bedtime', 'been', 'bid', 'blood', 'but', 'by', 'capsule', 'capsules', 'clinic', 'complete', 'completed', 'daily', 'days', 'denies', 'diagnosis', 'did', 'do', 'does', 'dose', 'doses', 'drink', 'each', 'eat', 'evening', 'every', 'exam', 'food', 'for', 'from', 'give', 'given', 'had', 'has', 'have', 'he', 'heart', 'her', 'him', 'his', 'history', 'hospital', 'hour', 'hours', 'if', 'in', 'inject', 'instructions', 'into', 'is', 'it', 'its', 'left', 'mcg', 'meal', 'meals', 'medication', 'medications', 'mg', 'ml', 'month', 'months', 'morning', 'mouth', 'needed', 'no', 'normal', 'not', 'note', 'noted', 'notes', 'of', 'office', 'on', 'once', 'or', 'our', 'over', 'pain', 'per', 'plan', 'po', 'pressure', 'prn', 'qd', 'qhs', 'qid', 'refill', 'refills', 'report', 'reports', 'result', 'results', 'return', 'right', 'she', 'sig', 'sleep', 'states', 'tablet', 'tablets', 'take', 'takes', 'taking', 'that', 'the', 'their', 'them', 'these', 'they', 'this', 'those', 'tid', 'times', 'to', 'twice', 'under', 'unit', 'units', 'up', 'use', 'visit', 'was', 'we', 'weeks', 'were', 'with', 'without', 'year', 'years', 'yes', 'you', 'your'])
+
+
+def is_full_name(value: Any) -> bool:
+    """2026-12-14 (user: "For Member - It should be taking only when full names are present"): a person's name
+    with at least two words of two or more letters ("Tracy Jones", "Hart Stephen R"); "Tracy" or "J Smith" is not."""
+    words = re.findall(r"[A-Za-z]+(?:['-][A-Za-z]+)*", str(value or ""))
+    # 2026-12-14 (user; 70088443_56513704: "MOUTH EVERY DAY" from "TAKE 1 TABLET BY MOUTH EVERY DAY"): a run of
+    # everyday or clinical words is text, not a name.
+    if any(w.casefold() in _NOT_NAME_WORDS for w in words):
+        return False
+    return sum(len(w) > 1 for w in words) >= 2 and is_person_name(value)
+
+
 def with_contenders(others: Any, name: Any, dob: Any, member_name: Any, member_dob: Any, staged_page: Any
                     ) -> Optional[list[str]]:
     """2026-12-13 (user: "Extracted should show the 2 entries no? why only llm?"): the page's other names plus
@@ -458,7 +472,8 @@ def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None
     member_dob = member_dob if member_dob is not None else get("provided_dob")
     confidence = _page_confidence(page, staged_page)
     out: list[dict[str, Any]] = []
-    if (name or dob) and confidence is not None and confidence < float(threshold("M1", "confidence_below", 0.50)):
+    # 2026-12-14 (user: "Lot of false alerts for member call"): a name counts for M1 / M5 only when it is a full name.
+    if (is_full_name(name) or dob) and confidence is not None and confidence < float(threshold("M1", "confidence_below", 0.50)):
         out.append(flag("M1", confidence))
     names = [name] if name else []
     for row in (staged_page.rows("name") if staged_page is not None else []):
@@ -481,8 +496,11 @@ def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None
     # M5 the manual scan found a name and key / value none (2026-12-12, user; overhaul doc stage 4).
     if staged_page is not None:
         kv_names = [r for r in staged_page.rows("name") if isinstance(r, dict) and r.get("accepted") and r.get("value")]
-        if name and not kv_names and not any(f["code"] == "M2" for f in out):
+        if is_full_name(name) and not kv_names and not any(f["code"] == "M2" for f in out):
             out.append(flag("M5", confidence))
+    # 2026-12-14 (user: "For member i want very rare scenarios of low confidence or 2 names going"): a flag set
+    # "enabled": false in llm_canon.json (M3, M4, M5) is not raised.
+    out = [f for f in out if threshold(f["code"], "enabled", True)]
     return out
 
 
