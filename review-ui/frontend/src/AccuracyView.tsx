@@ -1052,6 +1052,11 @@ function addVerdict(score: LevelScore, verdict: string | null | undefined): void
   score.pages += 1;
   score[verdict] += 1;
 }
+/** A page's overall as a match only when all seven streams match (a Page Type Partial already counts as a
+ * match there); "maybe" (some streams miss) is a No Match -- never weighted like a metric's Partial. */
+function fullOverall(verdict: Verdict | null | undefined): Verdict | null {
+  return verdict === "yes" ? "yes" : verdict ? "no" : null;
+}
 function scorePct(score: LevelScore): string {
   // 2026-12-14 (user): a Partial counts as a full match for now (PARTIAL_WEIGHT).
   return score.pages ? `${Math.round((100 * (score.yes + PARTIAL_WEIGHT * score.maybe)) / score.pages)}%` : "—";
@@ -1288,17 +1293,17 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
         if (pc?.level && pc.value != null) {
           pageLevels[pc.level] += 1;
           scored.push({ level: pc.level, value: pc.value ?? 0, critical: Boolean(page.critical) });
-          if (page.overall) addVerdict(pageBands[bandIndex(pc.value, PAGE_BANDS)], page.overall);
+          if (page.overall) addVerdict(pageBands[bandIndex(pc.value, PAGE_BANDS)], fullOverall(page.overall));
           if (page.overall && page.matches != null) pageStreams[bandIndex(pc.value, PAGE_BANDS)][page.matches] += 1;
           const bucket = bucketIndex(pc);
-          if (page.overall) addVerdict(bucketBands[bucket], page.overall);
+          if (page.overall) addVerdict(bucketBands[bucket], fullOverall(page.overall));
           if (page.overall && page.matches != null) bucketStreams[bucket][page.matches] += 1;
           for (const metric of LIVE_METRICS) {
             const verdict = page.scores[metric.id];
             if (verdict != null) addVerdict(pageMetricBands.get(metric.id)![bandIndex(pc.value, PAGE_BANDS)], verdict);
             if (verdict != null) addVerdict(bucketMetricBands.get(metric.id)![bucket], verdict);
           }
-          addVerdict(cross[pc.level], page.overall);
+          addVerdict(cross[pc.level], fullOverall(page.overall));
         }
         // Each metric on every page the accuracy scores it (2026-11-19, user): Blank / Junk
         // pages included, with that metric's own confidence.
@@ -1571,7 +1576,7 @@ function reportScores(pages: PageAccuracy[]): LevelScore[] {
       const algoYears = [...from.algo, ...to.algo].map((d) => d.slice(0, 4));
       add("dosYear", (gtYear ? algoYears.includes(gtYear) : !algoYears.length) ? "yes" : "no");
     }
-    add("overall7", page.overall);
+    add("overall7", fullOverall(page.overall));
     const three = REPORT_OVERALL3.map((id) => page.scores[id]).filter((x): x is Verdict => x != null);
     if (three.length) add("overall3", three.every((x) => x === "yes" || x === "maybe") ? "yes" : "no");
   }
