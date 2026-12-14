@@ -1511,12 +1511,14 @@ const REPORT_OVERALL3: MetricId[] = ["member", "blankJunk", "orientation"];
  * To, Year in separate color and then overall on all"): the report's column groups, each with its colour. */
 const REPORT_GROUPS: { title: string; color: string; columns: { key: string; label: string }[] }[] = [
   { title: "Member · Blank / Junk · Orientation", color: "#dbeafe", columns: [
-    { key: "member", label: "Member" }, { key: "memberName", label: "Member Name" }, { key: "memberDob", label: "Member DOB" },
-    { key: "blankJunk", label: "Blank / Junk" },
+    { key: "member", label: "Member" }, { key: "blankJunk", label: "Blank / Junk" },
     { key: "orientation", label: "Orientation" }] },
   { title: "Other metrics", color: "#ede9fe", columns: [
     { key: "dos", label: "DOS" }, { key: "pageType", label: "Page Type" }, { key: "codeable", label: "Codability" },
     { key: "signature", label: "Provider Signature" }] },
+  // 2026-12-14 (user: "name and dob as separate member detail").
+  { title: "Member detail", color: "#fce7f3", columns: [
+    { key: "memberName", label: "Member Name" }, { key: "memberDob", label: "Member DOB" }] },
   { title: "DOS detail", color: "#fef3c7", columns: [
     { key: "dosFrom", label: "DOS From" }, { key: "dosTo", label: "DOS To" }, { key: "dosYear", label: "DOS Year" }] },
   // 2026-12-14 (user: "Overall 3 and Overall 7 shown at end together").
@@ -1528,7 +1530,8 @@ const REPORT_COLUMNS: string[] = REPORT_GROUPS.flatMap((g) => g.columns.map((c) 
 /** Each report column's group colour, in column order (the Excel's header fill). */
 const REPORT_COLORS: string[] = REPORT_GROUPS.flatMap((g) => g.columns.map(() => g.color));
 /** The same colours, lighter, for the rows (2026-12-14, user: "rows ... light of the color their column headers are"). */
-const REPORT_TINT: Record<string, string> = { "#dbeafe": "#eff6ff", "#ede9fe": "#f5f3ff", "#fef3c7": "#fffbeb", "#dcfce7": "#f0fdf4" };
+const REPORT_TINT: Record<string, string> = { "#dbeafe": "#eff6ff", "#ede9fe": "#f5f3ff", "#fef3c7": "#fffbeb", "#dcfce7": "#f0fdf4",
+  "#fce7f3": "#fdf2f8" };
 const REPORT_TINTS: string[] = REPORT_COLORS.map((c) => REPORT_TINT[c] ?? "");
 /** An accuracy cell's colour: 90%+ green, 75%+ amber, else red. */
 function reportCellClass(value: string | number): string | undefined {
