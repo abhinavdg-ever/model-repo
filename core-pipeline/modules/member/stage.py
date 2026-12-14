@@ -355,6 +355,22 @@ def model_name_conflict(page: Any, staged_page: Any = None) -> Optional[dict[str
                  and " ".join(str(row.get("value") or "").split()).casefold() == others[0].casefold()), None)
 
 
+# 2026-12-14 (user; 67991985_56071247 page 16: "Patient Consent Form" read as the patient "Consent Form"): a value
+# naming a document, not a person, is never a contender or another name.
+NOT_A_PERSON = re.compile(
+    r"\b(?:form|forms|consent|authori[sz]ation|agreement|report|record|records|note|notes|summary|history|"
+    r"information|info|instructions?|questionnaire|registration|statement|notice|policy|letter|results?|"
+    r"order|orders|plan|list|chart|page|document|education|insurance|signature|portal|request|release|"
+    r"assessment|screening|referral|scheduling|schedule|privacy|financial|billing|medication|medications)\b",
+    re.IGNORECASE)
+
+
+def is_person_name(value: Any) -> bool:
+    """False for a document title read as a name ("Consent Form", "Medication List")."""
+    text = " ".join(str(value or "").split())
+    return bool(text) and not NOT_A_PERSON.search(text)
+
+
 def with_contenders(others: Any, name: Any, dob: Any, member_name: Any, member_dob: Any, staged_page: Any
                     ) -> Optional[list[str]]:
     """2026-12-13 (user: "Extracted should show the 2 entries no? why only llm?"): the page's other names plus
@@ -362,14 +378,15 @@ def with_contenders(others: Any, name: Any, dob: Any, member_name: Any, member_d
     so Extracted shows the second patient the LLM is asked about. Names of one person are kept once."""
     from modules.member.engine import names_conflict, sounds_same
 
-    out = [str(n) for n in (others or []) if str(n or "").strip()]
+    out = [str(n) for n in (others or []) if str(n or "").strip() and is_person_name(n)]
     if staged_page is not None and member_name:
         people, _dates = contenders(name, dob, member_name, member_dob, list(staged_page.rows("name")),
                                     list(staged_page.rows("dob")))
         for person in people:
-            if names_conflict(person, str(member_name)) and not any(sounds_same(person, o) for o in out):
+            if (is_person_name(person) and names_conflict(person, str(member_name))
+                    and not any(sounds_same(person, o) for o in out)):
                 out.append(person)
-    return out or (others if others is not None else None)
+    return out or ([] if others is not None else None)
 
 
 def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows: Any, dob_rows: Any
@@ -396,6 +413,8 @@ def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows
                 continue
             value = " ".join(str(row.get("value") or "").split())
             score = row.get("model_score")
+            if field == "name" and not is_person_name(value):
+                continue
             if value and score is not None and float(score) > above:
                 out.append(value)
         return out

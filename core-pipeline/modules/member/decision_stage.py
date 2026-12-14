@@ -47,8 +47,10 @@ def member_rows(members: dict[int, dict[str, Any]],
         answer = _detail(llm_row).get("member") or {}
         # 2026-12-14 (user; 65247852_55368231): the page's other patients and Final's member match, so a page
         # naming the member and another patient counts as a wrong-member page (chart_decision.page_check).
+        from modules.member.stage import is_person_name
+
         others = [str(n).strip() for n in (answer.get("other_names") or row.get("other_names") or [])
-                  if str(n or "").strip()]
+                  if str(n or "").strip() and is_person_name(n)]
         row = {**row, "second_patients": others, "final_member_match": llm_row.get("member_match")}
         if answer.get("method") != "llm":
             out[pid] = row

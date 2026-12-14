@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
@@ -554,7 +555,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     fields["memberConfidence"] = float(conf)
                 fields["memberPageStatus"] = member_status
                 if isinstance(other_names, list):
-                    fields["memberOtherNames"] = [str(n) for n in other_names if str(n).strip()]
+                    fields["memberOtherNames"] = person_names(other_names)
 
         with _skip_on_error("dos", folder_id):
             # DOS (Extracted): the DOS stage's own row per page, the same values it
@@ -763,6 +764,26 @@ def _truth(value: Any) -> bool | None:
     return True if text in ("true", "t", "1") else False if text in ("false", "f", "0") else None
 
 
+# 2026-12-14 (user; 67991985_56071247 page 16): a document title read as a name ("Consent Form") is not another
+# patient -- the pipeline's member.stage.NOT_A_PERSON, applied to older runs on display.
+NOT_A_PERSON = re.compile(
+    r"\b(?:form|forms|consent|authori[sz]ation|agreement|report|record|records|note|notes|summary|history|"
+    r"information|info|instructions?|questionnaire|registration|statement|notice|policy|letter|results?|"
+    r"order|orders|plan|list|chart|page|document|education|insurance|signature|portal|request|release|"
+    r"assessment|screening|referral|scheduling|schedule|privacy|financial|billing|medication|medications)\b",
+    re.IGNORECASE)
+
+
+def person_names(names: Any) -> list[str]:
+    """The names that are people: blank and document titles dropped."""
+    out = []
+    for name in names if isinstance(names, list) else []:
+        text = " ".join(str(name or "").split())
+        if text and not NOT_A_PERSON.search(text):
+            out.append(text)
+    return out
+
+
 def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any = None, dos_to: Any = None,
                      signed: Any = None, provider: Any = None, credentials: Any = None, member_match: Any = None,
                      detail: Any = None, blank_junk_flag: Any = None, readable: Any = None,
@@ -827,7 +848,7 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
     member_detail = detail.get("member") if isinstance(detail.get("member"), dict) else {}
     if member_detail.get("other_names"):
         # 2026-12-13 (user): the other people the LLM (or the contenders) found, shown beside the member as No.
-        out["memberOtherNames"] = [str(n) for n in member_detail["other_names"] if str(n or "").strip()]
+        out["memberOtherNames"] = person_names(member_detail["other_names"])
     if answered("member"):
         match = _truth(member_match)
         out["memberMatch"] = None if match is None else "Yes" if match else "No"

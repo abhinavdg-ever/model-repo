@@ -1511,7 +1511,8 @@ const REPORT_OVERALL3: MetricId[] = ["member", "blankJunk", "orientation"];
  * To, Year in separate color and then overall on all"): the report's column groups, each with its colour. */
 const REPORT_GROUPS: { title: string; color: string; columns: { key: string; label: string }[] }[] = [
   { title: "Member · Blank / Junk · Orientation", color: "#dbeafe", columns: [
-    { key: "member", label: "Member" }, { key: "blankJunk", label: "Blank / Junk" },
+    { key: "member", label: "Member" }, { key: "memberName", label: "Member Name" }, { key: "memberDob", label: "Member DOB" },
+    { key: "blankJunk", label: "Blank / Junk" },
     { key: "orientation", label: "Orientation" }] },
   { title: "Other metrics", color: "#ede9fe", columns: [
     { key: "dos", label: "DOS" }, { key: "pageType", label: "Page Type" }, { key: "codeable", label: "Codability" },
@@ -1575,6 +1576,17 @@ function reportScores(pages: PageAccuracy[]): LevelScore[] {
       const gtYear = (from.gt || to.gt).slice(0, 4);
       const algoYears = [...from.algo, ...to.algo].map((d) => d.slice(0, 4));
       add("dosYear", (gtYear ? algoYears.includes(gtYear) : !algoYears.length) ? "yes" : "no");
+    }
+    if (page.scores.member != null) {
+      // 2026-12-14 (user: "member name and dob separate accuracy"): each field as the Member metric scores it --
+      // Yes / No / Not Found on both sides agree (an unlabelled or Skipped field is Not Found).
+      const v = page.values ?? {};
+      const side = (text: string | undefined) => {
+        const t = (text ?? "").trim().toLowerCase();
+        return t === "yes" ? "yes" : t.startsWith("no") && t !== "not found" ? "no" : "not_found";
+      };
+      add("memberName", side(v["GT_Member Name"]) === side(v["Algo_Member Name"]) ? "yes" : "no");
+      add("memberDob", side(v["GT_Member DOB"]) === side(v["Algo_Member DOB"]) ? "yes" : "no");
     }
     add("overall7", fullOverall(page.overall));
     const three = REPORT_OVERALL3.map((id) => page.scores[id]).filter((x): x is Verdict => x != null);

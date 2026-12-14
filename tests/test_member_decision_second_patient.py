@@ -33,3 +33,15 @@ def test_final_member_match_false_is_wrong():
     assert chart_decision.page_check(row, None, {}, "")[0] == chart_decision.WRONG
     row = {"page_status": "verified", "final_member_match": True, "second_patients": []}
     assert chart_decision.page_check(row, None, {}, "")[0] == "verified"
+
+
+def test_a_document_title_is_not_a_second_patient():
+    """2026-12-14 (user; 67991985_56071247 page 16): "Patient Consent Form" read "Consent Form" as a name."""
+    from modules.member.stage import is_person_name
+
+    assert not is_person_name("Consent Form") and not is_person_name("Medication List")
+    assert is_person_name("Timothy A Doubler")
+    pages = [{"id": 1, "page_number": 1}]
+    members = {1: {"page_status": "verified", "other_names": ["Consent Form"]}}
+    rows, changed = member_rows(members, {})
+    assert chart_decision.page_check(rows[1], None, {}, "")[0] == "verified"

@@ -450,7 +450,9 @@ def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, obj
                           finalMemberId=_text(member_id), finalEncounterType=_encounter_display(encounter_type),
                           finalProviderSignatureConfidence=_float(provider_conf),
                           finalSpecialty=_text(specialty), finalMemberMatch=_match_text(member_match))
-        names = [str(n).strip() for n in (others if isinstance(others, list) else []) if str(n or "").strip()]
+        from app.store.rows import person_names
+
+        names = person_names(others)
         if names:
             values["memberOtherNames"] = names
         out[(str(chart), str(page))] = values
