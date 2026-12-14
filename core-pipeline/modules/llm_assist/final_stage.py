@@ -86,11 +86,17 @@ def _encounter_type(types: list[str]) -> Optional[str]:
 
 
 def _signed_or_sign_page(row: dict[str, Any], kind: Optional[dict[str, Any]] = None) -> bool:
-    """The page carries a provider signature in Final, is a Progress Note / Signature page (in Final or as
+    """The page carries a provider signature in Final, is a Demographics page, is a Progress Note / Signature page (in Final or as
     classified: 2026-12-14, user, 52744658_48213586 page 6 -- Final made it Physical Exam, the LLM junked the
     signer's page as a fax cover), or an Invoice page (2026-12-14, user: "Invoice page - please dont junk or
     send to LLM")."""
     if row.get("signature_present"):
+        return True
+    # 2026-12-14 (user: "Blank Junk LLM is making big demographics page as Junk"): patient information
+    # (Demographics: face sheet, registration ...) in Final or as classified is never junked.
+    if path_of(row.get("page_type"), row.get("page_subtype"))[0] == "Demographics":
+        return True
+    if kind and path_of(kind.get("page_type"), kind.get("page_subtype"))[0] == "Demographics":
         return True
     if kind:
         sub = str(kind.get("page_subtype") or "").strip().casefold()
@@ -168,7 +174,7 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         if (bj and str(bj.get("flag") or "") in ("blank", "junk") and flag not in ("blank", "junk", "duplicate")
                 and bj.get("task") != "bj_placeholder" and _signed_or_sign_page(row, kinds.get(pid))):
             detail["blank_junk"] = {"method": "rejected", "task": bj.get("task"), "flag": bj.get("flag"),
-                                    "error": "a signed / Progress Note Signature / Invoice page is never junked"}
+                                    "error": "a signed / Progress Note Signature / Demographics / Invoice page is never junked"}
             bj = None
         if bj and flag != "duplicate" and bj.get("flag") and bj["flag"] != flag:
             new = str(bj["flag"])

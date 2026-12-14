@@ -360,6 +360,12 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
                      if "error" not in got else None)
         # 2026-12-14 (user: "Tell the LLM not to change decision unless very sure"): an answer that turns the
         # verdict round stands only at the LLM's own confidence of SURE_TO_CHANGE or more.
+        # 2026-12-14 (user; 52784559_46399797 page 1, a full face sheet junked): on a long page the rules keep,
+        # only a placeholder / retrieval answer may junk it.
+        if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
+                and not (row.get("votes") or {}).get("is_short") and cases[pid].task != "bj_placeholder"):
+            got = {**got, "error": "a long kept page is junked only as a placeholder / retrieval sheet"}
+            value = None
         # 2026-12-14 (user): an answer that junks a page it itself reads as signed is not used.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
                 and (got.get("json") or {}).get("signed") is True and cases[pid].task != "bj_placeholder"):

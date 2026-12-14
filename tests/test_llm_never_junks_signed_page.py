@@ -65,3 +65,12 @@ def test_classified_signature_page_is_never_junked():
     assert not _signed_or_sign_page(row)
     assert _signed_or_sign_page(row, {"page_subtype": "Signature"})
     assert _signed_or_sign_page(row, {"page_type": "Progress Note", "page_subtype": "Progress Note (Signature)"})
+
+
+def test_a_demographics_page_is_never_junked():
+    """2026-12-14 (user; 52784559_46399797 page 1): a face sheet."""
+    from modules.llm_assist.final_stage import _signed_or_sign_page
+
+    final = {"page_type": "Clinical Summary", "page_subtype": "Summary", "signature_present": False}
+    assert _signed_or_sign_page(final, {"page_type": "Demographics", "page_subtype": "Face Sheet"})
+    assert _signed_or_sign_page({"page_type": "Demographics", "page_subtype": "Face Sheet"})
