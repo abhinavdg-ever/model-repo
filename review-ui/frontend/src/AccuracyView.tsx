@@ -18,7 +18,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { CALIBRATED_FEATURES, HIGH_AT, LOW_BELOW, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, metricScore, scoreForAccuracy, scoreLevel, type Level } from "./confidenceLevel";
+import { CALIBRATED_FEATURES, HIGH_AT, LOW_BELOW, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, metricScore, scoreLevel, type Level } from "./confidenceLevel";
 import { downloadXlsx, formatBatchLabel, formatRunLabel, getAccuracyReport, getAllQaGroundTruth, saveCalibration } from "./api";
 import { accuracyTruth, isQaUser, setAccuracyTruth, type AccuracyTruth } from "./qaColumn";
 import { qaGroundTruth } from "./ImagingPanel";
@@ -1150,8 +1150,32 @@ function suggestedScores(buckets: LevelScore[]): (number | null)[] {
       pools.splice(pools.length - 2, 2, { idx: [...a.idx, ...c.idx], n: a.n + c.n, right: a.right + c.right });
     }
   }
+  // 2026-12-14 (user: "5,4,3,2,1 for all or 5,3,1"): the score is the pool's rank on this metric, not a fixed
+  // accuracy cut -- a pool under 2% of the pages joins its closer neighbour, then the two closest neighbours
+  // merge until five are left; five pools score 5 4 3 2 1, three or four 5 3 1, two 5 3, one 5.
+  const total = pools.reduce((t, p) => t + p.n, 0);
+  const rate = (p: { n: number; right: number }) => p.right / p.n;
+  const merge = (i: number) => pools.splice(i, 2, { idx: [...pools[i].idx, ...pools[i + 1].idx],
+    n: pools[i].n + pools[i + 1].n, right: pools[i].right + pools[i + 1].right });
+  for (let small = pools.findIndex((p) => p.n < 0.02 * total); small >= 0 && pools.length > 1;
+    small = pools.findIndex((p) => p.n < 0.02 * total)) {
+    const below = small > 0 ? Math.abs(rate(pools[small]) - rate(pools[small - 1])) : Infinity;
+    const above = small < pools.length - 1 ? Math.abs(rate(pools[small]) - rate(pools[small + 1])) : Infinity;
+    merge(below <= above ? small - 1 : small);
+  }
+  const closest = () => {
+    let at = 0;
+    for (let i = 1; i < pools.length - 1; i += 1) {
+      if (rate(pools[i + 1]) - rate(pools[i]) < rate(pools[at + 1]) - rate(pools[at])) at = i;
+    }
+    return at;
+  };
+  while (pools.length > 5) merge(closest());
+  if (pools.length === 4) merge(closest());
+  // pools run from the lowest accuracy up
+  const ladder = pools.length === 5 ? [1, 2, 3, 4, 5] : pools.length === 3 ? [1, 3, 5] : pools.length === 2 ? [3, 5] : [5];
   const out: (number | null)[] = buckets.map(() => null);
-  for (const pool of pools) for (const i of pool.idx) out[i] = scoreForAccuracy(pool.right / pool.n);
+  pools.forEach((pool, k) => { for (const i of pool.idx) out[i] = ladder[k]; });
   return out;
 }
 
@@ -1410,9 +1434,9 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                       </h3>
                       <p className="chart-details-note">
                         Pages with ground truth, grouped by this metric's own confidence. Score: the 1-5 the band
-                        earns now (High 5, Medium 4 / 3, Low 2 / 1). Suggested: the score these pages would give
-                        it (bands pooled so accuracy never falls as confidence rises; 5 at 95%+ accuracy, 4 at
-                        90%+, 3 at 80%+, 2 at 65%+, else 1).
+                        earns now (High 5, Medium 4 / 3, Low 2 / 1). Suggested: the score by rank on these pages
+                        (bands pooled so accuracy never falls as confidence rises, pools under 2% of the pages and then
+                        the closest pools merged; five pools score 5 4 3 2 1, three 5 3 1).
                       </p>
                       <table className="chart-details-table">
                         <thead>
