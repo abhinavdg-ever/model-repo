@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { addSequencing, emptySequencing, type SequencingTally } from "./sequencing";
 import { formatIstPlain } from "./istTime";
 import { createPortal } from "react-dom";
 import {
@@ -1252,7 +1253,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
   const rows = useMemo(() => !tagPicks.length ? clusterRows
     : clusterRows.filter((r) => tagPicks.some((t) => reportTagOf([r], t).length)), [clusterRows, tagPicks]);
   // 2026-11-19 (user): Overview, then one tab per metric with its accuracy by confidence decile.
-  const [tab, setTab] = useState<"overview" | "report" | MetricId>("overview");
+  const [tab, setTab] = useState<"overview" | "sequencing" | "report" | MetricId>("overview");
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (event: KeyboardEvent) => {
@@ -1408,15 +1409,16 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                   </div>
                 </div>
                 <div className="output-tabs confidence-tabs" role="tablist" aria-label="Confidence Analysis views">
-                  {(["overview", ...LIVE_METRICS.map((m) => m.id), "report"] as ("overview" | "report" | MetricId)[]).map((id) => (
+                  {(["overview", ...LIVE_METRICS.map((m) => m.id), "sequencing", "report"] as ("overview" | "sequencing" | "report" | MetricId)[]).map((id) => (
                     <button key={id} type="button" role="tab" aria-selected={tab === id}
                             className={tab === id ? "active" : undefined} onClick={() => setTab(id)}>
-                      {id === "overview" ? "Overview" : id === "report" ? "Confidence Report"
+                      {id === "overview" ? "Overview" : id === "report" ? "Confidence Report" : id === "sequencing" ? "Page Sequencing"
                         : (LIVE_METRICS.find((m) => m.id === id)?.tableLabel ?? LIVE_METRICS.find((m) => m.id === id)?.label)}
                     </button>
                   ))}
                 </div>
-                {tab === "report" ? <ConfidenceReport rows={rows} tagRows={clusterRows} /> : tab !== "overview" ? (() => {
+                {tab === "report" ? <ConfidenceReport rows={rows} tagRows={clusterRows} />
+                  : tab === "sequencing" ? <SequencingReport rows={rows} /> : tab !== "overview" ? (() => {
                   const metric = LIVE_METRICS.find((m) => m.id === tab)!;
                   const buckets = data.deciles.get(metric.id)!;
                   const feature = METRIC_FEATURE[metric.id];
@@ -1620,6 +1622,87 @@ function reportScores(pages: PageAccuracy[]): LevelScore[] {
     if (three.length) add("overall3", three.every((x) => x === "yes" || x === "maybe") ? "yes" : "no");
   }
   return REPORT_KEYS.map((k) => by.get(k)!);
+}
+
+/** 2026-12-14 (user: "a tab before Report on Page Sequencing"): the chart Page Sequencing table's measures over
+ * every chart with a sequencing ground truth, then by cluster. Accuracy = 1 - breaks / Main-page joins. */
+function SequencingReport({ rows }: { rows: ChartAccuracy[] }) {
+  const tally = (charts: ChartAccuracy[]) => {
+    const t = emptySequencing();
+    let scored = 0;
+    let inOrder = 0;
+    for (const chart of charts) {
+      const s = chart.sequencing;
+      if (!s || s.inOrder == null) continue;
+      scored += 1;
+      if (s.inOrder) inOrder += 1;
+      addSequencing(t, s);
+    }
+    return { t, scored, inOrder };
+  };
+  const pct = (n: number, d: number) => (d ? `${Math.round((1000 * n) / d) / 10}%` : "—");
+  const of = (n: number, d: number) => `${n.toLocaleString()} of ${d.toLocaleString()} (${pct(n, d)})`;
+  const all = tally(rows);
+  const clusters = new Map<string, ChartAccuracy[]>();
+  for (const chart of rows) {
+    const key = chart.chartCluster || NO_CLUSTER;
+    clusters.set(key, [...(clusters.get(key) ?? []), chart]);
+  }
+  const byCluster = [...clusters.entries()].map(([name, charts]) => ({ name, ...tally(charts) }))
+    .filter((c) => c.scored).sort((a, b) => b.t.pages - a.t.pages);
+  const accuracy = (t: SequencingTally) => (t.joins ? pct(t.joins - t.breaks, t.joins) : "—");
+  return (
+    <>
+      <section>
+        <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+          Page Sequencing
+          <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
+        </h3>
+        <table className="chart-details-table">
+          <tbody>
+            <tr><td>Charts scored</td><td className="num">{all.scored.toLocaleString()}</td></tr>
+            <tr><td>Charts fully in order</td><td className="num">{of(all.inOrder, all.scored)}</td></tr>
+            <tr className="chart-details-total">
+              <td>Sequencing accuracy (1 − breaks / Main-page joins)</td>
+              <td className="num">{accuracy(all.t)} · {all.t.breaks.toLocaleString()} breaks in {all.t.joins.toLocaleString()} joins</td>
+            </tr>
+            <tr><td>Pages scored</td><td className="num">{all.t.pages.toLocaleString()}</td></tr>
+            <tr><td>Pages with the same sequence</td><td className="num">{of(all.t.same, all.t.pages)}</td></tr>
+            <tr><td>Main pages with the same number</td><td className="num">{of(all.t.mainSame, all.t.main)}</td></tr>
+            <tr><td>Blank / junk pages that agree</td><td className="num">{of(all.t.junkSame, all.t.junk)}</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section>
+        <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+          By cluster
+          <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
+        </h3>
+        <div className="chart-details-table-wrap">
+          <table className="chart-details-table">
+            <thead>
+              <tr>
+                <th>Cluster</th><th className="num">Charts</th><th className="num">In order</th>
+                <th className="num">Accuracy</th><th className="num">Breaks</th><th className="num">Pages</th>
+                <th className="num">Same sequence</th><th className="num">Main same</th><th className="num">Blank / junk agree</th>
+              </tr>
+            </thead>
+            <tbody>
+              {byCluster.map((c) => (
+                <tr key={c.name}>
+                  <td>{c.name}</td><td className="num">{c.scored}</td><td className="num">{pct(c.inOrder, c.scored)}</td>
+                  <td className={`num ${reportCellClass(accuracy(c.t)) ?? ""}`}>{accuracy(c.t)}</td>
+                  <td className="num">{c.t.breaks}</td><td className="num">{c.t.pages.toLocaleString()}</td>
+                  <td className="num">{pct(c.t.same, c.t.pages)}</td><td className="num">{pct(c.t.mainSame, c.t.main)}</td>
+                  <td className="num">{pct(c.t.junkSame, c.t.junk)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
 }
 
 /** One band of the report: its pages, and per chart the chart's pages in the band (the Excel's grouped rows). */

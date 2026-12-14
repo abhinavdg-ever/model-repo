@@ -303,7 +303,9 @@ SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'll
        to_jsonb(f) ->> 'specialty', to_jsonb(f) ->> 'member_match',
        -- 2026-12-14 (user: "If 2 names - Yes and No - it should match with GT = No as in frontend"): the page's
        -- other names, so the summary sees the second person as the page view does.
-       to_jsonb(m) -> 'other_names'
+       to_jsonb(m) -> 'other_names',
+       -- 2026-12-14 (user): the Algo. sequence, for the Confidence Analysis' Page Sequencing tab.
+       s.seq
   FROM chart_list c
   JOIN page_list p ON p.chart_id = c.id
   LEFT JOIN member_extraction_results m ON m.page_id = p.id
@@ -311,6 +313,7 @@ SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'll
   LEFT JOIN page_classification pc ON pc.page_id = p.id
   LEFT JOIN dos_extraction_results d ON d.page_id = p.id
   LEFT JOIN imaging_final f ON f.page_id = p.id
+  LEFT JOIN page_sequencing_results s ON s.page_id = p.id
  WHERE c.chart_name = ANY(%s)
 """
 
@@ -401,7 +404,9 @@ def _inputs_with_llm_final(rows: list[tuple], llm: dict[tuple[str, str], tuple])
     out = []
     for row in rows:
         hit = llm.get((str(row[0]), str(row[1])))
-        out.append(row if hit is None else tuple(row[:_INPUT_FINAL_AT]) + tuple(hit[skip:]))
+        # The cells after Final's (the Algo. sequence) are the page's own; Final (LLM) has none.
+        tail = tuple(row[_INPUT_FINAL_AT + len(_LLM_INPUT_COLUMNS):])
+        out.append(row if hit is None else tuple(row[:_INPUT_FINAL_AT]) + tuple(hit[skip:]) + tail)
     return out
 
 def _match_text(value: object) -> str | None:
@@ -425,8 +430,8 @@ def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, obj
     Invoice junk page keeps its DOS)."""
     out: dict[tuple[str, str], dict[str, object]] = {}
     for chart, page, flag, subtype, bj_conf, pt_conf, cod_conf, dos_conf, review, *final in rows:
-        has_final, member_name, member_dob, member_id, encounter_type, provider_conf, specialty, member_match, others = (
-            list(final) + [None] * 9)[:9]
+        has_final, member_name, member_dob, member_id, encounter_type, provider_conf, specialty, member_match, others, seq = (
+            list(final) + [None] * 10)[:10]
         flag_text = str(flag or "").strip().lower()
         junk = flag_text in ("blank", "junk")
         invoice = flag_text == "junk" and str(subtype or "") == "Invoice"
@@ -455,6 +460,8 @@ def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, obj
         names = person_names(others)
         if names:
             values["memberOtherNames"] = names
+        if seq is not None:
+            values["actualSequence"] = int(seq)
         out[(str(chart), str(page))] = values
     return out
 

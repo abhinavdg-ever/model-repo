@@ -114,3 +114,17 @@ def test_an_empty_final_llm_other_names_falls_back_to_the_extractions():
     from app.services import accuracy_cache as a
 
     assert "NULLIF(to_jsonb(f) -> 'llm_detail' -> 'member' -> 'other_names', '[]'::jsonb)" in a._LLM_FINAL
+
+
+def test_the_algo_sequence_survives_the_final_llm_overlay():
+    """2026-12-14 (user: Page Sequencing tab): s.seq follows Final's cells and is the page's own."""
+    from app.services.accuracy_cache import (_INPUT_FINAL_AT, _LLM_FINAL_COLUMNS, _LLM_INPUT_COLUMNS,
+                                             _confidence_inputs, _inputs_with_llm_final)
+
+    final_cells = [None] * len(_LLM_INPUT_COLUMNS)
+    row = ("chart", "p1.png", None, None, None, None, None, None, *final_cells, 7)
+    assert len(row) == _INPUT_FINAL_AT + len(_LLM_INPUT_COLUMNS) + 1
+    hit = (None,) * len(_LLM_FINAL_COLUMNS) + ([], True) + (None,) * (len(_LLM_INPUT_COLUMNS) - 2)
+    merged = _inputs_with_llm_final([row], {("chart", "p1.png"): hit})
+    assert _confidence_inputs(merged)[("chart", "p1.png")]["actualSequence"] == 7
+    assert _confidence_inputs([row])[("chart", "p1.png")]["actualSequence"] == 7

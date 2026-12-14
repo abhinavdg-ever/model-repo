@@ -1,4 +1,5 @@
 import { CONFIDENCE_FIELDS, setExtractedMatches, chartConfidence, featureConfidences, rawFeatureConfidences, isCriticalPageType, levelLabel, pageConfidence, pageLevelLabel, type ChartConfidence, type PageConfidence } from "./confidenceLevel";
+import { chartSequencing, type SequencingTally } from "./sequencing";
 import { finalLlmView, finalView, lastBlankOrJunk } from "./finalView";
 import type { ImagingManifestDetails,
   ImagingDocumentResponse,
@@ -144,6 +145,8 @@ export type ChartAccuracy = {
   tags?: string[];
   chartCluster?: string | null;
   metrics: Record<MetricId, Tally>;
+  /** Page sequencing against its ground truth (2026-12-14, user: Confidence Analysis' Page Sequencing tab). */
+  sequencing?: SequencingTally;
   overall: Tally;
   /** Class 1 = a blank or junk page. */
   blankJunkRates: ClassRates;
@@ -1203,6 +1206,7 @@ export function scoreChart(
    * as the chart view's bar does; accuracy stays on the scored pages. */
   confidencePages: ImagingPageResult[] = [],
 ): ChartAccuracy {
+  const sequencing = chartSequencing(doc.pages ?? []);
   // 2026-12-09 (user: "the final UI should just show db values"): member, encounter type and
   // provider are scored on the page's imaging_final values (finalView), never the extraction's.
   doc = { ...doc, pages: doc.pages.map(finalView) };
@@ -1298,6 +1302,7 @@ export function scoreChart(
     dosRates,
     pages,
     extra,
+    sequencing,
     confidence: chartConfidence([...(doc.pages ?? []), ...confidencePages].sort((a, b) => a.pageNumber - b.pageNumber)),
   };
 }
