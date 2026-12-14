@@ -7106,7 +7106,9 @@ input {
 .confidence-metrics-card { width: min(76rem, calc(100vw - 2rem)); } /* 2026-11-25, user: wider (was 57rem) */
 .confidence-tabs { margin: 0.2rem 0 0.4rem; display: flex; width: 100%; }
 /* 2026-12-14 (user): the tabs stretch across the full width. */
-.confidence-tabs > button { flex: 1 1 0; text-align: center; }
+.confidence-tabs > button { flex: 1 1 auto; text-align: center; white-space: nowrap; padding: 0.4rem 0.55rem; font-size: 0.82rem; }
+/* 2026-12-14 (user): every tab on one row. */
+.confidence-tabs { flex-wrap: nowrap; overflow-x: auto; }
 .confidence-metrics-card h2 { display: flex; align-items: center; gap: 0.4rem; }
 .action-icon-btn.action-icon-only { padding-left: 0.4rem; padding-right: 0.4rem; }
 .history-conf { font-weight: 600; font-variant-numeric: tabular-nums; }

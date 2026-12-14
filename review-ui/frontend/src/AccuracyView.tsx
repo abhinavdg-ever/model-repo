@@ -1703,22 +1703,18 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
 
   return (
     <section>
-      <h3>
+      {/* 2026-12-14 (user): no description; download and copy on the right. */}
+      <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
         Confidence Report
-        <button type="button" className="action-icon-btn action-icon-only" onClick={download} disabled={busy}
-                title="Download Excel (one tab per tag)" aria-label="Download Excel (one tab per tag)">
-          {busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <FileSpreadsheet size={15} aria-hidden="true" />}
-        </button>
-        <CopySectionTable />
+        <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+          <button type="button" className="action-icon-btn action-icon-only" onClick={download} disabled={busy}
+                  title="Download Excel (one tab per tag)" aria-label="Download Excel (one tab per tag)">
+            {busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <FileSpreadsheet size={15} aria-hidden="true" />}
+          </button>
+          <CopySectionTable />
+        </span>
       </h3>
       {error ? <p className="chart-details-note">{error}</p> : null}
-      <p className="chart-details-note">
-        Each metric's accuracy on the pages in each page confidence band (the page's own confidence). DOS From / To: the labelled
-        date matches the Final or Extracted date (no labelled date = Not Found); DOS Year: the year matches. Accuracy
-        colours: 90%+ green, 75%+ amber, below red. Overall (7): every scored metric matches;
-        Overall (3): Member, Blank / Junk and Orientation match. A Partial counts as a match. In the Excel (one tab per
-        tag) each band's clusters are grouped under it (expand with +). Click a band to see its clusters here.
-      </p>
       <div className="chart-details-table-wrap">
         <table className="chart-details-table">
           <thead>
