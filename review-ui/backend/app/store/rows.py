@@ -770,7 +770,10 @@ NOT_A_PERSON = re.compile(
     r"\b(?:form|forms|consent|authori[sz]ation|agreement|report|record|records|note|notes|summary|history|"
     r"information|info|instructions?|questionnaire|registration|statement|notice|policy|letter|results?|"
     r"order|orders|plan|list|chart|page|document|education|insurance|signature|portal|request|release|"
-    r"assessment|screening|referral|scheduling|schedule|privacy|financial|billing|medication|medications)\b",
+    r"assessment|screening|referral|scheduling|schedule|privacy|financial|billing|medication|medications|"
+    # 2026-12-14 (user; 52745170_48221115 page 9, the LLM's "Another Patient"): another patient without a name
+    r"patient|patients|person|individual|member|unknown|unnamed|unidentified|redacted|anonymous|none|n/?a|"
+    r"not\s+(?:provided|stated|given|listed|found)|name\s+(?:not|unknown))\b",
     re.IGNORECASE)
 
 
