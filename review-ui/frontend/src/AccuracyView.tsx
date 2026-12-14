@@ -1628,10 +1628,13 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
   const [error, setError] = useState<string | null>(null);
   const report = useMemo(() => reportBands(rows), [rows]);
   // 2026-12-14 (user: "Charts remove").
-  const header = ["Page confidence", "Pages", ...REPORT_COLUMNS];
-  const line = (b: ReportBand): (string | number)[] => [b.label, b.pages.length, ...b.scores.map(scorePct)];
-  const clusterLine = (c: ReportBand["byCluster"][number]): (string | number)[] =>
-    [`   ${c.cluster}`, c.pages.length, ...reportScores(c.pages).map(scorePct)];
+  // 2026-12-14 (user: "the Distribution of pages along with the count"): % of the table's pages beside the count.
+  const header = ["Page confidence", "Pages", "% of pages", ...REPORT_COLUMNS];
+  const share = (n: number, all: number) => (all ? `${Math.round((1000 * n) / all) / 10}%` : "—");
+  const line = (b: ReportBand, all: number): (string | number)[] =>
+    [b.label, b.pages.length, share(b.pages.length, all), ...b.scores.map(scorePct)];
+  const clusterLine = (c: ReportBand["byCluster"][number], all: number): (string | number)[] =>
+    [`   ${c.cluster}`, c.pages.length, share(c.pages.length, all), ...reportScores(c.pages).map(scorePct)];
   const [openBands, setOpenBands] = useState<Set<string>>(new Set());
   const toggle = (label: string) => setOpenBands((now) => {
     const next = new Set(now);
@@ -1649,20 +1652,20 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
         const out: (string | number)[][] = [];
         const outline: number[] = [];
         for (const b of bands) {
-          out.push(line(b));
+          out.push(line(b, total.pages.length));
           outline.push(0);
           for (const c of b.byCluster) {
-            out.push(clusterLine(c));
+            out.push(clusterLine(c, total.pages.length));
             outline.push(1);
           }
         }
-        out.push(line(total));
+        out.push(line(total, total.pages.length));
         outline.push(0);
         for (const c of total.byCluster) {
-          out.push(clusterLine(c));
+          out.push(clusterLine(c, total.pages.length));
           outline.push(1);
         }
-        return { name: name.slice(0, 31), header, rows: out, outline, header_colors: ["", "", ...REPORT_COLORS], body_colors: ["", "", ...REPORT_TINTS] };
+        return { name: name.slice(0, 31), header, rows: out, outline, header_colors: ["", "", "", ...REPORT_COLORS], body_colors: ["", "", "", ...REPORT_TINTS] };
       });
       const blob = await downloadXlsx(sheets);
       const url = URL.createObjectURL(blob);
@@ -1700,13 +1703,13 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
         <table className="chart-details-table">
           <thead>
             <tr>
-              <th colSpan={2} />
+              <th colSpan={3} />
               {REPORT_GROUPS.map((g) => (
                 <th key={g.title} colSpan={g.columns.length} style={{ background: g.color, textAlign: "center" }}>{g.title}</th>
               ))}
             </tr>
             <tr>{header.map((h, i) => (
-              <th key={h} className={i ? "num" : undefined} style={i >= 2 ? { background: REPORT_COLORS[i - 2] } : undefined}>{h}</th>
+              <th key={h} className={i ? "num" : undefined} style={i >= 3 ? { background: REPORT_COLORS[i - 3] } : undefined}>{h}</th>
             ))}</tr>
           </thead>
           <tbody>
@@ -1716,18 +1719,18 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
                 <Fragment key={b.label}>
                   <tr className={b === report.total ? "chart-details-total" : undefined} style={{ cursor: "pointer" }}
                       onClick={() => toggle(b.label)} aria-expanded={open} title="Show / hide its clusters">
-                    {line(b).map((c, i) => (
-                      <td key={i} className={i ? `num ${i >= 2 ? reportCellClass(c) ?? "" : ""}` : undefined}
-                          style={i >= 2 ? { background: REPORT_TINTS[i - 2] } : undefined}>
+                    {line(b, report.total.pages.length).map((c, i) => (
+                      <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(c) ?? "" : ""}` : undefined}
+                          style={i >= 3 ? { background: REPORT_TINTS[i - 3] } : undefined}>
                         {i === 0 ? `${open ? "▾" : "▸"} ${c}` : c}
                       </td>
                     ))}
                   </tr>
                   {open ? b.byCluster.map((c, k) => (
                     <tr key={`${b.label}|${c.cluster}`} className={`confidence-report-cluster${k % 2 ? " is-odd" : ""}`}>
-                      {clusterLine(c).map((v, i) => (
-                        <td key={i} className={i ? `num ${i >= 2 ? reportCellClass(v) ?? "" : ""}` : undefined}
-                            style={i ? (i >= 2 ? { background: REPORT_TINTS[i - 2] } : undefined) : { paddingLeft: "1.6rem" }}>
+                      {clusterLine(c, report.total.pages.length).map((v, i) => (
+                        <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(v) ?? "" : ""}` : undefined}
+                            style={i ? (i >= 3 ? { background: REPORT_TINTS[i - 3] } : undefined) : { paddingLeft: "1.6rem" }}>
                           {typeof v === "string" ? v.trim() : v}
                         </td>
                       ))}
