@@ -98,3 +98,12 @@ def test_low_confidence_goes_to_the_llm():
     tasks = json.loads((Path(__file__).resolve().parents[1] / "core-pipeline/resources/canon/llm_prompts.json")
                        .read_text(encoding="utf-8"))["tasks"]
     assert "{confidence}" in tasks["bj_low_confidence"]
+
+
+def test_document_details_cover_with_a_print_header_is_a_cover_sheet():
+    """2026-12-14 (user; 70089103_56514439 page 35): the print header / footer kept by the edge check."""
+    from modules.blank_junk.stage import cover_sheet_fields
+    base = ["Date: 5/19/2025", "Type: Pathology", "Subject: Gastric Antrum Biopsy", "Approved By: Jane Roe, MD", "Comments: No"]
+    assert cover_sheet_fields(["5/19/2025 7:38 AM Jane Roe Page 35 of 40", "Document Details", *base])
+    assert cover_sheet_fields([*base, "5/20/2025 11:02 AM Printed by: Roe, Jane Page 35/40"])
+    assert cover_sheet_fields([*base, "Gastric antrum biopsy shows chronic gastritis without dysplasia"]) is None

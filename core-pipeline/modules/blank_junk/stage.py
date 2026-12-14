@@ -1373,6 +1373,10 @@ def provider_in_cover_box(lines: list[str]) -> bool:
     return "provider" in labels and len(labels) >= META_MIN_FIELDS and bool(META_NAMING & set(labels))
 
 
+# A print stamp line: a date with a time of day ("5/19/2025 7:38 AM"), as a printed record's header or footer.
+PRINT_STAMP_LINE = re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AP]M)?\b", re.IGNORECASE)
+
+
 def cover_sheet_fields(lines: list[str]) -> Optional[list[str]]:
     """The labels of a document cover sheet, or None: every line a label / value field (a title
     line aside), 3+ fields, one naming the document, no value over 6 words."""
@@ -1381,7 +1385,9 @@ def cover_sheet_fields(lines: list[str]) -> Optional[list[str]]:
         body = line.strip().strip("#*|").strip()
         found = list(META_FIELD.finditer(body))
         if not found:
-            if _title_like(body):
+            # 2026-12-14 (user; 70089103_56514439 page 35 "this wasn't junk - similar pages were"): a print
+            # header / footer the edge check kept (its time or page number differs page to page) is not content.
+            if _title_like(body) or running_marker_line(body) or PRINT_STAMP_LINE.search(body):
                 continue
             return None
         if found[0].start() != 0:
