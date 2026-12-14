@@ -97,3 +97,16 @@ def test_encounter_changes_stay_in_the_family_and_the_taxonomy():
     assert kept[10]["to"] == "Progress Note > Lab and Imaging Results"
     assert {r["why"] for r in refused} >= {"not a leaf of the taxonomy", "not a page of the list"}
     assert 11 not in kept
+
+
+def test_member_legal_name_placeholder_and_manifest_spelling():
+    """2026-12-14 (user; 52745170_48221115 page 9): a legal name is the same patient; a placeholder names
+    nobody; the member's name is shown as the manifest has it."""
+    member = {"provided_name": "Jane Smith", "provided_dob": "1950-01-02"}
+    text = "Smith Jane (Legal name: Mary Roe) | (Id #1, dob: 01/02/1950)"
+    alias = final_stage.check_member({"names": [{"value": "Smith Jane"}, {"value": "Mary Roe"}],
+                                      "matches_member": False}, final(), member, text)
+    assert alias["match"] is True and alias["name"] == "Jane Smith" and not alias["other_names"]
+    bare = final_stage.check_member({"names": [{"value": "Smith Jane"}], "matches_member": False}, final(),
+                                    member, text)
+    assert bare["match"] is True

@@ -142,6 +142,7 @@ def test_the_llm_member_name_is_finals_or_the_manifests():
     found = {"names": [{"value": "Timothy A Johnson"}], "matches_member": True, "confidence": 0.9}
     member_row = {"provided_name": "Timothy Johnson", "provided_dob": "1964-12-15"}
     got = check_member(found, {"member_name": "Johnson Timothy"}, member_row, page.replace("\\\\n", "\\n"))
-    assert got["name"] == "Johnson Timothy" and got["match"] is True
+    # 2026-12-14 (user: "convert to the manifest name and show"): the manifest's spelling, not Final's.
+    assert got["name"] == "Timothy Johnson" and got["match"] is True
     got = check_member(found, {"member_name": None}, member_row, page.replace("\\\\n", "\\n"))
     assert got["name"] == "Timothy Johnson"

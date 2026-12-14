@@ -21,7 +21,7 @@ import {
   type StagedEncounter,
   savePageSequences,
 } from "./api";
-import { asManifestMember, credentialsVerdict, isInvoicePage, memberNameConflict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
+import { asManifestMember, withManifestName, credentialsVerdict, isInvoicePage, memberNameConflict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
 import { MEMBER_NOT_FOUND, NOT_FOUND_CONFIDENCE, bandFor, levelLabel, metricScore, pageConfidence, pageLevelLabel } from "./confidenceLevel";
 import {
   duplicateDisplayConfidence,
@@ -2405,7 +2405,7 @@ function withFinalLlm(
   const answered = finalLlmAnswered(page);
   const sent = finalLlmSent(page);
   if (!page.finalLlm) return rows;
-  const llmRows = pageCompareRows(finalLlmView(page), sections, manifest, extraction);
+  const llmRows = pageCompareRows(withManifestName(finalLlmView(page), manifest), sections, manifest, extraction);
   // 2026-12-13 (user: "in Final LLM should clear others"): a page the LLM calls Blank or Junk shows no
   // page type, sub-type, note section, specialty, encounter type or DOS in Final (LLM), and is
   // Non-Codable -- as Final shows its own Blank / Junk pages (the pipeline writes them so).

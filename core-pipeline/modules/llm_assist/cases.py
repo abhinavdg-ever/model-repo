@@ -79,3 +79,18 @@ def name_on_page(name: str, text: str) -> bool:
     words = re.findall(r"[a-z]+", (name or "").casefold())
     page = set(re.findall(r"[a-z]+", (text or "").casefold()))
     return bool(words) and all(w in page for w in words if len(w) > 1)
+
+
+# 2026-12-14 (user; 52745170_48221115 page 9: "Legal name is not needed"): the label of another name of the same
+# patient -- a legal name, AKA, preferred, maiden, former or nickname.
+_ALIAS_LABEL = r"(?:legal\s+name|a\.?\s?k\.?\s?a\.?|also\s+known\s+as|preferred(?:\s+name)?|maiden(?:\s+name)?|former(?:ly|\s+name)?|nick\s*name|alias)"
+
+
+def alias_name(name: str, text: str) -> bool:
+    """The name is printed right after an alias label ("(Legal name: Elizabeth McCall)"): the patient's other
+    name, not another patient."""
+    words = re.findall(r"[A-Za-z]+", name or "")
+    if not words:
+        return False
+    body = r"\W+".join(re.escape(w) for w in words)
+    return re.search(rf"(?i){_ALIAS_LABEL}\W{{0,4}}{body}", text or "") is not None

@@ -446,19 +446,28 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     dobs = {cases.iso((d or {}).get("value")) for d in found.get("dobs") or [] if isinstance(d, dict)}
     dobs.discard(None)
     member_name, member_dob = member_row.get("provided_name") or "", cases.iso(member_row.get("provided_dob"))
+    # 2026-12-14 (user; 52745170_48221115 page 9: "Legal name is not needed"): a name printed as the patient's
+    # legal name / AKA / preferred / maiden / former name is the same patient, never another one.
+    member_name = member_row.get("provided_name") or ""
+    names = [n for n in names if not (cases.alias_name(n, page_text) and member_name and names_conflict(n, member_name))]
+    # A placeholder ("Another Patient", "Unknown") names nobody (2026-12-14, user: "always extract the name").
+    from modules.member.stage import is_person_name
+
+    names = [n for n in names if is_person_name(n)]
     names = distinct_people(names, member_name)
     # 2026-12-13 (user: "I just need LLM to extract member.. doesn't matter DOB or ID"): the match is
     # the name's alone -- one patient, the member's name. The DOB is kept as a value (the member's when
     # the page prints it, else the first printed) but never decides the match.
     two_people = len(names) > 1
     name_ok = bool(member_name) and any(not names_conflict(n, member_name) for n in names)
-    match = found.get("matches_member") is not False and name_ok and not two_people
+    # 2026-12-14 (user: "If it gives another patient without name - dont accept"): No needs another named patient;
+    # the LLM's bare matches_member false with the member's name alone is the member.
+    match = name_ok and not two_people
     name = next((n for n in names if member_name and not names_conflict(n, member_name)), names[0] if names else None)
-    # 2026-12-13 (user: "If name near manifest make it manifest or one in Final"): the member's own name is shown
-    # as Final spelled it (when Final's is the member's), else as the manifest has it -- never the LLM's rewording.
+    # 2026-12-14 (user: "if the member name given is similar to the manifest - convert to the manifest name and
+    # show"): the member's own name is shown as the manifest has it (was Final's spelling, 2026-12-13).
     if name and member_name and not names_conflict(name, member_name):
-        final_name = str(final_row.get("member_name") or "")
-        name = final_name if final_name and not names_conflict(final_name, member_name) else member_name
+        name = member_name
     # The other people, as the LLM read them (shown beside the member's name as No).
     others = [n for n in names if not member_name or names_conflict(n, member_name)]
     dob = member_dob if member_dob and member_dob in dobs else (sorted(dobs)[0] if dobs else None)

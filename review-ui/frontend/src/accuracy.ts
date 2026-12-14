@@ -1161,8 +1161,9 @@ function yesNo(value: string | null | undefined): "yes" | "no" | null {
 export function memberNameConflict(page: ImagingPageResult, manifest: ImagingManifestDetails | null | undefined): string | null {
   // 2026-12-13 (user: "Check for all the metrics"): Final (LLM)'s No (a second patient on the page) is a
   // conflict too, in the page view and the summary alike.
+  // 2026-12-14 (user: "If it gives another patient without name - dont accept"): only a named other patient.
   if (page.finalMemberMatch === "No" && manifest?.member && nameMatchesManifest(page.memberName, manifest.member)) {
-    return (page.memberOtherNames ?? []).map((n) => n.trim()).find(Boolean) ?? "another patient";
+    return (page.memberOtherNames ?? []).map((n) => n.trim()).find(Boolean) ?? null;
   }
   const other = (page.memberOtherNames ?? []).map((n) => n.trim()).find(Boolean);
   if (!other || !manifest?.member || !nameMatchesManifest(page.memberName, manifest.member)) return null;
@@ -1176,7 +1177,7 @@ export function memberNameConflict(page: ImagingPageResult, manifest: ImagingMan
 export function memberForDownload(page: ImagingPageResult, manifest: ImagingManifestDetails | null | undefined): {
   name: string | null; dob: string | null; match: string; others: string;
 } {
-  const view = finalLlmView(page);
+  const view = withManifestName(finalLlmView(page), manifest);
   const name = (view.memberName ?? "").trim() || null;
   const others = (view.memberOtherNames ?? []).map((n) => n.trim()).filter(Boolean)
     .filter((n) => !manifest?.member || !nameMatchesManifest(n, manifest.member));
@@ -1186,6 +1187,14 @@ export function memberForDownload(page: ImagingPageResult, manifest: ImagingMani
     : manifest?.member ? (nameMatchesManifest(name, manifest.member) ? "Yes" : "No")
     : view.finalMemberMatch ?? "";
   return { name, dob: view.memberDob ?? null, match, others: others.join("; ") };
+}
+
+/** 2026-12-14 (user: "if the member name given is similar to the manifest - convert to the manifest name and
+ * show"): the page's member name as the manifest spells it, when it is the member's. */
+export function withManifestName(page: ImagingPageResult, manifest: ImagingManifestDetails | null | undefined): ImagingPageResult {
+  const member = manifest?.member?.trim();
+  if (!member || !page.memberName || !nameMatchesManifest(page.memberName, member)) return page;
+  return { ...page, memberName: member };
 }
 
 export function asManifestMember(page: ImagingPageResult, manifest: ImagingManifestDetails | null | undefined): ImagingPageResult {
