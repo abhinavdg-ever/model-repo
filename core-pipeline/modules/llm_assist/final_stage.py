@@ -85,11 +85,18 @@ def _encounter_type(types: list[str]) -> Optional[str]:
     return max(dict.fromkeys(types), key=lambda t: counts[t])
 
 
-def _signed_or_sign_page(row: dict[str, Any]) -> bool:
-    """The page carries a provider signature in Final, is a Progress Note / Signature page, or an Invoice
-    page (2026-12-14, user: "Invoice page - please dont junk or send to LLM")."""
+def _signed_or_sign_page(row: dict[str, Any], kind: Optional[dict[str, Any]] = None) -> bool:
+    """The page carries a provider signature in Final, is a Progress Note / Signature page (in Final or as
+    classified: 2026-12-14, user, 52744658_48213586 page 6 -- Final made it Physical Exam, the LLM junked the
+    signer's page as a fax cover), or an Invoice page (2026-12-14, user: "Invoice page - please dont junk or
+    send to LLM")."""
     if row.get("signature_present"):
         return True
+    if kind:
+        sub = str(kind.get("page_subtype") or "").strip().casefold()
+        k1, k2 = path_of(kind.get("page_type"), kind.get("page_subtype"))[:2]
+        if sub == "signature" or sub.endswith("(signature)") or (k1 == "Progress Note" and str(k2 or "").casefold() == "signature"):
+            return True
     l1, l2 = path_of(row.get("page_type"), row.get("page_subtype"))[:2]
     if l1 == "Invoice":
         return True
@@ -158,7 +165,7 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         # LLM never junks a page Final keeps signed, or a Progress Note / Signature page -- unless it is a
         # placeholder for a record not in the chart (bj_placeholder).
         if (bj and str(bj.get("flag") or "") in ("blank", "junk") and flag not in ("blank", "junk", "duplicate")
-                and bj.get("task") != "bj_placeholder" and _signed_or_sign_page(row)):
+                and bj.get("task") != "bj_placeholder" and _signed_or_sign_page(row, kinds.get(pid))):
             detail["blank_junk"] = {"method": "rejected", "task": bj.get("task"), "flag": bj.get("flag"),
                                     "error": "a signed / Progress Note Signature / Invoice page is never junked"}
             bj = None

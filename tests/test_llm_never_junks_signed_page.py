@@ -48,3 +48,20 @@ def test_an_invoice_page_is_not_sent():
     row = {"flag": "not_blank_junk", "confidence": 0.5, "votes": {"rule": "O2", "is_short": True, "p_junk": 0.6}}
     assert llm_cases.detect(row, text="Invoice\nAmount due $40", layout=None, previous_row=None,
                             previous_layout=None, next_row=None, headers=()) is None
+
+
+def test_a_signature_line_is_never_a_fax_cover_case():
+    """2026-12-14 (user; 52744658_48213586 page 6): the signer's page under a fax header."""
+    from modules.blank_junk.llm_cases import SIGNATURE_LINE, fax_word
+
+    text = "Fax (330)-477- Page 7 of 7\nElectronically signed by agent of provider: Jane Doe on 04/09/2024"
+    assert fax_word(text, short=True) and SIGNATURE_LINE.search(text)
+
+
+def test_classified_signature_page_is_never_junked():
+    from modules.llm_assist.final_stage import _signed_or_sign_page
+
+    row = {"page_type": "Progress Note", "page_subtype": "Physical Exam", "signature_present": False}
+    assert not _signed_or_sign_page(row)
+    assert _signed_or_sign_page(row, {"page_subtype": "Signature"})
+    assert _signed_or_sign_page(row, {"page_type": "Progress Note", "page_subtype": "Progress Note (Signature)"})

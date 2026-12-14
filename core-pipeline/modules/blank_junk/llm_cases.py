@@ -46,6 +46,8 @@ HEADER_ONLY_MAX_LINES = 2
 TITLE_MAX_WORDS = 5
 UNSURE = (0.35, 0.65)
 LOW_CONFIDENCE = 0.90  # 2026-12-13 (user): a blank / junk confidence below 90% goes to the LLM
+# A provider's signature line ("Electronically signed by ...", "Signed by ...").
+SIGNATURE_LINE = re.compile(r"(?i)\b(?:electronically\s+signed|e-?signed|signed\s+by|digitally\s+signed)\b")
 _FAX_WORD = re.compile(r"\b(fax|cover)\b", re.IGNORECASE)
 _LAYOUT_LINE = re.compile(r"^y=(\d+(?:\.\d+)?)\s+(?:\[([a-z_]+)\]\s*)?(.*)$")
 
@@ -205,7 +207,9 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
             return Case("bj_placeholder", ("this",), {"placeholder_line": stub[:120], "model_conf": model_conf,
                                                       "prev_verdict": prev_verdict, "next_verdict": _verdict(next_row)},
                         send_text=True)
-    if main:
+    # 2026-12-14 (user; 52744658_48213586 page 6, a signer's page under a fax header): a page with a signature
+    # line is never a fax / cover case.
+    if main and not SIGNATURE_LINE.search(text or ""):
         word = fax_word(text, short=bool(votes.get("is_short")))
         if word:
             return Case("bj_fax_cover", ("this",), {"matched_word": word.group(1).lower(), "model_verdict": "main",
@@ -356,6 +360,11 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
                      if "error" not in got else None)
         # 2026-12-14 (user: "Tell the LLM not to change decision unless very sure"): an answer that turns the
         # verdict round stands only at the LLM's own confidence of SURE_TO_CHANGE or more.
+        # 2026-12-14 (user): an answer that junks a page it itself reads as signed is not used.
+        if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
+                and (got.get("json") or {}).get("signed") is True and cases[pid].task != "bj_placeholder"):
+            got = {**got, "error": "a signed page is never junked"}
+            value = None
         if value is not None and value["flag"] != row.get("flag"):
             raw = (got.get("json") or {}).get("confidence")
             try:
