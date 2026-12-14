@@ -442,7 +442,12 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     # 2026-12-13 (user): the name's words only (no numbers / IDs), widened to the whole name printed
     # on its line ("King" -> "King Robert B").
     names = [cases.clean_name((n or {}).get("value")) for n in found.get("names") or [] if isinstance(n, dict)]
-    names = [cases.full_name_on_page(n, page_text) for n in names if n and cases.name_on_page(n, page_text)]
+    # 2026-12-14 (user; 52750469_47615993 page 2: "Anderson Stephen" twice -> two people): a name that is already
+    # the member's is kept as the LLM gave it; only another name is widened to its whole printed run.
+    provided = str(member_row.get("provided_name") or "")
+    names = [n if provided and not names_conflict(n, provided) else cases.full_name_on_page(n, page_text)
+             for n in names if n and cases.name_on_page(n, page_text)]
+    names = list(dict.fromkeys(names))
     dobs = {cases.iso((d or {}).get("value")) for d in found.get("dobs") or [] if isinstance(d, dict)}
     dobs.discard(None)
     member_name, member_dob = member_row.get("provided_name") or "", cases.iso(member_row.get("provided_dob"))

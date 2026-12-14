@@ -110,3 +110,12 @@ def test_member_legal_name_placeholder_and_manifest_spelling():
     bare = final_stage.check_member({"names": [{"value": "Smith Jane"}], "matches_member": False}, final(),
                                     member, text)
     assert bare["match"] is True
+
+
+def test_the_member_named_twice_is_one_person():
+    """2026-12-14 (user; 52750469_47615993 page 2): "Anderson Stephen" in the header and the footer."""
+    member = {"provided_name": "Stephen Anderson", "provided_dob": "1947-01-26"}
+    text = "Orthopedic Progress Note\nAnderson Stephen 1- 1285711\nHistory\nDeceased Anderson Stephen Result type"
+    got = final_stage.check_member({"names": [{"value": "Anderson Stephen"}, {"value": "Anderson Stephen"}],
+                                    "matches_member": True}, final(), member, text)
+    assert got["match"] is True and got["names"] == 1 and got["name"] == "Stephen Anderson"
