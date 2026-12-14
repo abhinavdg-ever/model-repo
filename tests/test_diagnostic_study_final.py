@@ -14,6 +14,7 @@ def test_short_ekg_and_holter_pages_are_non_codable():
     chart_codability.apply(rows, [1, 2, 3], {}, texts)
     assert rows[1]["codability"] == "Non-Codable" and rows[3]["codability"] == "Non-Codable"
     assert rows[2]["codability"] == "Codable"
+    assert rows[1]["is_readable"] is True and rows[1]["readability_rule"] == "EKG" and "is_readable" not in rows[2]
 
 
 def test_a_diagnostic_study_page_carries_the_study_date():

@@ -21,6 +21,7 @@ CODABLE, NON_CODABLE = "Codable", "Non-Codable"
 DEMOGRAPHICS = "Demographics"
 EKG = re.compile(r"\b(electrocardiogram|ekg|ecg|holter)\b", re.IGNORECASE)
 SHORT_STUDY_CHARS = 500
+EKG_READABLE = "EKG"  # readability_rule of an EKG / Holter graph made readable
 SET_ASIDE = ("blank", "junk", "duplicate")
 
 
@@ -64,6 +65,9 @@ def apply(rows: dict[int, dict[str, Any]], order: Iterable[int], document_types:
                               or (texts is not None and len("".join(str(texts.get(pid) or "").split())) < SHORT_STUDY_CHARS)):
             counts["visual_ekg"] += row.get("codability") != NON_CODABLE
             _set(row, NON_CODABLE, "visual_ekg")
+            # 2026-12-14 (user: "Readability = Yes on Electrocardiogram of such types"): the graph is readable.
+            if row.get("is_readable") is not True:
+                row["is_readable"], row["readability_rule"] = True, EKG_READABLE
     counts["signature_cleared"] += clear_non_codable_signatures(rows)
     return counts
 

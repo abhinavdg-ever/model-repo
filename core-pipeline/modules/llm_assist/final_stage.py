@@ -153,7 +153,8 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         raw_readable = _quality_detail(quality.get(pid)).get("readability_llm") or {}
         if not readable and isinstance(raw_readable, dict) and raw_readable.get("method") == "rejected":
             detail["readability"] = {"method": "rejected", "error": raw_readable.get("error")}
-        if readable and flag != "blank":
+        # 2026-12-14 (user): an EKG / Holter graph Final made readable stays readable.
+        if readable and flag != "blank" and row.get("readability_rule") != "EKG":
             values.update(is_readable=readable["is_readable"], readability_confidence=readable.get("confidence"),
                           readability_rule="LLM")
             detail["readability"] = {"method": "llm", **readable}
