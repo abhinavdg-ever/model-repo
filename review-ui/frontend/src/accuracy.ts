@@ -862,10 +862,10 @@ function pageScores(
   // 2026-11-14 (user): DOS is not scored on a Blank / Junk page (either side), as the page
   // view shows no mark there.
   // 2026-11-29 (user): as Member and Provider -- not scored only where both sides say Blank / Junk.
-  // 2026-12-14 (user: Accuracy and Excel must agree with Page Details): DOS is not scored when either side calls
-  // the page Blank / Junk, or the ground truth carries no date -- Page Details shows no tick or cross there.
-  const gtHasDate = !noValue(page.groundTruth?.dosFrom) || !noValue(page.groundTruth?.dosTo);
-  const dosSkipped = Boolean(page.groundTruth) && (blankOrJunk || pipelineBlankJunk || !gtHasDate);
+  // 2026-12-14 (user): DOS is not scored when either side calls the page Blank / Junk (Page Details shows no mark
+  // there). A ground truth with no date is Not Found ("Ground truth has no date is Not Found"): scored -- no
+  // pipeline date a Match, a date a No Match.
+  const dosSkipped = Boolean(page.groundTruth) && (blankOrJunk || pipelineBlankJunk);
   // 2026-12-01 (user): a ground truth of 2222-02-22 (a non-visit page, entered before) matches
   // whatever the page shows, its own date or none.
   const gtNonVisit = [page.groundTruth?.dosFrom, page.groundTruth?.dosTo].some((v) => text(v).startsWith(NON_VISIT_DOS));
