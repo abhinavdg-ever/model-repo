@@ -107,3 +107,10 @@ def test_the_no_llm_extracted_select_names_its_columns():
     for name in ("blank_junk_flag", "junk_subtype", "page_subtype", "classification_category", "extracted_name",
                  "extracted_dob", "date_of_service_from", "date_of_service_to"):
         assert f"AS {name}" in head, name
+
+
+def test_an_empty_final_llm_other_names_falls_back_to_the_extractions():
+    """2026-12-14 (user; 65247852_55368231 pages 3 / 13): Final (LLM)'s [] must not hide Extracted's second patient."""
+    from app.services import accuracy_cache as a
+
+    assert "NULLIF(to_jsonb(f) -> 'llm_detail' -> 'member' -> 'other_names', '[]'::jsonb)" in a._LLM_FINAL

@@ -344,8 +344,9 @@ _LLM_INPUT_COLUMNS = (
     "to_jsonb(f) -> 'review_fields'", "TRUE", "to_jsonb(f) ->> 'member_name'",
     "to_jsonb(f) ->> 'member_dob'", "to_jsonb(f) ->> 'member_id'", "to_jsonb(f) ->> 'encounter_type'",
     "to_jsonb(f) ->> 'provider_confidence'", "to_jsonb(f) ->> 'specialty'", "to_jsonb(f) ->> 'member_match'",
-    # The other people Final (LLM) found, else the extraction's.
-    "COALESCE(to_jsonb(f) -> 'llm_detail' -> 'member' -> 'other_names', to_jsonb(m) -> 'other_names')",
+    # The other people Final (LLM) found, else the extraction's -- an empty list from Final (LLM) falls back too
+    # (2026-12-14, user: 65247852_55368231 pages 3 / 13 / 26 scored Yes, Page Details showed the second patient).
+    "COALESCE(NULLIF(to_jsonb(f) -> 'llm_detail' -> 'member' -> 'other_names', '[]'::jsonb), to_jsonb(m) -> 'other_names')",
 )
 _INPUT_FINAL_AT = 8
 _LLM_FINAL = (
