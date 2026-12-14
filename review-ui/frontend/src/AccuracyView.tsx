@@ -1507,13 +1507,15 @@ const REPORT_OVERALL3: MetricId[] = ["member", "blankJunk", "orientation"];
 const REPORT_GROUPS: { title: string; color: string; columns: { key: string; label: string }[] }[] = [
   { title: "Member · Blank / Junk · Orientation", color: "#dbeafe", columns: [
     { key: "member", label: "Member" }, { key: "blankJunk", label: "Blank / Junk" },
-    { key: "orientation", label: "Orientation" }, { key: "overall3", label: "Overall (3)" }] },
+    { key: "orientation", label: "Orientation" }] },
   { title: "Other metrics", color: "#ede9fe", columns: [
     { key: "dos", label: "DOS" }, { key: "pageType", label: "Page Type" }, { key: "codeable", label: "Codability" },
     { key: "signature", label: "Provider Signature" }] },
   { title: "DOS detail", color: "#fef3c7", columns: [
     { key: "dosFrom", label: "DOS From" }, { key: "dosTo", label: "DOS To" }, { key: "dosYear", label: "DOS Year" }] },
-  { title: "Overall", color: "#dcfce7", columns: [{ key: "overall7", label: "Overall (7)" }] },
+  // 2026-12-14 (user: "Overall 3 and Overall 7 shown at end together").
+  { title: "Overall", color: "#dcfce7", columns: [
+    { key: "overall3", label: "Overall (3)" }, { key: "overall7", label: "Overall (7)" }] },
 ];
 const REPORT_KEYS = REPORT_GROUPS.flatMap((g) => g.columns.map((c) => c.key));
 const REPORT_COLUMNS: string[] = REPORT_GROUPS.flatMap((g) => g.columns.map((c) => c.label));
