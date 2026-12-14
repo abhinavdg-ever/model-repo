@@ -1499,10 +1499,29 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
  * metric's accuracy (plus DOS From / To / Year) by the chart's confidence band, Overall on the seven streams and on
  * Member + Blank / Junk + Orientation. The Excel has one tab per tag, each band's charts grouped under it. */
 const REPORT_OVERALL3: MetricId[] = ["member", "blankJunk", "orientation"];
-const REPORT_COLUMNS: string[] = [
-  ...LIVE_METRICS.map((m) => m.tableLabel ?? m.label), "DOS From", "DOS To", "DOS Year",
-  "Overall (7 metrics)", "Overall (Member, Blank / Junk, Orientation)",
+/** 2026-12-14 (user: "Member, Blank Junk, Orientation first, then [their] accuracy ... then the other metrics ... From,
+ * To, Year in separate color and then overall on all"): the report's column groups, each with its colour. */
+const REPORT_GROUPS: { title: string; color: string; columns: { key: string; label: string }[] }[] = [
+  { title: "Member · Blank / Junk · Orientation", color: "#dbeafe", columns: [
+    { key: "member", label: "Member" }, { key: "blankJunk", label: "Blank / Junk" },
+    { key: "orientation", label: "Orientation" }, { key: "overall3", label: "Overall (3)" }] },
+  { title: "Other metrics", color: "#ede9fe", columns: [
+    { key: "dos", label: "DOS" }, { key: "pageType", label: "Page Type" }, { key: "codeable", label: "Codability" },
+    { key: "signature", label: "Provider Signature" }] },
+  { title: "DOS detail", color: "#fef3c7", columns: [
+    { key: "dosFrom", label: "DOS From" }, { key: "dosTo", label: "DOS To" }, { key: "dosYear", label: "DOS Year" }] },
+  { title: "Overall", color: "#dcfce7", columns: [{ key: "overall7", label: "Overall (7)" }] },
 ];
+const REPORT_KEYS = REPORT_GROUPS.flatMap((g) => g.columns.map((c) => c.key));
+const REPORT_COLUMNS: string[] = REPORT_GROUPS.flatMap((g) => g.columns.map((c) => c.label));
+/** Each report column's group colour, in column order (the Excel's header fill). */
+const REPORT_COLORS: string[] = REPORT_GROUPS.flatMap((g) => g.columns.map(() => g.color));
+/** An accuracy cell's colour: 90%+ green, 75%+ amber, else red. */
+function reportCellClass(value: string | number): string | undefined {
+  const n = typeof value === "string" && value.endsWith("%") ? Number(value.slice(0, -1)) : NaN;
+  if (Number.isNaN(n)) return undefined;
+  return n >= 90 ? "level-text-high" : n >= 75 ? "level-text-medium" : "level-text-low";
+}
 const ALL_TAGS = "All charts";
 const NO_TAG = "(No tag)";
 const NO_CLUSTER = "(No cluster)";
@@ -1524,28 +1543,31 @@ function reportIso(value: string | undefined): string {
 
 /** The report's scores for a set of pages: one LevelScore per REPORT_COLUMNS entry. */
 function reportScores(pages: PageAccuracy[]): LevelScore[] {
-  const out = REPORT_COLUMNS.map(emptyScore);
-  const base = LIVE_METRICS.length;
+  const by = new Map(REPORT_KEYS.map((k) => [k, emptyScore()] as [string, LevelScore]));
+  const add = (key: string, verdict: Verdict | null | undefined) => addVerdict(by.get(key)!, verdict);
   for (const page of pages) {
-    LIVE_METRICS.forEach((metric, i) => addVerdict(out[i], page.scores[metric.id]));
+    for (const metric of LIVE_METRICS) if (by.has(metric.id)) add(metric.id, page.scores[metric.id]);
     if (page.scores.dos != null) {
+      // A side with no labelled date is Not Found: no pipeline date matches it (2026-12-14, user).
       const v = page.values ?? {};
-      const sides = (field: "From" | "To") => ({
-        gt: reportIso(v[`GT_DOS ${field}`]),
-        algo: [reportIso(v[`Algo_DOS ${field}`]), reportIso(v[`Algo_Extracted DOS ${field}`])].filter(Boolean),
-      });
-      const from = sides("From");
-      const to = sides("To");
-      if (from.gt) addVerdict(out[base], from.algo.includes(from.gt) ? "yes" : "no");
-      if (to.gt) addVerdict(out[base + 1], to.algo.includes(to.gt) ? "yes" : "no");
+      const side = (field: "From" | "To") => {
+        const gt = reportIso(v[`GT_DOS ${field}`]);
+        const algo = [reportIso(v[`Algo_DOS ${field}`]), reportIso(v[`Algo_Extracted DOS ${field}`])].filter(Boolean);
+        return { gt, algo, verdict: (gt ? algo.includes(gt) : !algo.length) ? "yes" as const : "no" as const };
+      };
+      const from = side("From");
+      const to = side("To");
+      add("dosFrom", from.verdict);
+      add("dosTo", to.verdict);
       const gtYear = (from.gt || to.gt).slice(0, 4);
-      if (gtYear) addVerdict(out[base + 2], [...from.algo, ...to.algo].some((d) => d.slice(0, 4) === gtYear) ? "yes" : "no");
+      const algoYears = [...from.algo, ...to.algo].map((d) => d.slice(0, 4));
+      add("dosYear", (gtYear ? algoYears.includes(gtYear) : !algoYears.length) ? "yes" : "no");
     }
-    addVerdict(out[base + 3], page.overall);
+    add("overall7", page.overall);
     const three = REPORT_OVERALL3.map((id) => page.scores[id]).filter((x): x is Verdict => x != null);
-    if (three.length) addVerdict(out[base + 4], three.every((x) => x === "yes" || x === "maybe") ? "yes" : "no");
+    if (three.length) add("overall3", three.every((x) => x === "yes" || x === "maybe") ? "yes" : "no");
   }
-  return out;
+  return REPORT_KEYS.map((k) => by.get(k)!);
 }
 
 /** One band of the report: its pages, and per chart the chart's pages in the band (the Excel's grouped rows). */
@@ -1631,7 +1653,7 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
           out.push(clusterLine(c));
           outline.push(1);
         }
-        return { name: name.slice(0, 31), header, rows: out, outline };
+        return { name: name.slice(0, 31), header, rows: out, outline, header_colors: ["", "", "", ...REPORT_COLORS] };
       });
       const blob = await downloadXlsx(sheets);
       const url = URL.createObjectURL(blob);
@@ -1659,14 +1681,23 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
       {error ? <p className="chart-details-note">{error}</p> : null}
       <p className="chart-details-note">
         Each metric's accuracy on the pages in each page confidence band (the page's own confidence). DOS From / To: the labelled
-        date matches the Final or Extracted date; DOS Year: the year matches. Overall (7): every scored metric matches;
+        date matches the Final or Extracted date (no labelled date = Not Found); DOS Year: the year matches. Accuracy
+        colours: 90%+ green, 75%+ amber, below red. Overall (7): every scored metric matches;
         Overall (3): Member, Blank / Junk and Orientation match. A Partial counts as a match. In the Excel (one tab per
         tag) each band's clusters are grouped under it (expand with +). Click a band to see its clusters here.
       </p>
       <div className="chart-details-table-wrap">
         <table className="chart-details-table">
           <thead>
-            <tr>{header.map((h, i) => <th key={h} className={i ? "num" : undefined}>{h}</th>)}</tr>
+            <tr>
+              <th colSpan={3} />
+              {REPORT_GROUPS.map((g) => (
+                <th key={g.title} colSpan={g.columns.length} style={{ background: g.color, textAlign: "center" }}>{g.title}</th>
+              ))}
+            </tr>
+            <tr>{header.map((h, i) => (
+              <th key={h} className={i ? "num" : undefined} style={i >= 3 ? { background: REPORT_COLORS[i - 3] } : undefined}>{h}</th>
+            ))}</tr>
           </thead>
           <tbody>
             {[...report.bands, report.total].map((b) => {
@@ -1676,13 +1707,16 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
                   <tr className={b === report.total ? "chart-details-total" : undefined} style={{ cursor: "pointer" }}
                       onClick={() => toggle(b.label)} aria-expanded={open} title="Show / hide its clusters">
                     {line(b).map((c, i) => (
-                      <td key={i} className={i ? "num" : undefined}>{i === 0 ? `${open ? "▾" : "▸"} ${c}` : c}</td>
+                      <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(c) ?? "" : ""}` : undefined}>
+                        {i === 0 ? `${open ? "▾" : "▸"} ${c}` : c}
+                      </td>
                     ))}
                   </tr>
                   {open ? b.byCluster.map((c) => (
                     <tr key={`${b.label}|${c.cluster}`} className="confidence-report-cluster">
                       {clusterLine(c).map((v, i) => (
-                        <td key={i} className={i ? "num" : undefined} style={i ? undefined : { paddingLeft: "1.6rem" }}>
+                        <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(v) ?? "" : ""}` : undefined}
+                            style={i ? undefined : { paddingLeft: "1.6rem" }}>
                           {typeof v === "string" ? v.trim() : v}
                         </td>
                       ))}

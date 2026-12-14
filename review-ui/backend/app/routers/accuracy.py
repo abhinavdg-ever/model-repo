@@ -102,6 +102,8 @@ class XlsxSheet(BaseModel):
     # 2026-12-14 (user: Confidence Report, "clusters as collapsible"): each row's outline level; a level-1 row is
     # grouped under the level-0 row above it and starts collapsed.
     outline: list[int] | None = None
+    # Each header cell's fill ("#dbeafe"; "" none) -- the Confidence Report's column groups.
+    header_colors: list[str] | None = None
 
 
 class XlsxRequest(BaseModel):
@@ -162,11 +164,13 @@ def _write_outlined(sheets: list[XlsxSheet], out: _Any) -> None:
     import re
 
     from openpyxl import Workbook
-    from openpyxl.styles import Font
+    from openpyxl.styles import Font, PatternFill
     from openpyxl.utils import get_column_letter
 
     pct = re.compile(r"^-?\d+(?:\.\d+)?%$")
     bold = Font(bold=True)
+    # An accuracy cell's colour, as on screen: 90%+ green, 75%+ amber, else red.
+    shade = [(0.90, "166534"), (0.75, "B45309"), (0.0, "B91C1C")]
     book = Workbook()
     book.remove(book.active)
     for sheet in sheets:
@@ -175,18 +179,23 @@ def _write_outlined(sheets: list[XlsxSheet], out: _Any) -> None:
         rows = sheet.rows[:XLSX_MAX_ROWS]
         levels = list(sheet.outline or []) + [0] * max(0, len(rows) - len(sheet.outline or []))
         ws.append(sheet.header)
-        for cell in ws[1]:
+        colors = sheet.header_colors or []
+        for i, cell in enumerate(ws[1]):
             cell.font = bold
+            color = (colors[i] if i < len(colors) else "").lstrip("#").upper()
+            if color:
+                cell.fill = PatternFill("solid", start_color=color, end_color=color)
         for r, row in enumerate(rows, start=2):
             for c, value in enumerate(row, start=1):
                 cell = ws.cell(row=r, column=c)
-                if isinstance(value, str) and pct.match(value):
+                is_pct = isinstance(value, str) and pct.match(value)
+                if is_pct:
                     cell.value = float(value[:-1]) / 100
                     cell.number_format = "0%"
                 else:
                     cell.value = value
-                if not levels[r - 2]:
-                    cell.font = bold
+                color = next((c for at, c in shade if is_pct and cell.value >= at), None) if colors else None
+                cell.font = Font(bold=not levels[r - 2], color=color)
             if levels[r - 2]:
                 ws.row_dimensions[r].outlineLevel = levels[r - 2]
                 ws.row_dimensions[r].hidden = True
