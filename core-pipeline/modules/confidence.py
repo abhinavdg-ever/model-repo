@@ -411,12 +411,13 @@ def llm_stated(value: Any) -> float:
 
 
 def after_llm(original: Optional[float], llm: Any) -> float:
-    """min(original + raise_max (0.25), LLM); no original counts as 0."""
+    """min(original + raise_max (0.25), LLM, high_ceiling (0.90)); no original counts as 0."""
     stated = llm_stated(llm)
     # 2026-12-14 (user: "the final confidence I thought was extracted + 25 at max"): no original (Extracted Not
     # Found) reads as 0, so the LLM's value is at most raise_max.
+    # 2026-12-14 (user: "Extracted + 25; LLM and 90% - min"): never over high_ceiling.
     base = 0.0 if original is None else _clip(float(original))
-    return _out(min(base + _llm_number("raise_max", 0.25), stated))
+    return _out(min(base + _llm_number("raise_max", 0.25), stated, _llm_number("high_ceiling", 0.90)))
 
 
 def after_llm_capped(llm: Any) -> float:

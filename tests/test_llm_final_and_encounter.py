@@ -57,7 +57,7 @@ def test_member_match_needs_the_name_and_one_person():
     text = "Patient: Jane Smith\nDOB: 01/02/1950\nJohn Doe"
     ok = final_stage.check_member({"names": [{"value": "Jane Smith"}], "dobs": [{"value": "1950-01-02"}],
                                    "matches_member": True, "confidence": 0.95}, final(), member, text)
-    assert ok["match"] is True and ok["confidence"] == 0.95  # min(0.90 + 0.20, 0.95)
+    assert ok["match"] is True and ok["confidence"] == 0.9  # min(0.90 + 0.25, 0.95, 0.90) (2026-12-14)
     two = final_stage.check_member({"names": [{"value": "Jane Smith"}, {"value": "John Doe"}],
                                     "dobs": [{"value": "1950-01-02"}], "matches_member": True}, final(), member, text)
     assert two["match"] is False and two["two_people"]
