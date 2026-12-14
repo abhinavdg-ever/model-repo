@@ -833,6 +833,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 row["confidences"]["codability"] = row["confidences"]["blank_junk"]
             rows[page_id] = row
 
+        # 2026-12-14 (user): a Diagnostic Study page with no DOS takes the study's date before it (final_dos.py 7).
+        from modules.imaging_final.final_dos import carry_diagnostic_study
+
+        study_dates = carry_diagnostic_study(
+            rows, [p["id"] for p in sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))])
+        if study_dates:
+            logger.info("diagnostic study dates carried: %d", study_dates)
+
         # 2026-12-09 (user): a Lab Report page right after an unsigned Progress Note page with the same
         # note title (and no other DOS) is Progress Note / Lab and Imaging Results (lab_in_note.py).
         from modules.imaging_final import lab_in_note
@@ -848,7 +856,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
         codability_counts = chart_codability.apply(
             rows, [p["id"] for p in sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))],
-            {pid: (to_q or {}).get("document_type") for pid, to_q in quality.items()})
+            {pid: (to_q or {}).get("document_type") for pid, to_q in quality.items()}, texts)
         if any(codability_counts.values()):
             logger.info("chart codability: %s", codability_counts)
 

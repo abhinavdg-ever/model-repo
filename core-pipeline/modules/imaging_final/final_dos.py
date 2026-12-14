@@ -106,3 +106,37 @@ def final_dos(
         confidence = min(CARRIED_DIFFERS_MAX, confidence * CARRIED_DIFFERS_FACTOR)
         rule += "+carried_differs"
     return final_from, final_to, (round(confidence, 4) if confidence is not None else None), rule
+
+
+DIAGNOSTIC_STUDY = "Diagnostic Study"
+CARRIED_STUDY_FACTOR = 0.90
+SET_ASIDE = ("blank", "junk", "duplicate")
+
+
+def carry_diagnostic_study(rows: dict[int, dict[str, Any]], order: list[int]) -> int:
+    """7. (2026-12-14, user: "always carry forward date from diagnostic study") A Diagnostic Study page with
+    no DOS takes the date of the Diagnostic Study page before it (a run of Diagnostic Study pages, Main pages
+    only; blank / junk pages are skipped, any other page ends the run), confidence x 0.90. The pages it gave
+    a date to."""
+    from modules.page_classify.arbitration import path_of
+
+    carried = 0
+    study: Optional[tuple[str, Optional[str], Optional[float]]] = None
+    for pid in order:
+        row = rows.get(pid)
+        if row is None or row.get("blank_junk_flag") in SET_ASIDE:
+            continue
+        if not str(path_of(row.get("page_type"), row.get("page_subtype"))[1] or "").startswith(DIAGNOSTIC_STUDY):
+            study = None
+            continue
+        if row.get("dos_from"):
+            study = (row["dos_from"], row.get("dos_to") or row["dos_from"], (row.get("confidences") or {}).get("dos"))
+            continue
+        if study is None:
+            continue
+        row["dos_from"], row["dos_to"] = study[0], study[1]
+        row["dos_source"] = "diagnostic_study"
+        if study[2] is not None:
+            row.setdefault("confidences", {})["dos"] = round(float(study[2]) * CARRIED_STUDY_FACTOR, 4)
+        carried += 1
+    return carried

@@ -3,7 +3,9 @@
 1. Demographics: only the chart's first Demographics page (in page order, Main pages) is Codable; every
    other Demographics page is Non-Codable.
 2. EKG / ECG: a visual page (stage 1's document_type 'visual': the tracing itself) whose page type is an
-   Electrocardiogram is Non-Codable; a printed / text EKG report keeps its type's codability.
+   Electrocardiogram is Non-Codable; a printed / text EKG report keeps its type's codability. 2026-12-14
+   (user): an Electrocardiogram or Holter page with little text (under SHORT_STUDY_CHARS: the graph) is
+   Non-Codable too.
 3. Provider signature: a Non-Codable page has no provider signature in Final (signature No, no provider
    name / credentials / signers; its confidence is the page's codability confidence).
    provider_signature_results (Extracted) keeps what was read.
@@ -17,7 +19,8 @@ from modules.page_classify.taxonomy import CATEGORY
 
 CODABLE, NON_CODABLE = "Codable", "Non-Codable"
 DEMOGRAPHICS = "Demographics"
-EKG = re.compile(r"\b(electrocardiogram|ekg|ecg)\b", re.IGNORECASE)
+EKG = re.compile(r"\b(electrocardiogram|ekg|ecg|holter)\b", re.IGNORECASE)
+SHORT_STUDY_CHARS = 500
 SET_ASIDE = ("blank", "junk", "duplicate")
 
 
@@ -40,7 +43,8 @@ def _set(row: dict[str, Any], codability: str, rule: str) -> None:
     row["codability_rule"] = rule
 
 
-def apply(rows: dict[int, dict[str, Any]], order: Iterable[int], document_types: dict[int, Optional[str]]) -> dict[str, int]:
+def apply(rows: dict[int, dict[str, Any]], order: Iterable[int], document_types: dict[int, Optional[str]],
+          texts: Optional[dict[int, Optional[str]]] = None) -> dict[str, int]:
     """Rules 1-3 on the Final rows (in place), pages in ``order``. Counts per rule."""
     counts = {"demographics_first": 0, "demographics_rest": 0, "visual_ekg": 0, "signature_cleared": 0}
     first_seen = False
@@ -56,7 +60,8 @@ def apply(rows: dict[int, dict[str, Any]], order: Iterable[int], document_types:
             else:
                 counts["demographics_rest"] += row.get("codability") != NON_CODABLE
                 _set(row, NON_CODABLE, "demographics_rest")
-        elif is_ekg(row) and document_types.get(pid) == "visual":
+        elif is_ekg(row) and (document_types.get(pid) == "visual"
+                              or (texts is not None and len("".join(str(texts.get(pid) or "").split())) < SHORT_STUDY_CHARS)):
             counts["visual_ekg"] += row.get("codability") != NON_CODABLE
             _set(row, NON_CODABLE, "visual_ekg")
     counts["signature_cleared"] += clear_non_codable_signatures(rows)
