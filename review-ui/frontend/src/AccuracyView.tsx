@@ -1721,8 +1721,8 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
                       </td>
                     ))}
                   </tr>
-                  {open ? b.byCluster.map((c) => (
-                    <tr key={`${b.label}|${c.cluster}`} className="confidence-report-cluster">
+                  {open ? b.byCluster.map((c, k) => (
+                    <tr key={`${b.label}|${c.cluster}`} className={`confidence-report-cluster${k % 2 ? " is-odd" : ""}`}>
                       {clusterLine(c).map((v, i) => (
                         <td key={i} className={i ? `num ${i >= 2 ? reportCellClass(v) ?? "" : ""}` : undefined}
                             style={i ? (i >= 2 ? { background: REPORT_TINTS[i - 2] } : undefined) : { paddingLeft: "1.6rem" }}>
