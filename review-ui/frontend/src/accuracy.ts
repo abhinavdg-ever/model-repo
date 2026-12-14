@@ -1,5 +1,5 @@
 import { CONFIDENCE_FIELDS, setExtractedMatches, chartConfidence, featureConfidences, rawFeatureConfidences, isCriticalPageType, levelLabel, pageConfidence, pageLevelLabel, type ChartConfidence, type PageConfidence } from "./confidenceLevel";
-import { finalView } from "./finalView";
+import { finalLlmView, finalView, lastBlankOrJunk } from "./finalView";
 import type { ImagingManifestDetails,
   ImagingDocumentResponse,
   ImagingPageResult,
@@ -659,11 +659,14 @@ function add(tally: Tally, verdict: Verdict | null) {
   tally.scored += 1;
 }
 
-/** Accuracy score = (Match + 0.5 × Partial) / (Match + Partial + No Match); Overall
+/** Accuracy score = (Match + PARTIAL_WEIGHT × Partial) / (Match + Partial + No Match); Overall
  * counts full matches only: Match / (Match + Partial + No Match). */
+export const PARTIAL_WEIGHT = 1;
+
 export function accuracyPercent(tally: Tally): number | null {
   if (tally.scored === 0) return null;
-  const partialWeight = tally.fullOnly ? 0 : 0.5;
+  // 2026-12-14 (user: "Partial Match count as full match for now in %"): a Partial counts 1 (was 0.5).
+  const partialWeight = tally.fullOnly ? 0 : PARTIAL_WEIGHT;
   return Math.round((100 * (tally.yes + partialWeight * tally.maybe)) / tally.scored);
 }
 
@@ -859,7 +862,10 @@ function pageScores(
   // 2026-11-14 (user): DOS is not scored on a Blank / Junk page (either side), as the page
   // view shows no mark there.
   // 2026-11-29 (user): as Member and Provider -- not scored only where both sides say Blank / Junk.
-  const dosSkipped = Boolean(page.groundTruth) && notScoredForPeople(page);
+  // 2026-12-14 (user: Accuracy and Excel must agree with Page Details): DOS is not scored when either side calls
+  // the page Blank / Junk, or the ground truth carries no date -- Page Details shows no tick or cross there.
+  const gtHasDate = !noValue(page.groundTruth?.dosFrom) || !noValue(page.groundTruth?.dosTo);
+  const dosSkipped = Boolean(page.groundTruth) && (blankOrJunk || pipelineBlankJunk || !gtHasDate);
   // 2026-12-01 (user): a ground truth of 2222-02-22 (a non-visit page, entered before) matches
   // whatever the page shows, its own date or none.
   const gtNonVisit = [page.groundTruth?.dosFrom, page.groundTruth?.dosTo].some((v) => text(v).startsWith(NON_VISIT_DOS));
@@ -1158,6 +1164,25 @@ export function memberNameConflict(page: ImagingPageResult, manifest: ImagingMan
   const other = (page.memberOtherNames ?? []).map((n) => n.trim()).find(Boolean);
   if (!other || !manifest?.member || !nameMatchesManifest(page.memberName, manifest.member)) return null;
   return other;
+}
+
+/** The member as the downloads write it (2026-12-14, user: "check approach when multiple members are there. The
+ * review ui and download results CSV is not correct"): Final (LLM)'s name and DOB (Final's, else Extracted's
+ * where it has none), whether it is the manifest member -- "No (Multiple Patients)" when the page names the
+ * member and another patient, as Page Details and the Accuracy tab score it -- and the other names. */
+export function memberForDownload(page: ImagingPageResult, manifest: ImagingManifestDetails | null | undefined): {
+  name: string | null; dob: string | null; match: string; others: string;
+} {
+  const view = finalLlmView(page);
+  const name = (view.memberName ?? "").trim() || null;
+  const others = (view.memberOtherNames ?? []).map((n) => n.trim()).filter(Boolean)
+    .filter((n) => !manifest?.member || !nameMatchesManifest(n, manifest.member));
+  if (/^yes/i.test(lastBlankOrJunk(page).trim())) return { name, dob: view.memberDob ?? null, match: "Skipped", others: "" };
+  const match = memberNameConflict(view, manifest) ? "No (Multiple Patients)"
+    : !name ? "Not Found"
+    : manifest?.member ? (nameMatchesManifest(name, manifest.member) ? "Yes" : "No")
+    : view.finalMemberMatch ?? "";
+  return { name, dob: view.memberDob ?? null, match, others: others.join("; ") };
 }
 
 export function asManifestMember(page: ImagingPageResult, manifest: ImagingManifestDetails | null | undefined): ImagingPageResult {

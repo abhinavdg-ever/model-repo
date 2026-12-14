@@ -256,24 +256,26 @@ _SELECT = _SELECT_TEMPLATE.format(extracted="extracted_name, extracted_dob",
                                   blank_junk="blank_junk_flag, junk_subtype",
                                   page_type="page_subtype, classification_category")
 _SELECT_RAW = _SELECT_TEMPLATE.format(
+    # 2026-12-14: every column named as in _SELECT, so the Final (LLM) overlay finds them (unnamed, Postgres
+    # called them all "case" and the overlay missed the Blank / Junk flag).
     # 2026-12-08: the page type as the classifier left it (a view from before then serves the LLM's).
     page_type=(f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_page_subtype' "
-               f"THEN {_RAW.format(column='raw_page_subtype')} ELSE page_subtype END), "
+               f"THEN {_RAW.format(column='raw_page_subtype')} ELSE page_subtype END) AS page_subtype, "
                f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_classification_category' "
-               f"THEN {_RAW.format(column='raw_classification_category')} ELSE classification_category END)"),
+               f"THEN {_RAW.format(column='raw_classification_category')} ELSE classification_category END) AS classification_category"),
     # 2026-12-08: blank / junk as the stage left it (a view from before then serves the LLM's).
     blank_junk=(f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_blank_junk_flag' "
-                f"THEN {_RAW.format(column='raw_blank_junk_flag')} ELSE blank_junk_flag END), "
+                f"THEN {_RAW.format(column='raw_blank_junk_flag')} ELSE blank_junk_flag END) AS blank_junk_flag, "
                 f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_junk_subtype' "
-                f"THEN {_RAW.format(column='raw_junk_subtype')} ELSE junk_subtype END)"),
+                f"THEN {_RAW.format(column='raw_junk_subtype')} ELSE junk_subtype END) AS junk_subtype"),
     extracted=(f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_extracted_name' THEN {_RAW.format(column='raw_extracted_name')} "
-               "ELSE extracted_name END), "
+               "ELSE extracted_name END) AS extracted_name, "
                f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_extracted_dob' THEN {_RAW.format(column='raw_extracted_dob')}::date "
-               "ELSE extracted_dob END)"),
+               "ELSE extracted_dob END) AS extracted_dob"),
     dates=(f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_date_of_service_from' "
-           f"THEN {_RAW.format(column='raw_date_of_service_from')}::date ELSE date_of_service_from END), "
+           f"THEN {_RAW.format(column='raw_date_of_service_from')}::date ELSE date_of_service_from END) AS date_of_service_from, "
            f"(CASE WHEN to_jsonb(v_accuracy_page) ? 'raw_date_of_service_to' "
-           f"THEN {_RAW.format(column='raw_date_of_service_to')}::date ELSE date_of_service_to END)"))
+           f"THEN {_RAW.format(column='raw_date_of_service_to')}::date ELSE date_of_service_to END) AS date_of_service_to"))
 
 
 # 2026-12-04 (user: the Confidence Analysis must score a page as the page view does): what the

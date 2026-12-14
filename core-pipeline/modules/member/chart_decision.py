@@ -107,6 +107,13 @@ def page_check(row: dict[str, Any], changed: Optional[set[str]], expected: dict[
     already in ``extracted_name`` / ``extracted_dob`` where it answered)."""
     base = str(row.get("page_status") or NOT_VERIFIED)
     method = row.get("llm_method")
+    # 2026-12-14 (user; 65247852_55368231 stored Accept with 2 wrong-member pages, review-ui counts 26): a page
+    # naming another patient is a wrong-member page, also when its chosen name is the member's -- another name
+    # beside it, or Final's member match false.
+    if row.get("second_patients"):
+        return WRONG, "second_patient"
+    if row.get("final_member_match") is False:
+        return WRONG, "final_member_match"
     if method == "ambiguous":
         return NOT_VERIFIED, "ambiguous"
     if method == "llm" and changed:

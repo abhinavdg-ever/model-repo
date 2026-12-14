@@ -64,7 +64,7 @@ import FullscreenShotPanel from "./FullscreenShotPanel";
 import { captureVisiblePage, composeShot, downloadCanvas, shotFileName, type ShotInfo } from "./pageScreenshot";
 import ChartDetails from "./ChartDetails";
 import { CONFIDENCE_FIELDS, levelLabel, pageConfidence, type Level } from "./confidenceLevel";
-import { LIVE_METRICS, matchBand, scoreChart, type PageAccuracy } from "./accuracy";
+import { LIVE_METRICS, matchBand, memberForDownload, scoreChart, type PageAccuracy } from "./accuracy";
 import { isScoringAdmin } from "./clientView";
 import PageJump from "./PageJump";
 import { blankJunkTruth } from "./groundTruth";
@@ -1117,13 +1117,16 @@ export default function FolderViewer({
       displayImagingDoc.verifications?.[0]?.finalStatus ??
       displayImagingDoc.verification?.finalStatus ??
       "";
-    const pages = fillDocDosForDownload(displayImagingDoc.pages).map((p) => ({
+    const pages = fillDocDosForDownload(displayImagingDoc.pages).map((p) => {
+      // 2026-12-14 (user): the member as Final (LLM) has it, with the multiple-patients verdict.
+      const member = memberForDownload(p, displayImagingDoc.manifest);
+      return {
       chartName: folderName,
       pageName: p.fileName,
-      memberName: p.memberName,
+      memberName: member.name,
       memberID: p.memberId,
       confidence: p.memberConfidence,
-      memberDob: p.memberDob,
+      memberDob: member.dob,
       handwrittenOrPrinted: p.handwrittenOrPrinted,
       handwrittenOrPrintedConfidence: p.handwrittenOrPrintedConfidence ?? null,
       documentType: p.documentType ?? null,
@@ -1147,7 +1150,10 @@ export default function FolderViewer({
       dosTo: p.docDosTo ?? p.dosTo,
       dosConfidence: p.dosConfidence ?? null,
       member_verification_status: status,
-    }));
+      memberMatch: member.match,
+      memberOtherNames: member.others,
+    };
+    });
     downloadJsonFile(`${folderName}_imaging.json`, pages);
   }
 
@@ -1182,6 +1188,8 @@ export default function FolderViewer({
       "dosTo",
       "dosConfidence",
       "member_verification_status",
+      "memberMatch",
+      "memberOtherNames",
     ];
     const esc = (v: unknown) => {
       const s = v === null || v === undefined ? "" : String(v);
@@ -1192,14 +1200,15 @@ export default function FolderViewer({
       displayImagingDoc.verifications?.[0]?.finalStatus ??
       displayImagingDoc.verification?.finalStatus ??
       "";
-    const rows = fillDocDosForDownload(displayImagingDoc.pages).map((p) =>
-      [
+    const rows = fillDocDosForDownload(displayImagingDoc.pages).map((p) => {
+      const member = memberForDownload(p, displayImagingDoc.manifest);
+      return [
         folderName,
         p.fileName,
-        p.memberName,
+        member.name,
         p.memberId,
         p.memberConfidence,
-        p.memberDob,
+        member.dob,
         p.handwrittenOrPrinted,
         p.handwrittenOrPrintedConfidence ?? "",
         p.documentType ?? "",
@@ -1224,10 +1233,12 @@ export default function FolderViewer({
         p.docDosTo ?? p.dosTo,
         p.dosConfidence ?? "",
         status,
+        member.match,
+        member.others,
       ]
         .map(esc)
-        .join(","),
-    );
+        .join(",");
+    });
     downloadTextFile(
       `${folderName}_imaging.csv`,
       [headers.join(","), ...rows].join("\n"),

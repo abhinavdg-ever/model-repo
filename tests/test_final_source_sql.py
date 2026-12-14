@@ -96,3 +96,14 @@ def test_the_summary_scores_final_llm_blank_junk():
     unjunked = tuple("not_blank_junk" if n == "blank_junk_flag" else None for n, _r in ac._LLM_FINAL_COLUMNS)
     assert ac._with_llm_final([tuple(row)], names, {("chart", "30.png"): unjunked + (None,) * 7})[0][at] == "not_blank_junk"
     assert ac._with_llm_final([tuple(row)], names, {("chart", "30.png"): (None,) * (width + 7)})[0][at] == "junk"
+
+
+def test_the_no_llm_extracted_select_names_its_columns():
+    """2026-12-14: unnamed, Postgres called the No-LLM select's CASE columns "case" and the Final (LLM) overlay
+    missed the Blank / Junk flag (66946036-style pages Final (LLM) Junk scored on the stage's No)."""
+    from app.services import accuracy_cache as a
+
+    head = a._SELECT_RAW.split("FROM")[0]
+    for name in ("blank_junk_flag", "junk_subtype", "page_subtype", "classification_category", "extracted_name",
+                 "extracted_dob", "date_of_service_from", "date_of_service_to"):
+        assert f"AS {name}" in head, name

@@ -470,7 +470,7 @@ function CompactScore({
   );
 }
 
-const SCORE_INFO = "Accuracy = (Match + 0.5 × Partial) / scored pages. Only Page Type has a Partial.";
+const SCORE_INFO = "Accuracy = (Match + Partial) / scored pages: a Partial counts as a full match for now. Only Page Type has a Partial.";
 const OVERALL_SCORE_INFO = "Accuracy = pages with all 7 matching / scored pages (a Page Type Partial counts as a match).";
 const RATES_INFO =
   "On the Yes pages only. Precision = of the pipeline's Yes, the share right. " +
@@ -779,7 +779,7 @@ function metricInfo(rule: string, tally: Tally, binary: boolean, rates?: ClassRa
                     extraTables: InfoTable[] = []): InfoSection[] {
   const accuracy = binary
     ? `Accuracy = Match / Scored = ${share(tally.yes, tally.scored)}`
-    : `Accuracy = (Match + 0.5 × Partial) / Scored = (${tally.yes} + 0.5 × ${tally.maybe}) / ${tally.scored}` +
+    : `Accuracy = (Match + Partial) / Scored = (${tally.yes} + ${tally.maybe}) / ${tally.scored}` +
       (tally.scored ? ` = ${Math.round((100 * (tally.yes + 0.5 * tally.maybe)) / tally.scored)}%` : "");
   return [
     { title: "Match rules", lines: sentences(rule) },
@@ -2657,7 +2657,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
               <strong>{overall.scored}</strong> {overall.scored === 1 ? "Page" : "Pages"}
             </p>
             <p className="accuracy-note">
-              Match counts as 1 and No Match as 0. Only Page Type has a Partial (0.5). Overall = pages with all seven streams matching (7/7), a Page Type Partial counting as a match.
+              Match counts as 1 and No Match as 0. Only Page Type has a Partial, counted as a full match for now. Overall = pages with all seven streams matching (7/7), a Page Type Partial counting as a match.
             </p>
             <div className="accuracy-donuts">
               <OverallDonut tally={overall} />

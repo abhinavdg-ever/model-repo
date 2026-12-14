@@ -1,3 +1,4 @@
+import { memberForDownload } from "./accuracy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useScrollRestore } from "./viewState";
 import { formatIst, formatIstPlain } from "./istTime";
@@ -318,7 +319,13 @@ const RESULTS_COLUMNS: ResultsColumn[] = [
   { header: "dosTo", value: (p) => p.docDosTo ?? p.dosTo, truth: (gt) => gt.dosTo },
   { header: "dosConfidence", value: (p) => p.dosConfidence ?? "" },
   { header: "member_verification_status", value: (_p, status) => status },
+  // 2026-12-14 (user): whether the name is the member's ("No (Multiple Patients)" with a second patient) and
+  // the page's other patients; memberName / memberDob above are Final (LLM)'s (imagingDocToCsvRows).
+  { header: "memberMatch", value: (p) => (p as DownloadPage).downloadMemberMatch ?? "" },
+  { header: "memberOtherNames", value: (p) => (p as DownloadPage).downloadMemberOthers ?? "" },
 ];
+
+type DownloadPage = ImagingPageResult & { downloadMemberMatch?: string; downloadMemberOthers?: string };
 
 /** Ground-truth labels with no matching result column: last, with ground truth only. */
 const GROUND_TRUTH_ONLY_COLUMNS: { header: string; truth: (gt: PageGroundTruth) => string | null | undefined }[] = [
@@ -365,8 +372,11 @@ function imagingDocToCsvRows(
   // Blank where the page has no ground truth, or no label for the column.
   const truthOf = (page: ImagingPageResult, read: (gt: PageGroundTruth) => string | null | undefined) =>
     page.groundTruth ? (read(page.groundTruth) ?? "") : "";
-  return fillDocDosForDownload(doc.pages).map((page) =>
-    [
+  return fillDocDosForDownload(doc.pages).map((raw) => {
+    const member = memberForDownload(raw, doc.manifest);
+    const page: DownloadPage = { ...raw, memberName: member.name, memberDob: member.dob,
+      downloadMemberMatch: member.match, downloadMemberOthers: member.others };
+    return [
       ...RESULTS_COLUMNS.flatMap((column) => {
         const value = column.header === "chartName" ? chartName : column.value(page, status);
         return withTruth && column.truth ? [value, truthOf(page, column.truth)] : [value];
@@ -374,8 +384,8 @@ function imagingDocToCsvRows(
       ...(withTruth ? GROUND_TRUTH_ONLY_COLUMNS.map((column) => truthOf(page, column.truth)) : []),
     ]
       .map(csvEscape)
-      .join(","),
-  );
+      .join(",");
+  });
 }
 
 function downloadTextFile(filename: string, text: string, mime: string) {
