@@ -92,6 +92,12 @@
       "exam(?:ination)?",
       "pe"
     ],
+    "Functional status": [
+      "functional\\s+status"
+    ],
+    "Discharge summary": [
+      "discharge\\s+summary"
+    ],
     "Mental status exam": [
       "mental\\s+status(?:\\s+exam(?:ination)?)?",
       "mse"
