@@ -30,6 +30,7 @@ import {
   CHART_META_FILTERS,
   MetaFilterBar,
   TopCheckFilter,
+  tagLabel,
   metaFilterCount,
   ConfidenceFilterForm,
   NumberRangeForm,
@@ -1208,16 +1209,18 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
   const [open, setOpen] = useState(false);
   // 2026-12-14 (user: "Overall Confidence analysis give filter by Tag and Cluster or both"): every tab reads the
   // charts of the chosen tag and / or cluster.
-  const [tagPick, setTagPick] = useState(ALL_TAGS);
-  const [clusterPick, setClusterPick] = useState(ALL_CLUSTERS);
-  const tagOptions = useMemo(() => tagChoices(allRows), [allRows]);
+  // The report's own tick-list filters ("Tag: All"), none ticked = all.
+  const [tagPicks, setTagPicks] = useState<string[]>([]);
+  const [clusterPicks, setClusterPicks] = useState<string[]>([]);
+  const tagOptions = useMemo(() => tagChoices(allRows).filter((t) => t !== ALL_TAGS), [allRows]);
   const clusterOptions = useMemo(() => {
     const named = [...new Set(allRows.map((r) => r.chartCluster ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b));
-    return [ALL_CLUSTERS, ...named, ...(allRows.some((r) => !r.chartCluster) ? [NO_CLUSTER] : [])];
+    return [...named, ...(allRows.some((r) => !r.chartCluster) ? [NO_CLUSTER] : [])];
   }, [allRows]);
-  const clusterRows = useMemo(() => clusterPick === ALL_CLUSTERS ? allRows
-    : allRows.filter((r) => (clusterPick === NO_CLUSTER ? !r.chartCluster : r.chartCluster === clusterPick)), [allRows, clusterPick]);
-  const rows = useMemo(() => reportTagOf(clusterRows, tagPick), [clusterRows, tagPick]);
+  const clusterRows = useMemo(() => !clusterPicks.length ? allRows
+    : allRows.filter((r) => clusterPicks.includes(r.chartCluster || NO_CLUSTER)), [allRows, clusterPicks]);
+  const rows = useMemo(() => !tagPicks.length ? clusterRows
+    : clusterRows.filter((r) => tagPicks.some((t) => reportTagOf([r], t).length)), [clusterRows, tagPicks]);
   // 2026-11-19 (user): Overview, then one tab per metric with its accuracy by confidence decile.
   const [tab, setTab] = useState<"overview" | "report" | MetricId>("overview");
   useEffect(() => {
@@ -1363,21 +1366,17 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                     <X size={16} />
                   </button>
                 </div>
-                <p className="chart-details-note">
-                  Average chart confidence · {rows.length.toLocaleString()} charts · {data.total.toLocaleString()} pages
-                  <label className="confidence-report-tag">
-                    {" · "}Tag{" "}
-                    <select value={tagPick} onChange={(event) => setTagPick(event.target.value)}>
-                      {tagOptions.map((t) => <option key={t} value={t}>{t}</option>)}
-                    </select>
-                  </label>
-                  <label className="confidence-report-tag">
-                    {" · "}Cluster{" "}
-                    <select value={clusterPick} onChange={(event) => setClusterPick(event.target.value)}>
-                      {clusterOptions.map((c) => <option key={c} value={c}>{c === ALL_CLUSTERS ? "All clusters" : c}</option>)}
-                    </select>
-                  </label>
-                </p>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+                  <p className="chart-details-note" style={{ margin: 0 }}>
+                    Average chart confidence · {rows.length.toLocaleString()} charts · {data.total.toLocaleString()} pages
+                  </p>
+                  {/* 2026-12-14 (user): as the report's own filters, on the right. */}
+                  <div className="top-filter-bar" aria-label="Confidence Analysis filters" style={{ marginLeft: "auto" }}>
+                    <TopCheckFilter label="Tag" options={tagOptions} selected={tagPicks} formatOption={tagLabel}
+                                    onChange={setTagPicks} />
+                    <TopCheckFilter label="Cluster" options={clusterOptions} selected={clusterPicks} onChange={setClusterPicks} />
+                  </div>
+                </div>
                 <div className="output-tabs confidence-tabs" role="tablist" aria-label="Confidence Analysis views">
                   {(["overview", ...LIVE_METRICS.map((m) => m.id), "report"] as ("overview" | "report" | MetricId)[]).map((id) => (
                     <button key={id} type="button" role="tab" aria-selected={tab === id}
@@ -1506,7 +1505,6 @@ const REPORT_COLUMNS: string[] = [
 ];
 const ALL_TAGS = "All charts";
 const NO_TAG = "(No tag)";
-const ALL_CLUSTERS = "All";
 const NO_CLUSTER = "(No cluster)";
 
 function tagChoices(rows: ChartAccuracy[]): string[] {
@@ -1550,21 +1548,40 @@ function reportScores(pages: PageAccuracy[]): LevelScore[] {
   return out;
 }
 
-type ReportBand = { label: string; charts: ChartAccuracy[]; pages: number; scores: LevelScore[] };
+/** One band of the report: its pages, and per chart the chart's pages in the band (the Excel's grouped rows). */
+type ReportBand = { label: string; charts: number; byCluster: { cluster: string; charts: number; pages: PageAccuracy[] }[];
+  pages: PageAccuracy[]; scores: LevelScore[] };
 
-/** The report's bands (chart confidence, top first, then charts with none) for a set of charts. */
+/** The report's bands (2026-12-14, user: "Confidence Report is at page level"): each page by its own confidence
+ * (the Page Confidence bands, top first, then pages with none). */
 function reportBands(charts: ChartAccuracy[]): { bands: ReportBand[]; total: ReportBand } {
-  const labels = [...BANDS.map(([label]) => label), "No confidence"];
-  const grouped = labels.map(() => [] as ChartAccuracy[]);
-  for (const chart of charts) {
-    const cv = chart.confidence?.value;
-    grouped[cv == null ? labels.length - 1 : bandIndex(cv)].push(chart);
-  }
-  const band = (label: string, group: ChartAccuracy[]): ReportBand => {
-    const pages = group.flatMap((c) => c.pages);
-    return { label, charts: group, pages: pages.filter((p) => p.overall != null).length, scores: reportScores(pages) };
+  const labels = [...PAGE_BANDS.map(([label]) => label), "No confidence"];
+  // 2026-12-14 (user: "expandable collapsible to see the metric by cluster"): each band's pages by chart cluster.
+  type Cell = { pages: PageAccuracy[]; charts: Set<string> };
+  const grouped = labels.map(() => new Map<string, Cell>());
+  const all = new Map<string, Cell>();
+  const add = (map: Map<string, Cell>, cluster: string, chart: string, page: PageAccuracy) => {
+    const cell = map.get(cluster) ?? { pages: [], charts: new Set<string>() };
+    cell.pages.push(page);
+    cell.charts.add(chart);
+    map.set(cluster, cell);
   };
-  return { bands: labels.map((label, i) => band(label, grouped[i])).filter((b) => b.charts.length), total: band("Total", charts) };
+  for (const chart of charts) {
+    const cluster = chart.chartCluster || NO_CLUSTER;
+    for (const page of chart.pages) {
+      const value = page.confidence?.value;
+      add(grouped[value == null ? labels.length - 1 : bandIndex(value, PAGE_BANDS)], cluster, chart.chartName, page);
+      add(all, cluster, chart.chartName, page);
+    }
+  }
+  const band = (label: string, map: Map<string, Cell>): ReportBand => {
+    const byCluster = [...map].sort(([a], [b]) => a.localeCompare(b))
+      .map(([cluster, cell]) => ({ cluster, charts: cell.charts.size, pages: cell.pages }));
+    const pages = byCluster.flatMap((c) => c.pages);
+    const charts = new Set([...map.values()].flatMap((c) => [...c.charts])).size;
+    return { label, charts, byCluster, pages, scores: reportScores(pages) };
+  };
+  return { bands: labels.map((label, i) => band(label, grouped[i])).filter((b) => b.pages.length), total: band("Total", all) };
 }
 
 function reportTagOf(rows: ChartAccuracy[], tag: string): ChartAccuracy[] {
@@ -1580,8 +1597,16 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const report = useMemo(() => reportBands(rows), [rows]);
-  const header = ["Chart confidence", "Charts", "Pages", ...REPORT_COLUMNS];
-  const line = (b: ReportBand): (string | number)[] => [b.label, b.charts.length, b.pages, ...b.scores.map(scorePct)];
+  const header = ["Page confidence", "Charts", "Pages", ...REPORT_COLUMNS];
+  const line = (b: ReportBand): (string | number)[] => [b.label, b.charts, b.pages.length, ...b.scores.map(scorePct)];
+  const clusterLine = (c: ReportBand["byCluster"][number]): (string | number)[] =>
+    [`   ${c.cluster}`, c.charts, c.pages.length, ...reportScores(c.pages).map(scorePct)];
+  const [openBands, setOpenBands] = useState<Set<string>>(new Set());
+  const toggle = (label: string) => setOpenBands((now) => {
+    const next = new Set(now);
+    if (next.has(label)) next.delete(label); else next.add(label);
+    return next;
+  });
 
   async function download() {
     setBusy(true);
@@ -1595,15 +1620,17 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
         for (const b of bands) {
           out.push(line(b));
           outline.push(0);
-          for (const chart of b.charts) {
-            const pages = chart.pages;
-            out.push([`   ${chart.chartName}`, 1, pages.filter((p) => p.overall != null).length,
-                      ...reportScores(pages).map(scorePct)]);
+          for (const c of b.byCluster) {
+            out.push(clusterLine(c));
             outline.push(1);
           }
         }
         out.push(line(total));
         outline.push(0);
+        for (const c of total.byCluster) {
+          out.push(clusterLine(c));
+          outline.push(1);
+        }
         return { name: name.slice(0, 31), header, rows: out, outline };
       });
       const blob = await downloadXlsx(sheets);
@@ -1631,10 +1658,10 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
       </h3>
       {error ? <p className="chart-details-note">{error}</p> : null}
       <p className="chart-details-note">
-        Each metric's accuracy on the pages of the charts in each chart confidence band. DOS From / To: the labelled
+        Each metric's accuracy on the pages in each page confidence band (the page's own confidence). DOS From / To: the labelled
         date matches the Final or Extracted date; DOS Year: the year matches. Overall (7): every scored metric matches;
-        Overall (3): Member, Blank / Junk and Orientation match. A Partial counts as a match. In the Excel each band's
-        charts are grouped under it (expand with +).
+        Overall (3): Member, Blank / Junk and Orientation match. A Partial counts as a match. In the Excel (one tab per
+        tag) each band's clusters are grouped under it (expand with +). Click a band to see its clusters here.
       </p>
       <div className="chart-details-table-wrap">
         <table className="chart-details-table">
@@ -1642,12 +1669,28 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
             <tr>{header.map((h, i) => <th key={h} className={i ? "num" : undefined}>{h}</th>)}</tr>
           </thead>
           <tbody>
-            {report.bands.map((b) => (
-              <tr key={b.label}>{line(b).map((c, i) => <td key={i} className={i ? "num" : undefined}>{c}</td>)}</tr>
-            ))}
-            <tr className="chart-details-total">
-              {line(report.total).map((c, i) => <td key={i} className={i ? "num" : undefined}>{c}</td>)}
-            </tr>
+            {[...report.bands, report.total].map((b) => {
+              const open = openBands.has(b.label);
+              return (
+                <Fragment key={b.label}>
+                  <tr className={b === report.total ? "chart-details-total" : undefined} style={{ cursor: "pointer" }}
+                      onClick={() => toggle(b.label)} aria-expanded={open} title="Show / hide its clusters">
+                    {line(b).map((c, i) => (
+                      <td key={i} className={i ? "num" : undefined}>{i === 0 ? `${open ? "▾" : "▸"} ${c}` : c}</td>
+                    ))}
+                  </tr>
+                  {open ? b.byCluster.map((c) => (
+                    <tr key={`${b.label}|${c.cluster}`} className="confidence-report-cluster">
+                      {clusterLine(c).map((v, i) => (
+                        <td key={i} className={i ? "num" : undefined} style={i ? undefined : { paddingLeft: "1.6rem" }}>
+                          {typeof v === "string" ? v.trim() : v}
+                        </td>
+                      ))}
+                    </tr>
+                  )) : null}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>
