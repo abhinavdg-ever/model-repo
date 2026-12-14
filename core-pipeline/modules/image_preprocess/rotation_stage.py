@@ -8,9 +8,10 @@ and its handwritten share (which reads tall, vertically spread ink) included -- 
 * Tesseract OSD and the OpenCV letter-shape check (``osd`` / ``rotation_cv``); agreeing, they turn
   the page; disagreeing, the reading check (``rotation.orientation_that_reads``) decides.
 * The rotation LLM (2026-12-12, user; overhaul doc stage 1): when OSD or OpenCV, either one, suggests a
-  turn, the LLM decides from the page image (``modules/llm_assist/rotation.py``, LLM_ROTATION, no
-  budget); its degrees win. Confidence = min(the algorithm's + 0.20, the LLM's, 0.90). A page both
-  leave at 0 is never sent.
+  turn, or the rules' final turn is not 0 (2026-12-14, user), the LLM decides from the page image
+  (``modules/llm_assist/rotation.py``, LLM_ROTATION, no budget); its degrees win. Confidence =
+  min(the algorithm's + 0.25, the LLM's, 0.90). A page left at 0 by both detectors and the rules is
+  never sent.
 * Tilt: measured on the turned page; over MAX_TILT_TO_APPLY (5 degrees) the page is straightened by
   5 only (capped, not skipped); a straightening that reads more than 10% worse is not applied.
 """
@@ -149,7 +150,11 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
         algo_method, algo_read = method, chosen_read if small is not None else None
         from modules.llm_assist import rotation as rotation_llm
 
-        if rotation_llm.needs_llm(proposed if osd is not None else None, cv_turn):
+        # 2026-12-14 (user: "any page predicted non zero by the algorithm has to go into llm ... Final non zero
+        # prediction goes for check"): also a page the agreement / reading rules turn (or flip) when neither
+        # detector suggested a turn.
+        if (rotation_llm.needs_llm(proposed if osd is not None else None, cv_turn)
+                or int(orientation) % 360 != 0 or mirrored):
             import math as _math
 
             from modules import confidence as _conf
