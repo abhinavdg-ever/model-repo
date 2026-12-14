@@ -1316,7 +1316,8 @@ export async function downloadManualReviewSummary(input: ManualReviewInput, repo
 
 /** Tables as an .xlsx, one sheet each (2026-11-19, user: the Accuracy download, Pages + Charts). */
 export async function downloadXlsx(
-  sheets: { name: string; header: string[]; rows: (string | number)[][] }[],
+  // outline (2026-12-14, Confidence Report): each row's Excel group level, 1 = grouped under the row above, collapsed.
+  sheets: { name: string; header: string[]; rows: (string | number)[][]; outline?: number[] }[],
   options: { signal?: AbortSignal; onProgress?: (received: number, total: number | null) => void } = {},
 ): Promise<Blob> {
   const res = await fetch("/api/accuracy/xlsx", {

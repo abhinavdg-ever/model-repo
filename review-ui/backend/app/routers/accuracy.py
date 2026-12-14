@@ -99,10 +99,14 @@ class XlsxSheet(BaseModel):
     name: str = Field(max_length=31)
     header: list[str]
     rows: list[list[_Any]]
+    # 2026-12-14 (user: Confidence Report, "clusters as collapsible"): each row's outline level; a level-1 row is
+    # grouped under the level-0 row above it and starts collapsed.
+    outline: list[int] | None = None
 
 
 class XlsxRequest(BaseModel):
-    sheets: list[XlsxSheet] = Field(min_length=1, max_length=10)
+    # One tab per chart tag in the Confidence Report (2026-12-14): up to 30.
+    sheets: list[XlsxSheet] = Field(min_length=1, max_length=30)
 
 
 def write_xlsx(sheets: list[XlsxSheet], out: _Any) -> None:
@@ -119,6 +123,9 @@ def write_xlsx(sheets: list[XlsxSheet], out: _Any) -> None:
 
     pct = re.compile(r"^-?\d+(?:\.\d+)?%$")
     bold = Font(bold=True)
+    if any(sheet.outline for sheet in sheets):
+        _write_outlined(sheets, out)
+        return
     book = Workbook(write_only=True)
     for sheet in sheets:
         ws = book.create_sheet(re.sub(r"[\[\]:*?/\\]", " ", sheet.name)[:31] or "Sheet")
@@ -145,6 +152,48 @@ def write_xlsx(sheets: list[XlsxSheet], out: _Any) -> None:
                 else:
                     out_row.append(value)
             ws.append(out_row)
+    book.save(out)
+
+
+def _write_outlined(sheets: list[XlsxSheet], out: _Any) -> None:
+    """write_xlsx for small sheets with row groups (the Confidence Report): an ordinary workbook, since a
+    write-only one cannot set row outline levels. A level-0 row is bold; level-1 rows are grouped under it,
+    hidden, expanded with + (summary row above)."""
+    import re
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+
+    pct = re.compile(r"^-?\d+(?:\.\d+)?%$")
+    bold = Font(bold=True)
+    book = Workbook()
+    book.remove(book.active)
+    for sheet in sheets:
+        ws = book.create_sheet(re.sub(r"[\[\]:*?/\\]", " ", sheet.name)[:31] or "Sheet")
+        ws.sheet_properties.outlinePr.summaryBelow = False
+        rows = sheet.rows[:XLSX_MAX_ROWS]
+        levels = list(sheet.outline or []) + [0] * max(0, len(rows) - len(sheet.outline or []))
+        ws.append(sheet.header)
+        for cell in ws[1]:
+            cell.font = bold
+        for r, row in enumerate(rows, start=2):
+            for c, value in enumerate(row, start=1):
+                cell = ws.cell(row=r, column=c)
+                if isinstance(value, str) and pct.match(value):
+                    cell.value = float(value[:-1]) / 100
+                    cell.number_format = "0%"
+                else:
+                    cell.value = value
+                if not levels[r - 2]:
+                    cell.font = bold
+            if levels[r - 2]:
+                ws.row_dimensions[r].outlineLevel = levels[r - 2]
+                ws.row_dimensions[r].hidden = True
+        for i, title in enumerate(sheet.header, start=1):
+            longest = max([len(str(title))] + [len(str(r[i - 1])) for r in rows[:500] if len(r) >= i])
+            ws.column_dimensions[get_column_letter(i)].width = min(60, max(8, longest + 2))
+        ws.freeze_panes = "A2"
     book.save(out)
 
 

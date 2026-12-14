@@ -80,7 +80,10 @@ import {
   type ClassRates,
   type ExtraCounts,
   type MetricId,
+  type PageAccuracy,
   type Tally,
+  type Verdict,
+  PARTIAL_WEIGHT,
 } from "./accuracy";
 
 type Props = {
@@ -1048,7 +1051,8 @@ function addVerdict(score: LevelScore, verdict: string | null | undefined): void
   score[verdict] += 1;
 }
 function scorePct(score: LevelScore): string {
-  return score.pages ? `${Math.round((100 * (score.yes + 0.5 * score.maybe)) / score.pages)}%` : "—";
+  // 2026-12-14 (user): a Partial counts as a full match for now (PARTIAL_WEIGHT).
+  return score.pages ? `${Math.round((100 * (score.yes + PARTIAL_WEIGHT * score.maybe)) / score.pages)}%` : "—";
 }
 
 /** Confidence (2026-11-19, user), beside Additional Metrics: over the filtered charts' scored
@@ -1200,10 +1204,22 @@ export async function runCalibration(clear: boolean): Promise<string | null> {
   }
 }
 
-function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
+function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
   const [open, setOpen] = useState(false);
+  // 2026-12-14 (user: "Overall Confidence analysis give filter by Tag and Cluster or both"): every tab reads the
+  // charts of the chosen tag and / or cluster.
+  const [tagPick, setTagPick] = useState(ALL_TAGS);
+  const [clusterPick, setClusterPick] = useState(ALL_CLUSTERS);
+  const tagOptions = useMemo(() => tagChoices(allRows), [allRows]);
+  const clusterOptions = useMemo(() => {
+    const named = [...new Set(allRows.map((r) => r.chartCluster ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    return [ALL_CLUSTERS, ...named, ...(allRows.some((r) => !r.chartCluster) ? [NO_CLUSTER] : [])];
+  }, [allRows]);
+  const clusterRows = useMemo(() => clusterPick === ALL_CLUSTERS ? allRows
+    : allRows.filter((r) => (clusterPick === NO_CLUSTER ? !r.chartCluster : r.chartCluster === clusterPick)), [allRows, clusterPick]);
+  const rows = useMemo(() => reportTagOf(clusterRows, tagPick), [clusterRows, tagPick]);
   // 2026-11-19 (user): Overview, then one tab per metric with its accuracy by confidence decile.
-  const [tab, setTab] = useState<"overview" | MetricId>("overview");
+  const [tab, setTab] = useState<"overview" | "report" | MetricId>("overview");
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (event: KeyboardEvent) => {
@@ -1349,17 +1365,29 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
                 </div>
                 <p className="chart-details-note">
                   Average chart confidence · {rows.length.toLocaleString()} charts · {data.total.toLocaleString()} pages
+                  <label className="confidence-report-tag">
+                    {" · "}Tag{" "}
+                    <select value={tagPick} onChange={(event) => setTagPick(event.target.value)}>
+                      {tagOptions.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </label>
+                  <label className="confidence-report-tag">
+                    {" · "}Cluster{" "}
+                    <select value={clusterPick} onChange={(event) => setClusterPick(event.target.value)}>
+                      {clusterOptions.map((c) => <option key={c} value={c}>{c === ALL_CLUSTERS ? "All clusters" : c}</option>)}
+                    </select>
+                  </label>
                 </p>
                 <div className="output-tabs confidence-tabs" role="tablist" aria-label="Confidence Analysis views">
-                  {(["overview", ...LIVE_METRICS.map((m) => m.id)] as ("overview" | MetricId)[]).map((id) => (
+                  {(["overview", ...LIVE_METRICS.map((m) => m.id), "report"] as ("overview" | "report" | MetricId)[]).map((id) => (
                     <button key={id} type="button" role="tab" aria-selected={tab === id}
                             className={tab === id ? "active" : undefined} onClick={() => setTab(id)}>
-                      {id === "overview" ? "Overview" : (LIVE_METRICS.find((m) => m.id === id)?.tableLabel
-                        ?? LIVE_METRICS.find((m) => m.id === id)?.label)}
+                      {id === "overview" ? "Overview" : id === "report" ? "Confidence Report"
+                        : (LIVE_METRICS.find((m) => m.id === id)?.tableLabel ?? LIVE_METRICS.find((m) => m.id === id)?.label)}
                     </button>
                   ))}
                 </div>
-                {tab !== "overview" ? (() => {
+                {tab === "report" ? <ConfidenceReport rows={rows} tagRows={clusterRows} /> : tab !== "overview" ? (() => {
                   const metric = LIVE_METRICS.find((m) => m.id === tab)!;
                   const buckets = data.deciles.get(metric.id)!;
                   const feature = METRIC_FEATURE[metric.id];
@@ -1464,6 +1492,166 @@ function ConfidenceMetrics({ rows }: { rows: ChartAccuracy[] }) {
           )
         : null}
     </>
+  );
+}
+
+/** 2026-12-14 (user: "a Confidence Report ... one tab per tag ... all metrics together with chart level
+ * confidence. Individually and 2 sets of overall accuracy, one on 7 metrics and other on 3"): per chart tag, every
+ * metric's accuracy (plus DOS From / To / Year) by the chart's confidence band, Overall on the seven streams and on
+ * Member + Blank / Junk + Orientation. The Excel has one tab per tag, each band's charts grouped under it. */
+const REPORT_OVERALL3: MetricId[] = ["member", "blankJunk", "orientation"];
+const REPORT_COLUMNS: string[] = [
+  ...LIVE_METRICS.map((m) => m.tableLabel ?? m.label), "DOS From", "DOS To", "DOS Year",
+  "Overall (7 metrics)", "Overall (Member, Blank / Junk, Orientation)",
+];
+const ALL_TAGS = "All charts";
+const NO_TAG = "(No tag)";
+const ALL_CLUSTERS = "All";
+const NO_CLUSTER = "(No cluster)";
+
+function tagChoices(rows: ChartAccuracy[]): string[] {
+  const named = [...new Set(rows.flatMap((r) => r.tags ?? []))].sort((a, b) => a.localeCompare(b));
+  return [ALL_TAGS, ...named, ...(rows.some((r) => !(r.tags ?? []).length) ? [NO_TAG] : [])];
+}
+
+/** A date as YYYY-MM-DD from YYYY-MM-DD or M/D/YYYY (else ""). */
+function reportIso(value: string | undefined): string {
+  const t = (value ?? "").trim();
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t);
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(t);
+  if (m) return `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+  return "";
+}
+
+/** The report's scores for a set of pages: one LevelScore per REPORT_COLUMNS entry. */
+function reportScores(pages: PageAccuracy[]): LevelScore[] {
+  const out = REPORT_COLUMNS.map(emptyScore);
+  const base = LIVE_METRICS.length;
+  for (const page of pages) {
+    LIVE_METRICS.forEach((metric, i) => addVerdict(out[i], page.scores[metric.id]));
+    if (page.scores.dos != null) {
+      const v = page.values ?? {};
+      const sides = (field: "From" | "To") => ({
+        gt: reportIso(v[`GT_DOS ${field}`]),
+        algo: [reportIso(v[`Algo_DOS ${field}`]), reportIso(v[`Algo_Extracted DOS ${field}`])].filter(Boolean),
+      });
+      const from = sides("From");
+      const to = sides("To");
+      if (from.gt) addVerdict(out[base], from.algo.includes(from.gt) ? "yes" : "no");
+      if (to.gt) addVerdict(out[base + 1], to.algo.includes(to.gt) ? "yes" : "no");
+      const gtYear = (from.gt || to.gt).slice(0, 4);
+      if (gtYear) addVerdict(out[base + 2], [...from.algo, ...to.algo].some((d) => d.slice(0, 4) === gtYear) ? "yes" : "no");
+    }
+    addVerdict(out[base + 3], page.overall);
+    const three = REPORT_OVERALL3.map((id) => page.scores[id]).filter((x): x is Verdict => x != null);
+    if (three.length) addVerdict(out[base + 4], three.every((x) => x === "yes" || x === "maybe") ? "yes" : "no");
+  }
+  return out;
+}
+
+type ReportBand = { label: string; charts: ChartAccuracy[]; pages: number; scores: LevelScore[] };
+
+/** The report's bands (chart confidence, top first, then charts with none) for a set of charts. */
+function reportBands(charts: ChartAccuracy[]): { bands: ReportBand[]; total: ReportBand } {
+  const labels = [...BANDS.map(([label]) => label), "No confidence"];
+  const grouped = labels.map(() => [] as ChartAccuracy[]);
+  for (const chart of charts) {
+    const cv = chart.confidence?.value;
+    grouped[cv == null ? labels.length - 1 : bandIndex(cv)].push(chart);
+  }
+  const band = (label: string, group: ChartAccuracy[]): ReportBand => {
+    const pages = group.flatMap((c) => c.pages);
+    return { label, charts: group, pages: pages.filter((p) => p.overall != null).length, scores: reportScores(pages) };
+  };
+  return { bands: labels.map((label, i) => band(label, grouped[i])).filter((b) => b.charts.length), total: band("Total", charts) };
+}
+
+function reportTagOf(rows: ChartAccuracy[], tag: string): ChartAccuracy[] {
+  if (tag === ALL_TAGS) return rows;
+  if (tag === NO_TAG) return rows.filter((r) => !(r.tags ?? []).length);
+  return rows.filter((r) => (r.tags ?? []).includes(tag));
+}
+
+/** ``rows``: the charts of the chosen tag and cluster (the screen); ``tagRows``: the cluster's charts, one Excel
+ * tab per tag. */
+function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: ChartAccuracy[] }) {
+  const tags = useMemo(() => tagChoices(tagRows), [tagRows]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const report = useMemo(() => reportBands(rows), [rows]);
+  const header = ["Chart confidence", "Charts", "Pages", ...REPORT_COLUMNS];
+  const line = (b: ReportBand): (string | number)[] => [b.label, b.charts.length, b.pages, ...b.scores.map(scorePct)];
+
+  async function download() {
+    setBusy(true);
+    setError(null);
+    try {
+      // One tab per tag; each band's charts follow it, grouped (outline level 1, collapsed).
+      const sheets = tags.map((name) => {
+        const { bands, total } = reportBands(reportTagOf(tagRows, name));
+        const out: (string | number)[][] = [];
+        const outline: number[] = [];
+        for (const b of bands) {
+          out.push(line(b));
+          outline.push(0);
+          for (const chart of b.charts) {
+            const pages = chart.pages;
+            out.push([`   ${chart.chartName}`, 1, pages.filter((p) => p.overall != null).length,
+                      ...reportScores(pages).map(scorePct)]);
+            outline.push(1);
+          }
+        }
+        out.push(line(total));
+        outline.push(0);
+        return { name: name.slice(0, 31), header, rows: out, outline };
+      });
+      const blob = await downloadXlsx(sheets);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `confidence_report_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section>
+      <h3>
+        Confidence Report
+        <button type="button" className="accuracy-extra-link" onClick={download} disabled={busy}>
+          {busy ? "Preparing…" : "Download Excel (one tab per tag)"}
+        </button>
+        <CopySectionTable />
+      </h3>
+      {error ? <p className="chart-details-note">{error}</p> : null}
+      <p className="chart-details-note">
+        Each metric's accuracy on the pages of the charts in each chart confidence band. DOS From / To: the labelled
+        date matches the Final or Extracted date; DOS Year: the year matches. Overall (7): every scored metric matches;
+        Overall (3): Member, Blank / Junk and Orientation match. A Partial counts as a match. In the Excel each band's
+        charts are grouped under it (expand with +).
+      </p>
+      <div className="chart-details-table-wrap">
+        <table className="chart-details-table">
+          <thead>
+            <tr>{header.map((h, i) => <th key={h} className={i ? "num" : undefined}>{h}</th>)}</tr>
+          </thead>
+          <tbody>
+            {report.bands.map((b) => (
+              <tr key={b.label}>{line(b).map((c, i) => <td key={i} className={i ? "num" : undefined}>{c}</td>)}</tr>
+            ))}
+            <tr className="chart-details-total">
+              {line(report.total).map((c, i) => <td key={i} className={i ? "num" : undefined}>{c}</td>)}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
