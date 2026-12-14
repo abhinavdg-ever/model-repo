@@ -10,6 +10,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   Filter,
   Info,
   Loader2,
@@ -1360,7 +1361,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                    aria-labelledby="confidence-metrics-title" onClick={(event) => event.stopPropagation()}>
                 <div className="modal-card-header">
                   <h2 id="confidence-metrics-title">
-                    Confidence Analysis · {data.chartMean == null ? "—" : `${data.chartMean}%`}
+                    Confidence Analysis
                   </h2>
                   <button type="button" className="modal-close" onClick={() => setOpen(false)} aria-label="Close">
                     <X size={16} />
@@ -1498,6 +1499,8 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
  * confidence. Individually and 2 sets of overall accuracy, one on 7 metrics and other on 3"): per chart tag, every
  * metric's accuracy (plus DOS From / To / Year) by the chart's confidence band, Overall on the seven streams and on
  * Member + Blank / Junk + Orientation. The Excel has one tab per tag, each band's charts grouped under it. */
+/** The report's page bands (2026-12-14, user: "<60% combine as single"). */
+const REPORT_BANDS: [string, number][] = [...PAGE_BANDS.filter(([, lo]) => lo >= 0.6), ["<60%", 0]];
 const REPORT_OVERALL3: MetricId[] = ["member", "blankJunk", "orientation"];
 /** 2026-12-14 (user: "Member, Blank Junk, Orientation first, then [their] accuracy ... then the other metrics ... From,
  * To, Year in separate color and then overall on all"): the report's column groups, each with its colour. */
@@ -1516,6 +1519,9 @@ const REPORT_KEYS = REPORT_GROUPS.flatMap((g) => g.columns.map((c) => c.key));
 const REPORT_COLUMNS: string[] = REPORT_GROUPS.flatMap((g) => g.columns.map((c) => c.label));
 /** Each report column's group colour, in column order (the Excel's header fill). */
 const REPORT_COLORS: string[] = REPORT_GROUPS.flatMap((g) => g.columns.map(() => g.color));
+/** The same colours, lighter, for the rows (2026-12-14, user: "rows ... light of the color their column headers are"). */
+const REPORT_TINT: Record<string, string> = { "#dbeafe": "#eff6ff", "#ede9fe": "#f5f3ff", "#fef3c7": "#fffbeb", "#dcfce7": "#f0fdf4" };
+const REPORT_TINTS: string[] = REPORT_COLORS.map((c) => REPORT_TINT[c] ?? "");
 /** An accuracy cell's colour: 90%+ green, 75%+ amber, else red. */
 function reportCellClass(value: string | number): string | undefined {
   const n = typeof value === "string" && value.endsWith("%") ? Number(value.slice(0, -1)) : NaN;
@@ -1577,7 +1583,7 @@ type ReportBand = { label: string; charts: number; byCluster: { cluster: string;
 /** The report's bands (2026-12-14, user: "Confidence Report is at page level"): each page by its own confidence
  * (the Page Confidence bands, top first, then pages with none). */
 function reportBands(charts: ChartAccuracy[]): { bands: ReportBand[]; total: ReportBand } {
-  const labels = [...PAGE_BANDS.map(([label]) => label), "No confidence"];
+  const labels = [...REPORT_BANDS.map(([label]) => label), "No confidence"];
   // 2026-12-14 (user: "expandable collapsible to see the metric by cluster"): each band's pages by chart cluster.
   type Cell = { pages: PageAccuracy[]; charts: Set<string> };
   const grouped = labels.map(() => new Map<string, Cell>());
@@ -1592,7 +1598,7 @@ function reportBands(charts: ChartAccuracy[]): { bands: ReportBand[]; total: Rep
     const cluster = chart.chartCluster || NO_CLUSTER;
     for (const page of chart.pages) {
       const value = page.confidence?.value;
-      add(grouped[value == null ? labels.length - 1 : bandIndex(value, PAGE_BANDS)], cluster, chart.chartName, page);
+      add(grouped[value == null ? labels.length - 1 : bandIndex(value, REPORT_BANDS)], cluster, chart.chartName, page);
       add(all, cluster, chart.chartName, page);
     }
   }
@@ -1619,10 +1625,11 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const report = useMemo(() => reportBands(rows), [rows]);
-  const header = ["Page confidence", "Charts", "Pages", ...REPORT_COLUMNS];
-  const line = (b: ReportBand): (string | number)[] => [b.label, b.charts, b.pages.length, ...b.scores.map(scorePct)];
+  // 2026-12-14 (user: "Charts remove").
+  const header = ["Page confidence", "Pages", ...REPORT_COLUMNS];
+  const line = (b: ReportBand): (string | number)[] => [b.label, b.pages.length, ...b.scores.map(scorePct)];
   const clusterLine = (c: ReportBand["byCluster"][number]): (string | number)[] =>
-    [`   ${c.cluster}`, c.charts, c.pages.length, ...reportScores(c.pages).map(scorePct)];
+    [`   ${c.cluster}`, c.pages.length, ...reportScores(c.pages).map(scorePct)];
   const [openBands, setOpenBands] = useState<Set<string>>(new Set());
   const toggle = (label: string) => setOpenBands((now) => {
     const next = new Set(now);
@@ -1653,7 +1660,7 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
           out.push(clusterLine(c));
           outline.push(1);
         }
-        return { name: name.slice(0, 31), header, rows: out, outline, header_colors: ["", "", "", ...REPORT_COLORS] };
+        return { name: name.slice(0, 31), header, rows: out, outline, header_colors: ["", "", ...REPORT_COLORS], body_colors: ["", "", ...REPORT_TINTS] };
       });
       const blob = await downloadXlsx(sheets);
       const url = URL.createObjectURL(blob);
@@ -1673,8 +1680,9 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
     <section>
       <h3>
         Confidence Report
-        <button type="button" className="accuracy-extra-link" onClick={download} disabled={busy}>
-          {busy ? "Preparing…" : "Download Excel (one tab per tag)"}
+        <button type="button" className="action-icon-btn action-icon-only" onClick={download} disabled={busy}
+                title="Download Excel (one tab per tag)" aria-label="Download Excel (one tab per tag)">
+          {busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <FileSpreadsheet size={15} aria-hidden="true" />}
         </button>
         <CopySectionTable />
       </h3>
@@ -1690,13 +1698,13 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
         <table className="chart-details-table">
           <thead>
             <tr>
-              <th colSpan={3} />
+              <th colSpan={2} />
               {REPORT_GROUPS.map((g) => (
                 <th key={g.title} colSpan={g.columns.length} style={{ background: g.color, textAlign: "center" }}>{g.title}</th>
               ))}
             </tr>
             <tr>{header.map((h, i) => (
-              <th key={h} className={i ? "num" : undefined} style={i >= 3 ? { background: REPORT_COLORS[i - 3] } : undefined}>{h}</th>
+              <th key={h} className={i ? "num" : undefined} style={i >= 2 ? { background: REPORT_COLORS[i - 2] } : undefined}>{h}</th>
             ))}</tr>
           </thead>
           <tbody>
@@ -1707,7 +1715,8 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
                   <tr className={b === report.total ? "chart-details-total" : undefined} style={{ cursor: "pointer" }}
                       onClick={() => toggle(b.label)} aria-expanded={open} title="Show / hide its clusters">
                     {line(b).map((c, i) => (
-                      <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(c) ?? "" : ""}` : undefined}>
+                      <td key={i} className={i ? `num ${i >= 2 ? reportCellClass(c) ?? "" : ""}` : undefined}
+                          style={i >= 2 ? { background: REPORT_TINTS[i - 2] } : undefined}>
                         {i === 0 ? `${open ? "▾" : "▸"} ${c}` : c}
                       </td>
                     ))}
@@ -1715,8 +1724,8 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
                   {open ? b.byCluster.map((c) => (
                     <tr key={`${b.label}|${c.cluster}`} className="confidence-report-cluster">
                       {clusterLine(c).map((v, i) => (
-                        <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(v) ?? "" : ""}` : undefined}
-                            style={i ? undefined : { paddingLeft: "1.6rem" }}>
+                        <td key={i} className={i ? `num ${i >= 2 ? reportCellClass(v) ?? "" : ""}` : undefined}
+                            style={i ? (i >= 2 ? { background: REPORT_TINTS[i - 2] } : undefined) : { paddingLeft: "1.6rem" }}>
                           {typeof v === "string" ? v.trim() : v}
                         </td>
                       ))}

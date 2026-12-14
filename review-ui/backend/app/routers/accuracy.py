@@ -104,6 +104,8 @@ class XlsxSheet(BaseModel):
     outline: list[int] | None = None
     # Each header cell's fill ("#dbeafe"; "" none) -- the Confidence Report's column groups.
     header_colors: list[str] | None = None
+    # Each column's light fill on the data rows ("#eff6ff"; "" none).
+    body_colors: list[str] | None = None
 
 
 class XlsxRequest(BaseModel):
@@ -196,6 +198,9 @@ def _write_outlined(sheets: list[XlsxSheet], out: _Any) -> None:
                     cell.value = value
                 color = next((c for at, c in shade if is_pct and cell.value >= at), None) if colors else None
                 cell.font = Font(bold=not levels[r - 2], color=color)
+                tint = ((sheet.body_colors or [])[c - 1] if c - 1 < len(sheet.body_colors or []) else "").lstrip("#").upper()
+                if tint:
+                    cell.fill = PatternFill("solid", start_color=tint, end_color=tint)
             if levels[r - 2]:
                 ws.row_dimensions[r].outlineLevel = levels[r - 2]
                 ws.row_dimensions[r].hidden = True
