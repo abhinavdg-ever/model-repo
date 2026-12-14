@@ -773,7 +773,10 @@ NOT_A_PERSON = re.compile(
     r"assessment|screening|referral|scheduling|schedule|privacy|financial|billing|medication|medications|"
     # 2026-12-14 (user; 52745170_48221115 page 9, the LLM's "Another Patient"): another patient without a name
     r"patient|patients|person|individual|member|unknown|unnamed|unidentified|redacted|anonymous|none|n/?a|"
-    r"not\s+(?:provided|stated|given|listed|found)|name\s+(?:not|unknown))\b",
+    r"not\s+(?:provided|stated|given|listed|found)|name\s+(?:not|unknown)|"
+    # 2026-12-14 (user; 70097908_56517826: "post falls"): a place or address read as a name
+    r"falls|springs|heights|beach|harbou?r|county|avenue|ave|street|blvd|boulevard|suite|ste|road|highway|hwy|"
+    r"plaza|clinic|hospital|urology|pllc|llc|inc)\b",
     re.IGNORECASE)
 
 

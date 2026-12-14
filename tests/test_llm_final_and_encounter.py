@@ -160,3 +160,12 @@ def test_a_medication_instruction_is_not_a_name():
     got = final_stage.check_member({"names": [{"value": "MOUTH EVERY DAY"}], "matches_member": False},
                                    final(), member, "TAKE 1 TABLET BY MOUTH EVERY DAY FOR MOOD")
     assert got["names"] == 0 and got["other_names"] == []
+
+
+def test_a_suffix_name_inside_the_members_and_a_place_are_not_another_patient():
+    """2026-12-14 (user; 70097908_56517826: "Barbara Sr contained so should be 1 name.. and post falls")."""
+    from modules.member.engine import names_conflict
+    from modules.member.stage import is_person_name, with_contenders
+    assert not names_conflict("Jane Sr.", "Jane Doe") and names_conflict("Mary Roe", "Jane Doe")
+    assert not is_person_name("Post Falls") and is_person_name("Jane Park")
+    assert with_contenders(["Jane Sr.", "Post Falls", "Mary Roe"], None, None, "Jane Doe", None, None) == ["Mary Roe"]

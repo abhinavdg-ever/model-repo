@@ -364,7 +364,10 @@ NOT_A_PERSON = re.compile(
     r"assessment|screening|referral|scheduling|schedule|privacy|financial|billing|medication|medications|"
     # 2026-12-14 (user; 52745170_48221115 page 9, the LLM's "Another Patient"): another patient without a name
     r"patient|patients|person|individual|member|unknown|unnamed|unidentified|redacted|anonymous|none|n/?a|"
-    r"not\s+(?:provided|stated|given|listed|found)|name\s+(?:not|unknown))\b",
+    r"not\s+(?:provided|stated|given|listed|found)|name\s+(?:not|unknown)|"
+    # 2026-12-14 (user; 70097908_56517826: "post falls"): a place or address read as a name
+    r"falls|springs|heights|beach|harbou?r|county|avenue|ave|street|blvd|boulevard|suite|ste|road|highway|hwy|"
+    r"plaza|clinic|hospital|urology|pllc|llc|inc)\b",
     re.IGNORECASE)
 
 
@@ -385,7 +388,9 @@ def is_full_name(value: Any) -> bool:
     # everyday or clinical words is text, not a name.
     if any(w.casefold() in _NOT_NAME_WORDS for w in words):
         return False
-    return sum(len(w) > 1 for w in words) >= 2 and is_person_name(value)
+    from modules.member.engine import NAME_SUFFIXES
+
+    return sum(len(w) > 1 and w.casefold() not in NAME_SUFFIXES for w in words) >= 2 and is_person_name(value)
 
 
 def with_contenders(others: Any, name: Any, dob: Any, member_name: Any, member_dob: Any, staged_page: Any
@@ -395,7 +400,9 @@ def with_contenders(others: Any, name: Any, dob: Any, member_name: Any, member_d
     so Extracted shows the second patient the LLM is asked about. Names of one person are kept once."""
     from modules.member.engine import names_conflict, sounds_same
 
-    out = [str(n) for n in (others or []) if str(n or "").strip() and is_person_name(n)]
+    # 2026-12-14 (user; "Barbara Sr contained so should be 1 name"): an other name that is the member's is not another.
+    out = [str(n) for n in (others or []) if str(n or "").strip() and is_person_name(n)
+           and not (member_name and not names_conflict(str(n), str(member_name)))]
     if staged_page is not None and member_name:
         people, _dates = contenders(name, dob, member_name, member_dob, list(staged_page.rows("name")),
                                     list(staged_page.rows("dob")))

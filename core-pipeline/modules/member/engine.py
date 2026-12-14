@@ -382,13 +382,18 @@ def _same_word(a: str, b: str) -> bool:
     return min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b).ratio() >= 0.85
 
 
+NAME_SUFFIXES = frozenset({"sr", "jr", "ii", "iii", "iv"})
+
+
 def names_conflict(model: str, member: str) -> bool:
     """2026-12-02 (user): the model's name and the member's name are two people -- not a close
     match and neither contained in the other. Every word of the shorter name found in the longer
     (an initial or an OCR slip counts) is one person: "Jerry Williams" / "Jerry W". "William
     Jerry" / "Jerry Eduara": two."""
-    a = [w.casefold() for w in tokenize(model) if w]
-    b = [w.casefold() for w in tokenize(member) if w]
+    # 2026-12-14 (user; 70097908_56517826: "Barbara Sr contained so should be 1 name"): a suffix (Sr, Jr, II ...)
+    # is not a name word.
+    a = [w.casefold() for w in tokenize(model) if w and w.casefold().rstrip(".") not in NAME_SUFFIXES]
+    b = [w.casefold() for w in tokenize(member) if w and w.casefold().rstrip(".") not in NAME_SUFFIXES]
     if not a or not b:
         return False
     short, long_ = (a, b) if len(a) <= len(b) else (b, a)
