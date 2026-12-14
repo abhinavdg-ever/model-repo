@@ -553,6 +553,10 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
             answer = detail.get("readability_llm") if isinstance(detail, dict) else None
             if isinstance(answer, dict) and answer.get("method") == "llm":
                 out["llm_checked"].append((name, "readability"))
+            # 2026-12-14 (user: "add grey for rotation"): the rotation LLM answered this page.
+            r1 = ((detail.get("rotation") or {}).get("r1") or {}) if isinstance(detail, dict) else {}
+            if isinstance(r1.get("answer"), dict) and "rotation" in r1["answer"]:
+                out["llm_checked"].append((name, "rotation"))
         for d in chart.pages:
             for b in (d.get("blank_junk") or {}).values():
                 if (b or {}).get("is_final") and b.get("llm_method") in R.LLM_CHECKED_METHODS:

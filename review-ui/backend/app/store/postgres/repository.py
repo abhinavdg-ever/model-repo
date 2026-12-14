@@ -237,6 +237,9 @@ _OVERLAY_SQL["llm_checked"] = """
                                     UNION ALL SELECT q.page_id, q.chart_id, 'readability',
                                            CASE WHEN q.quality_detail -> 'readability_llm' ->> 'method' = 'llm' THEN 'llm' END
                                     FROM ocr_quality_results q
+                                    UNION ALL SELECT q.page_id, q.chart_id, 'rotation',
+                                           CASE WHEN q.quality_detail -> 'rotation' -> 'r1' -> 'answer' ? 'rotation' THEN 'llm' END
+                                    FROM ocr_quality_results q
                                 ) x
                                 JOIN page_list p ON p.id = x.page_id
                                 JOIN chart_list c ON c.id = x.chart_id

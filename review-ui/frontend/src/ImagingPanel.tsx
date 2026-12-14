@@ -2362,6 +2362,8 @@ const LLM_MODULE_OF_ROW: Record<string, string> = {
   page_type: "page_type", page_subtype: "page_type", codeable: "page_type",
   electronic_signature: "provider", provider_name: "provider", provider_credentials: "provider",
   visibility: "readability",
+  // 2026-12-14 (user: "add grey for rotation"): Text Orientation follows the rotation LLM.
+  orientation: "rotation",
 };
 
 /** The rows whose Final (and its confidence) is imaging_final's own value (finalView); the others
