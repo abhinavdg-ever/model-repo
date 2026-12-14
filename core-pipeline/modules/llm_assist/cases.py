@@ -74,6 +74,24 @@ def full_name_on_page(name: str, text: str, max_words: int = 5) -> str:
             return " ".join(run) if len(run) <= max_words else name
     return name
 
+def first_last(name: str, text: str = "") -> str:
+    """2026-12-14 (user; 52750469_47615993 page 7: "Stephen R Hart rather than Hart, Stephen D"): another person's
+    name shown first name first. "Hart, Stephen G" (a comma after the last name, in the LLM's value or on the page)
+    and "Hart Stephen G" (a trailing middle initial) become "Stephen G Hart"; any other name stays as given."""
+    words = _NAME_WORD.findall(str(name or ""))
+    if len(words) < 2:
+        return " ".join(words)
+    comma = re.match(r"\s*([A-Za-z'-]+(?:\s+[A-Za-z'-]+)?)\s*,\s*\S", str(name or ""))
+    if comma and len(comma.group(1).split()) < len(words):
+        last = comma.group(1).split()
+        return " ".join(words[len(last):] + last)
+    if re.search(rf"\b{re.escape(words[0])}\s*,\s*{re.escape(words[1])}\b", text or "", re.I):
+        return " ".join(words[1:] + words[:1])
+    if len(words) == 3 and len(words[2]) == 1 and len(words[0]) > 1 and len(words[1]) > 1:
+        return " ".join([words[1], words[2], words[0]])
+    return " ".join(words)
+
+
 def name_on_page(name: str, text: str) -> bool:
     """Every word of the LLM's name is on the page (it may not invent one)."""
     words = re.findall(r"[a-z]+", (name or "").casefold())

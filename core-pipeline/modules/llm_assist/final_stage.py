@@ -441,7 +441,8 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
         return {"method": "rejected", "reason": "no member answer"}
     # 2026-12-13 (user): the name's words only (no numbers / IDs), widened to the whole name printed
     # on its line ("King" -> "King Robert B").
-    names = [cases.clean_name((n or {}).get("value")) for n in found.get("names") or [] if isinstance(n, dict)]
+    raw = [str((n or {}).get("value") or "") for n in found.get("names") or [] if isinstance(n, dict)]
+    names = [cases.clean_name(n) for n in raw]
     # 2026-12-14 (user; 52750469_47615993 page 2: "Anderson Stephen" twice -> two people): a name that is already
     # the member's is kept as the LLM gave it; only another name is widened to its whole printed run.
     provided = str(member_row.get("provided_name") or "")
@@ -475,6 +476,9 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
         name = member_name
     # The other people, as the LLM read them (shown beside the member's name as No).
     others = [n for n in names if not member_name or names_conflict(n, member_name)]
+    # 2026-12-14 (user; 52750469_47615993 page 7): first name first ("Hart, Stephen G" -> "Stephen G Hart").
+    commas = {cases.clean_name(r): r for r in raw if "," in r}
+    others = [cases.first_last(commas.get(n, n), page_text) for n in others]
     dob = member_dob if member_dob and member_dob in dobs else (sorted(dobs)[0] if dobs else None)
     return {"method": "llm", "match": match, "name": name, "dob": dob, "names": len(names), "dobs": len(dobs),
             "two_people": two_people, "other_names": [n for n in others if n != name],

@@ -119,3 +119,18 @@ def test_the_member_named_twice_is_one_person():
     got = final_stage.check_member({"names": [{"value": "Anderson Stephen"}, {"value": "Anderson Stephen"}],
                                     "matches_member": True}, final(), member, text)
     assert got["match"] is True and got["names"] == 1 and got["name"] == "Stephen Anderson"
+
+
+def test_another_person_is_shown_first_name_first():
+    """2026-12-14 (user; 52750469_47615993 page 7): "Stephen R Hart rather than Hart, Stephen D"."""
+    from modules.llm_assist import cases
+    assert cases.first_last("Hart, Stephen R") == "Stephen R Hart"
+    assert cases.first_last("Hart Stephen R") == "Stephen R Hart"
+    assert cases.first_last("Hart Stephen", "Ordered by: Hart, Stephen MD") == "Stephen Hart"
+    assert cases.first_last("Stephen R Hart") == "Stephen R Hart"
+    assert cases.first_last("Mary Ann Smith") == "Mary Ann Smith"
+    member = {"provided_name": "Stephen Anderson"}
+    text = "Anderson Stephen 1- 1285711\nPatient: Hart, Stephen R"
+    got = final_stage.check_member({"names": [{"value": "Anderson Stephen"}, {"value": "Hart, Stephen R"}]},
+                                   final(), member, text)
+    assert got["other_names"] == ["Stephen R Hart"] and got["match"] is False
