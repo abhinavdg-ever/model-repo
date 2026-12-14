@@ -1468,11 +1468,44 @@ def note_content(inputs: PageInputs) -> Optional[str]:
 INVOICE_RULE = "INVOICE"
 
 
+# 2026-12-14 (user; 70092305_56516059 page 47, "Patient Consent for Use and Disclosure of Protected Health
+# Information" junked as Others): a consent / authorization / privacy notice form is the patient's, Main.
+CONSENT_RULE = "CONSENT"
+RULE_SUPPORT[CONSENT_RULE] = 0.95
+CONSENT_TITLE = re.compile(
+    r"(?<![A-Za-z])(?:consent|authori[sz]ation\s+(?:for|to\s+(?:use|treat|disclose))|notice\s+of\s+privacy|"
+    r"privacy\s+(?:notice|practices)|acknowledge?ment\s+of\s+receipt|patient\s+rights|advance\s+directive|"
+    r"financial\s+(?:policy|agreement|responsibility))(?![A-Za-z])", re.IGNORECASE)
+# A records-retrieval request stays junk (the record_request context): asked for records, not the patient's form.
+RECORDS_REQUEST = re.compile(r"(?i)\b(?:request\s+for\s+(?:medical\s+)?records|records?\s+request|please\s+(?:send|provide\s+copies)"
+                             r"|dates\s+of\s+service\s+requested|chart\s+retrieval|retrieval\s+request|retrieved\s+by)\b")
+CONSENT_MIN_WORDS = 60
+CONSENT_TITLE_LINES = 8
+
+
+def consent_form(text: str) -> Optional[str]:
+    """The title line that makes the page a consent / authorization form (in its first lines, 60+ words on the
+    page, no records-request wording), else None."""
+    if len(re.findall(r"[A-Za-z]{2,}", text or "")) < CONSENT_MIN_WORDS or RECORDS_REQUEST.search(text or ""):
+        return None
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()][:CONSENT_TITLE_LINES]
+    return next((line[:80] for line in lines if len(line.split()) <= 14 and CONSENT_TITLE.search(line)), None)
+
+
 def post_process(verdict: Verdict, inputs: PageInputs) -> Verdict:
-    """Nothing after the ladder any more (2026-11-08, user): the lab result and clinical content
-    keeps are ladder rules (LAB, CLINICAL_CONTENT, after the signature) and the invoice check is
-    part of the classifier's rule. Kept so callers need no change."""
-    return verdict
+    """After the ladder (2026-11-08, user: the lab result and clinical content keeps are ladder rules):
+    a junked consent / authorization form is Main (2026-12-14, user)."""
+    if verdict.code in (CODE_MAIN, CODE_BLANK, CODE_INVOICE):
+        return verdict
+    title = consent_form(inputs.text or "")
+    if title is None:
+        return verdict
+    verdict.votes["consent_kept"] = verdict.reason
+    verdict.votes["rule"] = CONSENT_RULE
+    p_keep, p_junk, p_blank = _model_probs(inputs)
+    return Verdict(CODE_MAIN, rule_confidence(CODE_MAIN, CONSENT_RULE, p_keep, p_junk, p_blank),
+                   CONSENT_RULE, f"{verdict.reason}; consent / authorization form ('{title}') -> Main", verdict.votes,
+                   strength=rule_strength(CODE_MAIN, CONSENT_RULE, p_keep, p_junk))
 
 
 # 2026-11-06 (user): an ICD-10-CM code as printed ("I11.0", "E11.319", "F03.C0", "Z68.1"):

@@ -107,3 +107,16 @@ def test_document_details_cover_with_a_print_header_is_a_cover_sheet():
     assert cover_sheet_fields(["5/19/2025 7:38 AM Jane Roe Page 35 of 40", "Document Details", *base])
     assert cover_sheet_fields([*base, "5/20/2025 11:02 AM Printed by: Roe, Jane Page 35/40"])
     assert cover_sheet_fields([*base, "Gastric antrum biopsy shows chronic gastritis without dysplasia"]) is None
+
+
+def test_a_consent_form_is_never_junk():
+    """2026-12-14 (user; 70092305_56516059 page 47: "Consent as junk")."""
+    from modules.blank_junk import method
+    body = " ".join(["The practice may use and disclose your health information for treatment payment and operations."] * 8)
+    text = f"Mesa Family Physicians\nPatient Consent for Use and Disclosure\nof Protected Health Information\n{body}"
+    assert method.consent_form(text)
+    verdict = method.Verdict(method.CODE_OTHERS if hasattr(method, "CODE_OTHERS") else 7, 0.98, "MODEL", "model junk", {})
+    out = method.post_process(verdict, method.PageInputs(text=text, pass_no=2))
+    assert out.code == method.CODE_MAIN and out.rule == "CONSENT"
+    assert method.consent_form(f"Request for Medical Records\nAuthorization to use\n{body}") is None
+    assert method.consent_form("Consent\nshort page") is None
