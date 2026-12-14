@@ -785,7 +785,7 @@ function metricInfo(rule: string, tally: Tally, binary: boolean, rates?: ClassRa
   const accuracy = binary
     ? `Accuracy = Match / Scored = ${share(tally.yes, tally.scored)}`
     : `Accuracy = (Match + Partial) / Scored = (${tally.yes} + ${tally.maybe}) / ${tally.scored}` +
-      (tally.scored ? ` = ${Math.round((100 * (tally.yes + 0.5 * tally.maybe)) / tally.scored)}%` : "");
+      (tally.scored ? ` = ${accuracyPercent(tally)}%` : "");
   return [
     { title: "Match rules", lines: sentences(rule) },
     { title: "Page matches", lines: pageMatchLines(tally, binary) },
@@ -1142,7 +1142,7 @@ function suggestedScores(buckets: LevelScore[]): (number | null)[] {
   for (let i = buckets.length - 1; i >= 0; i -= 1) {
     const b = buckets[i];
     if (!b.pages) continue;
-    pools.push({ idx: [i], n: b.pages, right: b.yes + 0.5 * b.maybe });
+    pools.push({ idx: [i], n: b.pages, right: b.yes + PARTIAL_WEIGHT * b.maybe });
     while (pools.length > 1) {
       const a = pools[pools.length - 2];
       const c = pools[pools.length - 1];

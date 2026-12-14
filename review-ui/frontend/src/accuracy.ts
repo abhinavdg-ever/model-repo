@@ -64,7 +64,7 @@ export const METRICS: {
   {
     id: "pageType",
     label: "Page Type",
-    rule: "The client label mapped to our L1 > L2 > L3. Match = our Final or Extracted path starts with it; Partial (0.5) = same L1 or a listed neighbour. A page Blank / Junk or Duplicate = Yes (not Partial) on both sides is a Match whatever its type; on one side only, the types are compared as on any page. A pipeline duplicate carries its original page's type and is scored on it.",
+    rule: "The client label mapped to our L1 > L2 > L3. Match = our Final or Extracted path starts with it; Partial = same L1 or a listed neighbour (counted as a full match for now). A page Blank / Junk or Duplicate = Yes (not Partial) on both sides is a Match whatever its type; on one side only, the types are compared as on any page. A pipeline duplicate carries its original page's type and is scored on it.",
   },
   {
     id: "codeable",
