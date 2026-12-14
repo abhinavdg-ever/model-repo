@@ -82,7 +82,11 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
         # it. The correction is still applied to the whole page.
         _hw_label, _hw_conf, _hw_method, tags = _classify_hw(image_path)
         seen = _trim(image, VISUAL_CROP) if tags.get("document_type") == "visual" else image
-        osd = osd_rotation(seen)
+        osd_weak: dict[str, Any] = {}
+        try:
+            osd = osd_rotation(seen, weak=osd_weak)
+        except TypeError:  # a stand-in detector without ``weak`` (tests)
+            osd = osd_rotation(seen)
         if osd is not None:
             proposed = int(osd["rotation"])
             method = "osd"
@@ -153,7 +157,10 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
         # 2026-12-14 (user: "any page predicted non zero by the algorithm has to go into llm ... Final non zero
         # prediction goes for check"): also a page the agreement / reading rules turn (or flip) when neither
         # detector suggested a turn.
-        if (rotation_llm.needs_llm(proposed if osd is not None else None, cv_turn)
+        # The detectors' unsure guesses (Tesseract under its confidence floor, OpenCV with a note) count too.
+        osd_guess = proposed if osd is not None else osd_weak.get("rotation")
+        cv_guess = cv_turn if cv_turn is not None else cv_detail.get("raw_rotation")
+        if (rotation_llm.needs_llm(osd_guess, cv_guess)
                 or int(orientation) % 360 != 0 or mirrored):
             import math as _math
 
@@ -161,9 +168,11 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
 
             osd_scale = float(_conf.settings_for("image_preprocess", {"osd_scale": 3.0})["osd_scale"])
             candidates = {
-                "tesseract_deg": proposed if osd is not None else "no answer",
-                "tesseract_conf": round(1.0 - _math.exp(-max(0.0, osd_confidence) / osd_scale), 2) if osd is not None else "none",
-                "opencv_deg": cv_turn if cv_turn is not None else "no answer",
+                "tesseract_deg": proposed if osd is not None else (osd_guess if osd_guess is not None else "no answer"),
+                "tesseract_conf": (round(1.0 - _math.exp(-max(0.0, osd_confidence) / osd_scale), 2) if osd is not None
+                                   else round(1.0 - _math.exp(-max(0.0, float(osd_weak["confidence"])) / osd_scale), 2)
+                                   if osd_weak else "none"),
+                "opencv_deg": cv_turn if cv_turn is not None else (f"{cv_guess} (unsure)" if cv_guess is not None else "no answer"),
                 "opencv_conf": cv_detail.get("sideways_score" if cv_turn in (90, 270) else "flip_score", "none"),
             }
             r1 = {"code": rotation_llm.CODE, "candidates": candidates, "asked": ask is not None,
@@ -299,7 +308,8 @@ def _cv_result(image: Any) -> tuple[Optional[int], dict[str, Any]]:
         "details": result.details,
     }
     if result.note:
-        return None, {**detail, "rotation": None}
+        # 2026-12-14 (user): the unsure turn is kept as raw_rotation -- it sends the page to the rotation LLM only.
+        return None, {**detail, "rotation": None, "raw_rotation": int(result.rotation) % 360}
     return int(result.rotation) % 360, detail
 
 

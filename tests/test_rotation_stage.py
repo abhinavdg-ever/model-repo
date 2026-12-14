@@ -154,3 +154,27 @@ def test_a_grade_flip_caps_the_score_into_the_new_band():
     assert score_in_band(0.55, "medium") == 0.55 and score_in_band(None, "low") is None
     out = _apply_quality_postprocess({"quality_tag": "high", "quality_score": 0.88, "quality_detail": {}}, "handwritten")
     assert (out["quality_tag"], out["quality_score"], out["quality_detail"]["raw_quality_score"]) == ("medium", 0.69, 0.88)
+
+
+def test_unsure_detector_guesses_still_send_the_page_to_the_llm(monkeypatch, tmp_path):
+    """2026-12-14 (user: "any page predicted non zero by the algorithm has to go into llm"): Tesseract under its
+    confidence floor, or OpenCV with a note, still suggested a turn -- the page goes to the LLM, unturned by them."""
+    asked = []
+    ask = lambda p, c: asked.append(c) or {"rotation": 90, "confidence": 0.8, "reason": "ok"}  # noqa: E731
+
+    def weak_osd(image, weak=None):
+        weak.update(rotation=270, confidence=0.4)
+        return None
+
+    _detect(monkeypatch, tmp_path, 0, 0, english=30)
+    monkeypatch.setattr(osd_module, "detect_rotation", weak_osd)
+    monkeypatch.setattr(rotation_stage, "_cv_result", lambda image: (None, {"rotation": None}))
+    out = rotation_stage._detect_rotation(tmp_path / "p.png", ask=ask)
+    assert asked and asked[0]["tesseract_deg"] == 270 and out["orientation_angle"] == 90.0
+
+    asked.clear()
+    monkeypatch.setattr(osd_module, "detect_rotation", lambda image, weak=None: None)
+    monkeypatch.setattr(rotation_stage, "_cv_result",
+                        lambda image: (None, {"rotation": None, "raw_rotation": 90, "note": "few letters"}))
+    rotation_stage._detect_rotation(tmp_path / "p.png", ask=ask)
+    assert asked and asked[0]["opencv_deg"] == "90 (unsure)"

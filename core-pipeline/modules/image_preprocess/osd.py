@@ -49,10 +49,10 @@ MIN_CONFIDENCE = 1.0
 MIN_CHARACTERS = 20
 
 
-def detect_rotation(image: Any) -> Optional[dict[str, Any]]:
+def detect_rotation(image: Any, weak: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
     """Clockwise degrees to rotate `image` upright, or None if undecidable.
 
-    `image` is an OpenCV BGR array. Returns
+    `image` is an OpenCV BGR array. ``weak``: filled with an unsure guess (under MIN_CONFIDENCE). Returns
     ``{"rotation": 0|90|180|270, "confidence": float, "script": str}``.
     """
     try:
@@ -88,6 +88,10 @@ def detect_rotation(image: Any) -> Optional[dict[str, Any]]:
         logger.debug("OSD returned a non-quadrant rotation: %s", rotation)
         return None
     if confidence < MIN_CONFIDENCE:
+        # 2026-12-14 (user: "any page predicted non zero by the algorithm has to go into llm"): the unsure
+        # guess is handed back in ``weak`` -- it sends the page to the rotation LLM, it never turns it.
+        if weak is not None:
+            weak.update(rotation=rotation, confidence=confidence)
         logger.debug("OSD confidence %.2f below %.2f; leaving page as-is",
                      confidence, MIN_CONFIDENCE)
         return None
