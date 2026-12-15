@@ -1065,6 +1065,9 @@ function withF1(metric: MetricId, rates: (ClassRates | undefined)[]): string {
   if (metric !== "blankJunk") return "";
   const sum = rates.reduce<ClassRates>((t, r) => (r ? { tp: t.tp + r.tp, fp: t.fp + r.fp, fn: t.fn + r.fn, tn: t.tn + r.tn } : t),
     { tp: 0, fp: 0, fn: 0, tn: 0 });
+  // 2026-12-15 (user: "why are some zero"): no page in the set is blank / junk by the ground truth -> no F1
+  // (it would read 0% from a single false alarm).
+  if (sum.tp + sum.fn === 0) return "";
   const f1 = f1Percent(sum);
   return f1 == null ? "" : ` (F1 ${f1}%)`;
 }
@@ -1575,6 +1578,15 @@ const REPORT_TINT: Record<string, string> = { "#dbeafe": "#eff6ff", "#ede9fe": "
   "#fce7f3": "#fdf2f8" };
 const REPORT_TINTS: string[] = REPORT_COLORS.map((c) => REPORT_TINT[c] ?? "");
 /** An accuracy cell's colour: 90%+ green, 75%+ amber, else red. */
+/** A report cell: "99% (F1 97%)" shows the F1 small under the accuracy, so the column stays narrow. */
+function ReportValue({ value }: { value: string | number }) {
+  const text = typeof value === "string" ? value.trim() : value;
+  if (typeof text !== "string") return <>{text}</>;
+  const at = text.indexOf(" (F1 ");
+  if (at < 0) return <>{text}</>;
+  return <>{text.slice(0, at)}<span className="report-f1">{text.slice(at + 1)}</span></>;
+}
+
 function reportCellClass(value: string | number): string | undefined {
   // The accuracy leads the cell ("97% (F1 88%)" on Blank / Junk).
   const lead = typeof value === "string" ? /^(\d+(?:\.\d+)?)%/.exec(value) : null;
@@ -1744,7 +1756,7 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
                   <tr key={String(r[0])} className={r[0] === "Total" ? "chart-details-total" : undefined}>
                     {r.map((c, i) => (
                       <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(c) ?? "" : ""}` : undefined}
-                          style={i === r.length - 1 ? { fontWeight: 600 } : undefined}>{c}</td>
+                          style={i === r.length - 1 ? { fontWeight: 600 } : undefined}><ReportValue value={c} /></td>
                     ))}
                   </tr>
                 ))}
@@ -1984,7 +1996,7 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
                     {line(b, report.total.pages.length).map((c, i) => (
                       <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(c) ?? "" : ""}` : undefined}
                           style={i >= 3 ? { background: REPORT_TINTS[i - 3] } : undefined}>
-                        {i === 0 ? `${open ? "▾" : "▸"} ${c}` : c}
+                        {i === 0 ? `${open ? "▾" : "▸"} ${c}` : <ReportValue value={c} />}
                       </td>
                     ))}
                   </tr>
@@ -1993,7 +2005,7 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
                       {clusterLine(c, report.total.pages.length).map((v, i) => (
                         <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(v) ?? "" : ""}` : undefined}
                             style={i ? (i >= 3 ? { background: REPORT_TINTS[i - 3] } : undefined) : { paddingLeft: "1.6rem" }}>
-                          {typeof v === "string" ? v.trim() : v}
+                          <ReportValue value={v} />
                         </td>
                       ))}
                     </tr>
