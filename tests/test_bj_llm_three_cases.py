@@ -48,18 +48,11 @@ def test_a_page_over_half_handwritten_never_goes():
     assert detect(row("junk", "Others", stats={"visual": True, "handwritten_area_pct": 60.0})) is None
 
 
-def test_a_kept_page_with_an_empty_middle_goes():
-    """2026-12-16 (user: "these are not getting junked by llm"). Made up."""
+def test_a_kept_page_with_an_empty_middle_is_not_sent():
+    """2026-12-16 (user: "please remove that middle page condition"). Made up."""
     banner = ("y=0.05 [text] Hospital letterhead\ny=0.25 [text] Patient: Placeholder MRN 000\n"
               "y=0.32 [section_header] Office Notes\ny=0.93 [text] Lab legend Page 1 of 9")
-    result = ("y=0.05 [text] Orthopedic Progress Note\ny=0.06 [text] Final Report\ny=0.80 [text] Result type: Note\n"
-              "y=0.83 [text] Performed by: Placeholder MD\ny=0.90 [text] Printed on: 01/01/2025")
-    for layout in (banner, result):
-        case = lc.detect(row("not_blank_junk"), text="x", layout=layout, previous_row=None, previous_layout=None,
-                         next_row=None, headers=())
-        assert case.task == "bj_header_only" and case.images == ("this", "next"), layout
-    full = banner + "\ny=0.50 [text] Assessment: stable"
-    assert lc.detect(row("not_blank_junk"), text="x", layout=full, previous_row=None, previous_layout=None,
+    assert lc.detect(row("not_blank_junk"), text="x", layout=banner, previous_row=None, previous_layout=None,
                      next_row=None, headers=()) is None
 
 
