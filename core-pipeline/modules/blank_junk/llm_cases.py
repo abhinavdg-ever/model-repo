@@ -20,6 +20,11 @@ compare (one case per page, in this order):
   bj_low_confidence   any other page whose blank / junk confidence is below 90%
                       (2026-12-13, user)                                                this + previous page
 
+Visual pages (2026-12-15, user: "All visual charts to go to LLM if marked junk"): a page the page-tag model calls
+visual and the stage junks or blanks always goes -- bj_card when it was junked as a card, else bj_low_confidence.
+A short kept page with nothing in its body (all its text in the top 40% or the footer band: a banner and a title,
+65280964_55284313 page 38 "Perioperative Record") goes as bj_header_only (2026-12-15, user).
+
 Duplicates are not decided here (the duplicates step after continuity). The answer is the page's LLM
 verdict (``blank_junk_classification.llm_*``), its confidence the LLM's at most 0.90
 (``confidence.after_llm_capped``); later stages read it (``common.db.get_blank_junk_final``).
@@ -153,6 +158,22 @@ def header_line(lines: list[tuple[str, str]], headers: tuple[str, ...]) -> Optio
     return None
 
 
+BODY_FROM = 0.40
+
+
+def empty_body_title(layout: Optional[str]) -> Optional[str]:
+    """The last top line of a page whose body is empty: every line in the top BODY_FROM of the page or in the
+    footer band (2026-12-15, user; a banner and a title over a blank body). None when the body has a line or the
+    layout has no positions."""
+    lines = layout_lines(layout)
+    if not lines or any(y is None for y, _, _ in lines):
+        return None
+    if any(BODY_FROM <= y < FOOTER_BAND and text for y, _, text in lines):
+        return None
+    top = [text for y, _, text in lines if y < BODY_FROM and text]
+    return top[-1] if top else None
+
+
 def _verdict(row: Optional[dict[str, Any]]) -> str:
     flag = str((row or {}).get("flag") or "")
     return {"not_blank_junk": "main", "": "unknown"}.get(flag, flag)
@@ -172,6 +193,17 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # (O2, Page Type Invoice) never goes to the LLM.
     if votes.get("rule") == "O2" or votes.get("invoice_evidence"):
         return None
+    stats = votes.get("stats") or {}
+    visual = bool(stats.get("visual")) or stats.get("document_type") == "visual"
+    if visual and flag in ("junk", "blank"):
+        if row.get("subtype") == "Cards":
+            card = votes.get("card")
+            return Case("bj_card", ("this",), {"card_clues": (card.get("type") if isinstance(card, dict) else card) or "card"})
+        return Case("bj_low_confidence", ("this", "previous"),
+                    {"verdict": _verdict(row) if not row.get("subtype") else f"junk / {row['subtype']}",
+                     "confidence": round(float(row.get("confidence") or 0.0), 2), "model_conf": "visual page",
+                     "reason": str(row.get("reason") or "")[:160], "prev_verdict": _verdict(previous_row),
+                     "subtypes": list(SUBTYPES)})
     p_junk = votes.get("p_junk")
     p = None if p_junk is None else float(p_junk)
     main = flag == "not_blank_junk"
@@ -199,6 +231,12 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
         if found:
             return Case("bj_header_only", ("previous", "this", "next"),
                         {"header_text": found[0][:80], "is_known": found[1], "model_verdict": "main",
+                         "model_conf": model_conf, "prev_verdict": prev_verdict, "prev_type": "unknown",
+                         "next_verdict": _verdict(next_row), "next_type": "unknown"})
+        title = empty_body_title(layout)
+        if title:
+            return Case("bj_header_only", ("previous", "this", "next"),
+                        {"header_text": title[:80], "is_known": False, "model_verdict": "main",
                          "model_conf": model_conf, "prev_verdict": prev_verdict, "prev_type": "unknown",
                          "next_verdict": _verdict(next_row), "next_type": "unknown"})
     if main:

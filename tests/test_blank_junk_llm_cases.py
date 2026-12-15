@@ -120,3 +120,23 @@ def test_a_consent_form_is_never_junk():
     assert out.code == method.CODE_MAIN and out.rule == "CONSENT"
     assert method.consent_form(f"Request for Medical Records\nAuthorization to use\n{body}") is None
     assert method.consent_form("Consent\nshort page") is None
+
+
+def test_a_visual_page_junked_always_goes():
+    """2026-12-15 (user: "All visual charts to go to LLM if marked junk"; an EKG junked as a card)."""
+    ekg = detect(row("junk", "Cards", confidence=0.95, stats={"document_type": "visual", "visual": True}, card="id"))
+    assert ekg.task == "bj_card"
+    other = detect(row("junk", "Others", confidence=0.99, stats={"document_type": "visual"}))
+    assert other.task == "bj_low_confidence"
+    assert detect(row("not_blank_junk", stats={"document_type": "visual"}, p_junk=0.1)) is None
+
+
+def test_a_short_kept_page_with_an_empty_body_goes_as_header_only():
+    """2026-12-15 (user; a banner and "Perioperative Record" over an empty page)."""
+    page = ("y=0.05 [text] Hospital Letterhead\ny=0.20 [text] Patient: Placeholder MRN 000\n"
+            "y=0.30 [section_header] Perioperative Record\ny=0.95 [text] Lab legend Page 1 of 5")
+    case = detect(row(is_short=True, p_junk=0.2, confidence=0.95), layout=page, previous_layout="y=0.5 [text] other")
+    assert case.task == "bj_header_only"
+    assert lc.empty_body_title(page) == "Perioperative Record"
+    body = page + "\ny=0.55 [text] Anesthesia start 0800 end 0930"
+    assert lc.empty_body_title(body) is None
