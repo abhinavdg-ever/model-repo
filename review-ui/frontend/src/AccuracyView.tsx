@@ -19,7 +19,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { CALIBRATED_FEATURES, CONFIDENCE_FIELDS, HIGH_AT, LOW_BELOW, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, metricScore, scoreLevel, type Level } from "./confidenceLevel";
+import { CALIBRATED_FEATURES, CONFIDENCE_FIELDS, HIGH_AT, LOW_BELOW, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, metricScore, metricWeight, scoreLevel, type Level } from "./confidenceLevel";
 import { downloadXlsx, formatBatchLabel, formatRunLabel, getAccuracyReport, getAllQaGroundTruth, saveCalibration } from "./api";
 import { accuracyTruth, isQaUser, setAccuracyTruth, type AccuracyTruth } from "./qaColumn";
 import { qaGroundTruth } from "./ImagingPanel";
@@ -1658,8 +1658,14 @@ function useCaseRows(charts: ChartAccuracy[], use: (typeof USE_CASES)[number]): 
   for (const chart of charts) {
     for (const page of chart.pages) {
       const verdicts = pageVerdicts(page);
-      const values = use.confidence.map((k) => page.features?.[k]).filter((x): x is number => typeof x === "number");
-      const mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+      // 2026-12-15 (user: "same approach ... use 5, 4, 3 and then scale up to 100"): as the page confidence --
+      // each metric's confidence to its 1-5 score (metricScore), weighted points (metricWeight: Page Type half)
+      // over 5 x the weights.
+      const present = use.confidence.filter((k) => typeof page.features?.[k] === "number");
+      const weights = present.reduce((sum, k) => sum + metricWeight(k), 0);
+      const mean = present.length
+        ? present.reduce((sum, k) => sum + metricWeight(k) * metricScore(k, page.features![k]), 0) / (5 * weights)
+        : null;
       const scored = use.metrics.map((m) => verdicts[m.key]).filter((x): x is Verdict => x != null);
       const all: Verdict | null = scored.length ? (scored.every((x) => x === "yes" || x === "maybe") ? "yes" : "no") : null;
       for (const b of [bands[mean == null ? labels.length - 1 : bandIndex(Math.round(mean * 10000) / 10000, REPORT_BANDS)], total]) {
@@ -1690,7 +1696,7 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
             <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
           </h3>
           <p className="chart-details-note">
-            Banded by the average confidence of {use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}.
+            Banded by the score of {use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}: each confidence to its 1–5 score, weighted points over the maximum (as the page confidence).
             Accuracy: every scored metric of the set matches.
           </p>
           <div className="chart-details-table-wrap">
