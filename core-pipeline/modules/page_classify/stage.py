@@ -417,6 +417,29 @@ def _record_llm_flags(chart_name: str, pages: list[dict[str, Any]], built: dict[
         logger.warning("page_subtype chart=%s: LLM flags not written (%s)", chart_name, type(exc).__name__)
 
 
+PN_SIGNATURE_MARK = "unjunked_pn_signature:"
+# Junk that stays junk: a card, a placeholder for a note not in the chart, the records vendor's page, a retrieval
+# sheet, a fax cover (by their reasons).
+_KEEP_JUNK_WORDS = ("placeholder for a note", "records vendor", "records-retrieval", "retrieval cover", "fax cover", "FAX:")
+
+
+def may_unjunk(bj: dict[str, Any]) -> bool:
+    """A junk page the Progress Note signature check may make Main again."""
+    reason = str(bj.get("reason") or "")
+    return str(bj.get("junk_subtype") or "") != "Cards" and not any(w.casefold() in reason.casefold() for w in _KEEP_JUNK_WORDS)
+
+
+def is_pn_signature(page_axes: Any) -> bool:
+    """The page model reads the page as Progress Note / Signature."""
+    from modules.page_classify.arbitration import path_of
+
+    if page_axes is None:
+        return False
+    row = _page_row(page_axes, ())
+    l1, l2, _ = path_of(row.get("page_type"), row.get("page_subtype"))
+    return l1 == "Progress Note" and str(l2 or row.get("page_subtype") or "").strip().casefold() == "signature"
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
@@ -431,12 +454,20 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # original can come later in the chart.
         built: dict[int, tuple[dict[str, Any], Any, str]] = {}
         encounter_texts: dict[int, str] = {}
+        unjunked: dict[int, str] = {}  # page id -> its junk subtype, made Main (PN signature page)
         for page in ctx.pages:
             page_id = page["id"]
             bj = bj_rows.get(page_id) or {}
             flag = bj.get("blank_junk_flag") or "not_blank_junk"
             f2, f1, pr = final2.get(page_id), final1.get(page_id), prelim.get(page_id)
             page_axes = None
+            # 2026-12-16 (user: "Progress Note Signature Page if Junked should get unjunked"): a junk page the
+            # page model reads as Progress Note / Signature is Main again (not a card, placeholder or vendor page).
+            if flag == "junk" and may_unjunk(bj):
+                text = best_page_text(final2=f2, final1=f1, prelim=pr, quality_row=quality.get(page_id))
+                if is_pn_signature(leaf.predict(text, tuple(_headings(f2, f1)))):
+                    unjunked[page_id] = str(bj.get("junk_subtype") or "Others")
+                    flag = "not_blank_junk"
             if flag in BJ_EXCLUDE:
                 row = _blank_junk_row(flag, bj.get("junk_subtype"), bj.get("confidence"))
                 counts["blank_junk"] += 1
@@ -485,6 +516,21 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
         csv_rows: list[dict[str, Any]] = []
         staged: dict[str, dict[str, Any]] = {}
+        counts["pn_signature_unjunked"] = len(unjunked)
+        if unjunked:
+            from common.db import revise_blank_junk_final
+
+            with connect() as conn:
+                for page_id, subtype in unjunked.items():
+                    revise_blank_junk_final(conn, page_id, blank_junk_flag="not_blank_junk", duplicate_of_page_id=None,
+                                            reason=f"{PN_SIGNATURE_MARK}{subtype} (Progress Note signature page -> Main)")
+                try:
+                    from modules.blank_junk.stage import _rewrite_csv
+
+                    _rewrite_csv(conn, chart_id, ctx.chart_name)
+                except Exception as exc:  # noqa: BLE001 - the CSV is a convenience; the database is the record
+                    logger.warning("blank_junk CSV not rewritten: %s", exc)
+            logger.info("page_subtype chart=%s: %d junk Progress Note signature page(s) -> Main", ctx.chart_name, len(unjunked))
         with connect() as conn:
             for page in ctx.pages:
                 page_id = page["id"]
