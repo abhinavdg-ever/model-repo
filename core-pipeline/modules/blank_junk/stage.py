@@ -867,6 +867,29 @@ def short_verdict(
     # 2026-12-14 (user: "Just something related to retrieval primarily or cover pages and all will be junk";
     # 66945142_55331561 page 34): a short records-retrieval sheet ("Retrieved by Scanning Sherpas", the patient's
     # name / DOB / provider under it) is Junk / Cover Page, before every keep.
+    def carried_section(lines: list[str]) -> Optional[tuple[str, str]]:
+        if prev_id is None:
+            return None
+        prev_text = texts.get(prev_id) or ""
+        prev_lines = [line for line in prev_text.splitlines() if line.strip()]
+        seen = {_line_key(line) for line in prev_lines}
+        new = [line for line in lines if _line_key(line) and _line_key(line) not in seen
+               and not running_marker_line(line) and re.search(r"[A-Za-z]{3}", line)]
+        if not new:
+            return None
+        if any(CARE_TIMELINE_TITLE.search(line) for line in prev_lines[-8:]):
+            return "Care Timeline", new[0].strip()
+        found = pn_headers.header_lines(prev_text, headers.get(prev_id) or ())
+        positioned = [(i, line, section) for i, line, section in found if i >= 0][-1:]
+        prev_inputs = inputs.get(prev_id)
+        for i, line, section in positioned:
+            low = _line_position(prev_inputs, line)
+            if low is None and prev_lines:
+                low = (i + 1) / max(1, len(prev_text.splitlines()))
+            if low is not None and low >= 2 / 3:
+                return section, new[0].strip()
+        return None
+
     retrieval = RETRIEVAL_SHEET.search(text)
     if retrieval:
         step("SV")
@@ -875,6 +898,18 @@ def short_verdict(
     if timeline:
         step("ST")
         return out(CODE_MAIN, "ST", f"care timeline carried over ('{timeline[:60]}') -> Main", 1.0)
+    # 2026-12-15 (user: "Care timeline in previous page for short page.. same with care time overflow by 1 line..
+    # like previous page last header"; 65236163_55150200 page 26 "Trauma Documentation End", 65269618_55449873
+    # page 59 under "Visit Diagnoses"): the previous page ends in a section (its last header in its bottom third,
+    # or a Care Timeline title in its last 8 lines) and this page has a line of its own that the previous page
+    # does not have -- even one line whose words are all on the previous page -- the box runs on: Main, before
+    # every junk rule (S1 needed 2+ new words).
+    carried = carried_section(own_lines)
+    if carried:
+        step("S1")
+        section, line = carried
+        return out(CODE_MAIN, "S1", f"the previous page ends in its '{section}' section and this page carries "
+                                    f"'{line[:60]}' on -> Main", 1.0)
 
     # 2026-11-28 (user, Blank / Junk v2): each check is its own function; v1 runs them in today's
     # order (first that fires decides), v2 in tiers -- strong junk, keeps, weak junk, then the model.
