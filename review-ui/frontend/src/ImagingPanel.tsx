@@ -1161,6 +1161,7 @@ function CompareSection({
   title,
   rows,
   editingId,
+  focusId = null,
   values,
   onCommit,
   onAccept,
@@ -1189,6 +1190,8 @@ function CompareSection({
   /** The page is Blank / Junk on both sides: no marks but on the Blank / Junk row. */
   marksOff?: boolean;
   editingId: string | null;
+  /** 2026-12-15 (user): the field the keys are on, not open (Tab / arrows move it, Enter opens it). */
+  focusId?: string | null;
   values: Record<string, string>;
   onCommit: (id: string, value: string) => void;
   onAccept: (id: string, value: string) => void;
@@ -1296,7 +1299,11 @@ function CompareSection({
         </thead>
         <tbody>
           {rows.map((each) => (marksOff && !MARKED_ON_BLANK_JUNK.has(each.id) ? { ...each, noMark: true } : each)).map((row) => (
-            <tr key={row.id} className={editingId === row.id ? "is-gt-editing" : undefined}>
+            <tr
+              key={row.id}
+              data-gt-row={row.id}
+              className={editingId === row.id ? "is-gt-editing" : focusId === row.id ? "is-gt-focus" : undefined}
+            >
               <th scope="row">{row.label}</th>
               {finalOnly ? null : modes ? (
                 <>
@@ -2856,6 +2863,7 @@ function PageDetails({
   // The testing user edits QA ground truth here; Ground Truth is read only for them.
   const qaMode = qaPage !== null;
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [focusId, setFocusId] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -2868,6 +2876,7 @@ function PageDetails({
     setSaveError(null);
     setEdits({});
     setVerdicts({});
+    setFocusId(null);
   }, [page.pageNumber, page.fileName]);
 
   const rows = withFinalLlm(
@@ -3060,27 +3069,48 @@ function PageDetails({
     !isInvoicePage(page) && // 2026-12-02 (user): an Invoice page is compared as any other page.
     lastBlankOrJunk(page).trim().toLowerCase().startsWith("yes") &&
     (page.groundTruth ? (blankJunkTruth(page.groundTruth) ?? "").toLowerCase().startsWith("yes") : false);
-  // 2026-12-15 (user): with no field open, Down opens the first ground-truth field and Up the last (the pane
-  // in view: the full-screen drawer while full screen, else the side pane). Tab (also 2026-12-15, user: "on clicking
-  // tab it should highlight the first cell of the ground truth") opens the first, Shift+Tab the last.
+  // 2026-12-15 (user: "tab should focus the first cell of the member name and unedit it.. then down down should
+  // work"): with no field open, Tab (or Down) puts the keys on the first ground-truth field without opening it,
+  // Shift+Tab / Up on the last; then Tab / Down and Shift+Tab / Up move it, Enter opens it, Esc lets go. The pane
+  // in view: the full-screen drawer while full screen, else the side pane.
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
-      if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Tab") return;
+      const key = event.key;
+      if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Tab" && key !== "Enter" && key !== "Escape") return;
       if (editingId != null || frozen || event.altKey || event.ctrlKey || event.metaKey) return;
       if (Boolean(document.fullscreenElement) !== Boolean(compact)) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       const order = editableOrder();
       if (!order.length) return;
+      const at = focusId != null ? order.indexOf(focusId) : -1;
+      if (key === "Enter" || key === "Escape") {
+        if (at < 0) return;
+        event.preventDefault();
+        if (key === "Escape") {
+          setFocusId(null);
+        } else {
+          setEditingId(order[at]);
+          setDraft(values[order[at]] ?? "");
+        }
+        return;
+      }
       event.preventDefault();
-      const first = event.key === "ArrowDown" || (event.key === "Tab" && !event.shiftKey);
-      const id = first ? order[0] : order[order.length - 1];
-      setEditingId(id);
-      setDraft(values[id] ?? "");
+      const back = key === "ArrowUp" || (key === "Tab" && event.shiftKey);
+      const next = at < 0 ? (back ? order.length - 1 : 0) : Math.min(order.length - 1, Math.max(0, at + (back ? -1 : 1)));
+      setFocusId(order[next]);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+  // The field the keys are on stays in view.
+  useEffect(() => {
+    const id = editingId ?? focusId;
+    if (!id) return;
+    const panes = Array.from(document.querySelectorAll<HTMLElement>(`[data-gt-row="${id}"]`));
+    const row = panes.find((el) => el.closest(".is-compact") ? Boolean(compact) : !compact) ?? panes[0];
+    row?.scrollIntoView({ block: "nearest" });
+  }, [focusId, editingId, compact]);
   /** The fields Tab walks through, in the order the tables show them. */
   function editableOrder(): string[] {
     const list = [rows.member, rows.quality, rows.encounter, rows.classification, rows.provider].flat();
@@ -3100,6 +3130,7 @@ function PageDetails({
     truthValues: truthStored,
     values,
     editingId,
+    focusId,
     saving,
     verdicts,
     onAccept: (id: string, next: string) => {
@@ -3110,11 +3141,13 @@ function PageDetails({
     },
     onCommit: (id: string, next: string) => {
       setEditingId(null);
+      setFocusId(id);
       setDraft(null);
       setSaveError(null);
       setField(id, next, "enter");
     },
     onCancel: () => {
+      if (editingId) setFocusId(editingId);
       setEditingId(null);
       setDraft(null);
       setSaveError(null);
@@ -3124,16 +3157,19 @@ function PageDetails({
       setSaveError(null);
     },
     onStartEdit: (id: string) => {
+      setFocusId(id);
       setEditingId(id);
       setDraft(values[id] ?? "");
     },
     onMove: (id: string, next: string | null, dir: 1 | -1) => {
       if (next != null) setField(id, next, "enter");
       setSaveError(null);
+      // Keep the change and put the keys on the next / previous field, not open (2026-12-15, user).
       const order = editableOrder();
       const to = order[order.indexOf(id) + dir];
-      setEditingId(to ?? null);
-      setDraft(to ? (values[to] ?? "") : null);
+      setEditingId(null);
+      setDraft(null);
+      setFocusId(to ?? id);
     },
   };
   // Save / Discard show once something was changed; saving then stores the untouched fields'

@@ -1266,7 +1266,6 @@ export default function FolderViewer({
       goToPage((i) => (event.key === "ArrowLeft" ? Math.max(0, i - 1) : Math.min(pageCount - 1, i + 1)));
       return;
     }
-    if (!isFullscreen) return;
     if (event.key === "+" || event.key === "=") {
       event.preventDefault();
       zoomBy(ZOOM_STEP);

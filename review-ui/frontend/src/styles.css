@@ -7685,3 +7685,17 @@ tr.is-gt-editing > th {
 .imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact) td.gt-shade {
   width: 25%;
 }
+
+/* 2026-12-15 (user): the ground-truth field the keys are on (Tab / arrows), not open. */
+tr.is-gt-focus > th,
+tr.is-gt-focus > td {
+  background: var(--neutral-100, #f1f5f9);
+}
+tr.is-gt-focus > th {
+  box-shadow: inset 3px 0 0 var(--brand-800);
+  color: var(--brand-800);
+}
+tr.is-gt-focus > td.gt-shade {
+  outline: 2px solid var(--brand-800);
+  outline-offset: -2px;
+}

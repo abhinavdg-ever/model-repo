@@ -18,7 +18,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable;
 }
 
-/** Arrow keys for pages; +/- / 0 for zoom; Esc exits fullscreen. */
+/** Esc exits fullscreen (pages and zoom: FolderViewer's keys since 2026-12-15). */
 export function usePageViewerHotkeys({
   enabled = true,
   pageCount,
@@ -35,33 +35,10 @@ export function usePageViewerHotkeys({
     function onKey(e: KeyboardEvent) {
       if (isTypingTarget(e.target)) return;
 
+      // 2026-12-15 (user: "down button shouldn't change pages"): pages (Left / Right) and zoom moved to
+      // FolderViewer's own keys; Up / Down belong to the ground-truth fields. Only Esc is left here.
+      void setPageIndex; void zoomBy; void setZoom; void zoomStep;
       switch (e.key) {
-        case "ArrowLeft":
-        case "ArrowUp":
-          e.preventDefault();
-          setPageIndex((i) => Math.max(0, i - 1));
-          setZoom(1);
-          break;
-        case "ArrowRight":
-        case "ArrowDown":
-          e.preventDefault();
-          setPageIndex((i) => Math.min(pageCount - 1, i + 1));
-          setZoom(1);
-          break;
-        case "+":
-        case "=":
-          e.preventDefault();
-          zoomBy(zoomStep);
-          break;
-        case "-":
-        case "_":
-          e.preventDefault();
-          zoomBy(-zoomStep);
-          break;
-        case "0":
-          e.preventDefault();
-          setZoom(1);
-          break;
         case "Escape":
           if (isFullscreen) {
             e.preventDefault();

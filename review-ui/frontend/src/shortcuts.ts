@@ -2,10 +2,10 @@
 export const KEYBOARD_SHORTCUTS: [string, string][] = [
   ["← / →", "Previous / next page"],
   ["Shift + →", "Next chart"],
-  ["Tab / ↓ (Shift + Tab / ↑)", "Open the first (last) ground-truth field"],
-  ["↓ / ↑ (editing)", "Keep the change, go to the next / previous field"],
-  ["Tab / Shift + Tab", "Same as ↓ / ↑ while editing"],
-  ["Enter", "Save the field"],
-  ["Esc", "Cancel the edit"],
-  ["+ / − / 0", "Zoom in / out / 100% (full screen)"],
+  ["Tab / ↓", "Highlight the first / next ground-truth field"],
+  ["Shift + Tab / ↑", "Highlight the previous field"],
+  ["Enter", "Edit the highlighted field; Enter again saves it"],
+  ["↓ / ↑ / Tab (editing)", "Keep the change, highlight the next / previous field"],
+  ["Esc", "Cancel the edit, then drop the highlight"],
+  ["+ / − / 0", "Zoom in / out / 100%"],
 ];
