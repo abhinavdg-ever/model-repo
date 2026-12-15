@@ -89,6 +89,10 @@ def page_list(part: list[list[int]], finals: dict[int, dict[str, Any]], cont: di
             section = {"note": "Main", "additional": "Additional"}.get(str((cont.get(pid) or {}).get("pn_section") or ""), "Main")
             heads = ", ".join(headers.get(pid) or []) or "none"
             shown = f"{path_of(row)} (visual)" if pid in visual else path_of(row)
+            # 2026-12-16 (user: "progress note extracted dont change - go to LLM"): Final kept the page's own Progress
+            # Note against its encounter's type; the LLM decides.
+            if str(row.get("continuation_rule") or "") == "progress_note_kept":
+                shown += " (Progress Note kept by Final against its encounter: decide)"
             lines.append(f"{numbers.get(pid)} | {shown} | {heads} | {cases.iso(row.get('dos_from')) or 'none'} | "
                          f"{section} | {'yes' if changed_by_final(row) else 'no'}")
     return "\n".join(lines)
@@ -138,9 +142,6 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             finals = get_imaging_final_llm_map(conn, chart_id)
             cont = get_continuity_map(conn, chart_id)
             quality = get_quality_map(conn, chart_id)
-            from common.db import get_page_classification_map
-
-            kinds = get_page_classification_map(conn, chart_id)
         pages = sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))
         numbers = {p["id"]: p.get("page_number") for p in pages}
         final2, final1 = load_pages(ctx.chart_name, "final2"), load_pages(ctx.chart_name, "final1")
@@ -176,13 +177,6 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             calls += 1
             found = (got.get("json") or {}).get("changes") if "error" not in got else None
             ok, refused = check(found, part_pages, finals, encounter_family, visual)
-            from modules.page_classify.arbitration import progress_note_must_stay
-
-            for pid in [pid for pid, change in ok.items()
-                        if progress_note_must_stay((kinds.get(pid) or {}).get("page_type"), (kinds.get(pid) or {}).get("page_subtype"),
-                                                   *page_type_names(change["to"]))]:
-                refused.append({"page": numbers.get(pid), "why": "a page Extracted as Progress Note keeps it"})
-                ok.pop(pid)
             for pid, change in ok.items():
                 kept[pid] = {**change, "model": got.get("model"), "prompt_version": got.get("prompt_version")}
             first = {"id": part[0][0], "page_name": "", "page_number": numbers.get(part[0][0])}
