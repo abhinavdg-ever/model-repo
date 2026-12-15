@@ -241,6 +241,21 @@ def e_signed(text: Optional[str]) -> bool:
     return bool(E_SIGNED.search(text or "")) and method.note_not_here(text or "") is None
 
 
+# 2026-12-16 (user: "why is this going to LLM"; 57590581_48935312 p6: a Progress Note's last page, header on top and
+# "Provider Signature: <name> MD <date>" at the bottom): a signature line with a name after it.
+NAMED_SIGNATURE = re.compile(r"(?i)\b(?:provider|physician|clinician|attending)?\s*signature\s*[:\-]\s*[A-Za-z]{2,}")
+
+
+def provider_signed(text: Optional[str], stats: Optional[dict[str, Any]] = None) -> bool:
+    """The page carries a provider's signature: kv_extract's Electronic Signature, an e-signature line or a
+    'Signature: <name>' line -- and is not a placeholder for a note not in the chart."""
+    from modules.blank_junk import method
+
+    if method.note_not_here(text or "") is not None:
+        return False
+    return bool((stats or {}).get("signed")) or e_signed(text) or bool(NAMED_SIGNATURE.search(text or ""))
+
+
 HANDWRITTEN_AREA_PCT = 50.0  # 2026-12-15 (user: "skip llm check for Handwritten > 50%")
 
 
@@ -292,7 +307,8 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # 4) 2026-12-16 (user: "these are not getting junked by llm"; 65228589_55150916 p1, 65280964_55284313 p38,
     # 52801567_47617683 p5): a kept page whose middle is empty -- a header, a banner or a title on top, a footer or a
     # report's metadata block at the bottom, nothing between -- goes as bj_header_only, judged on itself and the next page.
-    if flag == "not_blank_junk":
+    # A signed page (the signature page of a note) is never this case.
+    if flag == "not_blank_junk" and not provider_signed(text, stats):
         title = empty_body_title(layout)
         if title:
             return Case("bj_header_only", ("this", "next"),
@@ -391,7 +407,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
                 continue
             if carried:
                 case.values.setdefault("carried_list", carried)
-            if e_signed(own_text):
+            if provider_signed(own_text, (row.get("votes") or {}).get("stats")):
                 case.values["e_signed"] = True
             cases[pid] = case
 
@@ -455,7 +471,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         # 2026-12-15 (user): never junks an electronically signed page, a placeholder for a missing note aside.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
                 and cases[pid].values.get("e_signed")):
-            got = {**got, "error": "an electronically signed page is never junked (only a 'note not downloaded' one)"}
+            got = {**got, "error": "a signed page is never junked (only a 'note not downloaded' one)"}
             value = None
         # 2026-12-14 (user): an answer that junks a page it itself reads as signed is not used.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")

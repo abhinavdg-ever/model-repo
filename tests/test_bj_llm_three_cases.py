@@ -61,3 +61,16 @@ def test_a_kept_page_with_an_empty_middle_goes():
     full = banner + "\ny=0.50 [text] Assessment: stable"
     assert lc.detect(row("not_blank_junk"), text="x", layout=full, previous_row=None, previous_layout=None,
                      next_row=None, headers=()) is None
+
+
+def test_a_signed_page_with_an_empty_middle_is_not_sent():
+    """2026-12-16 (user: "why is this going to LLM"; a note's last page, header on top, a provider signature line at
+    the bottom). Made up."""
+    layout = ("y=0.05 [text] Clinic Patient Progress Note\ny=0.07 [text] Patient Name: Placeholder\n"
+              "y=0.85 [text] Provider Signature: Placeholder MD 01/01/2020 00:00")
+    text = "Clinic Patient Progress Note\nPatient Name: Placeholder\nProvider Signature: Placeholder MD 01/01/2020 00:00"
+    assert lc.detect(row("not_blank_junk"), text=text, layout=layout, previous_row=None, previous_layout=None,
+                     next_row=None, headers=()) is None
+    assert lc.detect(row("not_blank_junk", stats={"signed": True}), text="x", layout=layout, previous_row=None,
+                     previous_layout=None, next_row=None, headers=()) is None
+    assert lc.provider_signed(text) and not lc.provider_signed("Signature of patient required")
