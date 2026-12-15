@@ -83,4 +83,6 @@ def test_a_title_box_over_a_blank_page_is_junk_and_sent():
                                 "Assessment: stable", signed=False) is None
     case = lc.detect(row("junk", short_rule="S21", is_short=True), text="x", layout=None, previous_row=None,
                      previous_layout=None, next_row=None, headers=())
-    assert case.task == "bj_header_only" and case.images == ("this", "next")
+    assert case.task == "bj_title_cover" and case.images == ("this",)
+    assert lc.checked("bj_title_cover", {"verdict": "cover", "confidence": 0.95})["junk_subtype"] == "Cover Page"
+    assert lc.checked("bj_title_cover", {"verdict": "not_cover", "confidence": 0.95})["flag"] == "not_blank_junk"

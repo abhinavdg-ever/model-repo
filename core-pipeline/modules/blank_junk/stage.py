@@ -927,12 +927,12 @@ def short_verdict(
         return out(method._junk_code("Record Request/Transmittal"), "SV",
                    "the records vendor's page ('Advantmed') -> Junk / Record Request/Transmittal", 1.0)
     # 2026-12-16 (user: "page having a headerbox with Operative Note or Office Note and header and then blank. Marked as
-    # Junk -> Sent for test"): an unsigned short page whose top holds a note / report title, with little else of its
-    # own -> Junk / Others; the blank / junk LLM checks it (llm_cases, bj_header_only).
+    # Junk -> Sent for test"; "this should be marked Cover"): an unsigned short page whose top holds a note / report
+    # title, with little else of its own -> Junk / Cover Page; the blank / junk LLM checks it is a cover (bj_title_cover).
     titled = title_box_page(page_lines, own_lines, text, signed=pid in signed)
     if titled:
         step("SX")
-        return out(method._junk_code("Others"), "SX", f"title box '{titled[:60]}' over a blank page -> Junk / Others", 1.0)
+        return out(method.CODE_COVER_PAGE, "SX", f"title box '{titled[:60]}' over a blank page -> Junk / Cover Page", 1.0)
     timeline = care_timeline_tail(page_lines, texts.get(prev_id) or "" if prev_id is not None else "")
     if timeline:
         step("ST")

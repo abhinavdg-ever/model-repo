@@ -66,6 +66,11 @@ class Card(_Judged):
     verdict: Literal["card_front", "card_back", "not_card"]
 
 
+class TitleCover(_Judged):
+    """2026-12-16 (user: "ask it to just check if it is a cover"): S21's title box over a blank page."""
+    verdict: Literal["cover", "not_cover"]
+
+
 class Overturned(_Judged):
     verdict: Literal["main", "junk", "blank"]
     junk_subtype: Optional[str]
@@ -135,6 +140,7 @@ TASKS: dict[str, Type[BaseModel]] = {
     "bj_placeholder": Placeholder,
     "bj_fax_cover": FaxCover,
     "bj_card": Card,
+    "bj_title_cover": TitleCover,
     "bj_overturned": Overturned,
     "bj_low_confidence": LowConfidence,
     "page_type": PageType,
