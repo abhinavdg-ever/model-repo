@@ -88,7 +88,7 @@ def test_usage_is_recorded_and_the_answer_parsed(monkeypatch):
                    # 2026-12-05 (user): the tokens go with the answer, for staging/llm_usage.json.
                    "model": "gpt-made-up", "tokens": {"in": 900, "cached_in": 100, "out": 30, "reasoning": 0}}
     # 2026-12-06 (user): on the page's page_usage row too.
-    assert usage.take_llm(99) == [{"deployment": "gpt-made-up", "page_id": 5, "modules": ["blank_junk"], "cases": [],
+    assert usage.take_llm(99) == [{"deployment": "gpt-made-up", "page_id": 5, "outcome": "ok", "modules": ["blank_junk"], "cases": [],
                                    "in": 900, "cached_in": 100, "out": 30, "reasoning": 0}]
 
 

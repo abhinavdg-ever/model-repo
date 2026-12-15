@@ -89,3 +89,15 @@ def test_page_type_leaf_is_one_of_the_taxonomy_paths():
           "confidence": 0.9, "reason": "r"}
     assert schemas.validate(model, ok)[1] is None
     assert schemas.validate(model, {**ok, "leaf": "Made Up > Path"})[1] is not None
+
+
+def test_rejected_and_failed_calls_are_counted():
+    """2026-12-15 (user: "Can we maintain how many rejects as well?")."""
+    from apps.worker import usage
+
+    usage.take_llm(9901)
+    for outcome in ("ok", "ok", "rejected", "failed"):
+        usage.add_llm_call(9901, "gpt-5-mini", {"in": 10, "out": 2}, page_id=1, modules=("member",), outcome=outcome)
+    row = usage.build({"chart_id": 9901}, {}, usage.take_llm(9901))
+    entry = row["llm_usage"]["gpt-5-mini"]
+    assert (entry["calls"], entry["rejected"], entry["failed"]) == (4, 1, 1)

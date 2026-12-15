@@ -134,12 +134,17 @@ def ask(names: list[str] | str, values: dict[str, Any], *, module: str, text: Op
     from modules.llm_assist.schemas import model_for
 
     got = call(messages(names, values, text=text, images=images), chart_id, len(names), schema=model_for(names))
-    if got.get("tokens"):
-        record_usage(chart_id, str(got.get("model") or ""), {}, page_id=page_id, modules=(module,), cases=codes,
-                     tokens=got["tokens"])
     out = {**got, "prompt_version": version}
     if not isinstance(out.get("json"), dict) and "error" not in out:
         out["error"] = "the answer was not the JSON asked for"
+    # 2026-12-15 (user: "Can we maintain how many rejects as well?"): every call is counted with its outcome --
+    # ok, rejected (an answer that was not JSON or did not fit the schema) or failed (no answer).
+    outcome = "failed" if out.get("failed") else "rejected" if out.get("error") else "ok"
+    from modules.llm_assist.stage import settings
+
+    record_usage(chart_id, str(got.get("model") or settings().get("deployment") or ""), {}, page_id=page_id,
+                 modules=(module,), cases=codes,
+                 tokens=got.get("tokens") or {}, outcome=outcome)
     return out
 
 

@@ -182,7 +182,7 @@ def judge(chart_id: Optional[int], messages: list[dict[str, str]], page_id: Opti
 
 def record_usage(chart_id: Optional[int], deployment: str, used: dict[str, Any], *,
                  page_id: Optional[int] = None, modules: tuple[str, ...] = (), cases: tuple[str, ...] = (),
-                 tokens: Optional[dict[str, int]] = None) -> None:
+                 tokens: Optional[dict[str, int]] = None, outcome: str = "ok") -> None:
     """The call's tokens on the chart's run_usage row and the page's page_usage row (2026-11-23,
     user: record the usage; per page 2026-12-06). ``tokens``: already read with
     ``common.llm_usage.tokens_of`` (then ``used`` is ignored)."""
@@ -192,6 +192,7 @@ def record_usage(chart_id: Optional[int], deployment: str, used: dict[str, Any],
         from apps.worker import usage
         from common.llm_usage import tokens_of
 
-        usage.add_llm_call(int(chart_id), deployment, tokens or tokens_of(used), page_id=page_id, modules=modules, cases=cases)
+        usage.add_llm_call(int(chart_id), deployment, tokens if tokens is not None else tokens_of(used), page_id=page_id,
+                           modules=modules, cases=cases, outcome=outcome)
     except Exception as exc:  # noqa: BLE001 - monitoring never fails a page
         logger.warning("could not record LLM usage: %s", exc)

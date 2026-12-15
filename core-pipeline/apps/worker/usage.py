@@ -104,14 +104,14 @@ def _money(value: Decimal, places: str = "0.0001") -> Decimal:
 
 def add_llm_call(chart_id: Optional[int], deployment: str, tokens: dict[str, int], *,
                  page_id: Optional[int] = None, modules: Iterable[str] = (),
-                 cases: Iterable[str] = ()) -> None:
+                 cases: Iterable[str] = (), outcome: str = "ok") -> None:
     """Count one LLM call against the chart's current run. ``tokens`` is
     ``common.llm_usage.tokens_of(usage)``: {in, cached_in, out, reasoning}. ``modules``: what the
     call answered (LLM_MODULES); ``cases``: the case codes that sent the page (D1, M2 ...).
     Safe from any thread."""
     if chart_id is None:
         return
-    call = {"deployment": deployment or "default", "page_id": page_id,
+    call = {"deployment": deployment or "default", "page_id": page_id, "outcome": outcome or "ok",
             "modules": [m for m in modules if m in LLM_MODULES],
             "cases": [str(c).split()[0] for c in cases if str(c).strip()],
             **{k: int((tokens or {}).get(k) or 0) for k in ("in", "cached_in", "out", "reasoning")}}
@@ -202,9 +202,13 @@ def build(run: dict[str, Any], results: dict[str, Any], calls: list[dict[str, An
         deployment = call["deployment"]
         cost = llm_cost(call, deployment)
         total_llm += cost
-        entry = usage.setdefault(deployment, {"calls": 0, "prompt_tokens": 0, "cached_tokens": 0,
-                                              "completion_tokens": 0, "reasoning_tokens": 0, "cost": Decimal(0)})
+        entry = usage.setdefault(deployment, {"calls": 0, "rejected": 0, "failed": 0, "prompt_tokens": 0,
+                                              "cached_tokens": 0, "completion_tokens": 0, "reasoning_tokens": 0,
+                                              "cost": Decimal(0)})
         entry["calls"] += 1
+        # 2026-12-15 (user): of the calls, the answers rejected (not JSON / did not fit the schema) and the failed.
+        if call.get("outcome") in ("rejected", "failed"):
+            entry[call["outcome"]] += 1
         entry["prompt_tokens"] += call["in"]
         entry["cached_tokens"] += call["cached_in"]
         entry["completion_tokens"] += call["out"]
