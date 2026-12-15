@@ -694,22 +694,28 @@ TITLE_BOX = re.compile(r"(?i)^\W*(?:[A-Za-z/&]+\s+){0,4}(?:notes?|report|summary
 # 2026-12-16 (user: "Wasn't infusion billing report not meant to be Junked?"): a billing / invoice page is never junked
 # (every invoice is Main, 2026-12-14), so its title never makes a title box.
 BILLING_TITLE = re.compile(r"(?i)\b(?:bill(?:ing)?|invoice|statement|charges?|payments?|account|claims?|financial)\b")
-TITLE_BOX_TOP_LINES = 12  # the title is among the page's first lines
-TITLE_BOX_MAX_OWN_WORDS = 40  # little else of its own: a header, a line or two
+TITLE_BOX_FOOTER_FROM = 0.75  # below this a line is the page's footer
 
 
-def title_box_page(page_lines: list[str], own_lines: list[str], text: str, *, signed: bool) -> Optional[str]:
-    """The title line of an unsigned short page that is a note / report title box over nothing, else None."""
+def title_box_page(page_lines: list[str], own_lines: list[str], text: str, *, signed: bool,
+                   position: Any = None) -> Optional[str]:
+    """The title line of an unsigned short page that ends in a note / report title: the title is the page's last line
+    but for its footer (2026-12-16, user: "Note should end with the header and nothing below it except footer..
+    should just be for any short"). ``position(line)`` -> the line's top (0-1) or None; a line under the title is
+    footer when it sits in the bottom band (FOOTER_FROM) or is a running line (page number, fax / print stamp)."""
     from modules.blank_junk import llm_cases
 
     if signed or llm_cases.provider_signed(text):
         return None
-    if sum(len(line.split()) for line in own_lines) > TITLE_BOX_MAX_OWN_WORDS:
-        return None
-    for line in page_lines[:TITLE_BOX_TOP_LINES]:
+    for i in range(len(page_lines) - 1, -1, -1):
+        line = page_lines[i]
         body = line.strip().strip("#*|").strip()
+        top = position(line) if position else None
+        if (top is not None and top >= TITLE_BOX_FOOTER_FROM) or running_marker_line(line):
+            continue  # footer: below the title is allowed
         if TITLE_BOX.match(body) and len(body.split()) <= 5 and not BILLING_TITLE.search(body):
             return body
+        return None  # the last line above the footer is not a title
     return None
 
 
@@ -930,9 +936,11 @@ def short_verdict(
         return out(method._junk_code("Record Request/Transmittal"), "SV",
                    "the records vendor's page ('Advantmed') -> Junk / Record Request/Transmittal", 1.0)
     # 2026-12-16 (user: "page having a headerbox with Operative Note or Office Note and header and then blank. Marked as
-    # Junk -> Sent for test"; "this should be marked Cover"): an unsigned short page whose top holds a note / report
-    # title, with little else of its own -> Junk / Cover Page; the blank / junk LLM checks it is a cover (bj_title_cover).
-    titled = title_box_page(page_lines, own_lines, text, signed=pid in signed)
+    # Junk -> Sent for test"; "this should be marked Cover"; "Note should end with the header and nothing below it except
+    # footer"): an unsigned short page whose last line above the footer is a note / report title -> Junk / Cover Page;
+    # the blank / junk LLM checks it is a cover (bj_title_cover).
+    titled = title_box_page(page_lines, own_lines, text, signed=pid in signed,
+                            position=lambda line: _line_position(own, line))
     if titled:
         step("SX")
         return out(method.CODE_COVER_PAGE, "SX", f"title box '{titled[:60]}' over a blank page -> Junk / Cover Page", 1.0)

@@ -83,6 +83,13 @@ def test_a_title_box_over_a_blank_page_is_junk_and_sent():
     assert stage.title_box_page(signed, signed, "\n".join(signed), signed=False) is None
     assert stage.title_box_page(["Patient: Placeholder", "Assessment: stable"], ["Assessment: stable"],
                                 "Assessment: stable", signed=False) is None
+    # 2026-12-16 (user: "Note should end with the header and nothing below it except footer"): a line under the title
+    # that is not footer -> not this rule; a footer under it is fine.
+    under = ["Patient: Placeholder", "Office Note", "Seen today for follow up"]
+    assert stage.title_box_page(under, under, "\n".join(under), signed=False) is None
+    footed = ["Patient: Placeholder", "Operative Note", "Printed 01/01/2025 page 1 of 2"]
+    where = {"Printed 01/01/2025 page 1 of 2": 0.95, "Operative Note": 0.10, "Patient: Placeholder": 0.05}
+    assert stage.title_box_page(footed, footed, "\n".join(footed), signed=False, position=where.get) == "Operative Note"
     case = lc.detect(row("junk", short_rule="S21", is_short=True), text="x", layout=None, previous_row=None,
                      previous_layout=None, next_row=None, headers=())
     assert case.task == "bj_title_cover" and case.images == ("this",)
