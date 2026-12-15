@@ -2,7 +2,7 @@
 export const KEYBOARD_SHORTCUTS: [string, string][] = [
   ["← / →", "Previous / next page"],
   ["Shift + →", "Next chart"],
-  ["↓ / ↑", "Open the first / last ground-truth field"],
+  ["Tab / ↓ (Shift + Tab / ↑)", "Open the first (last) ground-truth field"],
   ["↓ / ↑ (editing)", "Keep the change, go to the next / previous field"],
   ["Tab / Shift + Tab", "Same as ↓ / ↑ while editing"],
   ["Enter", "Save the field"],

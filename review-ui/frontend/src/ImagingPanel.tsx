@@ -3061,10 +3061,11 @@ function PageDetails({
     lastBlankOrJunk(page).trim().toLowerCase().startsWith("yes") &&
     (page.groundTruth ? (blankJunkTruth(page.groundTruth) ?? "").toLowerCase().startsWith("yes") : false);
   // 2026-12-15 (user): with no field open, Down opens the first ground-truth field and Up the last (the pane
-  // in view: the full-screen drawer while full screen, else the side pane).
+  // in view: the full-screen drawer while full screen, else the side pane). Tab (also 2026-12-15, user: "on clicking
+  // tab it should highlight the first cell of the ground truth") opens the first, Shift+Tab the last.
   useEffect(() => {
     function onKey(event: globalThis.KeyboardEvent) {
-      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Tab") return;
       if (editingId != null || frozen || event.altKey || event.ctrlKey || event.metaKey) return;
       if (Boolean(document.fullscreenElement) !== Boolean(compact)) return;
       const target = event.target as HTMLElement | null;
@@ -3072,7 +3073,8 @@ function PageDetails({
       const order = editableOrder();
       if (!order.length) return;
       event.preventDefault();
-      const id = event.key === "ArrowDown" ? order[0] : order[order.length - 1];
+      const first = event.key === "ArrowDown" || (event.key === "Tab" && !event.shiftKey);
+      const id = first ? order[0] : order[order.length - 1];
       setEditingId(id);
       setDraft(values[id] ?? "");
     }
