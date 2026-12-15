@@ -5,7 +5,8 @@
     "2026-12-01 (user): the insurance card words live here, English and Spanish, in the same groups. A card needs words from 2+ different groups (3+ = strong evidence: no name, no word 'card' needed); each group counts once.",
     "Matching ignores accents and case: the page text and every term are folded (núm. = NUM., radiología = RADIOLOGIA) before matching.",
     "'terms' are literal words / phrases, matched as whole words; a '.' in a term is optional ('núm.' also matches 'num'). 'patterns' are Python regexes, matched on the folded text.",
-    "Generic words (plan, hospital) never count on their own: do not add them as terms."
+    "Generic words (plan, hospital) never count on their own: do not add them as terms.",
+    "2026-12-15 (user; 52804001_48221611 page 6, a card back that is a phone list): card back lines without a colon -- Member Services / Prior Authorization / Provider Support / Pharmacy Support / Out of Area followed by a phone number, Mailing Claims, Electronic Payer ID, 24-Hour Nurse Line."
   ],
   "card_word": {
     "terms": [
@@ -147,7 +148,15 @@
         "if\\s*found\\s*,?\\s*(?:please\\s*)?return",
         "please\\s*return\\s*(?:this\\s*card\\s*)?to",
         "\\bcustomer\\s*service\\s*:",
-        "\\bpharmacist\\s*(?:help\\s*desk|use)"
+        "\\bpharmacist\\s*(?:help\\s*desk|use)",
+        "\\bmember\\s*services\\s*\\(?\\d{3}",
+        "\\bprior\\s*authorization\\s*:?\\s*\\(?\\d{3}",
+        "\\bprovider\\s*support\\s*:?\\s*\\(?\\d{3}",
+        "\\bmailing\\s*claims\\b",
+        "\\belectronic\\s*payer\\s*id\\b",
+        "\\b24\\s*-?\\s*hour\\s*nurse\\s*line\\b",
+        "\\bpharmacy\\s*support\\s*:?\\s*\\(?\\d{3}",
+        "\\bout\\s*of\\s*area\\s*:?\\s*\\(?\\d{3}"
       ]
     }
   },

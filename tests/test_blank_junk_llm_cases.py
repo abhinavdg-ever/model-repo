@@ -209,3 +209,14 @@ def test_a_page_after_a_visit_diagnoses_heading_is_never_junked_by_the_llm(monke
     rows = [{**row(), "page_id": 1}, {**row(is_short=True, p_junk=0.6, confidence=0.6), "page_id": 2}]
     llm_cases.run(1, "chart", pages, rows, {})
     assert 2 not in kept or kept[2].get("method") == "rejected"
+
+
+def test_a_card_back_phone_list_is_a_card():
+    """2026-12-15 (user; a card back that is a list of phone numbers, typed Demographics, not sent). Made up."""
+    from modules.blank_junk import card_rules
+
+    text = ("MEMBERS\nMember Services 000.000.0000 (TTY: 000.000.0000)\nOut of Area 000.000.0000\n"
+            "24-Hour Nurse Line 000.000.0000\nPROVIDERS\nPrior Authorization 000.000.0000\n"
+            "Provider Support 000.000.0000\nMailing Claims: Example Plan, P.O. Box 0000\n"
+            "Electronic Payer ID: 00000\nPharmacy Support 000.000.0000")
+    assert card_rules.detect(text).is_card
