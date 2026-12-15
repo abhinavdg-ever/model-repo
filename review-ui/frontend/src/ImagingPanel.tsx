@@ -1701,7 +1701,7 @@ function MultiEntry({
     } else if (onMove && event.key === "Tab" && box >= 0
                && ((!event.shiftKey && box === entries.length - 1) || (event.shiftKey && box === 0))) {
       event.preventDefault();
-      move(event.shiftKey ? -1 : 1, true);
+      move(event.shiftKey ? -1 : 1);
     }
   }
   const changed = joined(entries) !== joined(initial);
@@ -1841,9 +1841,9 @@ function ChoiceMenu({
       onCancel();
       return;
     }
-    // 2026-12-15 (user: "up/down should do that"): Up / Down go to the previous / next field; they walk the
-    // options only while a typed search's matches are open.
-    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && onMove && !(recos.length > 0 && !inline)) {
+    // 2026-12-15 (user: "up down should show the options too"): Up / Down walk the field's options; with none to
+    // walk they go to the previous / next field.
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && onMove && recos.length === 0) {
       event.preventDefault();
       const chosen = cursor >= 0 && recos[cursor] != null ? (cut ? `${head.trimEnd()} ${recos[cursor]}` : recos[cursor]) : text;
       onMove(chosen !== initial ? (normalizeEntry(fieldId, chosen) ?? chosen.trim()) : null, event.key === "ArrowUp" ? -1 : 1);
@@ -1856,10 +1856,11 @@ function ChoiceMenu({
       return;
     }
     if (event.key === "Tab" && onMove) {
-      // Keep a change, then edit the next (Shift: previous) field; an unchanged cell stays as it was.
+      // Keep a change, then highlight the next (Shift: previous) field (2026-12-15, user: "tab should move it
+      // down"); an unchanged cell stays as it was.
       event.preventDefault();
       const chosen = cursor >= 0 && recos[cursor] != null ? (cut ? `${head.trimEnd()} ${recos[cursor]}` : recos[cursor]) : text;
-      onMove(chosen !== initial ? (normalizeEntry(fieldId, chosen) ?? chosen.trim()) : null, event.shiftKey ? -1 : 1, true);
+      onMove(chosen !== initial ? (normalizeEntry(fieldId, chosen) ?? chosen.trim()) : null, event.shiftKey ? -1 : 1);
       return;
     }
     if (event.key === "Enter") {
@@ -3084,8 +3085,8 @@ function PageDetails({
       const order = editableOrder();
       if (!order.length) return;
       const at = focusId != null ? order.indexOf(focusId) : -1;
-      // Tab on the highlighted field opens it, like Enter (2026-12-15, user: "tab to open it also.. up down just move").
-      const opens = key === "Enter" || (key === "Tab" && !event.shiftKey && at >= 0);
+      // Tab / arrows move the highlight, Enter opens it (2026-12-15, user: "tab should move it down").
+      const opens = key === "Enter";
       if (opens || key === "Escape") {
         if (at < 0) return;
         event.preventDefault();
