@@ -41,6 +41,24 @@ python ../utilities/migrate_postgres_to_cosmos.py --chart-list ~/charts.txt
 python ../utilities/migrate_postgres_to_cosmos.py --since-last --chart-list ~/charts.txt   (changed AND listed)
 ```
 
+## Delete charts from a database
+
+`delete_charts.py` (2026-12-15): delete the charts in a list from one database. `--db` picks it:
+`default` = `DATABASE_URL`, `source` = `SOURCE_DATABASE_URL`, `target` = `TARGET_DATABASE_URL` (the
+client's, as for `clone_client_db.py`). The list is a text file, one chart name per line (`--by-id`:
+chart_ids). Always: the `chart_list` row and every result of the chart (pages, OCR, member, DOS,
+page type, continuity, final values, jobs), as review-ui's admin Delete; each is logged in
+`chart_deletion`. `--with-ground-truth`: also its ground truth, reviews and QA ground truth.
+`--with-manifest`: its `manifest_member_list` rows. `--with-usage`: its `run_usage` / `page_usage`.
+`--all`: all three. **Without `--yes` it is a dry run** (counts only). One transaction.
+
+```
+python3 utilities/delete_charts.py --charts-file charts.txt                          (dry run)
+python3 utilities/delete_charts.py --charts-file charts.txt --all --yes              (Ubuntu VM / Mac)
+python3 utilities/delete_charts.py --charts-file charts.txt --db target --all --yes  (the client's DB)
+python utilities\delete_charts.py --charts-file charts.txt --all --yes              (Windows Command Prompt)
+```
+
 ## Change one ground-truth value to another
 
 `gt_replace_value.py` (2026-11-14): in `page_ground_truth`, set one column's value X to value Y,
