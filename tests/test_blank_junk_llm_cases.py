@@ -239,3 +239,10 @@ def test_a_blank_page_with_only_a_header_and_footer_is_not_sent():
     assert detect(row(flag="blank"), text="From Placeholder Fax Page 31 Report generated", layout=page) is None
     with_body = page + "\ny=0.50 [text] Patient tolerated the procedure well"
     assert detect(row(flag="blank"), text="Patient tolerated the procedure well", layout=with_body).task == "bj_blank_with_text"
+
+
+def test_an_electronically_signed_page_is_never_junked_unless_a_placeholder():
+    """2026-12-15 (user: "LLM can't junk a electronic signature page other than that note not downloaded")."""
+    assert lc.e_signed("Follow up in 2 weeks\nElectronically signed by Placeholder MD on 01/01/2025")
+    assert not lc.e_signed("Office Visit\nNote not downloaded\nElectronically signed by Placeholder MD")
+    assert not lc.e_signed("Follow up in 2 weeks")
