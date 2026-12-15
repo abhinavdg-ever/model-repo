@@ -1,6 +1,6 @@
 {
   "comment": "2026-12-13 (user: \"For every metric have 1-5 and range basis the confidence accuracy I gave\"): each metric's confidence -> a score 1-5 through its own five ranges, cut where that metric's accuracy drops on the Confidence Analysis of 2026-12-13 (170 charts, 7,672 pages, Final (LLM)). Level: High 5, Medium 4 / 3, Low 2 / 1. A page's score = the sum of its metrics' scores / (5 x metrics). 'metrics': [lowest confidence %, score], top first. Kept identical in review-ui/frontend/src and review-ui/backend/app/data.",
-  "version": "2026-12-15a",
+  "version": "2026-12-15b",
   "score_from_accuracy": [
     [
       0.95,
@@ -48,12 +48,12 @@
         5
       ],
       [
-        50,
+        70,
         3
       ],
       [
-        40,
-        2
+        50,
+        4
       ],
       [
         0,
@@ -64,6 +64,10 @@
       [
         99,
         5
+      ],
+      [
+        95,
+        4
       ],
       [
         90,
@@ -172,5 +176,5 @@
     "codability": 0.5
   },
   "codability_comment": "2026-12-13 (user: \"Codability make it same as Page Type\"): Codability scores on Page Type's ranges.",
-  "metrics_comment": "2026-12-14 (user: \"5,4,3,2,1 for all or 5,3,1\"; Orientation 5 and 3): each metric's ranges re-cut by rank on the Confidence Analysis of 2026-12-14 (652 charts, 25,177 pages): bands pooled so accuracy never falls, pools under 2% merged, the closest merged to five (5 4 3 2 1) or three (5 3 1). Member and Blank / Junk 5 / 3 / 1, Orientation 5 / 3. 2026-12-15 (user: \"in blank junk now give score of 3 to 95-99%\"): Blank / Junk 99%+ 5, 90-99% 3, under 90% 1."
+  "metrics_comment": "2026-12-14 (user: \"5,4,3,2,1 for all or 5,3,1\"; Orientation 5 and 3): each metric's ranges re-cut by rank on the Confidence Analysis of 2026-12-14 (652 charts, 25,177 pages): bands pooled so accuracy never falls, pools under 2% merged, the closest merged to five (5 4 3 2 1) or three (5 3 1). Member and Blank / Junk 5 / 3 / 1, Orientation 5 / 3. 2026-12-15 (user: \"in blank junk now give score of 3 to 95-99%\"): Blank / Junk 99%+ 5, 90-99% 3, under 90% 1. 2026-12-15 (user, later): Blank / Junk 99%+ 5, 95-99% 4, 90-95% 3, under 90% 1; DOS 95%+ 5, 70-95% 3, 50-70% 4 (\"contradiction but fine on data - we will fix this\"), under 50% 1."
 }
