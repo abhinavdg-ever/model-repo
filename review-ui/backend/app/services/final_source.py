@@ -3,7 +3,8 @@ imaging_final, Final_LLM -> imaging_final_llm"; "Now the Final will show the Fin
 
 * ``final``: imaging_final (rules only). The admin's Page Details Final and the Accuracy page's Final.
 * ``final_llm``: imaging_final_llm (Final with the LLM's answers). The client's copy (CLIENT_VIEW=true)
-  always; the Accuracy page's Final (LLM).
+  always; the Accuracy page's Final (LLM). In the client's copy only the LLM's DOS and Blank / Junk are
+  used, every other value is Final's (2026-12-16, user; ``_client_column``).
 
 The browser sends ``X-Final: final | final_llm``; with no header the client's copy reads final_llm and
 any other deployment final. ``sql()`` points a statement's ``imaging_final f`` join (and the
@@ -94,11 +95,43 @@ def _source(cur: Any) -> str:
     columns = cur.fetchall()
     if not columns:
         return ""
-    llm = ", ".join(f'l."{name}"' if has else f'NULL::{kind} AS "{name}"' for name, kind, has in columns)
     final = ", ".join(f'x."{name}"' for name, _kind, _has in columns)
+    from app.core.config import get_settings
+
+    if get_settings().client_view:
+        # 2026-12-16 (user: "In client UI - Can we show only DOS and Blank/Junk for llm and rest from Final"): the
+        # client's Final takes the LLM's DOS and Blank / Junk (and, on a page the LLM junked or unjunked, the values
+        # that go with that verdict); every other value is Final's.
+        mixed = ", ".join(_client_column(name, has) for name, _kind, has in columns)
+        return (f"(SELECT {mixed} FROM imaging_final_llm l JOIN imaging_final x ON x.page_id = l.page_id WHERE __L__ "
+                f"UNION ALL SELECT {final} FROM imaging_final x "
+                "WHERE __X__ AND NOT EXISTS (SELECT 1 FROM imaging_final_llm y WHERE y.page_id = x.page_id))")
+    llm = ", ".join(f'l."{name}"' if has else f'NULL::{kind} AS "{name}"' for name, kind, has in columns)
     # __L__ / __X__: each branch's page filter, filled in by sql() (_page_source).
     return (f"(SELECT {llm} FROM imaging_final_llm l WHERE __L__ UNION ALL SELECT {final} FROM imaging_final x "
             "WHERE __X__ AND NOT EXISTS (SELECT 1 FROM imaging_final_llm y WHERE y.page_id = x.page_id))")
+
+
+# The client's Final (2026-12-16, user): these from Final (LLM) ...
+CLIENT_LLM_COLUMNS = ("blank_junk_flag", "dos_from", "dos_to", "dos_source")
+# ... these too on a page whose Blank / Junk the LLM changed (Final (LLM) clears or carries them with the verdict) ...
+CLIENT_WITH_VERDICT = ("page_type", "page_subtype", "codability", "classification_category", "encounter_type", "specialty")
+# ... and these keys of ``confidences``; every other value is Final's.
+CLIENT_LLM_CONFIDENCES = ("blank_junk", "dos")
+
+
+def _client_column(name: str, has: bool) -> str:
+    if not has:
+        return f'x."{name}"'
+    if name in CLIENT_LLM_COLUMNS:
+        return f'l."{name}"'
+    if name in CLIENT_WITH_VERDICT:
+        return (f'CASE WHEN l.blank_junk_flag IS DISTINCT FROM x.blank_junk_flag THEN l."{name}" ELSE x."{name}" END '
+                f'AS "{name}"')
+    if name == "confidences":
+        keys = ", ".join(f"'{k}', l.confidences -> '{k}'" for k in CLIENT_LLM_CONFIDENCES)
+        return f'COALESCE(x.confidences, \'{{}}\'::jsonb) || jsonb_strip_nulls(jsonb_build_object({keys})) AS "confidences"'
+    return f'x."{name}"'
 
 
 def _page_source(source: str, page: Optional[str]) -> str:
