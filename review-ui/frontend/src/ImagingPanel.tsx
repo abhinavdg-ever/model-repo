@@ -3143,8 +3143,10 @@ function PageDetails({
       setField(id, next, "accept");
     },
     onCommit: (id: string, next: string) => {
+      // Saved: the highlight goes on to the next field (2026-12-15, user: "Enter should also move to the next field").
+      const order = editableOrder();
       setEditingId(null);
-      setFocusId(id);
+      setFocusId(order[order.indexOf(id) + 1] ?? id);
       setDraft(null);
       setSaveError(null);
       setField(id, next, "enter");
