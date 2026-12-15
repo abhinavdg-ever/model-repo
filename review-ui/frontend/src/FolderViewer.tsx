@@ -207,18 +207,6 @@ function isOcrSkipMessage(text: string): boolean {
   );
 }
 
-/** The viewer's keys (2026-12-15, user), shown in the burger menu. None fires while typing in a box. */
-const KEYBOARD_SHORTCUTS: [string, string][] = [
-  ["← / →", "Previous / next page"],
-  ["Shift + →", "Next chart"],
-  ["↓ / ↑", "Open the first / last ground-truth field"],
-  ["↓ / ↑ (editing)", "Keep the change, go to the next / previous field"],
-  ["Tab / Shift + Tab", "Same as ↓ / ↑ while editing"],
-  ["Enter", "Save the field"],
-  ["Esc", "Cancel the edit"],
-  ["+ / − / 0", "Zoom in / out / 100% (full screen)"],
-];
-
 export default function FolderViewer({
   folderId,
   initialMode = "ocr",
@@ -1712,15 +1700,6 @@ export default function FolderViewer({
                           <span>No ground truth: no colour</span>
                         </div>
                       ) : null}
-                      {/* 2026-12-15 (user): the keyboard shortcuts, in the menu. */}
-                      <div className="viewer-menu-shortcuts" aria-label="Keyboard shortcuts">
-                        <strong>Keyboard shortcuts</strong>
-                        <dl>
-                          {KEYBOARD_SHORTCUTS.map(([keys, what]) => (
-                            <Fragment key={keys}><dt><kbd>{keys}</kbd></dt><dd>{what}</dd></Fragment>
-                          ))}
-                        </dl>
-                      </div>
                     </div>
                   ) : null}
                 </div>

@@ -7656,3 +7656,7 @@ tr.is-gt-editing > th {
   border-radius: 3px;
   background: var(--neutral-100, #f3f4f6);
 }
+.user-menu-shortcuts {
+  margin: 0 0.6rem 0.4rem;
+  padding-top: 0.3rem;
+}
