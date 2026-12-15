@@ -181,3 +181,31 @@ def test_the_llm_never_junks_a_page_carrying_the_previous_section(monkeypatch, t
     rows = [{**row(), "page_id": 1}, {**row(is_short=True, short_rule="S1", p_junk=0.1, confidence=1.0), "page_id": 2}]
     llm_cases.run(1, "chart", pages, rows, {})
     assert kept[2]["method"] == "rejected"
+
+
+def test_a_page_after_a_visit_diagnoses_heading_is_never_junked_by_the_llm(monkeypatch):
+    """2026-12-15 (user: "algo is giving no for visit diagnosis continuation.. llm saying yes")."""
+    import contextlib
+
+    from common import db, llm_answers, llm_checks, llm_flags, llm_usage
+    from modules.blank_junk import llm_cases
+    from modules.llm_assist import caller, layout
+
+    assert llm_cases.carried_list_header("y=0.80 [section_header] Visit Diagnoses\ny=0.85 [text] Hypertension") == "Visit Diagnoses"
+    assert llm_cases.carried_list_header("y=0.80 [text] Patient seen today for follow up") is None
+    kept = {}
+    monkeypatch.setattr(db, "connect", lambda: contextlib.nullcontext(None))
+    monkeypatch.setattr(db, "get_ocr_texts", lambda conn, chart_id, engine: {})
+    monkeypatch.setattr(layout, "layout_text", lambda raws, engine=None: ("y=0.80 [section_header] Visit Diagnoses", None))
+    monkeypatch.setattr(llm_cases, "ready", lambda: True)
+    monkeypatch.setattr(caller, "ask", lambda *a, **k: {"json": {"verdict": "junk", "junk_subtype": "Others",
+                                                                 "confidence": 0.97}, "model": "m"})
+    monkeypatch.setattr(llm_answers, "record", lambda chart, stage, answers: kept.update(answers))
+    for mod in (llm_checks, llm_flags, llm_usage):
+        for name in ("record", "write", "append"):
+            if hasattr(mod, name):
+                monkeypatch.setattr(mod, name, lambda *a, **k: None)
+    pages = [{"id": 1, "page_number": 1, "page_name": "1.png"}, {"id": 2, "page_number": 2, "page_name": "2.png"}]
+    rows = [{**row(), "page_id": 1}, {**row(is_short=True, p_junk=0.6, confidence=0.6), "page_id": 2}]
+    llm_cases.run(1, "chart", pages, rows, {})
+    assert 2 not in kept or kept[2].get("method") == "rejected"

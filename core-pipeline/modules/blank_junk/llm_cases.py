@@ -180,6 +180,26 @@ def _verdict(row: Optional[dict[str, Any]]) -> str:
     return {"not_blank_junk": "main", "": "unknown"}.get(flag, flag)
 
 
+# 2026-12-15 (user: "algo is giving no for visit diagnosis continuation.. llm saying yes"): the previous page's last
+# heading opens a diagnosis / problem / medication / timeline list -- the page after it carries that list on.
+LIST_HEADER = re.compile(
+    r"(?i)^\W*(?:visit\s+diagnos[ie]s|diagnos[ie]s|(?:active\s+)?problem\s+list|problems|assessment(?:\s+and\s+plan)?|"
+    r"impression|(?:past\s+)?medical\s+history|pmh|(?:current\s+|active\s+|discharge\s+)?medications?(?:\s+list)?|"
+    r"orders?(?:\s+placed)?|care\s+timeline|plan)\W*$")
+LIST_HEADER_LAST_LINES = 25
+
+
+def carried_list_header(previous_layout: Optional[str]) -> Optional[str]:
+    """The last heading among the previous page's last lines that opens a clinical list, else None."""
+    lines = [line for line in (previous_layout or "").splitlines() if line.strip()][-LIST_HEADER_LAST_LINES:]
+    found = None
+    for line in lines:
+        body = re.sub(r"^\s*y=[\d.]+\s*(?:\[[^\]]*\]\s*)?", "", line).strip()
+        if len(body.split()) <= 5 and LIST_HEADER.search(body):
+            found = body[:60]
+    return found
+
+
 def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_row: Optional[dict[str, Any]],
            previous_layout: Optional[str], next_row: Optional[dict[str, Any]], headers: tuple[str, ...]) -> Optional[Case]:
     """The page's one case, or None. ``row``: the stage's classified row (flag, subtype, confidence,
@@ -365,6 +385,9 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
                       previous_row=by_row.get(prev_p["id"]) if prev_p else None, previous_layout=prev_layout,
                       next_row=by_row.get(next_p["id"]) if next_p else None, headers=headers_by_id.get(pid) or ())
         if case is not None:
+            carried = carried_list_header(prev_layout) if _verdict(by_row.get(prev_p["id"]) if prev_p else None) == "main" else None
+            if carried:
+                case.values.setdefault("carried_list", carried)
             cases[pid] = case
 
     on = ready()
@@ -421,7 +444,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         # 2026-12-15 (user: "Visit diagnosis continuation LLM made it junk in like 10 cases"): a short page the rules
         # kept for carrying the previous page's last section on (S1) is checked, never junked, by the LLM.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
-                and (row.get("votes") or {}).get("short_rule") == "S1"):
+                and ((row.get("votes") or {}).get("short_rule") == "S1" or cases[pid].values.get("carried_list"))):
             got = {**got, "error": "a page carrying the previous page's section on is never junked"}
             value = None
         # 2026-12-14 (user): an answer that junks a page it itself reads as signed is not used.
