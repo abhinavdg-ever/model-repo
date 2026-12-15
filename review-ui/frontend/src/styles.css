@@ -7660,3 +7660,11 @@ tr.is-gt-editing > th {
   margin: 0 0.6rem 0.4rem;
   padding-top: 0.3rem;
 }
+
+/* 2026-12-15 (user: "align the view area - it seems skewed on left"): the client's copy uses the pane's full width --
+   the tables, their section heads and the member bar end at the pane's edge like the bars above them. */
+.imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact),
+.imaging-section.is-final-only > .imaging-section-head,
+.imaging-manifest-stack.is-final-only {
+  max-width: none;
+}
