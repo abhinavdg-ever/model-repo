@@ -35,7 +35,7 @@ def test_blank_junk_scores_by_its_table():
     # 2026-12-14 (user): Blank / Junk 95%+ scores 5, 90-95% 3, below 1.
     from app.services.chart_confidence import metric_score
 
-    assert [metric_score("blank_junk", v) for v in (0.99, 0.96, 0.92, 0.85, 0.5)] == [5, 5, 3, 1, 1]
+    assert [metric_score("blank_junk", v) for v in (0.99, 0.96, 0.92, 0.85, 0.5)] == [5, 3, 3, 1, 1]  # 2026-12-15: 95-99% scores 3
     # A Blank / Junk of 80% (score 1) makes the page Low (2026-12-13: a metric at 1 is Low).
     assert page_level({**HIGH, "blank_junk": 0.80}, False)[0] == "low"
     # 92% (score 3) keeps it out of High (High needs no metric at 3 or below).

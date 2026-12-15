@@ -1065,9 +1065,9 @@ function withF1(metric: MetricId, rates: (ClassRates | undefined)[]): string {
   if (metric !== "blankJunk") return "";
   const sum = rates.reduce<ClassRates>((t, r) => (r ? { tp: t.tp + r.tp, fp: t.fp + r.fp, fn: t.fn + r.fn, tn: t.tn + r.tn } : t),
     { tp: 0, fp: 0, fn: 0, tn: 0 });
-  // 2026-12-15 (user: "why are some zero"): no page in the set is blank / junk by the ground truth -> no F1
-  // (it would read 0% from a single false alarm).
-  if (sum.tp + sum.fn === 0) return "";
+  // 2026-12-15 (user: "why are some zero" / "if no exists - make it - and not 0%"): no page in the set is
+  // blank / junk by the ground truth -> F1 n/a (it would read 0% from a single false alarm).
+  if (sum.tp + sum.fn === 0) return sum.fp + sum.tn > 0 ? " (F1 n/a)" : "";
   const f1 = f1Percent(sum);
   return f1 == null ? "" : ` (F1 ${f1}%)`;
 }
