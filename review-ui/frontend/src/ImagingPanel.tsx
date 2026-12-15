@@ -1599,6 +1599,7 @@ function GroundTruthCell({
           label={row.label}
           value={draft}
           options={row.id === "provider_credentials" ? values : []}
+          onMove={onMove}
           onCommit={onCommit}
           onCancel={onCancel}
           onDraft={onDraft}
@@ -1635,6 +1636,7 @@ function MultiEntry({
   onCommit,
   onCancel,
   onDraft,
+  onMove,
 }: {
   fieldId: string;
   label: string;
@@ -1643,6 +1645,8 @@ function MultiEntry({
   onCommit: (value: string) => void;
   onCancel: () => void;
   onDraft: (value: string) => void;
+  /** 2026-12-15 (user: "Tab down getting stuck after provider"): leave for the next / previous field. */
+  onMove?: (value: string | null, dir: 1 | -1) => void;
 }) {
   const initial = (() => {
     const list = signerList(value);
@@ -1671,7 +1675,11 @@ function MultiEntry({
   function commit() {
     onCommit(joined(entries));
   }
+  function move(dir: 1 | -1) {
+    onMove?.(joined(entries) !== joined(initial) ? joined(entries) : null, dir);
+  }
   function onKeyDown(event: KeyboardEvent) {
+    const box = Number((event.target as HTMLElement).dataset?.box ?? -1);
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -1679,6 +1687,14 @@ function MultiEntry({
     } else if (event.key === "Enter") {
       event.preventDefault();
       commit();
+    } else if (onMove && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      // Up / Down leave the field; Tab walks its boxes and leaves after the last (Shift+Tab before the first).
+      event.preventDefault();
+      move(event.key === "ArrowDown" ? 1 : -1);
+    } else if (onMove && event.key === "Tab" && box >= 0
+               && ((!event.shiftKey && box === entries.length - 1) || (event.shiftKey && box === 0))) {
+      event.preventDefault();
+      move(event.shiftKey ? -1 : 1);
     }
   }
   const changed = joined(entries) !== joined(initial);
@@ -1690,6 +1706,7 @@ function MultiEntry({
           <input
             aria-label={`${label} ${index + 1} ground truth`}
             type="text"
+            data-box={index}
             value={entry}
             placeholder={index === 0 ? emptyLabel(fieldId) : "Another"}
             autoFocus={index === entries.length - 1}

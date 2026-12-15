@@ -7668,3 +7668,20 @@ tr.is-gt-editing > th {
 .imaging-manifest-stack.is-final-only {
   max-width: none;
 }
+
+/* 2026-12-15 (user: "the column widths in the client view ... make it equal", admins and non-admins"): Field, Algorithm,
+   Confidence and Ground Truth share the width equally. */
+.imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact) .col-field,
+.imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact) thead th:nth-child(1),
+.imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact) tbody th,
+.imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact) .col-processed,
+.imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact) thead th:nth-child(2),
+.imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact) tbody td:nth-child(2),
+.imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact) .col-confidence,
+.imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact) thead th:nth-child(3),
+.imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact) tbody td:nth-child(3),
+.imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact) .col-gt,
+.imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact) th.gt-shade,
+.imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact) td.gt-shade {
+  width: 25%;
+}
