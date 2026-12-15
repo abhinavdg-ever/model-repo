@@ -19,7 +19,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { CALIBRATED_FEATURES, CONFIDENCE_FIELDS, HIGH_AT, LOW_BELOW, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, metricScore, metricWeight, scoreLevel, type Level } from "./confidenceLevel";
+import { CALIBRATED_FEATURES, CONFIDENCE_FIELDS, HIGH_AT, LOW_BELOW, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, metricScore, scoreLevel, type Level } from "./confidenceLevel";
 import { downloadXlsx, formatBatchLabel, formatRunLabel, getAccuracyReport, getAllQaGroundTruth, saveCalibration } from "./api";
 import { accuracyTruth, isQaUser, setAccuracyTruth, type AccuracyTruth } from "./qaColumn";
 import { qaGroundTruth } from "./ImagingPanel";
@@ -1659,12 +1659,11 @@ function useCaseRows(charts: ChartAccuracy[], use: (typeof USE_CASES)[number]): 
     for (const page of chart.pages) {
       const verdicts = pageVerdicts(page);
       // 2026-12-15 (user: "same approach ... use 5, 4, 3 and then scale up to 100"): as the page confidence --
-      // each metric's confidence to its 1-5 score (metricScore), weighted points (metricWeight: Page Type half)
-      // over 5 x the weights.
+      // each metric's confidence to its 1-5 score (metricScore), the points over 5 x the metrics. Every metric
+      // weighs 1 here, Page Type too (2026-12-15, user; the page confidence keeps its half).
       const present = use.confidence.filter((k) => typeof page.features?.[k] === "number");
-      const weights = present.reduce((sum, k) => sum + metricWeight(k), 0);
       const mean = present.length
-        ? present.reduce((sum, k) => sum + metricWeight(k) * metricScore(k, page.features![k]), 0) / (5 * weights)
+        ? present.reduce((sum, k) => sum + metricScore(k, page.features![k]), 0) / (5 * present.length)
         : null;
       const scored = use.metrics.map((m) => verdicts[m.key]).filter((x): x is Verdict => x != null);
       const all: Verdict | null = scored.length ? (scored.every((x) => x === "yes" || x === "maybe") ? "yes" : "no") : null;
@@ -1696,7 +1695,7 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
             <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
           </h3>
           <p className="chart-details-note">
-            Banded by the score of {use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}: each confidence to its 1–5 score, weighted points over the maximum (as the page confidence).
+            Banded by the score of {use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}: each confidence to its 1–5 score, the points over the maximum, scaled to 100.
             Accuracy: every scored metric of the set matches.
           </p>
           <div className="chart-details-table-wrap">
