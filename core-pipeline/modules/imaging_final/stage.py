@@ -947,6 +947,20 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         if carried_short:
             logger.info("short pages typed as the page before: %d", carried_short)
 
+        # 2026-12-16 (user: "Progress Note in Extracted can't become Demographics.. it will retain"): the last word on
+        # the type -- a page Extracted as Progress Note keeps it whatever a step above turned it into.
+        from modules.page_classify.arbitration import progress_note_must_stay
+
+        for page_id, row in rows.items():
+            kind = classification.get(page_id) or {}
+            if str(row.get("blank_junk_flag") or "") in ("blank", "junk", "duplicate"):
+                continue
+            if progress_note_must_stay(kind.get("page_type"), kind.get("page_subtype"),
+                                       row.get("page_type"), row.get("page_subtype")):
+                row.update(page_type=kind.get("page_type"), page_subtype=kind.get("page_subtype"), codability="Codable",
+                           classification_category=CATEGORY.get("Codable"),
+                           page_type_source="page", continuation_rule="progress_note_kept")
+
         # 2026-12-09 (user): the last word -- no Non-Codable page keeps a provider signature, whatever
         # the duplicate / copy / sub-type steps above did.
         late = chart_codability.clear_non_codable_signatures(rows)

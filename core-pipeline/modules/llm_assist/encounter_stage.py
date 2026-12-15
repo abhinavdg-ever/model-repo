@@ -138,6 +138,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             finals = get_imaging_final_llm_map(conn, chart_id)
             cont = get_continuity_map(conn, chart_id)
             quality = get_quality_map(conn, chart_id)
+            from common.db import get_page_classification_map
+
+            kinds = get_page_classification_map(conn, chart_id)
         pages = sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))
         numbers = {p["id"]: p.get("page_number") for p in pages}
         final2, final1 = load_pages(ctx.chart_name, "final2"), load_pages(ctx.chart_name, "final1")
@@ -173,6 +176,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             calls += 1
             found = (got.get("json") or {}).get("changes") if "error" not in got else None
             ok, refused = check(found, part_pages, finals, encounter_family, visual)
+            from modules.page_classify.arbitration import progress_note_must_stay
+
+            for pid in [pid for pid, change in ok.items()
+                        if progress_note_must_stay((kinds.get(pid) or {}).get("page_type"), (kinds.get(pid) or {}).get("page_subtype"),
+                                                   *page_type_names(change["to"]))]:
+                refused.append({"page": numbers.get(pid), "why": "a page Extracted as Progress Note keeps it"})
+                ok.pop(pid)
             for pid, change in ok.items():
                 kept[pid] = {**change, "model": got.get("model"), "prompt_version": got.get("prompt_version")}
             first = {"id": part[0][0], "page_name": "", "page_number": numbers.get(part[0][0])}

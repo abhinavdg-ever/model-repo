@@ -609,6 +609,15 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # 2026-12-13 (user): a Progress Note page is Codable in Final (LLM) too (imaging_final
             # _progress_note_always_codable), also when the LLM gave the type or carried it onto an un-junked page.
             view = {**finals[pid], **merged}
+            # 2026-12-16 (user: "Progress Note in Extracted can't become Demographics.. it will retain").
+            from modules.page_classify.arbitration import progress_note_must_stay
+
+            kind = kinds.get(pid) or {}
+            if (str(view.get("blank_junk_flag") or "") not in SET_ASIDE
+                    and progress_note_must_stay(kind.get("page_type"), kind.get("page_subtype"),
+                                                view.get("page_type"), view.get("page_subtype"))):
+                merged.update(page_type=kind.get("page_type"), page_subtype=kind.get("page_subtype"))
+                view = {**finals[pid], **merged}
             if (_progress_note_always_codable() and str(view.get("blank_junk_flag") or "") not in SET_ASIDE
                     and path_of(view.get("page_type"), view.get("page_subtype"))[0] == "Progress Note"
                     and view.get("codability") != "Codable"):

@@ -185,6 +185,17 @@ def path_of(page_type: Optional[str], page_subtype: Optional[str]) -> tuple[Opti
     return page_type, page_subtype or None, None
 
 
+def progress_note_must_stay(extracted_type: Optional[str], extracted_subtype: Optional[str],
+                            new_type: Optional[str], new_subtype: Optional[str]) -> bool:
+    """2026-12-16 (user: "Progress Note in Extracted can't become Demographics.. it will retain", "especially first
+    page of encounter"): a page Extracted as Progress Note never takes Demographics or another Non-Codable family in
+    Final or Final (LLM), whatever step proposes it (continuity, the short-page carry, the LLM)."""
+    own, new = path_of(extracted_type, extracted_subtype)[0], path_of(new_type, new_subtype)[0]
+    if own != PROGRESS_NOTE or not new or new == PROGRESS_NOTE:
+        return False
+    return new == "Demographics" or final_tag(new_type, new_subtype) == "non_codeable"
+
+
 def final_tag(page_type: Optional[str], page_subtype: Optional[str]) -> Optional[str]:
     """The codeability tag of a Final page type; None when it has no L1."""
     return tax.codeability_of(*path_of(page_type, page_subtype))
