@@ -1,0 +1,24 @@
+"""2026-12-15 (user; a plan's "Urgent Request for RADV Medical Records" letter): a medical records request
+letter is Junk / Record Request/Transmittal. Made-up text."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core-pipeline"))
+
+from modules.blank_junk import method  # noqa: E402
+
+LETTER = ("Urgent Request for RADV Medical Records\nDear Physician or Office Administrator:\n"
+          "We are still awaiting the required medical records from your office. We are following up regarding "
+          "our previous request for medical records for the Risk Adjustment and Data Validation Audit.\n"
+          "You may submit charts online through our portal, or fax the records to our secure line.\nSincerely,")
+
+
+def test_a_records_request_letter_is_found():
+    assert method.record_request_letter(LETTER)
+
+
+def test_a_note_mentioning_records_once_is_not():
+    assert method.record_request_letter("Assessment: will send records to cardiology. Plan: follow up.") is None
+    assert method.record_request_letter(LETTER + "\nE11.9 Type 2 diabetes") is None
