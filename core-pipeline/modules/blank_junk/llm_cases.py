@@ -45,6 +45,10 @@ SPILL_RULES = ("S5", "SR", "S17", "S18")
 # symptoms"): a short page junked for having (almost) no words of its own after a Main page may be
 # the note's tail carried over -- it goes to the continuation question too.
 TAIL_RULES = ("S6", "S16")
+# 2026-12-16 (user: "Short pages marked junk for continuation"): the short-page junk rules that junk a page for
+# being its neighbour's lines -- S5 running header / footer only, S6 every line on a neighbour, S13 same words as a
+# neighbour, S16 tiny page, S17 header plus a title, S18 its own lines repeated on a neighbour.
+CONTINUATION_RULES = ("S5", "S6", "S13", "S16", "S17", "S18")
 MIN_BLANK_CHARS = 10
 HEADER_BAND = 0.15
 FOOTER_BAND = 0.92
@@ -261,110 +265,30 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # rules' verdict stands.
     if handwritten(votes.get("stats") or {}):
         return None
-    # 2026-12-15 (user: "Blank page unjunked ... do blank pages need to go to LLM?"; 52759763_44608457 page 31, a fax
-    # header and a footer over nothing): a Blank page goes only when it has a line in its body, between the header
-    # band and the footer band (bj_blank_with_text); never for any other case.
-    if flag == "blank":
-        no_body = bool(layout_lines(layout)) and not body_lines(layout)  # no layout: judged on the text alone
-        if no_body or len(re.findall(r"[A-Za-z0-9]", text or "")) <= MIN_BLANK_CHARS:
-            return None
-        return Case("bj_blank_with_text", ("this", "previous"),
-                    {"char_count": len((text or "").strip()), "model_conf": "unknown",
-                     "prev_verdict": _verdict(previous_row), "subtypes": list(SUBTYPES)})
+    # 2026-12-16 (user: "In Blank junk LLM - only send for following: 1) Visual page marked Junk. 2) Card keywords
+    # not decided as junk 3) Short pages marked junk for continuation. Short pages not marked junk dont do."):
+    # these three cases and nothing else -- no Blank page, no kept short page, no long page.
     stats = votes.get("stats") or {}
-    visual = bool(stats.get("visual")) or stats.get("document_type") == "visual"
-    if visual and flag == "junk":
+    prev_verdict = _verdict(previous_row)
+    # 1) A visual page marked Junk (Cards: the card question).
+    if flag == "junk" and (bool(stats.get("visual")) or stats.get("document_type") == "visual"):
         if row.get("subtype") == "Cards":
             card = votes.get("card")
             return Case("bj_card", ("this",), {"card_clues": (card.get("type") if isinstance(card, dict) else card) or "card"})
         return Case("bj_low_confidence", ("this", "previous"),
-                    {"verdict": _verdict(row) if not row.get("subtype") else f"junk / {row['subtype']}",
+                    {"verdict": f"junk / {row['subtype']}" if row.get("subtype") else "junk",
                      "confidence": round(float(row.get("confidence") or 0.0), 2), "model_conf": "visual page",
-                     "reason": str(row.get("reason") or "")[:160], "prev_verdict": _verdict(previous_row),
-                     "subtypes": list(SUBTYPES)})
-    p_junk = votes.get("p_junk")
-    p = None if p_junk is None else float(p_junk)
-    main = flag == "not_blank_junk"
-    prev_verdict = _verdict(previous_row)
-    model_conf = "unknown" if p is None else f"p(junk) {p:.2f}"
-    card = votes.get("card")
-    if card:
-        cards = row.get("subtype") == "Cards"
-        weak = cards and row.get("confidence") is not None and float(row["confidence"]) < float(threshold("B3", "confidence_below", 0.70))
-        disagree = cards and p is not None and p < 0.5
-        vetoed = main and bool(votes.get("vetoed_by_model"))
-        if weak or disagree or vetoed:
-            clues = card.get("type") if isinstance(card, dict) else card
-            return Case("bj_card", ("this",), {"card_clues": clues or "card"})
-    if flag == "blank" and len(re.findall(r"[A-Za-z0-9]", text or "")) > MIN_BLANK_CHARS:
-        return Case("bj_blank_with_text", ("this", "previous"),
-                    {"char_count": len((text or "").strip()), "model_conf": model_conf,
-                     "prev_verdict": prev_verdict, "subtypes": list(SUBTYPES)})
-    rule = votes.get("short_rule")
-    # 2026-12-15 (user: "Do the fix for the short page. also flag it for llm check"): a short page kept because it
-    # carries the previous page's last section on (S1: a Care Timeline / Visit Diagnoses line) goes to the LLM too.
-    if main and rule == "S1":
-        return Case("bj_low_confidence", ("this", "previous"),
-                    {"verdict": "main", "confidence": round(float(row.get("confidence") or 0.0), 2),
-                     "model_conf": model_conf, "reason": str(row.get("reason") or "")[:160],
-                     "prev_verdict": prev_verdict, "subtypes": list(SUBTYPES)})
-    if flag == "junk" and (rule in SPILL_RULES or (rule in TAIL_RULES and prev_verdict == "main")):
-        return Case("bj_spill_over", ("this", "previous"),
-                    {"prev_verdict": prev_verdict, "reason": str(row.get("reason") or "")[:160]})
-    if main and votes.get("is_short"):
-        found = header_line(new_lines(layout, previous_layout), headers)
-        if found:
-            return Case("bj_header_only", ("previous", "this", "next"),
-                        {"header_text": found[0][:80], "is_known": found[1], "model_verdict": "main",
-                         "model_conf": model_conf, "prev_verdict": prev_verdict, "prev_type": "unknown",
-                         "next_verdict": _verdict(next_row), "next_type": "unknown"})
-    if main:
-        stub = placeholder_line(text)
-        if stub:
-            return Case("bj_placeholder", ("this",), {"placeholder_line": stub[:120], "model_conf": model_conf,
-                                                      "prev_verdict": prev_verdict, "next_verdict": _verdict(next_row)},
-                        send_text=True)
-    # 2026-12-14 (user; 52744658_48213586 page 6, a signer's page under a fax header): a page with a signature
-    # line is never a fax / cover case.
-    if main and not SIGNATURE_LINE.search(text or ""):
-        word = fax_word(text, short=bool(votes.get("is_short")))
-        if word:
-            return Case("bj_fax_cover", ("this",), {"matched_word": word.group(1).lower(), "model_verdict": "main",
-                                                    "model_conf": model_conf, "next_verdict": _verdict(next_row),
-                                                    "next_type": "unknown"}, send_text=True)
-    # 2026-12-14 (user: "LLM is screwing up Lab Pages and consent forms ... I am okay not sending all types of
-    # non short"): a long page the rules keep goes to the LLM only for a placeholder / retrieval or fax / cover clue
-    # (above), never for a disagreement or a low confidence.
-    # 2026-12-15 (user: "LLM needs to sort these"; 65228589_55150916 page 1, a banner and "Office Notes" over an
-    # empty page): a kept page, short or not, whose body is empty goes as bj_header_only; its answer may junk it.
-    if main:
-        title = empty_body_title(layout)
-        if title:
-            # 2026-12-15 (user: "This is the first page of the document so ... the previous page wont be sent"):
-            # an empty-body page is judged on itself and the next page only.
-            return Case("bj_header_only", ("this", "next"),
-                        {"header_text": title[:80], "is_known": False, "model_verdict": "main",
-                         "model_conf": model_conf, "prev_verdict": prev_verdict, "prev_type": "unknown",
-                         "next_verdict": _verdict(next_row), "next_type": "unknown", "empty_body": True})
-    if main and not votes.get("is_short"):
-        return None
-    if p is not None:
-        model_side = "junk" if p > 0.5 else "main"
-        rule_side = "main" if main else "junk"
-        if model_side != rule_side or UNSURE[0] <= p <= UNSURE[1]:
-            return Case("bj_overturned", ("this", "previous"),
-                        {"model_class": model_side, "model_prob": round(p if model_side == "junk" else 1 - p, 2),
-                         "rule_code": votes.get("rule") or "rules", "rule_verdict": _verdict(row) if not row.get("subtype")
-                         else f"junk / {row['subtype']}", "rule_reason": str(row.get("reason") or "")[:160],
-                         "prev_verdict": prev_verdict, "subtypes": list(SUBTYPES)})
-    confidence = row.get("confidence")
-    below = float(threshold("bj_low_confidence", "confidence_below", LOW_CONFIDENCE))
-    if confidence is not None and float(confidence) < below:
-        return Case("bj_low_confidence", ("this", "previous"),
-                    {"verdict": _verdict(row) if not row.get("subtype") else f"junk / {row['subtype']}",
-                     "confidence": round(float(confidence), 2), "model_conf": model_conf,
                      "reason": str(row.get("reason") or "")[:160], "prev_verdict": prev_verdict,
                      "subtypes": list(SUBTYPES)})
+    # 2) Card words found, but the page was not junked.
+    card = votes.get("card")
+    if card and flag != "junk":
+        return Case("bj_card", ("this",), {"card_clues": (card.get("type") if isinstance(card, dict) else card) or "card"})
+    # 3) A short page junked as a continuation of a neighbour (its lines are the neighbour's).
+    if (flag == "junk" and votes.get("is_short")
+            and (votes.get("short_rule") in CONTINUATION_RULES or row.get("subtype") == "Continuation")):
+        return Case("bj_spill_over", ("this", "previous"),
+                    {"prev_verdict": prev_verdict, "reason": str(row.get("reason") or "")[:160]})
     return None
 
 

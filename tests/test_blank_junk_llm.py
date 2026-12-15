@@ -50,30 +50,6 @@ def test_pass_two_never_calls_the_llm_it_flags_the_page(monkeypatch):
             assert found["code"] in ("B1", "B2") and "text" not in found
 
 
-def test_a_debatable_short_page_is_a_case_for_the_stage_llm(monkeypatch):
-    unsure = {"bert": {"p_keep": 0.35, "p_junk": 0.4, "p_blank": 0.25, "top_junk_label": "",
-                       "service": {"flag": "JUNK", "subclass": "", "confidence": 0.4, "decision_reason": "argmax"}}}
-    monkeypatch.setattr(stage, "model_scores", lambda text, docling=None: unsure)
-    monkeypatch.setattr(llm_judge, "judge", lambda *a, **k: (_ for _ in ()).throw(AssertionError("called")))
-    pages = [{"id": i, "page_name": f"{i}.jpg", "page_number": i} for i in (1, 2)]
-    texts = {1: NOTE, 2: SHORT}
-    inputs = {i: method.PageInputs(text="", pass_no=2) for i in texts}
-    for i in texts:
-        inputs[i].content_bottom = 0.9 if len(texts[i]) > 400 else 0.12
-    rows = {r["page_id"]: r for r in stage._classify(pages, texts, set(texts), inputs=inputs, signed_ids=set(),
-                                                      signatures={}, find_duplicates=True, chart_id=7)}
-    assert rows[2]["flag"] == "junk" and float(rows[2]["confidence"]) < 0.5
-    # 2026-12-12 (user; overhaul doc stage 3): the stage records what the LLM's cases read -- the
-    # deciding rule and the model's p(junk), numbers only -- and the case goes to the LLM in the stage.
-    from modules.blank_junk import llm_cases
-
-    assert rows[2]["votes"]["p_junk"] == 0.4 and rows[2]["votes"].get("rule")
-    case = llm_cases.detect(rows[2], text=SHORT, layout=None, previous_row=rows[1], previous_layout=None,
-                            next_row=None, headers=())
-    assert case is not None and case.task in ("bj_spill_over", "bj_overturned")
-    assert "llm_flags" not in rows[2]["votes"]
-
-
 def test_usage_is_recorded_and_the_answer_parsed(monkeypatch):
     from apps.worker import usage
 

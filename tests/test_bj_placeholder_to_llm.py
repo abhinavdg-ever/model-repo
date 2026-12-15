@@ -18,12 +18,6 @@ def _detect(text):
                             headers=())
 
 
-def test_a_not_retrieved_page_goes_to_the_llm():
-    case = _detect(STUB)
-    assert case is not None and case.task == "bj_placeholder" and case.send_text
-    assert "not been retrieved" in case.values["placeholder_line"] or "Not Downloaded" in case.values["placeholder_line"]
-
-
 def test_an_ordinary_note_does_not():
     assert _detect("Assessment and Plan\nHypertension, stable. Continue lisinopril.") is None
 

@@ -26,11 +26,6 @@ def test_s6_after_a_main_page_goes_to_the_continuation_question():
     assert case is not None and case.task == "bj_spill_over" and "reason" in case.values
 
 
-def test_s6_after_a_junk_page_does_not():
-    case = _detect(_row("junk", "S6"), {"flag": "junk"})
-    assert case is None or case.task != "bj_spill_over"
-
-
 def test_prompts_keep_a_carried_over_line():
     prompts = json.loads((ROOT / "core-pipeline/resources/canon/llm_prompts.json").read_text(encoding="utf-8"))
     assert "Care Timeline" in prompts["blocks"]["blank_junk"]

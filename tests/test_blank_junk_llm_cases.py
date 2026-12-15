@@ -19,59 +19,10 @@ def detect(r, text="", layout=None, previous_layout=None, prev=None, nxt=None, h
                      next_row=nxt, headers=headers)
 
 
-def test_blank_with_text():
-    case = detect(row("blank", p_junk=0.2), text="Patient Name Visit Summary Page 2")
-    assert case.task == "bj_blank_with_text" and case.images == ("this", "previous")
-    assert detect(row("blank"), text="Page 2") is None  # 10 characters or fewer
-
-
 def test_spill_over_is_a_short_page_junked_for_the_previous_pages_text():
     case = detect(row("junk", "Others", short_rule="S5", is_short=True, p_junk=0.8), prev=row())
     assert case.task == "bj_spill_over" and case.values["prev_verdict"] == "main"
     assert detect(row("junk", "Others", short_rule="S6", p_junk=0.8)) is None
-
-
-def test_header_only_counts_only_the_new_lines():
-    previous = "y=0.05 [text] Clinic Letterhead\ny=0.30 [text] Assessment continued from earlier"
-    page = ("y=0.05 [text] Clinic Letterhead\n"         # header band: dropped
-            "y=0.30 [text] Assessment continued from earlier\n"  # on the previous page: dropped
-            "y=0.50 [section_header] EKG Graph\n"
-            "y=0.97 [text] Page 2 of 3")                 # footer band: dropped
-    case = detect(row(is_short=True, p_junk=0.2), layout=page, previous_layout=previous)
-    assert case.task == "bj_header_only" and case.values["header_text"] == "EKG Graph"
-    assert case.values["is_known"] is True and case.images == ("previous", "this", "next")
-    busy = page + "\ny=0.55 [text] Rhythm sinus at 72\ny=0.60 [text] Axis normal no change"
-    assert detect(row(is_short=True, p_junk=0.2), layout=busy, previous_layout=previous) is None  # 3 new lines
-    assert lc.header_line([("text", "Progress Notes")], ()) == ("Progress Notes", False)
-    assert lc.header_line([("text", "BP 120/80 taken at 10:30")], ()) is None
-
-
-def test_fax_cover_sends_text():
-    case = detect(row(p_junk=0.2), text="FAX TRANSMITTAL to Dr office")
-    assert case.task == "bj_fax_cover" and case.send_text and case.values["matched_word"] == "fax"
-
-
-def test_fax_header_on_a_long_page_is_not_a_case():
-    """2026-12-12 (user): a fax header line with numbers on a full page does not send it."""
-    text = "From: Clinic Fax: 555-201-9876 Page 2 of 5\nAssessment and plan follow up in two weeks"
-    assert detect(row(p_junk=0.2), text=text) is None
-    assert detect(row(p_junk=0.2, is_short=True), text=text).task == "bj_fax_cover"
-
-
-def test_card_clue_not_sure():
-    case = detect(row("junk", "Cards", confidence=0.6, card={"type": "insurance"}, p_junk=0.9))
-    assert case.task == "bj_card" and case.images == ("this",)
-    assert detect(row("junk", "Cards", confidence=0.95, card={"type": "insurance"}, p_junk=0.9)) is None
-
-
-def test_overturned_rule_against_model_or_unsure():
-    # 2026-12-14 (user): a kept page goes for a disagreement only when it is short.
-    assert detect(row(p_junk=0.8, rule="R4", is_short=True)).task == "bj_overturned"  # rules kept, the model says junk
-    assert detect(row(p_junk=0.8, rule="R4")) is None                                  # ... a long page: never
-    assert detect(row("junk", "Others", p_junk=0.1)).task == "bj_overturned"  # rules junked, the model says main
-    assert detect(row(p_junk=0.5, is_short=True)).task == "bj_overturned"   # the model is unsure
-    assert detect(row(p_junk=0.1, is_short=True)) is None
-    assert detect(row("duplicate", p_junk=0.9)) is None
 
 
 def test_answers_are_capped_at_90_and_cards_map_to_junk_cards():
@@ -82,22 +33,6 @@ def test_answers_are_capped_at_90_and_cards_map_to_junk_cards():
     assert lc.checked("bj_card", {"verdict": "card_back", "confidence": 0.8})["junk_subtype"] == "Cards"
     assert lc.checked("bj_card", {"verdict": "not_card", "confidence": 0.8})["flag"] == "not_blank_junk"
     assert lc.checked("bj_overturned", {"verdict": "maybe"}) is None
-
-
-def test_low_confidence_goes_to_the_llm():
-    """2026-12-13 (user): a blank / junk confidence below 90% goes to the LLM."""
-    case = detect(row(p_junk=0.1, confidence=0.727, is_short=True))
-    assert detect(row(p_junk=0.1, confidence=0.727)) is None  # a long kept page: never (2026-12-14, user)
-    assert case.task == "bj_low_confidence" and case.images == ("this", "previous")
-    assert case.values["confidence"] == 0.73
-    assert detect(row(p_junk=0.1, confidence=0.95, is_short=True)) is None
-    assert detect(row("duplicate", p_junk=0.1, confidence=0.5)) is None
-    from modules.llm_assist.stage import _canon_value  # noqa: F401  (the prompt exists)
-    import json
-    from pathlib import Path
-    tasks = json.loads((Path(__file__).resolve().parents[1] / "core-pipeline/resources/canon/llm_prompts.json")
-                       .read_text(encoding="utf-8"))["tasks"]
-    assert "{confidence}" in tasks["bj_low_confidence"]
 
 
 def test_document_details_cover_with_a_print_header_is_a_cover_sheet():
@@ -129,58 +64,6 @@ def test_a_visual_page_junked_always_goes():
     other = detect(row("junk", "Others", confidence=0.99, stats={"document_type": "visual"}))
     assert other.task == "bj_low_confidence"
     assert detect(row("not_blank_junk", stats={"document_type": "visual"}, p_junk=0.1)) is None
-
-
-def test_a_short_kept_page_with_an_empty_body_goes_as_header_only():
-    """2026-12-15 (user; a banner and "Perioperative Record" over an empty page)."""
-    page = ("y=0.05 [text] Hospital Letterhead\ny=0.20 [text] Patient: Placeholder MRN 000\n"
-            "y=0.30 [section_header] Perioperative Record\ny=0.95 [text] Lab legend Page 1 of 5")
-    case = detect(row(is_short=True, p_junk=0.2, confidence=0.95), layout=page, previous_layout="y=0.5 [text] other")
-    assert case.task == "bj_header_only"
-    assert lc.empty_body_title(page) == "Perioperative Record"
-    body = page + "\ny=0.55 [text] Anesthesia start 0800 end 0930"
-    assert lc.empty_body_title(body) is None
-
-
-def test_a_short_page_kept_for_carrying_the_section_on_goes_to_the_llm():
-    """2026-12-15 (user: "also flag it for llm check")."""
-    case = detect(row(is_short=True, short_rule="S1", p_junk=0.1, confidence=1.0), prev=row())
-    assert case.task == "bj_low_confidence" and case.values["verdict"] == "main"
-
-
-def test_a_long_kept_page_with_an_empty_body_goes_too():
-    """2026-12-15 (user: "LLM needs to sort these"; a banner and "Office Notes" over an empty page, not short)."""
-    page = ("y=0.05 [text] Hospital Letterhead\ny=0.22 [text] Patient: Placeholder MRN 000\n"
-            "y=0.32 [section_header] Office Notes\ny=0.95 [text] Lab legend Page 1 of 9")
-    case = detect(row(is_short=False, p_junk=0.2, confidence=0.95), layout=page)
-    assert case.task == "bj_header_only" and case.values["empty_body"] is True
-    assert case.images == ("this", "next")
-
-
-def test_the_llm_never_junks_a_page_carrying_the_previous_section(monkeypatch, tmp_path):
-    """2026-12-15 (user: "Visit diagnosis continuation LLM made it junk in like 10 cases")."""
-    import contextlib
-
-    from common import llm_answers, llm_checks, llm_flags, llm_usage
-    from common import db
-    from modules.blank_junk import llm_cases
-    from modules.llm_assist import caller
-
-    kept = {}
-    monkeypatch.setattr(db, "connect", lambda: contextlib.nullcontext(None))
-    monkeypatch.setattr(db, "get_ocr_texts", lambda conn, chart_id, engine: {})
-    monkeypatch.setattr(llm_cases, "ready", lambda: True)
-    monkeypatch.setattr(caller, "ask", lambda *a, **k: {"json": {"verdict": "junk", "junk_subtype": "Others",
-                                                                 "confidence": 0.97}, "model": "m"})
-    monkeypatch.setattr(llm_answers, "record", lambda chart, stage, answers: kept.update(answers))
-    for mod in (llm_checks, llm_flags, llm_usage):
-        for name in ("record", "write", "append"):
-            if hasattr(mod, name):
-                monkeypatch.setattr(mod, name, lambda *a, **k: None)
-    pages = [{"id": 1, "page_number": 1, "page_name": "1.png"}, {"id": 2, "page_number": 2, "page_name": "2.png"}]
-    rows = [{**row(), "page_id": 1}, {**row(is_short=True, short_rule="S1", p_junk=0.1, confidence=1.0), "page_id": 2}]
-    llm_cases.run(1, "chart", pages, rows, {})
-    assert kept[2]["method"] == "rejected"
 
 
 def test_a_page_after_a_visit_diagnoses_heading_is_never_junked_by_the_llm(monkeypatch):
@@ -233,14 +116,6 @@ def test_a_page_with_its_own_visit_diagnoses_box_is_protected():
     assert lc.own_list_header("y=0.14 [section_header] Visit Diagnoses") is None
 
 
-def test_a_blank_page_with_only_a_header_and_footer_is_not_sent():
-    """2026-12-15 (user: "Blank page unjunked ... do blank pages need to go to LLM?")."""
-    page = "y=0.03 [text] From: Placeholder Fax 000 Page 31 of 75\ny=0.95 [text] Report generated on 01/01/2025"
-    assert detect(row(flag="blank"), text="From Placeholder Fax Page 31 Report generated", layout=page) is None
-    with_body = page + "\ny=0.50 [text] Patient tolerated the procedure well"
-    assert detect(row(flag="blank"), text="Patient tolerated the procedure well", layout=with_body).task == "bj_blank_with_text"
-
-
 def test_an_electronically_signed_page_is_never_junked_unless_a_placeholder():
     """2026-12-15 (user: "LLM can't junk a electronic signature page other than that note not downloaded")."""
     assert lc.e_signed("Follow up in 2 weeks\nElectronically signed by Placeholder MD on 01/01/2025")
@@ -248,8 +123,3 @@ def test_an_electronically_signed_page_is_never_junked_unless_a_placeholder():
     assert not lc.e_signed("Follow up in 2 weeks")
 
 
-def test_a_handwritten_page_is_never_sent():
-    """2026-12-15 (user: "skip llm check for Handwritten > 50%")."""
-    assert detect(row("junk", confidence=0.3, stats={"handwritten_area_pct": 60.0}), text="Patient seen today") is None
-    assert detect(row("junk", confidence=0.3, stats={"handwritten_area_pct": 40.0,
-                                                     "document_type": "handwritten"}), text="Patient seen today") is not None

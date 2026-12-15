@@ -16,17 +16,6 @@ def _detect(text, *, short, confidence=0.5, p_junk=0.6):
                             headers=())
 
 
-def test_a_long_kept_page_is_not_sent_for_a_disagreement_or_low_confidence():
-    consent = "Patient Communication Authorization\nPatient legal name: Jane Doe\nMay we leave a voice message?"
-    assert _detect(consent, short=False) is None
-    assert _detect(consent, short=True) is not None  # a short page still goes
-
-
-def test_a_long_retrieval_or_placeholder_page_still_goes():
-    case = _detect("Retrieved by Scanning Sherpas\nPatient name: Doe, Jane\nProvider: SMITH, JOHN", short=False)
-    assert case is not None and case.task == "bj_placeholder"
-
-
 def test_the_retrieval_sheet_rule():
     assert RETRIEVAL_SHEET.search("Retrieved by Scanning Sherpas")
     assert not RETRIEVAL_SHEET.search("Results retrieved from the lab interface were reviewed")
