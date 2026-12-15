@@ -249,8 +249,7 @@ def test_an_electronically_signed_page_is_never_junked_unless_a_placeholder():
 
 
 def test_a_handwritten_page_is_never_sent():
-    """2026-12-15 (user: "Handwritten page never send to llm for junk")."""
-    hw = {"stats": {"document_type": "handwritten"}}
-    assert detect(row("junk", confidence=0.3, **hw), text="Patient seen today") is None
-    assert detect(row("junk", confidence=0.3, stats={"handwritten_area_pct": 40.0}), text="Patient seen today") is None
-    assert detect(row("junk", confidence=0.3, stats={"handwritten_area_pct": 5.0}), text="Patient seen today") is not None
+    """2026-12-15 (user: "skip llm check for Handwritten > 50%")."""
+    assert detect(row("junk", confidence=0.3, stats={"handwritten_area_pct": 60.0}), text="Patient seen today") is None
+    assert detect(row("junk", confidence=0.3, stats={"handwritten_area_pct": 40.0,
+                                                     "document_type": "handwritten"}), text="Patient seen today") is not None

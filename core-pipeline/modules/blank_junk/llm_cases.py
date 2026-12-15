@@ -232,13 +232,11 @@ def e_signed(text: Optional[str]) -> bool:
     return bool(E_SIGNED.search(text or "")) and method.note_not_here(text or "") is None
 
 
-HANDWRITTEN_AREA_PCT = 25.0  # stage 1: over 25% handwritten -> Handwritten
+HANDWRITTEN_AREA_PCT = 50.0  # 2026-12-15 (user: "skip llm check for Handwritten > 50%")
 
 
 def handwritten(stats: dict[str, Any]) -> bool:
-    """Stage 1 called the page Handwritten (its document type, or over 25% of it handwritten)."""
-    if str(stats.get("document_type") or "").strip().lower() == "handwritten":
-        return True
+    """Over half of the page is handwriting (stage 1's measured share)."""
     try:
         return float(stats.get("handwritten_area_pct")) > HANDWRITTEN_AREA_PCT
     except (TypeError, ValueError):
@@ -259,8 +257,8 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # (O2, Page Type Invoice) never goes to the LLM.
     if votes.get("rule") == "O2" or votes.get("invoice_evidence"):
         return None
-    # 2026-12-15 (user: "Handwritten page never send to llm for junk"): a Handwritten page (stage 1's page kind)
-    # is never sent; the rules' verdict stands.
+    # 2026-12-15 (user: "skip llm check for Handwritten > 50%"): a page over half handwritten is never sent; the
+    # rules' verdict stands.
     if handwritten(votes.get("stats") or {}):
         return None
     # 2026-12-15 (user: "Blank page unjunked ... do blank pages need to go to LLM?"; 52759763_44608457 page 31, a fax
