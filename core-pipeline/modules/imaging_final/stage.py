@@ -459,7 +459,9 @@ def carry_short_pages(rows: dict[int, dict[str, Any]], pages: list[dict[str, Any
                    "classification_category": previous.get("classification_category")}
             if any(row.get(k) != v for k, v in new.items()):
                 row.update(new)
-                row["page_type_source"] = SHORT_CARRY
+                # page_type_source is limited by the schema's CHECK: "continuation", the reason in continuation_rule.
+                row["page_type_source"] = "continuation"
+                row["continuation_rule"] = SHORT_CARRY
                 changed += 1
         previous = row
     return changed

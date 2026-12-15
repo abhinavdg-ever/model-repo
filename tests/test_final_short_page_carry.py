@@ -22,6 +22,7 @@ def test_a_kept_short_page_takes_the_previous_main_pages_type():
     }
     assert stage.carry_short_pages(rows, pages, {"2.png", "3.png"}, {}) == 1
     assert rows[3]["page_type"] == "Progress Note" and rows[3]["page_subtype"] == "Visit Diagnosis"
-    assert rows[3]["codability"] == "Codable" and rows[3]["page_type_source"] == stage.SHORT_CARRY
+    assert rows[3]["codability"] == "Codable" and rows[3]["page_type_source"] == "continuation"
+    assert rows[3]["continuation_rule"] == stage.SHORT_CARRY
     assert rows[2]["page_type"] == "Others"   # junk stays
     assert rows[4]["page_type"] == "Lab Report"  # not short
