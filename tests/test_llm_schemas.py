@@ -76,3 +76,16 @@ def test_member_names_are_plain_strings_and_old_objects_still_read():
     for names in (["Doe Jane"], [{"value": "Doe Jane", "line": "Patient: Doe Jane"}]):
         res = final_stage.check_member({"names": names, "dobs": ["1950-01-02"], "confidence": 0.9}, {}, member, text)
         assert res["match"] is True and res["dob"] == "1950-01-02"
+
+
+def test_page_type_leaf_is_one_of_the_taxonomy_paths():
+    """2026-12-15 (user): the schema lists the valid paths; a path outside the taxonomy does not fit."""
+    from modules.llm_assist import prompts
+
+    model = schemas.model_for(["page_type"])
+    leaf = schemas.response_format(model)["json_schema"]["schema"]["properties"]["leaf"]
+    assert set(leaf["enum"]) == set(prompts.page_type_paths())
+    ok = {"leaf": prompts.page_type_paths()[0], "encounter_type": None, "encounter_confidence": None,
+          "confidence": 0.9, "reason": "r"}
+    assert schemas.validate(model, ok)[1] is None
+    assert schemas.validate(model, {**ok, "leaf": "Made Up > Path"})[1] is not None

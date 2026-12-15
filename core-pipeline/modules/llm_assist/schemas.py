@@ -165,6 +165,36 @@ def _strict(schema: dict[str, Any]) -> dict[str, Any]:
     return schema
 
 
+_PAGE_TYPE_CACHE: dict[tuple[tuple[str, ...], tuple[str, ...]], Type[BaseModel]] = {}
+
+
+def page_type_model() -> Type[BaseModel]:
+    """PageType with ``leaf`` limited to the taxonomy's valid paths and ``encounter_type`` to the encounter classes
+    (2026-12-15, user): the provider cannot return a path that is not in the taxonomy. The plain model when the
+    lists cannot be read."""
+    from pydantic import create_model
+
+    try:
+        from modules.llm_assist import prompts
+        from modules.llm_assist.page_type_stage import encounter_types
+
+        paths, encounters = tuple(prompts.page_type_paths()), tuple(encounter_types())
+    except Exception:  # noqa: BLE001 - the plain model still validates the shape
+        return PageType
+    if not paths:
+        return PageType
+    key = (paths, encounters)
+    if key not in _PAGE_TYPE_CACHE:
+        encounter: Any = Optional[Literal[encounters]] if encounters else Optional[str]  # type: ignore[valid-type]
+        _PAGE_TYPE_CACHE[key] = create_model("PageType", __base__=_Judged, leaf=(Literal[paths], ...),  # type: ignore[valid-type]
+                                             encounter_type=(encounter, ...), encounter_confidence=(Optional[float], ...))
+    return _PAGE_TYPE_CACHE[key]
+
+
+def _task_model(name: str) -> Type[BaseModel]:
+    return page_type_model() if name == "page_type" else TASKS[name]
+
+
 def model_for(names: list[str]) -> Optional[Type[BaseModel]]:
     """The answer's model for the tasks asked, or None when a task has none (the call then asks for plain JSON).
     One task: its model. A framing task plus questions: one object with a key per question."""
@@ -172,10 +202,10 @@ def model_for(names: list[str]) -> Optional[Type[BaseModel]]:
     if not asked or any(n not in TASKS for n in asked):
         return None
     if len(asked) == 1 and not any(n in FRAMING for n in names):
-        return TASKS[asked[0]]
+        return _task_model(asked[0])
     from pydantic import create_model
 
-    fields: dict[str, Any] = {n: (TASKS[n], ...) for n in asked}
+    fields: dict[str, Any] = {n: (_task_model(n), ...) for n in asked}
     return create_model("_".join(["Answer", *asked]), __base__=_Answer, **fields)
 
 
