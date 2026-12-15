@@ -19,7 +19,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { CALIBRATED_FEATURES, HIGH_AT, LOW_BELOW, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, metricScore, scoreLevel, type Level } from "./confidenceLevel";
+import { CALIBRATED_FEATURES, CONFIDENCE_FIELDS, HIGH_AT, LOW_BELOW, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, metricScore, scoreLevel, type Level } from "./confidenceLevel";
 import { downloadXlsx, formatBatchLabel, formatRunLabel, getAccuracyReport, getAllQaGroundTruth, saveCalibration } from "./api";
 import { accuracyTruth, isQaUser, setAccuracyTruth, type AccuracyTruth } from "./qaColumn";
 import { qaGroundTruth } from "./ImagingPanel";
@@ -1532,7 +1532,6 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
  * Member + Blank / Junk + Orientation. The Excel has one tab per tag, each band's charts grouped under it. */
 /** The report's page bands (2026-12-14, user: "<60% combine as single"). */
 const REPORT_BANDS: [string, number][] = [...PAGE_BANDS.filter(([, lo]) => lo >= 0.6), ["<60%", 0]];
-const REPORT_OVERALL3: MetricId[] = ["member", "blankJunk", "orientation"];
 /** 2026-12-14 (user: "Member, Blank Junk, Orientation first, then [their] accuracy ... then the other metrics ... From,
  * To, Year in separate color and then overall on all"): the report's column groups, each with its colour. */
 const REPORT_GROUPS: { title: string; color: string; columns: { key: string; label: string }[] }[] = [
@@ -1547,9 +1546,8 @@ const REPORT_GROUPS: { title: string; color: string; columns: { key: string; lab
     { key: "memberName", label: "Member Name" }, { key: "memberDob", label: "Member DOB" }] },
   { title: "DOS detail", color: "#fef3c7", columns: [
     { key: "dosFrom", label: "DOS From" }, { key: "dosTo", label: "DOS To" }, { key: "dosYear", label: "DOS Year" }] },
-  // 2026-12-14 (user: "Overall 3 and Overall 7 shown at end together").
-  { title: "Overall", color: "#dcfce7", columns: [
-    { key: "overall3", label: "Overall (3)" }, { key: "overall7", label: "Overall (7)" }] },
+  // 2026-12-15 (user: "Top row - Remove the overall 3"): the use-case views below replace it.
+  { title: "Overall", color: "#dcfce7", columns: [{ key: "overall7", label: "Overall (7)" }] },
 ];
 const REPORT_KEYS = REPORT_GROUPS.flatMap((g) => g.columns.map((c) => c.key));
 const REPORT_COLUMNS: string[] = REPORT_GROUPS.flatMap((g) => g.columns.map((c) => c.label));
@@ -1584,44 +1582,140 @@ function reportIso(value: string | undefined): string {
   return "";
 }
 
+/** One page's verdict per report key: the metrics, Member Name / DOB, DOS From / To / Year, Overall (7). */
+function pageVerdicts(page: PageAccuracy): Record<string, Verdict | null> {
+  const out: Record<string, Verdict | null> = {};
+  for (const metric of LIVE_METRICS) out[metric.id] = page.scores[metric.id] ?? null;
+  if (page.scores.dos != null) {
+    // A side with no labelled date is Not Found: no pipeline date matches it (2026-12-14, user).
+    const v = page.values ?? {};
+    const side = (field: "From" | "To") => {
+      const gt = reportIso(v[`GT_DOS ${field}`]);
+      const algo = [reportIso(v[`Algo_DOS ${field}`]), reportIso(v[`Algo_Extracted DOS ${field}`])].filter(Boolean);
+      return { gt, algo, verdict: (gt ? algo.includes(gt) : !algo.length) ? "yes" as const : "no" as const };
+    };
+    const from = side("From");
+    const to = side("To");
+    out.dosFrom = from.verdict;
+    out.dosTo = to.verdict;
+    const gtYear = (from.gt || to.gt).slice(0, 4);
+    const algoYears = [...from.algo, ...to.algo].map((d) => d.slice(0, 4));
+    out.dosYear = (gtYear ? algoYears.includes(gtYear) : !algoYears.length) ? "yes" : "no";
+    // DOS detail (2026-12-15, user: abstraction): From and To both right.
+    out.dosDetail = from.verdict === "yes" && to.verdict === "yes" ? "yes" : "no";
+  }
+  if (page.scores.member != null) {
+    // 2026-12-14 (user: "member name and dob separate accuracy"): each field as the Member metric scores it --
+    // Yes / No / Not Found on both sides agree (an unlabelled or Skipped field is Not Found).
+    const v = page.values ?? {};
+    const side = (text: string | undefined) => {
+      const t = (text ?? "").trim().toLowerCase();
+      return t === "yes" ? "yes" : t.startsWith("no") && t !== "not found" ? "no" : "not_found";
+    };
+    out.memberName = side(v["GT_Member Name"]) === side(v["Algo_Member Name"]) ? "yes" : "no";
+    out.memberDob = side(v["GT_Member DOB"]) === side(v["Algo_Member DOB"]) ? "yes" : "no";
+  }
+  out.overall7 = fullOverall(page.overall);
+  return out;
+}
+
 /** The report's scores for a set of pages: one LevelScore per REPORT_COLUMNS entry. */
 function reportScores(pages: PageAccuracy[]): LevelScore[] {
   const by = new Map(REPORT_KEYS.map((k) => [k, emptyScore()] as [string, LevelScore]));
-  const add = (key: string, verdict: Verdict | null | undefined) => addVerdict(by.get(key)!, verdict);
   for (const page of pages) {
-    for (const metric of LIVE_METRICS) if (by.has(metric.id)) add(metric.id, page.scores[metric.id]);
-    if (page.scores.dos != null) {
-      // A side with no labelled date is Not Found: no pipeline date matches it (2026-12-14, user).
-      const v = page.values ?? {};
-      const side = (field: "From" | "To") => {
-        const gt = reportIso(v[`GT_DOS ${field}`]);
-        const algo = [reportIso(v[`Algo_DOS ${field}`]), reportIso(v[`Algo_Extracted DOS ${field}`])].filter(Boolean);
-        return { gt, algo, verdict: (gt ? algo.includes(gt) : !algo.length) ? "yes" as const : "no" as const };
-      };
-      const from = side("From");
-      const to = side("To");
-      add("dosFrom", from.verdict);
-      add("dosTo", to.verdict);
-      const gtYear = (from.gt || to.gt).slice(0, 4);
-      const algoYears = [...from.algo, ...to.algo].map((d) => d.slice(0, 4));
-      add("dosYear", (gtYear ? algoYears.includes(gtYear) : !algoYears.length) ? "yes" : "no");
-    }
-    if (page.scores.member != null) {
-      // 2026-12-14 (user: "member name and dob separate accuracy"): each field as the Member metric scores it --
-      // Yes / No / Not Found on both sides agree (an unlabelled or Skipped field is Not Found).
-      const v = page.values ?? {};
-      const side = (text: string | undefined) => {
-        const t = (text ?? "").trim().toLowerCase();
-        return t === "yes" ? "yes" : t.startsWith("no") && t !== "not found" ? "no" : "not_found";
-      };
-      add("memberName", side(v["GT_Member Name"]) === side(v["Algo_Member Name"]) ? "yes" : "no");
-      add("memberDob", side(v["GT_Member DOB"]) === side(v["Algo_Member DOB"]) ? "yes" : "no");
-    }
-    add("overall7", fullOverall(page.overall));
-    const three = REPORT_OVERALL3.map((id) => page.scores[id]).filter((x): x is Verdict => x != null);
-    if (three.length) add("overall3", three.every((x) => x === "yes" || x === "maybe") ? "yes" : "no");
+    const verdicts = pageVerdicts(page);
+    for (const key of REPORT_KEYS) addVerdict(by.get(key)!, verdicts[key]);
   }
   return REPORT_KEYS.map((k) => by.get(k)!);
+}
+
+/** 2026-12-15 (user): the three uses of a page, each scored on its own metrics and banded by the average of
+ * those metrics' confidences only (sequencing and time frame left out for now; Provider Signature, asked with a
+ * "?", left out of Coding). Accuracy = every scored metric of the set matches (a Page Type Partial counts). */
+const USE_CASES: { id: string; title: string; color: string; metrics: { key: string; label: string }[]; confidence: string[] }[] = [
+  { id: "rr", title: "RR", color: "#dbeafe",
+    metrics: [{ key: "memberName", label: "Member Name" }, { key: "blankJunk", label: "Blank / Junk" },
+      { key: "orientation", label: "Orientation" }],
+    confidence: ["member", "blank_junk", "orientation"] },
+  { id: "coding", title: "Coding (RR + Page Type + DOS Year)", color: "#ede9fe",
+    metrics: [{ key: "memberName", label: "Member Name" }, { key: "blankJunk", label: "Blank / Junk" },
+      { key: "orientation", label: "Orientation" }, { key: "pageType", label: "Page Type" }, { key: "dosYear", label: "DOS Year" }],
+    confidence: ["member", "blank_junk", "orientation", "page_type", "dos"] },
+  { id: "abstraction", title: "Abstraction (RR + Page Type + DOS)", color: "#fef3c7",
+    metrics: [{ key: "memberName", label: "Member Name" }, { key: "blankJunk", label: "Blank / Junk" },
+      { key: "orientation", label: "Orientation" }, { key: "pageType", label: "Page Type" },
+      { key: "dosDetail", label: "DOS (From + To)" }],
+    confidence: ["member", "blank_junk", "orientation", "page_type", "dos"] },
+];
+
+const CONFIDENCE_LABEL: Record<string, string> = Object.fromEntries(CONFIDENCE_FIELDS);
+
+/** A use case's rows: [band, pages, % of pages, each metric's accuracy, the set's accuracy]. */
+function useCaseRows(charts: ChartAccuracy[], use: (typeof USE_CASES)[number]): (string | number)[][] {
+  const labels = [...REPORT_BANDS.map(([label]) => label), "No confidence"];
+  const bands = labels.map(() => ({ pages: 0, metrics: use.metrics.map(() => emptyScore()), all: emptyScore() }));
+  const total = { pages: 0, metrics: use.metrics.map(() => emptyScore()), all: emptyScore() };
+  for (const chart of charts) {
+    for (const page of chart.pages) {
+      const verdicts = pageVerdicts(page);
+      const values = use.confidence.map((k) => page.features?.[k]).filter((x): x is number => typeof x === "number");
+      const mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+      const scored = use.metrics.map((m) => verdicts[m.key]).filter((x): x is Verdict => x != null);
+      const all: Verdict | null = scored.length ? (scored.every((x) => x === "yes" || x === "maybe") ? "yes" : "no") : null;
+      for (const b of [bands[mean == null ? labels.length - 1 : bandIndex(Math.round(mean * 10000) / 10000, REPORT_BANDS)], total]) {
+        b.pages += 1;
+        use.metrics.forEach((m, i) => addVerdict(b.metrics[i], verdicts[m.key]));
+        addVerdict(b.all, all);
+      }
+    }
+  }
+  const share = (n: number) => (total.pages ? `${Math.round((1000 * n) / total.pages) / 10}%` : "—");
+  const row = (label: string, b: typeof total) => [label, b.pages, share(b.pages), ...b.metrics.map(scorePct), scorePct(b.all)];
+  return [...bands.map((b, i) => (b.pages ? row(labels[i], b) : null)).filter((r): r is (string | number)[] => r != null),
+    row("Total", total)];
+}
+
+function useCaseHeader(use: (typeof USE_CASES)[number]): string[] {
+  return [`${use.title.split(" ")[0]} confidence`, "Pages", "% of pages", ...use.metrics.map((m) => m.label), "Accuracy (all match)"];
+}
+
+function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
+  const tables = useMemo(() => USE_CASES.map((use) => ({ use, header: useCaseHeader(use), body: useCaseRows(rows, use) })), [rows]);
+  return (
+    <>
+      {tables.map(({ use, header, body }) => (
+        <section key={use.id}>
+          <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+            {use.title}
+            <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
+          </h3>
+          <p className="chart-details-note">
+            Banded by the average confidence of {use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}.
+            Accuracy: every scored metric of the set matches.
+          </p>
+          <div className="chart-details-table-wrap">
+            <table className="chart-details-table">
+              <thead>
+                <tr>{header.map((h, i) => (
+                  <th key={h} className={i ? "num" : undefined} style={i >= 3 ? { background: use.color } : undefined}>{h}</th>
+                ))}</tr>
+              </thead>
+              <tbody>
+                {body.map((r) => (
+                  <tr key={String(r[0])} className={r[0] === "Total" ? "chart-details-total" : undefined}>
+                    {r.map((c, i) => (
+                      <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(c) ?? "" : ""}` : undefined}
+                          style={i === r.length - 1 ? { fontWeight: 600 } : undefined}>{c}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ))}
+    </>
+  );
 }
 
 /** 2026-12-14 (user: "a tab before Report on Page Sequencing"): the chart Page Sequencing table's measures over
@@ -1794,6 +1888,12 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
         }
         return { name: name.slice(0, 31), header, rows: out, outline, header_colors: ["", "", "", ...REPORT_COLORS], body_colors: ["", "", "", ...REPORT_TINTS] };
       });
+      // 2026-12-15 (user): the RR / Coding / Abstraction views, one tab each, over the charts on screen.
+      for (const use of USE_CASES) {
+        const head = useCaseHeader(use);
+        sheets.push({ name: use.title.split(" ")[0], header: head, rows: useCaseRows(rows, use), outline: [],
+          header_colors: head.map((_, i) => (i >= 3 ? use.color : "")), body_colors: head.map(() => "") });
+      }
       const blob = await downloadXlsx(sheets);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -1865,6 +1965,7 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
           </tbody>
         </table>
       </div>
+      <UseCaseReport rows={rows} />
     </section>
   );
 }
