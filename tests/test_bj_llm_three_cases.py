@@ -77,6 +77,8 @@ def test_a_title_box_over_a_blank_page_is_junk_and_sent():
     lines = ["Placeholder Hospital", "Patient: Placeholder DOB: 01/01/1900", "Office Note", "Print Date: 01/01/2025"]
     assert stage.title_box_page(lines, lines, "\n".join(lines), signed=False) == "Office Note"
     assert stage.title_box_page(lines, lines, "\n".join(lines), signed=True) is None
+    billing = ["Placeholder Hospital", "Infusion Billing Report", "No Results Qualified."]
+    assert stage.title_box_page(billing, billing, "\n".join(billing), signed=False) is None
     signed = lines + ["Provider Signature: Placeholder MD 01/01/2020"]
     assert stage.title_box_page(signed, signed, "\n".join(signed), signed=False) is None
     assert stage.title_box_page(["Patient: Placeholder", "Assessment: stable"], ["Assessment: stable"],

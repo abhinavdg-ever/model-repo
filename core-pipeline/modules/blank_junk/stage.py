@@ -691,6 +691,9 @@ def care_timeline_tail(page_lines: list[str], previous_text: str) -> Optional[st
 
 # 2026-12-16 (user): a document title in a header box -- "Operative Note", "Office Note", "Infusion Billing Report".
 TITLE_BOX = re.compile(r"(?i)^\W*(?:[A-Za-z/&]+\s+){0,4}(?:notes?|report|summary|consultation|consult)\W*$")
+# 2026-12-16 (user: "Wasn't infusion billing report not meant to be Junked?"): a billing / invoice page is never junked
+# (every invoice is Main, 2026-12-14), so its title never makes a title box.
+BILLING_TITLE = re.compile(r"(?i)\b(?:bill(?:ing)?|invoice|statement|charges?|payments?|account|claims?|financial)\b")
 TITLE_BOX_TOP_LINES = 12  # the title is among the page's first lines
 TITLE_BOX_MAX_OWN_WORDS = 40  # little else of its own: a header, a line or two
 
@@ -705,7 +708,7 @@ def title_box_page(page_lines: list[str], own_lines: list[str], text: str, *, si
         return None
     for line in page_lines[:TITLE_BOX_TOP_LINES]:
         body = line.strip().strip("#*|").strip()
-        if TITLE_BOX.match(body) and len(body.split()) <= 5:
+        if TITLE_BOX.match(body) and len(body.split()) <= 5 and not BILLING_TITLE.search(body):
             return body
     return None
 
