@@ -382,7 +382,8 @@ def facts(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: dic
         out.update({
             # 2026-12-15 (user: "let's not pass manifest to member. it is biasing"): no manifest name / DOB.
             "name_candidates": candidates(staged_rows("name"), "key", "value") or "none",
-            "dob_candidates": candidates(staged_rows("dob"), "key", "value") or "none",
+            # "accepted": the extractor approved it (2026-12-15, user: a DOB at the page's bottom counts then).
+            "dob_candidates": candidates(staged_rows("dob"), "key", "value", "accepted") or "none",
             # Why the page was sent, in words (2026-12-13).
             "member_flag": "; ".join(dict.fromkeys(MEMBER_FLAG_TEXT.get(c, "low confidence") for c in blocks["member"])),
         })
