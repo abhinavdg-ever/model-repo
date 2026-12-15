@@ -1576,7 +1576,9 @@ const REPORT_TINT: Record<string, string> = { "#dbeafe": "#eff6ff", "#ede9fe": "
 const REPORT_TINTS: string[] = REPORT_COLORS.map((c) => REPORT_TINT[c] ?? "");
 /** An accuracy cell's colour: 90%+ green, 75%+ amber, else red. */
 function reportCellClass(value: string | number): string | undefined {
-  const n = typeof value === "string" && value.endsWith("%") ? Number(value.slice(0, -1)) : NaN;
+  // The accuracy leads the cell ("97% (F1 88%)" on Blank / Junk).
+  const lead = typeof value === "string" ? /^(\d+(?:\.\d+)?)%/.exec(value) : null;
+  const n = lead ? Number(lead[1]) : NaN;
   if (Number.isNaN(n)) return undefined;
   return n >= 90 ? "level-text-high" : n >= 75 ? "level-text-medium" : "level-text-low";
 }
@@ -1636,6 +1638,18 @@ function pageVerdicts(page: PageAccuracy): Record<string, Verdict | null> {
   return out;
 }
 
+/** " (F1 n%)" for a set of pages' Blank / Junk (2026-12-15, user: the Confidence Report too). */
+function bjF1Of(pages: PageAccuracy[]): string {
+  const rates = emptyRates();
+  for (const page of pages) if (page.blankJunkCall) addRates(rates, page.blankJunkCall.expected, page.blankJunkCall.predicted);
+  return withF1("blankJunk", [rates]);
+}
+
+/** A report line's accuracy cells: each key's %, Blank / Junk with its F1. */
+function reportCells(scores: LevelScore[], pages: PageAccuracy[]): string[] {
+  return scores.map((score, i) => scorePct(score) + (REPORT_KEYS[i] === "blankJunk" && score.pages ? bjF1Of(pages) : ""));
+}
+
 /** The report's scores for a set of pages: one LevelScore per REPORT_COLUMNS entry. */
 function reportScores(pages: PageAccuracy[]): LevelScore[] {
   const by = new Map(REPORT_KEYS.map((k) => [k, emptyScore()] as [string, LevelScore]));
@@ -1670,8 +1684,8 @@ const CONFIDENCE_LABEL: Record<string, string> = Object.fromEntries(CONFIDENCE_F
 /** A use case's rows: [band, pages, % of pages, each metric's accuracy, the set's accuracy]. */
 function useCaseRows(charts: ChartAccuracy[], use: (typeof USE_CASES)[number]): (string | number)[][] {
   const labels = [...REPORT_BANDS.map(([label]) => label), "No confidence"];
-  const bands = labels.map(() => ({ pages: 0, metrics: use.metrics.map(() => emptyScore()), all: emptyScore() }));
-  const total = { pages: 0, metrics: use.metrics.map(() => emptyScore()), all: emptyScore() };
+  const bands = labels.map(() => ({ pages: 0, metrics: use.metrics.map(() => emptyScore()), all: emptyScore(), bj: emptyRates() }));
+  const total = { pages: 0, metrics: use.metrics.map(() => emptyScore()), all: emptyScore(), bj: emptyRates() };
   for (const chart of charts) {
     for (const page of chart.pages) {
       const verdicts = pageVerdicts(page);
@@ -1688,11 +1702,14 @@ function useCaseRows(charts: ChartAccuracy[], use: (typeof USE_CASES)[number]): 
         b.pages += 1;
         use.metrics.forEach((m, i) => addVerdict(b.metrics[i], verdicts[m.key]));
         addVerdict(b.all, all);
+        if (page.blankJunkCall && verdicts.blankJunk != null) addRates(b.bj, page.blankJunkCall.expected, page.blankJunkCall.predicted);
       }
     }
   }
   const share = (n: number) => (total.pages ? `${Math.round((1000 * n) / total.pages) / 10}%` : "—");
-  const row = (label: string, b: typeof total) => [label, b.pages, share(b.pages), ...b.metrics.map(scorePct), scorePct(b.all)];
+  const row = (label: string, b: typeof total) => [label, b.pages, share(b.pages),
+    ...b.metrics.map((score, i) => scorePct(score) + (use.metrics[i].key === "blankJunk" && score.pages ? withF1("blankJunk", [b.bj]) : "")),
+    scorePct(b.all)];
   return [...bands.map((b, i) => (b.pages ? row(labels[i], b) : null)).filter((r): r is (string | number)[] => r != null),
     row("Total", total)];
 }
@@ -1875,9 +1892,9 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
   const header = ["Page confidence", "Pages", "% of pages", ...REPORT_COLUMNS];
   const share = (n: number, all: number) => (all ? `${Math.round((1000 * n) / all) / 10}%` : "—");
   const line = (b: ReportBand, all: number): (string | number)[] =>
-    [b.label, b.pages.length, share(b.pages.length, all), ...b.scores.map(scorePct)];
+    [b.label, b.pages.length, share(b.pages.length, all), ...reportCells(b.scores, b.pages)];
   const clusterLine = (c: ReportBand["byCluster"][number], all: number): (string | number)[] =>
-    [`   ${c.cluster}`, c.pages.length, share(c.pages.length, all), ...reportScores(c.pages).map(scorePct)];
+    [`   ${c.cluster}`, c.pages.length, share(c.pages.length, all), ...reportCells(reportScores(c.pages), c.pages)];
   const [openBands, setOpenBands] = useState<Set<string>>(new Set());
   const toggle = (label: string) => setOpenBands((now) => {
     const next = new Set(now);
