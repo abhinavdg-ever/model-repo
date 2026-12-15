@@ -22,3 +22,9 @@ def test_a_records_request_letter_is_found():
 def test_a_note_mentioning_records_once_is_not():
     assert method.record_request_letter("Assessment: will send records to cardiology. Plan: follow up.") is None
     assert method.record_request_letter(LETTER + "\nE11.9 Type 2 diabetes") is None
+
+
+def test_the_vendor_word_is_junk_but_not_in_a_fax_header():
+    """2026-12-15 (user: "word advantmed is a junk word")."""
+    assert method.record_request_letter("Advantmed\nMember details for your reference") == "Advantmed"
+    assert method.record_request_letter("From: Advantmed FAX  Fax: 000  Page 2 of 3\nProgress Note\nAssessment") is None

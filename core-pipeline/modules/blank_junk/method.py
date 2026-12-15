@@ -1502,9 +1502,23 @@ RECORD_REQUEST_PHRASES = re.compile(
     r"medical\s+record\s+review|chart\s+(?:retrieval|request)|records?\s+retrieval|dates?\s+of\s+service\s+requested)\b")
 
 
+# 2026-12-15 (user: "word advantmed is a junk word"): the records vendor's own pages (its request letters, cover
+# and member detail sheets) are junk. A fax header line ("From: Advantmed FAX ... Page 2 of 3"), which a clinical
+# page faxed through the vendor also carries, does not count.
+VENDOR_WORD = re.compile(r"(?i)(?<![A-Za-z])advantmed(?![A-Za-z])")
+FAX_HEADER_LINE = re.compile(r"(?i)\bfax\b|\bpage\s*\d+\s*(?:of|/)\s*\d+")
+
+
+def vendor_page(text: str) -> bool:
+    """The word Advantmed on a line that is not a fax header line."""
+    return any(VENDOR_WORD.search(line) and not FAX_HEADER_LINE.search(line) for line in (text or "").splitlines())
+
+
 def record_request_letter(text: str) -> Optional[str]:
     """The request phrases that make the page a medical records request letter (two different ones, no ICD-10
-    code), else None."""
+    code), or the vendor's word (``vendor_page``), else None."""
+    if vendor_page(text):
+        return "Advantmed"
     found = []
     for m in RECORD_REQUEST_PHRASES.finditer(text or ""):
         key = " ".join(m.group(0).lower().split())

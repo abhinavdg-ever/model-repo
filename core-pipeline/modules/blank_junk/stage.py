@@ -894,6 +894,11 @@ def short_verdict(
     if retrieval:
         step("SV")
         return out(method.CODE_COVER_PAGE, "SV", f"records-retrieval sheet ('{retrieval.group(0)}') -> Junk / Cover Page", 1.0)
+    # 2026-12-15 (user: "word advantmed is a junk word ... will make it junk"): the records vendor's page, short too.
+    if method.vendor_page(text):
+        step("SV")
+        return out(method._junk_code("Record Request/Transmittal"), "SV",
+                   "the records vendor's page ('Advantmed') -> Junk / Record Request/Transmittal", 1.0)
     timeline = care_timeline_tail(page_lines, texts.get(prev_id) or "" if prev_id is not None else "")
     if timeline:
         step("ST")
