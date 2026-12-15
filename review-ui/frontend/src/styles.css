@@ -7632,3 +7632,27 @@ tr.is-gt-editing > th {
   outline-offset: -2px;
   background: var(--neutral-100);
 }
+
+/* 2026-12-15 (user): Keyboard shortcuts in the burger menu. */
+.viewer-menu-shortcuts {
+  margin-top: 0.4rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--border, #e5e7eb);
+  font-size: 0.74rem;
+}
+.viewer-menu-shortcuts dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.6rem;
+  margin: 0.35rem 0 0;
+}
+.viewer-menu-shortcuts dt { margin: 0; white-space: nowrap; }
+.viewer-menu-shortcuts dd { margin: 0; color: var(--muted); }
+.viewer-menu-shortcuts kbd {
+  font: inherit;
+  font-size: 0.7rem;
+  padding: 0 0.3rem;
+  border: 1px solid var(--border, #d1d5db);
+  border-radius: 3px;
+  background: var(--neutral-100, #f3f4f6);
+}
