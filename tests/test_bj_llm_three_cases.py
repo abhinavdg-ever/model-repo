@@ -67,3 +67,20 @@ def test_a_signed_page_with_an_empty_middle_is_not_sent():
     assert lc.detect(row("not_blank_junk", stats={"signed": True}), text="x", layout=layout, previous_row=None,
                      previous_layout=None, next_row=None, headers=()) is None
     assert lc.provider_signed(text) and not lc.provider_signed("Signature of patient required")
+
+
+def test_a_title_box_over_a_blank_page_is_junk_and_sent():
+    """2026-12-16 (user: "headerbox with Operative Note or Office Note and header and then blank. Marked as Junk ->
+    Sent for test"). Made up."""
+    from modules.blank_junk import stage
+
+    lines = ["Placeholder Hospital", "Patient: Placeholder DOB: 01/01/1900", "Office Note", "Print Date: 01/01/2025"]
+    assert stage.title_box_page(lines, lines, "\n".join(lines), signed=False) == "Office Note"
+    assert stage.title_box_page(lines, lines, "\n".join(lines), signed=True) is None
+    signed = lines + ["Provider Signature: Placeholder MD 01/01/2020"]
+    assert stage.title_box_page(signed, signed, "\n".join(signed), signed=False) is None
+    assert stage.title_box_page(["Patient: Placeholder", "Assessment: stable"], ["Assessment: stable"],
+                                "Assessment: stable", signed=False) is None
+    case = lc.detect(row("junk", short_rule="S21", is_short=True), text="x", layout=None, previous_row=None,
+                     previous_layout=None, next_row=None, headers=())
+    assert case.task == "bj_header_only" and case.images == ("this", "next")

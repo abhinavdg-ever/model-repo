@@ -857,6 +857,7 @@ CHECK_NAMES = {
     "S18": "its own lines repeated as a block on a neighbour (S-W5)",
     "S19": "care timeline carried over (2026-12-13): Main",
     "S20": "records-retrieval sheet (2026-12-14): Junk / Cover Page",
+    "S21": "a note / report title box over a blank page, unsigned (2026-12-16): Junk / Others, then the LLM",
     "V1": "card", "V2": "visual, under 20 words: keep",
     "G1": "card (visual-typed page or strong evidence)", "G2": "handwriting > 30%", "G3": "signature",
     "G4": "lab result", "G5": "medication list", "G6": "clinical content", "G7": "card", "G8": "fax header, unsigned",
@@ -880,7 +881,7 @@ LLM_ID = "O4"
 # The short page's old names -> IDs (stage.short_verdict).
 SHORT_IDS = {"SC": "S1", "SE": "S2", "SN": "S3", "SB": "S4", "SH": "S5", "SR": "S6", "S1": "S7", "S1S": "S8",
              "S2": "S9", "SF": "S10", "S3": "S11", "S4": "S12", "S5": "S13", "S6": "S14", "S7": "S15",
-             "ST": "S19", "SV": "S20"}
+             "ST": "S19", "SV": "S20", "SX": "S21"}
 
 
 # 2026-12-01 (user): the pass-1 rule (and reason tag) for a Visual page with no OCR text.

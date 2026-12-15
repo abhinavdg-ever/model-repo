@@ -306,6 +306,13 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
         return Case("bj_card", ("this",), {"card_clues": (card.get("type") if isinstance(card, dict) else card) or "card"})
     # 4) Removed 2026-12-16 (user: "please remove that middle page condition"; 57589924_48953552 p8): a kept page
     # with an empty middle is no longer sent (it was bj_header_only, 53f757a0).
+    # 5) 2026-12-16 (user: "headerbox with Operative Note or Office Note and header and then blank. Marked as Junk ->
+    # Sent for test"): the rules' title box over a blank page (S21) is checked on itself and the next page.
+    if flag == "junk" and votes.get("short_rule") == "S21":
+        return Case("bj_header_only", ("this", "next"),
+                    {"header_text": str(row.get("reason") or "")[:80], "is_known": False, "model_verdict": "junk",
+                     "model_conf": "rule S21", "prev_verdict": prev_verdict, "prev_type": "unknown",
+                     "next_verdict": _verdict(next_row), "next_type": "unknown"})
     # 3) A short page junked as a continuation of a neighbour (its lines are the neighbour's).
     if (flag == "junk" and votes.get("is_short")
             and (votes.get("short_rule") in CONTINUATION_RULES or row.get("subtype") == "Continuation")):

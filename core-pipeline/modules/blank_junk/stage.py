@@ -689,6 +689,27 @@ def care_timeline_tail(page_lines: list[str], previous_text: str) -> Optional[st
     return None
 
 
+# 2026-12-16 (user): a document title in a header box -- "Operative Note", "Office Note", "Infusion Billing Report".
+TITLE_BOX = re.compile(r"(?i)^\W*(?:[A-Za-z/&]+\s+){0,4}(?:notes?|report|summary|consultation|consult)\W*$")
+TITLE_BOX_TOP_LINES = 12  # the title is among the page's first lines
+TITLE_BOX_MAX_OWN_WORDS = 40  # little else of its own: a header, a line or two
+
+
+def title_box_page(page_lines: list[str], own_lines: list[str], text: str, *, signed: bool) -> Optional[str]:
+    """The title line of an unsigned short page that is a note / report title box over nothing, else None."""
+    from modules.blank_junk import llm_cases
+
+    if signed or llm_cases.provider_signed(text):
+        return None
+    if sum(len(line.split()) for line in own_lines) > TITLE_BOX_MAX_OWN_WORDS:
+        return None
+    for line in page_lines[:TITLE_BOX_TOP_LINES]:
+        body = line.strip().strip("#*|").strip()
+        if TITLE_BOX.match(body) and len(body.split()) <= 5:
+            return body
+    return None
+
+
 def short_verdict(
     pid: int,
     *,
@@ -905,6 +926,13 @@ def short_verdict(
         step("SV")
         return out(method._junk_code("Record Request/Transmittal"), "SV",
                    "the records vendor's page ('Advantmed') -> Junk / Record Request/Transmittal", 1.0)
+    # 2026-12-16 (user: "page having a headerbox with Operative Note or Office Note and header and then blank. Marked as
+    # Junk -> Sent for test"): an unsigned short page whose top holds a note / report title, with little else of its
+    # own -> Junk / Others; the blank / junk LLM checks it (llm_cases, bj_header_only).
+    titled = title_box_page(page_lines, own_lines, text, signed=pid in signed)
+    if titled:
+        step("SX")
+        return out(method._junk_code("Others"), "SX", f"title box '{titled[:60]}' over a blank page -> Junk / Others", 1.0)
     timeline = care_timeline_tail(page_lines, texts.get(prev_id) or "" if prev_id is not None else "")
     if timeline:
         step("ST")
