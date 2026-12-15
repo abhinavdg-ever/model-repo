@@ -56,6 +56,8 @@ import {
   accuracyPercent,
   credMatchPercent,
   f1Percent,
+  emptyRates,
+  addRates,
   precisionPercent,
   recallPercent,
   formatCredMatch,
@@ -1058,6 +1060,15 @@ function addVerdict(score: LevelScore, verdict: string | null | undefined): void
 function fullOverall(verdict: Verdict | null | undefined): Verdict | null {
   return verdict === "yes" ? "yes" : verdict ? "no" : null;
 }
+/** " (F1 n%)" after a Blank / Junk accuracy (2026-12-15, user): F1 on Yes (blank or junk) over ``rates``. */
+function withF1(metric: MetricId, rates: (ClassRates | undefined)[]): string {
+  if (metric !== "blankJunk") return "";
+  const sum = rates.reduce<ClassRates>((t, r) => (r ? { tp: t.tp + r.tp, fp: t.fp + r.fp, fn: t.fn + r.fn, tn: t.tn + r.tn } : t),
+    { tp: 0, fp: 0, fn: 0, tn: 0 });
+  const f1 = f1Percent(sum);
+  return f1 == null ? "" : ` (F1 ${f1}%)`;
+}
+
 function scorePct(score: LevelScore): string {
   // 2026-12-14 (user): a Partial counts as a full match for now (PARTIAL_WEIGHT).
   return score.pages ? `${Math.round((100 * (score.yes + PARTIAL_WEIGHT * score.maybe)) / score.pages)}%` : "—";
@@ -1290,6 +1301,8 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
     // Per metric, its pages by their own confidence band (BANDS, top first).
     const deciles = new Map<MetricId, LevelScore[]>();
     for (const metric of LIVE_METRICS) deciles.set(metric.id, Array.from({ length: metricBands(metric.id).length }, emptyScore));
+    // 2026-12-15 (user): Blank / Junk's F1 (Yes = blank or junk) in each of its confidence bands.
+    const bjRates: ClassRates[] = Array.from({ length: metricBands("blankJunk").length }, emptyRates);
     // 2026-11-23 (user): charts by their own confidence band; Match = a page with every metric matching.
     const chartBands = Array.from({ length: BANDS.length }, () => ({ charts: 0, pages: 0, yes: 0, streams: new Array<number>(OVERALL_STREAMS + 1).fill(0) }));
     // 2026-11-25 (user): per metric, its accuracy on the pages of each CHART confidence band.
@@ -1343,6 +1356,9 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
           perFeature.set(key, counts);
           addVerdict(byMetric.get(metric.id)![level], verdict);
           addVerdict(deciles.get(metric.id)![bandIndex(value, metricBands(metric.id))], verdict);
+          if (metric.id === "blankJunk" && page.blankJunkCall) {
+            addRates(bjRates[bandIndex(value, metricBands(metric.id))], page.blankJunkCall.expected, page.blankJunkCall.predicted);
+          }
           addVerdict(scoreBuckets.get(metric.id)![5 - metricScore(key, value)], verdict);
         }
       }
@@ -1376,7 +1392,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
     const chartMean = chartValues.length ? Math.round((100 * chartValues.reduce((s, x) => s + x, 0)) / chartValues.length) : null;
     return { pageLevels, total, level: score?.level ?? null, reason: score?.reason ?? null, pageBands, pageMetricBands, pageStreams,
              bucketBands, bucketMetricBands, bucketStreams, chartBands, chartMetricBands, chartMean,
-             mean: score ? Math.round(100 * score.value) : null, perFeature, cross, byMetric, pooled, deciles, scoreBuckets, agreement };
+             mean: score ? Math.round(100 * score.value) : null, perFeature, cross, byMetric, pooled, deciles, scoreBuckets, agreement, bjRates };
   }, [open, rows]);
 
   return (
@@ -1464,7 +1480,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                                 <td className="num">{b.yes.toLocaleString()}</td>
                                 {partial ? <td className="num">{b.maybe.toLocaleString()}</td> : null}
                                 <td className="num">{b.no.toLocaleString()}</td>
-                                <td className="num">{scorePct(b)}</td>
+                                <td className="num">{scorePct(b)}{withF1(metric.id, [data.bjRates[i]])}</td>
                               </tr>
                             );
                           })}
@@ -1472,7 +1488,8 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                             <td>Total</td><td /><td /><td className="num">{all.pages.toLocaleString()}</td>
                             <td className="num">{all.yes.toLocaleString()}</td>
                             {partial ? <td className="num">{all.maybe.toLocaleString()}</td> : null}
-                            <td className="num">{all.no.toLocaleString()}</td><td className="num">{scorePct(all)}</td>
+                            <td className="num">{all.no.toLocaleString()}</td>
+                            <td className="num">{scorePct(all)}{withF1(metric.id, data.bjRates)}</td>
                           </tr>
                         </tbody>
                       </table>

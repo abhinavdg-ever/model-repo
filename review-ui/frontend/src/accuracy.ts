@@ -356,6 +356,8 @@ export type PageAccuracy = {
   features?: Record<string, number>;
   /** Page Type / Codability confidences before their calibration curve (a refit's input). */
   rawFeatures?: Record<string, number>;
+  /** Blank / Junk as each side calls it (Yes = blank or junk), for its F1 by confidence (2026-12-15, user). */
+  blankJunkCall?: { expected: boolean; predicted: boolean } | null;
   /** The page classifier's model / keyword agreement tier (A-E), for the Agreement view. */
   tier?: string | null;
   /** A critical page (CRITICAL_PAGE_TYPES, its Final page type; 2026-11-23, user). */
@@ -466,11 +468,11 @@ function emptyTally(): Tally {
   return { yes: 0, no: 0, maybe: 0, scored: 0, na: 0 };
 }
 
-function emptyRates(): ClassRates {
+export function emptyRates(): ClassRates {
   return { tp: 0, fp: 0, fn: 0, tn: 0 };
 }
 
-function addRates(rates: ClassRates, expected: boolean, predicted: boolean): void {
+export function addRates(rates: ClassRates, expected: boolean, predicted: boolean): void {
   if (expected && predicted) rates.tp += 1;
   else if (expected) rates.fn += 1;
   else if (predicted) rates.fp += 1;
@@ -1269,6 +1271,7 @@ export function scoreChart(
       rawFeatures: rawFeatureConfidences(raw),
       tier: raw.classificationTier ?? null,
       critical: isCriticalPageType(raw.finalPageType),
+      blankJunkCall: scored.blankJunk ?? null,
     });
     if (pageOverall) {
       add(overall, pageOverall.verdict);
