@@ -104,6 +104,17 @@ def name_on_page(name: str, text: str) -> bool:
     return bool(words) and all(w in page for w in words if len(w) > 1)
 
 
+def date_on_page(value: Any, text: str) -> bool:
+    """The date is written on the page, in any form (2026-12-15, user: the LLM gave the manifest's DOB, not
+    printed on the page)."""
+    from modules.extraction.util.dates import find_dates
+
+    wanted = iso(value)
+    if not wanted:
+        return False
+    return any(iso(m.group(1)) == wanted for m in find_dates(text or "", ocr=True))
+
+
 # 2026-12-14 (user; 52745170_48221115 page 9: "Legal name is not needed"): the label of another name of the same
 # patient -- a legal name, AKA, preferred, maiden, former or nickname.
 _ALIAS_LABEL = r"(?:legal\s+name|a\.?\s?k\.?\s?a\.?|also\s+known\s+as|preferred(?:\s+name)?|maiden(?:\s+name)?|former(?:ly|\s+name)?|nick\s*name|alias)"

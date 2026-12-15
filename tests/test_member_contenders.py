@@ -156,3 +156,29 @@ def test_an_m4_page_drops_m1(monkeypatch):
     two = _Staged({"dob": [_row("03/03/1945", 0.9974), _row("10/18/1958", 0.9996, True)]})
     codes = _codes(page, two, **MEMBER)
     assert "M4" not in codes and "M1" not in codes  # M4 off since 2026-12-14; two DOBs still drop M1
+
+
+def test_a_dob_not_printed_on_the_page_is_dropped():
+    """2026-12-15 (user; 65247466_55368226 page 7: "Picking up DOB not in text"): the LLM's DOB counts only
+    when the page prints it, in any form."""
+    from modules.llm_assist import cases, final_stage
+
+    assert cases.date_on_page("1950-01-02", "Patient: Jane Smith DOB: 01/02/1950")
+    assert not cases.date_on_page("1950-01-02", "Patient: Jane Smith\nVisit 03/03/2025")
+    member = {"provided_name": "Jane Smith", "provided_dob": "1950-01-02"}
+    found = {"names": ["Jane Smith"], "dobs": ["1950-01-02"], "confidence": 0.95, "reason": "r"}
+    got = final_stage.check_member(found, {}, member, "Patient: Jane Smith\nVisit 03/03/2025")
+    assert got["dob"] is None and got["dobs"] == 0
+    got = final_stage.check_member(found, {}, member, "Patient: Jane Smith DOB 01/02/1950")
+    assert got["dob"] == "1950-01-02"
+
+
+def test_the_member_prompt_carries_no_manifest():
+    """2026-12-15 (user: "let's not pass manifest to member. it is biasing")."""
+    import json
+    from pathlib import Path
+
+    prompt = json.loads((Path(__file__).resolve().parents[1] / "core-pipeline" / "resources" / "canon"
+                         / "llm_prompts.json").read_text(encoding="utf-8"))["tasks"]["member"]
+    assert "{member_name}" not in prompt and "{member_dob}" not in prompt
+    assert "member's" not in prompt

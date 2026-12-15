@@ -380,8 +380,7 @@ def facts(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: dic
         })
     if "member" in blocks:
         out.update({
-            "member_name": member_row.get("provided_name") or "unknown",
-            "member_dob": cases.iso(member_row.get("provided_dob")) or "unknown",
+            # 2026-12-15 (user: "let's not pass manifest to member. it is biasing"): no manifest name / DOB.
             "name_candidates": candidates(staged_rows("name"), "key", "value") or "none",
             "dob_candidates": candidates(staged_rows("dob"), "key", "value") or "none",
             # Why the page was sent, in words (2026-12-13).
@@ -461,6 +460,8 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     names = list(dict.fromkeys(names))
     dobs = {cases.iso(_text(d)) for d in found.get("dobs") or [] if isinstance(d, (dict, str))}
     dobs.discard(None)
+    # 2026-12-15 (user; 65247466_55368226 page 7: "Picking up DOB not in text"): a DOB counts only when printed.
+    dobs = {d for d in dobs if cases.date_on_page(d, page_text)}
     member_name, member_dob = member_row.get("provided_name") or "", cases.iso(member_row.get("provided_dob"))
     # 2026-12-14 (user; 52745170_48221115 page 9: "Legal name is not needed"): a name printed as the patient's
     # legal name / AKA / preferred / maiden / former name is the same patient, never another one.
