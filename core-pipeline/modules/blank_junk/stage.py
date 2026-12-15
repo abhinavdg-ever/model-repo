@@ -894,6 +894,12 @@ def short_verdict(
     if retrieval:
         step("SV")
         return out(method.CODE_COVER_PAGE, "SV", f"records-retrieval sheet ('{retrieval.group(0)}') -> Junk / Cover Page", 1.0)
+    # 2026-12-15 (user: "Note not downloaded in short page with electronic signature is also junk"): a placeholder
+    # for a note not in the chart is junk, its signature line notwithstanding.
+    missing = method.note_not_here(text)
+    if missing:
+        step("SV")
+        return out(method._junk_code("Others"), "SV", f"placeholder for a note not in the chart ('{missing}') -> Junk / Others", 1.0)
     # 2026-12-15 (user: "word advantmed is a junk word ... will make it junk"): the records vendor's page, short too.
     if method.vendor_page(text):
         step("SV")

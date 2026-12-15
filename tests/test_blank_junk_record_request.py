@@ -28,3 +28,9 @@ def test_the_vendor_word_is_junk_but_not_in_a_fax_header():
     """2026-12-15 (user: "word advantmed is a junk word")."""
     assert method.record_request_letter("Advantmed\nMember details for your reference") == "Advantmed"
     assert method.record_request_letter("From: Advantmed FAX  Fax: 000  Page 2 of 3\nProgress Note\nAssessment") is None
+
+
+def test_a_note_not_downloaded_placeholder_is_found_even_signed():
+    """2026-12-15 (user: "Note not downloaded in short page with electronic signature is also junk")."""
+    assert method.note_not_here("Office Visit\nNote not downloaded\nElectronically signed by Placeholder MD")
+    assert method.note_not_here("Lab results not available at time of visit. BP 120/80") is None

@@ -1514,6 +1514,21 @@ def vendor_page(text: str) -> bool:
     return any(VENDOR_WORD.search(line) and not FAX_HEADER_LINE.search(line) for line in (text or "").splitlines())
 
 
+# 2026-12-15 (user: "Note not downloaded in short page with electronic signature is also junk"): a short page that
+# stands in for a note not in the chart -- its signed / electronically signed line describes the missing note.
+NOTE_NOT_HERE = re.compile(
+    r"(?i)\b(?:note|document|report|record|encounter|visit|letter)s?\b[^\n]{0,40}?\b(?:was\s+|is\s+|has\s+)?"
+    r"not\s+(?:been\s+)?(?:downloaded|retrieved|received|available|imported|scanned|attached)\b")
+
+
+def note_not_here(text: str) -> Optional[str]:
+    """The line saying the note is not in the chart, else None."""
+    for line in (text or "").splitlines():
+        if NOTE_NOT_HERE.search(line):
+            return line.strip()[:80]
+    return None
+
+
 def record_request_letter(text: str) -> Optional[str]:
     """The request phrases that make the page a medical records request letter (two different ones, no ICD-10
     code), or the vendor's word (``vendor_page``), else None."""
