@@ -170,9 +170,11 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
             bj = None
         # 2026-12-13 (user: "Progress Note Signature Page junked ... have some post processing to get it back"): the
         # LLM never junks a page Final keeps signed, or a Progress Note / Signature page -- unless it is a
-        # placeholder for a record not in the chart (bj_placeholder).
+        # placeholder for a record not in the chart (bj_placeholder), or a page whose body is empty (a banner and a
+        # title over nothing, 2026-12-15, user).
         if (bj and str(bj.get("flag") or "") in ("blank", "junk") and flag not in ("blank", "junk", "duplicate")
-                and bj.get("task") != "bj_placeholder" and _signed_or_sign_page(row, kinds.get(pid))):
+                and bj.get("task") != "bj_placeholder" and not bj.get("empty_body")
+                and _signed_or_sign_page(row, kinds.get(pid))):
             detail["blank_junk"] = {"method": "rejected", "task": bj.get("task"), "flag": bj.get("flag"),
                                     "error": "a signed / Progress Note Signature / Demographics / Invoice page is never junked"}
             bj = None

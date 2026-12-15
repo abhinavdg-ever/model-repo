@@ -241,12 +241,6 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
                         {"header_text": found[0][:80], "is_known": found[1], "model_verdict": "main",
                          "model_conf": model_conf, "prev_verdict": prev_verdict, "prev_type": "unknown",
                          "next_verdict": _verdict(next_row), "next_type": "unknown"})
-        title = empty_body_title(layout)
-        if title:
-            return Case("bj_header_only", ("previous", "this", "next"),
-                        {"header_text": title[:80], "is_known": False, "model_verdict": "main",
-                         "model_conf": model_conf, "prev_verdict": prev_verdict, "prev_type": "unknown",
-                         "next_verdict": _verdict(next_row), "next_type": "unknown"})
     if main:
         stub = placeholder_line(text)
         if stub:
@@ -264,6 +258,15 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # 2026-12-14 (user: "LLM is screwing up Lab Pages and consent forms ... I am okay not sending all types of
     # non short"): a long page the rules keep goes to the LLM only for a placeholder / retrieval or fax / cover clue
     # (above), never for a disagreement or a low confidence.
+    # 2026-12-15 (user: "LLM needs to sort these"; 65228589_55150916 page 1, a banner and "Office Notes" over an
+    # empty page): a kept page, short or not, whose body is empty goes as bj_header_only; its answer may junk it.
+    if main:
+        title = empty_body_title(layout)
+        if title:
+            return Case("bj_header_only", ("previous", "this", "next"),
+                        {"header_text": title[:80], "is_known": False, "model_verdict": "main",
+                         "model_conf": model_conf, "prev_verdict": prev_verdict, "prev_type": "unknown",
+                         "next_verdict": _verdict(next_row), "next_type": "unknown", "empty_body": True})
     if main and not votes.get("is_short"):
         return None
     if p is not None:
@@ -409,7 +412,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         # 2026-12-14 (user; 52784559_46399797 page 1, a full face sheet junked): on a long page the rules keep,
         # only a placeholder / retrieval answer may junk it.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
-                and not (row.get("votes") or {}).get("is_short") and cases[pid].task != "bj_placeholder"):
+                and not (row.get("votes") or {}).get("is_short") and cases[pid].task != "bj_placeholder"
+                and not cases[pid].values.get("empty_body")):
             got = {**got, "error": "a long kept page is junked only as a placeholder / retrieval sheet"}
             value = None
         # 2026-12-14 (user): an answer that junks a page it itself reads as signed is not used.
@@ -431,7 +435,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
             kept[pid] = {"flag": value["flag"], "junk_subtype": value["junk_subtype"],
                          "confidence": value["confidence"], "task": cases[pid].task,
                          "model": got.get("model"), "prompt_version": got.get("prompt_version"),
-                         "reason": str(((got.get("json") or {}).get("reason")) or "")[:200]}
+                         "reason": str(((got.get("json") or {}).get("reason")) or "")[:200],
+                         "empty_body": bool(cases[pid].values.get("empty_body"))}
             agrees = value["flag"] == row.get("flag") and (value["flag"] != "junk" or value["junk_subtype"] == row.get("subtype"))
             changed += 0 if agrees else 1
             if value["flag"] == "not_blank_junk" and row.get("flag") in ("blank", "junk"):

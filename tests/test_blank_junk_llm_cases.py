@@ -146,3 +146,11 @@ def test_a_short_page_kept_for_carrying_the_section_on_goes_to_the_llm():
     """2026-12-15 (user: "also flag it for llm check")."""
     case = detect(row(is_short=True, short_rule="S1", p_junk=0.1, confidence=1.0), prev=row())
     assert case.task == "bj_low_confidence" and case.values["verdict"] == "main"
+
+
+def test_a_long_kept_page_with_an_empty_body_goes_too():
+    """2026-12-15 (user: "LLM needs to sort these"; a banner and "Office Notes" over an empty page, not short)."""
+    page = ("y=0.05 [text] Hospital Letterhead\ny=0.22 [text] Patient: Placeholder MRN 000\n"
+            "y=0.32 [section_header] Office Notes\ny=0.95 [text] Lab legend Page 1 of 9")
+    case = detect(row(is_short=False, p_junk=0.2, confidence=0.95), layout=page)
+    assert case.task == "bj_header_only" and case.values["empty_body"] is True
