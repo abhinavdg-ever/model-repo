@@ -263,7 +263,9 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     if main:
         title = empty_body_title(layout)
         if title:
-            return Case("bj_header_only", ("previous", "this", "next"),
+            # 2026-12-15 (user: "This is the first page of the document so ... the previous page wont be sent"):
+            # an empty-body page is judged on itself and the next page only.
+            return Case("bj_header_only", ("this", "next"),
                         {"header_text": title[:80], "is_known": False, "model_verdict": "main",
                          "model_conf": model_conf, "prev_verdict": prev_verdict, "prev_type": "unknown",
                          "next_verdict": _verdict(next_row), "next_type": "unknown", "empty_body": True})
@@ -415,6 +417,12 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
                 and not (row.get("votes") or {}).get("is_short") and cases[pid].task != "bj_placeholder"
                 and not cases[pid].values.get("empty_body")):
             got = {**got, "error": "a long kept page is junked only as a placeholder / retrieval sheet"}
+            value = None
+        # 2026-12-15 (user: "Visit diagnosis continuation LLM made it junk in like 10 cases"): a short page the rules
+        # kept for carrying the previous page's last section on (S1) is checked, never junked, by the LLM.
+        if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
+                and (row.get("votes") or {}).get("short_rule") == "S1"):
+            got = {**got, "error": "a page carrying the previous page's section on is never junked"}
             value = None
         # 2026-12-14 (user): an answer that junks a page it itself reads as signed is not used.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")

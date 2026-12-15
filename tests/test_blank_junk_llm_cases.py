@@ -154,3 +154,30 @@ def test_a_long_kept_page_with_an_empty_body_goes_too():
             "y=0.32 [section_header] Office Notes\ny=0.95 [text] Lab legend Page 1 of 9")
     case = detect(row(is_short=False, p_junk=0.2, confidence=0.95), layout=page)
     assert case.task == "bj_header_only" and case.values["empty_body"] is True
+    assert case.images == ("this", "next")
+
+
+def test_the_llm_never_junks_a_page_carrying_the_previous_section(monkeypatch, tmp_path):
+    """2026-12-15 (user: "Visit diagnosis continuation LLM made it junk in like 10 cases")."""
+    import contextlib
+
+    from common import llm_answers, llm_checks, llm_flags, llm_usage
+    from common import db
+    from modules.blank_junk import llm_cases
+    from modules.llm_assist import caller
+
+    kept = {}
+    monkeypatch.setattr(db, "connect", lambda: contextlib.nullcontext(None))
+    monkeypatch.setattr(db, "get_ocr_texts", lambda conn, chart_id, engine: {})
+    monkeypatch.setattr(llm_cases, "ready", lambda: True)
+    monkeypatch.setattr(caller, "ask", lambda *a, **k: {"json": {"verdict": "junk", "junk_subtype": "Others",
+                                                                 "confidence": 0.97}, "model": "m"})
+    monkeypatch.setattr(llm_answers, "record", lambda chart, stage, answers: kept.update(answers))
+    for mod in (llm_checks, llm_flags, llm_usage):
+        for name in ("record", "write", "append"):
+            if hasattr(mod, name):
+                monkeypatch.setattr(mod, name, lambda *a, **k: None)
+    pages = [{"id": 1, "page_number": 1, "page_name": "1.png"}, {"id": 2, "page_number": 2, "page_name": "2.png"}]
+    rows = [{**row(), "page_id": 1}, {**row(is_short=True, short_rule="S1", p_junk=0.1, confidence=1.0), "page_id": 2}]
+    llm_cases.run(1, "chart", pages, rows, {})
+    assert kept[2]["method"] == "rejected"
