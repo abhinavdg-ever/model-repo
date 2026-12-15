@@ -1,5 +1,6 @@
 import { dbChoiceHeader, type DbBackendInfo } from "./dbBackend";
-import { finalSourceHeader } from "./clientView";
+import { chartViewIsClient, finalSourceHeader } from "./clientView";
+import { clientLlm } from "./finalView";
 import { groundTruthQuery, readGroundTruthSource } from "./groundTruthSource";
 import { readSession, type Session } from "./session";
 import { setCalibration, type Calibration } from "./confidenceLevel";
@@ -851,7 +852,13 @@ export function saveQaGroundTruth(
 export function getFolderImaging(folderId: string): Promise<ImagingDocumentResponse> {
   return api<ImagingDocumentResponse>(
     `/api/folders/${encodeURIComponent(folderId)}/imaging${groundTruthQuery()}`,
-  ).then(withDuplicateValues);
+  ).then(withDuplicateValues).then(withClientView);
+}
+
+/** 2026-12-16 (user): a chart opened from the Accuracy page's Client view (?view=client) keeps only the LLM's DOS
+ * and Blank / Junk answers on its pages, so its LLM column is Client. */
+function withClientView(doc: ImagingDocumentResponse): ImagingDocumentResponse {
+  return chartViewIsClient() ? { ...doc, pages: doc.pages.map(clientLlm) } : doc;
 }
 
 /** A page with no Blank / Junk verdict whose Type (Printed/HW) is Blank reads

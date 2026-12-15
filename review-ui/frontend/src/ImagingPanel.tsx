@@ -54,7 +54,7 @@ import {
   type EncounterSeed,
 } from "./ReviewTables";
 import { memberDisplayName, properName } from "./properName";
-import { ClientViewContext, isScoringAdmin, scoreExtractedOnly, scoreFinalOnly } from "./clientView";
+import { chartViewIsClient, ClientViewContext, isScoringAdmin, scoreExtractedOnly, scoreFinalOnly } from "./clientView";
 import { QaTruthContext, isQaUser, qaKey, type QaPage } from "./qaColumn";
 import { dobMatchesManifest, nameMatchesManifest } from "./memberMatch";
 import { SEQUENCE_VALUE, groundTruthSequences, isBlankJunkPage, isJunkSequencePage, normalizeSequence, sequenceBreaks, sequenceNumber } from "./sequencing";
@@ -1226,6 +1226,8 @@ function CompareSection({
   const modes = !finalOnly && rows.some((row) => row.extractedModes);
   // 2026-12-12 (user): Final (LLM) after Final on every page (admins; the client's Final is it).
   const llmFinal = !finalOnly;
+  // 2026-12-16 (user): from the Accuracy page's Client view the LLM column is Client (only DOS and Blank / Junk).
+  const llmHeading = chartViewIsClient() ? "Client" : "Final (LLM)";
   const extractedHeads = modes ? (
     <>
       <th scope="col">Extracted</th>
@@ -1278,7 +1280,7 @@ function CompareSection({
               <th scope="col">Field</th>
               {finalOnly ? null : extractedHeads}
               <th scope="col">{finalHeading}</th>
-              {llmFinal ? <th scope="col">Final (LLM)</th> : null}
+              {llmFinal ? <th scope="col">{llmHeading}</th> : null}
               {truthColumn ? <th scope="col">Ground Truth</th> : null}
               {qa ? <th scope="col" className="qa-shade">QA Ground Truth</th> : null}
             </tr>
@@ -1287,7 +1289,7 @@ function CompareSection({
               <th scope="col">Field</th>
               {finalOnly ? null : extractedHeads}
               <th scope="col">{finalHeading}</th>
-              {llmFinal ? <th scope="col">Final (LLM)</th> : null}
+              {llmFinal ? <th scope="col">{llmHeading}</th> : null}
               <th scope="col">Confidence</th>
               <th className="gt-gap" aria-hidden="true" />
               <th scope="col" className="gt-shade">

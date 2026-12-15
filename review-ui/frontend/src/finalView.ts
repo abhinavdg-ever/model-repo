@@ -82,6 +82,23 @@ export function finalLlmAnswered(page: ImagingPageResult): Set<string> {
   return out;
 }
 
+/** 2026-12-16 (user): Client -- the page's Final (LLM) answers cut to DOS and Blank / Junk (and, when the LLM changed
+ * the Blank / Junk verdict, the values that go with it), as services/final_source.py's client mode reads them. */
+export function clientLlm(page: ImagingPageResult): ImagingPageResult {
+  const llm = page.finalLlm;
+  if (!llm) return page;
+  const ownJunk = /^\s*yes/i.test(String(page.finalBlankOrJunk ?? page.blankOrJunk ?? ""));
+  const changed = llm.blankOrJunk !== undefined && /^\s*yes/i.test(String(llm.blankOrJunk ?? "")) !== ownJunk;
+  const kept: NonNullable<ImagingPageResult["finalLlm"]> = {};
+  const keep = (key: keyof NonNullable<ImagingPageResult["finalLlm"]>) => {
+    if (Object.prototype.hasOwnProperty.call(llm, key)) (kept as Record<string, unknown>)[key] = llm[key];
+  };
+  (["blankOrJunk", "dosFrom", "dosTo"] as const).forEach(keep);
+  if (changed) (["pageType", "codeable", "specialty", "encounterType"] as const).forEach(keep);
+  const sent = (llm.sent ?? []).filter((kind) => kind === "dos" || kind === "blank_junk");
+  return { ...page, finalLlm: { ...kept, ...(llm.sent ? { sent } : {}) } };
+}
+
 /** The page's last Blank / Junk word (2026-12-13, user: "Still not totally fixed on Blank Junk"): Final (LLM)'s
  * answer when the LLM gave one, else Final's, else the stage's. */
 export function lastBlankOrJunk(page: ImagingPageResult | null | undefined): string {

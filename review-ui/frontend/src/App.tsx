@@ -12,13 +12,13 @@ import LoginPage from "./LoginPage";
 import UserProfileMenu from "./UserProfileMenu";
 import { fetchDbBackendInfo, getAppConfig, loadCalibration, type AppConfig, type OutputMode } from "./api";
 import { readDbChoice, readsFrom, storeLabel, writeDbChoice, type DbBackendInfo, type DbStore } from "./dbBackend";
-import { ClientViewContext, isClientCopy, setScoreFinalOnly, setScoringAdmin } from "./clientView";
+import { ClientViewContext, currentAccuracyBasis, isClientCopy, setScoreFinalOnly, setScoringAdmin } from "./clientView";
 import { clearSession, initialsOf, readSession, writeSession, type Session } from "./session";
 
 
 type Route =
   | { view: "landing" }
-  | { view: "folder"; folderId: string; mode: OutputMode; from?: ChartSource; page?: number }
+  | { view: "folder"; folderId: string; mode: OutputMode; from?: ChartSource; page?: number; client?: boolean }
   | { view: "accuracy" }
   | { view: "manual-review" }
   | { view: "playground" }
@@ -62,6 +62,7 @@ function parsePath(pathname: string, search: string): Route {
       mode: parseMode(params.get("mode")),
       from: parseFrom(params.get("from")),
       page: Number(params.get("page")) > 0 ? Number(params.get("page")) : undefined,
+      client: params.get("view") === "client" || undefined,
     };
   }
   return { view: "landing" };
@@ -74,6 +75,8 @@ function pathFor(route: Route): string {
     if (route.mode === "imaging") params.set("mode", "imaging");
     if (route.from) params.set("from", route.from);
     if (route.page) params.set("page", String(route.page));
+    // 2026-12-16 (user): a chart opened from the Accuracy page's Client view shows Client in place of Final (LLM).
+    if (route.client) params.set("view", "client");
     const qs = params.toString();
     return qs ? `${base}?${qs}` : base;
   }
@@ -277,10 +280,12 @@ export default function App() {
           <AccuracyView
             onBack={() => navigate({ view: "landing" })}
             onOpenChart={(folderId) =>
-              navigate({ view: "folder", folderId, mode: "imaging", from: "accuracy" })
+              navigate({ view: "folder", folderId, mode: "imaging", from: "accuracy",
+                         client: currentAccuracyBasis() === "client" || undefined })
             }
             chartHref={(folderId) =>
-              pathFor({ view: "folder", folderId, mode: "imaging", from: "accuracy" })
+              pathFor({ view: "folder", folderId, mode: "imaging", from: "accuracy",
+                        client: currentAccuracyBasis() === "client" || undefined })
             }
           />
         ) : route.view === "playground" || route.view === "users" || route.view === "search" ? (
