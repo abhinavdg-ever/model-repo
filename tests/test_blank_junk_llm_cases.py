@@ -140,3 +140,9 @@ def test_a_short_kept_page_with_an_empty_body_goes_as_header_only():
     assert lc.empty_body_title(page) == "Perioperative Record"
     body = page + "\ny=0.55 [text] Anesthesia start 0800 end 0930"
     assert lc.empty_body_title(body) is None
+
+
+def test_a_short_page_kept_for_carrying_the_section_on_goes_to_the_llm():
+    """2026-12-15 (user: "also flag it for llm check")."""
+    case = detect(row(is_short=True, short_rule="S1", p_junk=0.1, confidence=1.0), prev=row())
+    assert case.task == "bj_low_confidence" and case.values["verdict"] == "main"

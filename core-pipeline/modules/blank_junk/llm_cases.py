@@ -22,7 +22,8 @@ compare (one case per page, in this order):
 
 Visual pages (2026-12-15, user: "All visual charts to go to LLM if marked junk"): a page the page-tag model calls
 visual and the stage junks or blanks always goes -- bj_card when it was junked as a card, else bj_low_confidence.
-A short kept page with nothing in its body (all its text in the top 40% or the footer band: a banner and a title,
+A short page kept for carrying the previous page's last section on (short rule S1) goes as bj_low_confidence
+(2026-12-15, user). A short kept page with nothing in its body (all its text in the top 40% or the footer band: a banner and a title,
 65280964_55284313 page 38 "Perioperative Record") goes as bj_header_only (2026-12-15, user).
 
 Duplicates are not decided here (the duplicates step after continuity). The answer is the page's LLM
@@ -223,6 +224,13 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
                     {"char_count": len((text or "").strip()), "model_conf": model_conf,
                      "prev_verdict": prev_verdict, "subtypes": list(SUBTYPES)})
     rule = votes.get("short_rule")
+    # 2026-12-15 (user: "Do the fix for the short page. also flag it for llm check"): a short page kept because it
+    # carries the previous page's last section on (S1: a Care Timeline / Visit Diagnoses line) goes to the LLM too.
+    if main and rule == "S1":
+        return Case("bj_low_confidence", ("this", "previous"),
+                    {"verdict": "main", "confidence": round(float(row.get("confidence") or 0.0), 2),
+                     "model_conf": model_conf, "reason": str(row.get("reason") or "")[:160],
+                     "prev_verdict": prev_verdict, "subtypes": list(SUBTYPES)})
     if flag == "junk" and (rule in SPILL_RULES or (rule in TAIL_RULES and prev_verdict == "main")):
         return Case("bj_spill_over", ("this", "previous"),
                     {"prev_verdict": prev_verdict, "reason": str(row.get("reason") or "")[:160]})
