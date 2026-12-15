@@ -231,3 +231,11 @@ def test_a_page_with_its_own_visit_diagnoses_box_is_protected():
             "y=0.18 [text] Gastroesophageal reflux disease")
     assert lc.own_list_header(page) == "Visit Diagnoses"
     assert lc.own_list_header("y=0.14 [section_header] Visit Diagnoses") is None
+
+
+def test_a_blank_page_with_only_a_header_and_footer_is_not_sent():
+    """2026-12-15 (user: "Blank page unjunked ... do blank pages need to go to LLM?")."""
+    page = "y=0.03 [text] From: Placeholder Fax 000 Page 31 of 75\ny=0.95 [text] Report generated on 01/01/2025"
+    assert detect(row(flag="blank"), text="From Placeholder Fax Page 31 Report generated", layout=page) is None
+    with_body = page + "\ny=0.50 [text] Patient tolerated the procedure well"
+    assert detect(row(flag="blank"), text="Patient tolerated the procedure well", layout=with_body).task == "bj_blank_with_text"

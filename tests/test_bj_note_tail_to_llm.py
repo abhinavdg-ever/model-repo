@@ -51,8 +51,10 @@ def test_continues_note_after_a_main_page_makes_it_main():
     from modules.blank_junk.llm_cases import checked
 
     junk = {"verdict": "junk", "junk_subtype": "Cover Page", "continues_note": True, "confidence": 0.92}
-    for task in ("bj_low_confidence", "bj_overturned", "bj_spill_over", "bj_blank_with_text"):
+    for task in ("bj_low_confidence", "bj_overturned", "bj_spill_over"):
         assert checked(task, junk, "main")["flag"] == "not_blank_junk"
+    # 2026-12-15 (user: "Blank page unjunked"): a blank page does not carry a note on.
+    assert checked("bj_blank_with_text", junk, "main")["flag"] == "junk"
     assert checked("bj_low_confidence", junk, "junk")["flag"] == "junk"          # previous page not Main
     assert checked("bj_low_confidence", {**junk, "continues_note": False}, "main")["flag"] == "junk"
     assert checked("bj_card", {"verdict": "card_front", "continues_note": True}, "main")["flag"] == "junk"

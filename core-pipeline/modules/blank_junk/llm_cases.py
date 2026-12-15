@@ -162,6 +162,16 @@ def header_line(lines: list[tuple[str, str]], headers: tuple[str, ...]) -> Optio
 BODY_FROM = 0.40
 
 
+HEADER_BAND = 0.10
+
+
+def body_lines(layout: Optional[str]) -> list[str]:
+    """The page's lines between the header band (top 10%) and the footer band; every line when the layout has no
+    positions."""
+    lines = layout_lines(layout)
+    return [text for y, _, text in lines if text and (y is None or HEADER_BAND <= y < FOOTER_BAND)]
+
+
 def empty_body_title(layout: Optional[str]) -> Optional[str]:
     """The last top line of a page whose body is empty: every line in the top BODY_FROM of the page or in the
     footer band (2026-12-15, user; a banner and a title over a blank body). None when the body has a line or the
@@ -225,9 +235,19 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # (O2, Page Type Invoice) never goes to the LLM.
     if votes.get("rule") == "O2" or votes.get("invoice_evidence"):
         return None
+    # 2026-12-15 (user: "Blank page unjunked ... do blank pages need to go to LLM?"; 52759763_44608457 page 31, a fax
+    # header and a footer over nothing): a Blank page goes only when it has a line in its body, between the header
+    # band and the footer band (bj_blank_with_text); never for any other case.
+    if flag == "blank":
+        no_body = bool(layout_lines(layout)) and not body_lines(layout)  # no layout: judged on the text alone
+        if no_body or len(re.findall(r"[A-Za-z0-9]", text or "")) <= MIN_BLANK_CHARS:
+            return None
+        return Case("bj_blank_with_text", ("this", "previous"),
+                    {"char_count": len((text or "").strip()), "model_conf": "unknown",
+                     "prev_verdict": _verdict(previous_row), "subtypes": list(SUBTYPES)})
     stats = votes.get("stats") or {}
     visual = bool(stats.get("visual")) or stats.get("document_type") == "visual"
-    if visual and flag in ("junk", "blank"):
+    if visual and flag == "junk":
         if row.get("subtype") == "Cards":
             card = votes.get("card")
             return Case("bj_card", ("this",), {"card_clues": (card.get("type") if isinstance(card, dict) else card) or "card"})
@@ -325,7 +345,8 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
 # 2026-12-13 (user: "It has to unjunk in these cases"; 65242907_55368110 page 52, 65240069_55025546 page
 # 10): the questions after a Main page also ask whether the page continues that note; yes -> Main,
 # whatever the verdict (the LLM called a carried-over "Care Timeline" box junk while describing it).
-CONTINUES_TASKS = ("bj_spill_over", "bj_overturned", "bj_low_confidence", "bj_blank_with_text")
+# 2026-12-15 (user: "Blank page unjunked"): not bj_blank_with_text -- a blank page does not carry a note on.
+CONTINUES_TASKS = ("bj_spill_over", "bj_overturned", "bj_low_confidence")
 
 
 def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[str] = None) -> Optional[dict[str, Any]]:
