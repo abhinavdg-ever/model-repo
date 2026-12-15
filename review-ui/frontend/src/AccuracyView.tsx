@@ -1630,19 +1630,19 @@ function reportScores(pages: PageAccuracy[]): LevelScore[] {
 }
 
 /** 2026-12-15 (user): the three uses of a page, each scored on its own metrics and banded by the average of
- * those metrics' confidences only (sequencing and time frame left out for now; Provider Signature, asked with a
- * "?", left out of Coding). Accuracy = every scored metric of the set matches (a Page Type Partial counts). */
+ * those metrics' confidences only (sequencing, time frame and Provider Signature left out for now). Member is the
+ * combined Member metric (Name + DOB, 2026-12-15, user). Accuracy = every scored metric of the set matches (a Page Type Partial counts). */
 const USE_CASES: { id: string; title: string; color: string; metrics: { key: string; label: string }[]; confidence: string[] }[] = [
   { id: "rr", title: "RR", color: "#dbeafe",
-    metrics: [{ key: "memberName", label: "Member Name" }, { key: "blankJunk", label: "Blank / Junk" },
+    metrics: [{ key: "member", label: "Member (Name + DOB)" }, { key: "blankJunk", label: "Blank / Junk" },
       { key: "orientation", label: "Orientation" }],
     confidence: ["member", "blank_junk", "orientation"] },
   { id: "coding", title: "Coding (RR + Page Type + DOS Year)", color: "#ede9fe",
-    metrics: [{ key: "memberName", label: "Member Name" }, { key: "blankJunk", label: "Blank / Junk" },
+    metrics: [{ key: "member", label: "Member (Name + DOB)" }, { key: "blankJunk", label: "Blank / Junk" },
       { key: "orientation", label: "Orientation" }, { key: "pageType", label: "Page Type" }, { key: "dosYear", label: "DOS Year" }],
     confidence: ["member", "blank_junk", "orientation", "page_type", "dos"] },
   { id: "abstraction", title: "Abstraction (RR + Page Type + DOS)", color: "#fef3c7",
-    metrics: [{ key: "memberName", label: "Member Name" }, { key: "blankJunk", label: "Blank / Junk" },
+    metrics: [{ key: "member", label: "Member (Name + DOB)" }, { key: "blankJunk", label: "Blank / Junk" },
       { key: "orientation", label: "Orientation" }, { key: "pageType", label: "Page Type" },
       { key: "dosDetail", label: "DOS (From + To)" }],
     confidence: ["member", "blank_junk", "orientation", "page_type", "dos"] },
