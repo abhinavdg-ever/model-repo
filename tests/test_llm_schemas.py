@@ -1,0 +1,71 @@
+"""2026-12-15 (user): every LLM answer has a Pydantic model, sent as the strict response schema and validated."""
+import json
+from pathlib import Path
+
+from modules.llm_assist import schemas
+
+PROMPTS = Path(__file__).resolve().parents[1] / "core-pipeline" / "resources" / "canon" / "llm_prompts.json"
+
+
+def _objects(node):
+    if isinstance(node, dict):
+        if node.get("type") == "object" and "properties" in node:
+            yield node
+        for value in node.values():
+            yield from _objects(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _objects(value)
+
+
+def test_every_task_has_a_model():
+    tasks = json.loads(PROMPTS.read_text(encoding="utf-8"))["tasks"]
+    assert {t for t in tasks if t not in schemas.FRAMING} <= set(schemas.TASKS)
+
+
+def test_every_schema_is_strict():
+    for name in schemas.TASKS:
+        fmt = schemas.response_format(schemas.model_for([name]))
+        assert fmt["type"] == "json_schema" and fmt["json_schema"]["strict"] is True
+        for obj in _objects(fmt["json_schema"]["schema"]):
+            assert obj["additionalProperties"] is False
+            assert set(obj["required"]) == set(obj["properties"])
+
+
+def test_llm_final_answers_one_key_per_question():
+    model = schemas.model_for(["final_page", "member", "signature"])
+    props = schemas.response_format(model)["json_schema"]["schema"]["properties"]
+    assert set(props) == {"member", "signature"}
+    member = {"names": [{"value": "Doe Jane", "line": "Patient: Doe Jane"}], "dobs": [], "matches_member": True,
+              "confidence": 0.9, "reason": "header"}
+    signature = {"signed": "yes", "provider_name": None, "credentials": "MD", "confidence": 0.9, "reason": "end"}
+    found, problem = schemas.validate(model, {"member": member, "signature": signature})
+    assert problem is None and found["member"]["names"][0]["value"] == "Doe Jane"
+    found, problem = schemas.validate(model, {"member": member})
+    assert found is None and "signature" in problem
+
+
+def test_reserved_words_keep_their_keys():
+    found, problem = schemas.validate(schemas.TASKS["continuity"], {
+        "break": True, "section": "main", "split_inside_b": False, "split_line": None, "confidence": 0.8, "reason": "r"})
+    assert problem is None and found["break"] is True
+    found, problem = schemas.validate(schemas.TASKS["encounter_consistency"], {
+        "changes": [{"page": 3, "from": "A > B", "to": "A > C", "reason": "r"}]})
+    assert problem is None and found["changes"][0]["from"] == "A > B"
+
+
+def test_a_task_without_a_model_asks_for_plain_json():
+    assert schemas.model_for(["no_such_task"]) is None
+
+
+def test_the_call_validates_the_reply():
+    from modules.llm_assist.stage import _answer
+
+    reply = {"choices": [{"message": {"content": json.dumps({"degrees": 90, "majority": "text", "confidence": 0.9,
+                                                              "reason": "r"})}}]}
+    out = _answer(reply, "gpt", schemas.TASKS["rotation"])
+    assert out["json"]["degrees"] == 90 and out.get("validated") and "error" not in out
+    bad = {"choices": [{"message": {"content": json.dumps({"degrees": 45, "majority": "text", "confidence": 0.9,
+                                                            "reason": "r"})}}]}
+    out = _answer(bad, "gpt", schemas.TASKS["rotation"])
+    assert out["json"] is None and "schema" in out["error"]

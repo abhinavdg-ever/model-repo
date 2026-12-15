@@ -131,7 +131,9 @@ def ask(names: list[str] | str, values: dict[str, Any], *, module: str, text: Op
 
     names = [names] if isinstance(names, str) else list(names)
     version = prompt_version(names)
-    got = call(messages(names, values, text=text, images=images), chart_id, len(names))
+    from modules.llm_assist.schemas import model_for
+
+    got = call(messages(names, values, text=text, images=images), chart_id, len(names), schema=model_for(names))
     if got.get("tokens"):
         record_usage(chart_id, str(got.get("model") or ""), {}, page_id=page_id, modules=(module,), cases=codes,
                      tokens=got["tokens"])

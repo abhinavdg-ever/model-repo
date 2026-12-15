@@ -63,9 +63,11 @@ def test_m2_two_people_among_the_contenders():
     susan = {"extracted_name": "Kimberly Susan", "confidence": 0.95}
     assert "M2" not in _codes(susan, forms, member_name="Kimberly Susan", member_dob=None)
     # The direct match counts as a contender: the member found by the search plus one other name
-    # above 0.95 (not selected) is two people.
-    direct = _Staged({"name": [_row("Paulette Kordinak", 0.97)]})
+    # above 0.98 (not selected; 0.95 before 2026-12-15) is two people.
+    direct = _Staged({"name": [_row("Paulette Kordinak", 0.99)]})
     assert "M2" in _codes(page, direct, **MEMBER)
+    # 2026-12-15 (user): a second name at 95-98% no longer makes two people.
+    assert "M2" not in _codes(page, _Staged({"name": [_row("Paulette Kordinak", 0.97)]}), **MEMBER)
     # A page name that is not the member's is no direct match.
     other = {"extracted_name": "Mary Jones", "confidence": 0.95}
     assert "M2" not in _codes(other, direct, **MEMBER)

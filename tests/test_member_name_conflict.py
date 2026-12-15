@@ -59,7 +59,7 @@ def test_a_second_strong_name_or_dob_takes_the_lower_less_10_points(monkeypatch)
     monkeypatch.setattr(stage, "_field_raw", lambda f, *a: (0.9, "kv_row") if f in ("name", "dob") else (None, "not_found"))
     other_name = {"value": "Paula Kord", "accepted": True, "selected": False, "model_score": 0.99, "score": 0.97}
     same_name = {"value": "Kimberly S Anderson", "accepted": True, "selected": True, "model_score": 0.99, "score": 0.99}
-    other_dob = {"value": "04/02/1961", "accepted": True, "selected": False, "model_score": 0.98, "score": 0.98}
+    other_dob = {"value": "04/02/1961", "accepted": True, "selected": False, "model_score": 0.99, "score": 0.98}
     weak_dob = {"value": "05/05/1970", "accepted": True, "selected": False, "model_score": 0.6, "score": 0.6}
     page = {"extracted_name": "Kimberly Anderson", "extracted_dob": "1950-01-01", "other_names": []}
     out = stage.member_field_raw(page, _StagedBoth([other_name, same_name], [other_dob, weak_dob]))

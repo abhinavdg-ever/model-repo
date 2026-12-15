@@ -86,14 +86,18 @@ def status(module: Optional[str] = None) -> dict[str, Any]:
 # --- the call --------------------------------------------------------------------------------
 
 
-def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers: int = 1) -> dict[str, Any]:
+def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers: int = 1,
+         schema: Any = None) -> dict[str, Any]:
     """One chat call, always asked (2026-12-12, user: no answer cache, every run asks the LLM):
-    {"json", "tokens", "model"} or {"error"}."""
-    return _ask(messages, chart_id, answers)
+    {"json", "tokens", "model"} or {"error"}. ``schema``: the answer's Pydantic model (schemas.model_for)."""
+    return _ask(messages, chart_id, answers, schema)
 
 
-def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers: int = 1) -> dict[str, Any]:
-    """One chat call (retried as the blank / junk judge does): {"json", "tokens", "model"} or {"error"}."""
+def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers: int = 1,
+         schema: Any = None) -> dict[str, Any]:
+    """One chat call (retried as the blank / junk judge does): {"json", "tokens", "model"} or {"error"}.
+    2026-12-15 (user): with ``schema`` the call sends it as the strict response schema and validates the answer
+    against it; a provider that refuses the schema (HTTP 400) is asked once more for plain JSON."""
     import time
 
     from common import llm_usage
@@ -104,6 +108,12 @@ def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
     body = llm_judge.request_body(messages, s["deployment"], s.get("reasoning_effort") or "minimal")  # type: ignore[arg-type]
     if not llm_judge.reasoning_model(s["deployment"]):
         body["max_tokens"] = 300 * max(1, answers)
+    from modules.llm_assist import schemas
+
+    if schema is not None and _canon_value("structured_output", True):
+        body["response_format"] = schemas.response_format(schema)
+    else:
+        schema = None
     last = ""
     attempts = max(1, int(_canon_value("attempts", 6)))
     for attempt in range(attempts):
@@ -112,6 +122,17 @@ def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
             data = llm_judge._post(url, s["key"], body)
         except urllib.error.HTTPError as exc:
             last = http_error(exc)
+            if exc.code == 400 and schema is not None:
+                logger.warning("LLM call chart=%s: the response schema was refused (%s); asking for plain JSON",
+                               chart_id, last)
+                body["response_format"] = {"type": "json_object"}
+                schema = None
+                try:
+                    data = llm_judge._post(url, s["key"], body)
+                except (urllib.error.URLError, TimeoutError, OSError, ValueError) as again:
+                    last = http_error(again) if isinstance(again, urllib.error.HTTPError) else type(again).__name__
+                    break
+                return _answer(data, s["deployment"], None)
             if exc.code not in (408, 429, 500, 502, 503, 504):
                 break
             advised = retry_after(exc)
@@ -120,16 +141,7 @@ def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             last = type(exc).__name__
         else:
-            content = (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
-            out: dict[str, Any] = {"tokens": llm_usage.tokens_of(data.get("usage")), "model": s["deployment"]}
-            try:
-                found = json.loads(content)
-                out["json"] = found if isinstance(found, dict) else None
-            except (TypeError, ValueError):
-                out["json"] = None
-            if out["json"] is None:
-                out["error"] = "the answer was not the JSON asked for"
-            return out
+            return _answer(data, s["deployment"], schema)
         if attempt + 1 < attempts:
             logger.warning("LLM call chart=%s attempt %d of %d failed (%s); retrying in %.0fs",
                            chart_id, attempt + 1, attempts, last, wait)
@@ -138,6 +150,29 @@ def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
     # and the page keeps its rules' value.
     logger.warning("LLM call chart=%s failed after %d attempt(s): %s", chart_id, attempts, last or "failed")
     return {"error": last or "failed", "failed": True}
+
+
+def _answer(data: dict[str, Any], deployment: str, schema: Any) -> dict[str, Any]:
+    """The reply as {"json", "tokens", "model"} (+ "error"): the JSON, validated against ``schema`` when given."""
+    from common import llm_usage
+    from modules.llm_assist import schemas
+
+    content = (((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
+    out: dict[str, Any] = {"tokens": llm_usage.tokens_of(data.get("usage")), "model": deployment}
+    try:
+        found = json.loads(content)
+        out["json"] = found if isinstance(found, dict) else None
+    except (TypeError, ValueError):
+        out["json"] = None
+    if out["json"] is None:
+        out["error"] = "the answer was not the JSON asked for"
+    elif schema is not None:
+        out["json"], problem = schemas.validate(schema, out["json"])
+        if problem:
+            out["error"] = problem
+        else:
+            out["validated"] = True
+    return out
 
 
 def http_error(exc: urllib.error.HTTPError) -> str:
