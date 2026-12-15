@@ -1199,7 +1199,7 @@ function CompareSection({
   onDraft: (value: string) => void;
   onStartEdit: (id: string) => void;
   /** Tab / Shift+Tab in an editor (2026-12-15, user): keep the change, edit the next / previous field. */
-  onMove?: (id: string, value: string | null, dir: 1 | -1) => void;
+  onMove?: (id: string, value: string | null, dir: 1 | -1, open?: boolean) => void;
   saving: boolean;
   verdicts: Record<string, "accept" | "enter">;
   toolbar?: ReactNode;
@@ -1374,7 +1374,7 @@ function CompareSection({
                   onCancel={onCancel}
                   onDraft={onDraft}
                   onStartEdit={() => onStartEdit(row.id)}
-                  onMove={onMove ? (next, dir) => onMove(row.id, next, dir) : undefined}
+                  onMove={onMove ? (next, dir, open) => onMove(row.id, next, dir, open) : undefined}
                 />
                 )}
                 {!qaMode && problems?.[row.id] ? (
@@ -1413,7 +1413,7 @@ function CompareSection({
                       onCancel={onCancel}
                       onDraft={onDraft}
                       onStartEdit={() => onStartEdit(row.id)}
-                      onMove={onMove ? (next, dir) => onMove(row.id, next, dir) : undefined}
+                      onMove={onMove ? (next, dir, open) => onMove(row.id, next, dir, open) : undefined}
                     />
                   ) : null}
                 </td>
@@ -1441,7 +1441,7 @@ function GroundTruthCell({
   readOnly = false,
   offered,
 }: {
-  onMove?: (value: string | null, dir: 1 | -1) => void;
+  onMove?: (value: string | null, dir: 1 | -1, open?: boolean) => void;
   row: CompareRow;
   readOnly?: boolean;
   offered?: { current: Record<string, string> };
@@ -1653,7 +1653,7 @@ function MultiEntry({
   onCancel: () => void;
   onDraft: (value: string) => void;
   /** 2026-12-15 (user: "Tab down getting stuck after provider"): leave for the next / previous field. */
-  onMove?: (value: string | null, dir: 1 | -1) => void;
+  onMove?: (value: string | null, dir: 1 | -1, open?: boolean) => void;
 }) {
   const initial = (() => {
     const list = signerList(value);
@@ -1682,8 +1682,8 @@ function MultiEntry({
   function commit() {
     onCommit(joined(entries));
   }
-  function move(dir: 1 | -1) {
-    onMove?.(joined(entries) !== joined(initial) ? joined(entries) : null, dir);
+  function move(dir: 1 | -1, open = false) {
+    onMove?.(joined(entries) !== joined(initial) ? joined(entries) : null, dir, open);
   }
   function onKeyDown(event: KeyboardEvent) {
     const box = Number((event.target as HTMLElement).dataset?.box ?? -1);
@@ -1701,7 +1701,7 @@ function MultiEntry({
     } else if (onMove && event.key === "Tab" && box >= 0
                && ((!event.shiftKey && box === entries.length - 1) || (event.shiftKey && box === 0))) {
       event.preventDefault();
-      move(event.shiftKey ? -1 : 1);
+      move(event.shiftKey ? -1 : 1, true);
     }
   }
   const changed = joined(entries) !== joined(initial);
@@ -1782,7 +1782,7 @@ function ChoiceMenu({
   onDraft,
   onMove,
 }: {
-  onMove?: (value: string | null, dir: 1 | -1) => void;
+  onMove?: (value: string | null, dir: 1 | -1, open?: boolean) => void;
   fieldId: string;
   label: string;
   value: string;
@@ -1859,7 +1859,7 @@ function ChoiceMenu({
       // Keep a change, then edit the next (Shift: previous) field; an unchanged cell stays as it was.
       event.preventDefault();
       const chosen = cursor >= 0 && recos[cursor] != null ? (cut ? `${head.trimEnd()} ${recos[cursor]}` : recos[cursor]) : text;
-      onMove(chosen !== initial ? (normalizeEntry(fieldId, chosen) ?? chosen.trim()) : null, event.shiftKey ? -1 : 1);
+      onMove(chosen !== initial ? (normalizeEntry(fieldId, chosen) ?? chosen.trim()) : null, event.shiftKey ? -1 : 1, true);
       return;
     }
     if (event.key === "Enter") {
@@ -3084,7 +3084,9 @@ function PageDetails({
       const order = editableOrder();
       if (!order.length) return;
       const at = focusId != null ? order.indexOf(focusId) : -1;
-      if (key === "Enter" || key === "Escape") {
+      // Tab on the highlighted field opens it, like Enter (2026-12-15, user: "tab to open it also.. up down just move").
+      const opens = key === "Enter" || (key === "Tab" && !event.shiftKey && at >= 0);
+      if (opens || key === "Escape") {
         if (at < 0) return;
         event.preventDefault();
         if (key === "Escape") {
@@ -3161,15 +3163,16 @@ function PageDetails({
       setEditingId(id);
       setDraft(values[id] ?? "");
     },
-    onMove: (id: string, next: string | null, dir: 1 | -1) => {
+    onMove: (id: string, next: string | null, dir: 1 | -1, open = false) => {
       if (next != null) setField(id, next, "enter");
       setSaveError(null);
-      // Keep the change and put the keys on the next / previous field, not open (2026-12-15, user).
+      // Keep the change and put the keys on the next / previous field: Down / Up only highlight it, Tab opens it
+      // as before (2026-12-15, user: "Tab should still work").
       const order = editableOrder();
       const to = order[order.indexOf(id) + dir];
-      setEditingId(null);
-      setDraft(null);
       setFocusId(to ?? id);
+      setEditingId(open && to ? to : null);
+      setDraft(open && to ? (values[to] ?? "") : null);
     },
   };
   // Save / Discard show once something was changed; saving then stores the untouched fields'
