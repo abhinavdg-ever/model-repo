@@ -98,14 +98,18 @@ def test_orientation_falls_back_to_the_measured_confidence():
 
 def test_feature_levels_follow_their_scores():
     """2026-12-13 (user): every metric has its own ranges; a level is its score's -- High 5,
-    Medium 4 / 3, Low 2 / 1. 2026-12-14 (user): 5 4 3 2 1, or 5 3 1 (Member, Blank / Junk), Orientation 5 3."""
+    Medium 4 / 3, Low 2 / 1. 2026-12-14 (user): 5 4 3 2 1, or 5 3 1 (Member, Blank / Junk), Orientation 5 3;
+    DOS 5 3 2 1, Member 5 4 3 1 (2026-12-15)."""
     from app.services.chart_confidence import METRIC_SCORES, band_for, metric_score
 
     for key, rows in METRIC_SCORES.items():
-        assert [score for _, score in rows] in ([5, 4, 3, 2, 1], [5, 3, 1], [5, 3]), key
+        assert [score for _, score in rows] in ([5, 4, 3, 2, 1], [5, 4, 3, 1], [5, 3, 2, 1], [5, 3, 1], [5, 3]), key
         assert metric_score(key, 1.0) == 5 and metric_score(key, 0.0) == rows[-1][1]
     assert [band_for("blank_junk", v) for v in (0.995, 0.92, 0.7)] == ["high", "medium", "low"]
-    assert [metric_score("dos", v) for v in (0.96, 0.92, 0.6, 0.45, 0.3)] == [5, 4, 3, 2, 1]
+    # 2026-12-15 (user: "DOS 90-95 also give 3"): DOS is 5 3 2 1.
+    assert [metric_score("dos", v) for v in (0.96, 0.92, 0.6, 0.45, 0.3)] == [5, 3, 3, 2, 1]
+    # 2026-12-15 (user: "Member 80-90 give 4").
+    assert [metric_score("member", v) for v in (0.95, 0.85, 0.75, 0.5)] == [5, 4, 3, 1]
     assert [metric_score("orientation", v) for v in (0.96, 0.5)] == [5, 3]
 
 
