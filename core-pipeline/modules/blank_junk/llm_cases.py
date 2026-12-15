@@ -164,6 +164,7 @@ def header_line(lines: list[tuple[str, str]], headers: tuple[str, ...]) -> Optio
 
 
 BODY_FROM = 0.40
+BODY_TO = 0.75
 
 
 HEADER_BAND = 0.10
@@ -183,7 +184,11 @@ def empty_body_title(layout: Optional[str]) -> Optional[str]:
     lines = layout_lines(layout)
     if not lines or any(y is None for y, _, _ in lines):
         return None
-    if any(BODY_FROM <= y < FOOTER_BAND and text for y, _, text in lines):
+    # 2026-12-16 (user; 52801567_47617683 page 5: a result's metadata block, "Result type ... Printed on", at the
+    # bottom): the body is the middle of the page, BODY_FROM to BODY_TO; a block under it is the page's footer.
+    if any(BODY_FROM <= y < BODY_TO and text for y, _, text in lines):
+        return None
+    if not any(y >= BODY_TO and text for y, _, text in lines) and not any(y < BODY_FROM and text for y, _, text in lines):
         return None
     top = [text for y, _, text in lines if y < BODY_FROM and text]
     return top[-1] if top else None
@@ -284,6 +289,16 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     card = votes.get("card")
     if card and flag != "junk":
         return Case("bj_card", ("this",), {"card_clues": (card.get("type") if isinstance(card, dict) else card) or "card"})
+    # 4) 2026-12-16 (user: "these are not getting junked by llm"; 65228589_55150916 p1, 65280964_55284313 p38,
+    # 52801567_47617683 p5): a kept page whose middle is empty -- a header, a banner or a title on top, a footer or a
+    # report's metadata block at the bottom, nothing between -- goes as bj_header_only, judged on itself and the next page.
+    if flag == "not_blank_junk":
+        title = empty_body_title(layout)
+        if title:
+            return Case("bj_header_only", ("this", "next"),
+                        {"header_text": title[:80], "is_known": False, "model_verdict": "main", "model_conf": "unknown",
+                         "prev_verdict": prev_verdict, "prev_type": "unknown", "next_verdict": _verdict(next_row),
+                         "next_type": "unknown", "empty_body": True})
     # 3) A short page junked as a continuation of a neighbour (its lines are the neighbour's).
     if (flag == "junk" and votes.get("is_short")
             and (votes.get("short_rule") in CONTINUATION_RULES or row.get("subtype") == "Continuation")):
