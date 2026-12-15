@@ -9,7 +9,8 @@
     python utilities/delete_charts.py --charts-file ids.txt --by-id --yes         # the list holds chart_ids
 
 Which database (``--db``): ``default`` reads DATABASE_URL, ``source`` SOURCE_DATABASE_URL and
-``target`` TARGET_DATABASE_URL -- the same variables utilities/clone_client_db.py uses.
+``target`` TARGET_DATABASE_URL -- the same variables utilities/clone_client_db.py uses; one not set in the
+environment is read from core-pipeline/.env.
 
 The list: a text file, one chart name per line (commas and spaces also separate, ``#`` starts
 a comment), or chart_list ids with ``--by-id``. Names not in the database are printed.
@@ -44,6 +45,16 @@ GROUND_TRUTH_TABLES = ("page_ground_truth", "chart_ground_truth", "chart_review_
                        "encounter_review", "qa_ground_truth")
 
 
+def _from_env_file(name: str) -> str:
+    """The variable from core-pipeline/.env when the environment has none (as gt_replace_value.py)."""
+    env = Path(__file__).resolve().parents[1] / "core-pipeline" / ".env"
+    if env.is_file():
+        for line in env.read_text(encoding="utf-8").splitlines():
+            if line.strip().startswith(f"{name}="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
 def plan(args) -> list[tuple[str, str, str]]:
     """(label, table, WHERE on the chart ids %(ids)s / names %(names)s), in delete order."""
     steps: list[tuple[str, str, str]] = []
@@ -75,7 +86,7 @@ def main(argv=None) -> int:
     if args.all:
         args.with_ground_truth = args.with_manifest = args.with_usage = True
 
-    url = os.environ.get(DB_ENV[args.db])
+    url = os.environ.get(DB_ENV[args.db]) or _from_env_file(DB_ENV[args.db])
     if not url:
         print(f"set {DB_ENV[args.db]}", file=sys.stderr)
         return 2
