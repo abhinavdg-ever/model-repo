@@ -1167,6 +1167,7 @@ function CompareSection({
   onCancel,
   onDraft,
   onStartEdit,
+  onMove,
   saving,
   verdicts,
   toolbar,
@@ -1194,6 +1195,8 @@ function CompareSection({
   onCancel: () => void;
   onDraft: (value: string) => void;
   onStartEdit: (id: string) => void;
+  /** Tab / Shift+Tab in an editor (2026-12-15, user): keep the change, edit the next / previous field. */
+  onMove?: (id: string, value: string | null, dir: 1 | -1) => void;
   saving: boolean;
   verdicts: Record<string, "accept" | "enter">;
   toolbar?: ReactNode;
@@ -1293,7 +1296,7 @@ function CompareSection({
         </thead>
         <tbody>
           {rows.map((each) => (marksOff && !MARKED_ON_BLANK_JUNK.has(each.id) ? { ...each, noMark: true } : each)).map((row) => (
-            <tr key={row.id}>
+            <tr key={row.id} className={editingId === row.id ? "is-gt-editing" : undefined}>
               <th scope="row">{row.label}</th>
               {finalOnly ? null : modes ? (
                 <>
@@ -1364,6 +1367,7 @@ function CompareSection({
                   onCancel={onCancel}
                   onDraft={onDraft}
                   onStartEdit={() => onStartEdit(row.id)}
+                  onMove={onMove ? (next, dir) => onMove(row.id, next, dir) : undefined}
                 />
                 )}
                 {!qaMode && problems?.[row.id] ? (
@@ -1402,6 +1406,7 @@ function CompareSection({
                       onCancel={onCancel}
                       onDraft={onDraft}
                       onStartEdit={() => onStartEdit(row.id)}
+                      onMove={onMove ? (next, dir) => onMove(row.id, next, dir) : undefined}
                     />
                   ) : null}
                 </td>
@@ -1422,13 +1427,14 @@ function GroundTruthCell({
   verdict,
   suggest = false,
   onCommit,
-  onAccept,
   onCancel,
   onDraft,
   onStartEdit,
+  onMove,
   readOnly = false,
   offered,
 }: {
+  onMove?: (value: string | null, dir: 1 | -1) => void;
   row: CompareRow;
   readOnly?: boolean;
   offered?: { current: Record<string, string> };
@@ -1478,7 +1484,10 @@ function GroundTruthCell({
     else delete offered.current[row.id];
   }
   const fromStore = !verdict && Boolean(stored);
-  const effective = verdict ?? (fromStore ? "enter" : undefined);
+  // 2026-12-15 (user): a page with no ground truth shows the algorithm's values as its ground truth,
+  // ticked; the reviewer edits only the ones that differ (an edit that differs turns the tick into a cross).
+  const prefilled = offer && Boolean(copied);
+  const effective = verdict ?? (fromStore ? "enter" : prefilled ? "accept" : undefined);
   const compared =
     stored && effective === "enter"
       ? row.compare
@@ -1531,30 +1540,7 @@ function GroundTruthCell({
       </span>
     );
   }
-  const actions = offer ? (
-    <span className="imaging-gt-actions">
-      <button
-        type="button"
-        className="imaging-gt-icon"
-        aria-label={`Accept ${row.label} ground truth`}
-        title="Accept"
-        disabled={saving || !copied}
-        onClick={() => onAccept(copied)}
-      >
-        <Check size={12} strokeWidth={2.6} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className="imaging-gt-icon imaging-gt-cancel"
-        aria-label={`Change ${row.label} ground truth`}
-        title="Change"
-        disabled={saving}
-        onClick={onStartEdit}
-      >
-        <X size={12} strokeWidth={2.6} aria-hidden="true" />
-      </button>
-    </span>
-  ) : (
+  const actions = (
     <button
       type="button"
       className="imaging-gt-pen"
@@ -1570,7 +1556,7 @@ function GroundTruthCell({
     const raw = row.truthShown ?? shownAs(row, stored || (offer ? copied : "") || emptyLabel(row.id));
     // Provider Name / Credentials: several values show 1. / 2. / 3., also right after an edit.
     const shown = MULTI_ENTRY_FIELDS.has(row.id) ? numberedList(signerList(raw) || raw) : raw;
-    const dim = !stored && !row.key;
+    const dim = !stored && !prefilled && !row.key;
     return (
       <span className="imaging-gt-slot">
         <span className={dim ? "imaging-gt-copied" : "imaging-gt-text"} title={shown}>{shown}</span>
@@ -1627,6 +1613,7 @@ function GroundTruthCell({
         label={row.label}
         value={draft}
         options={known}
+        onMove={onMove}
         onCommit={onCommit}
         onCancel={onCancel}
         onDraft={onDraft}
@@ -1769,7 +1756,9 @@ function ChoiceMenu({
   onCommit,
   onCancel,
   onDraft,
+  onMove,
 }: {
+  onMove?: (value: string | null, dir: 1 | -1) => void;
   fieldId: string;
   label: string;
   value: string;
@@ -1802,6 +1791,15 @@ function ChoiceMenu({
           ...options.filter((option) => !option.toLowerCase().startsWith(folded) && option.toLowerCase().includes(folded)),
         ].slice(0, 30)
       : [];
+  // 2026-12-15 (user): the arrow keys walk the options; the one they are on is outlined and
+  // scrolled into view, Enter takes it.
+  const [cursor, setCursor] = useState(-1);
+  const listRef = useRef<HTMLElement | null>(null);
+  useEffect(() => setCursor(-1), [recos.length, folded]);
+  useEffect(() => {
+    if (cursor < 0) return;
+    listRef.current?.querySelectorAll<HTMLElement>("[role=option]")[cursor]?.scrollIntoView({ block: "nearest" });
+  }, [cursor]);
   const pick = (picked: string) => {
     const option = cut ? `${head.trimEnd()} ${picked}` : picked;
     setText(option);
@@ -1819,8 +1817,26 @@ function ChoiceMenu({
       onCancel();
       return;
     }
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && recos.length > 0) {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      setCursor((at) => (at < 0 ? (step > 0 ? 0 : recos.length - 1) : (at + step + recos.length) % recos.length));
+      return;
+    }
+    if (event.key === "Tab" && onMove) {
+      // Keep a change, then edit the next (Shift: previous) field; an unchanged cell stays as it was.
+      event.preventDefault();
+      const chosen = cursor >= 0 && recos[cursor] != null ? (cut ? `${head.trimEnd()} ${recos[cursor]}` : recos[cursor]) : text;
+      onMove(chosen !== initial ? (normalizeEntry(fieldId, chosen) ?? chosen.trim()) : null, event.shiftKey ? -1 : 1);
+      return;
+    }
     if (event.key === "Enter") {
       event.preventDefault();
+      if (cursor >= 0 && recos[cursor] != null) {
+        const option = cut ? `${head.trimEnd()} ${recos[cursor]}` : recos[cursor];
+        onCommit(normalizeEntry(fieldId, option) ?? option.trim());
+        return;
+      }
       commit();
     }
   }
@@ -1868,14 +1884,15 @@ function ChoiceMenu({
         />
       ) : null}
       {recos.length > 0 && inline ? (
-        <div className="imaging-gt-options" role="listbox" aria-label={label}>
-          {recos.map((option) => (
+        <div className="imaging-gt-options" role="listbox" aria-label={label} ref={(el) => { listRef.current = el; }}>
+          {recos.map((option, index) => (
             <button
               key={option}
               type="button"
               role="option"
+              tabIndex={-1}
               aria-selected={option === text}
-              className={option === text ? "is-active" : undefined}
+              className={[option === text ? "is-active" : "", index === cursor ? "is-key" : ""].join(" ").trim() || undefined}
               onClick={() => pick(option)}
             >
               {option}
@@ -1883,10 +1900,11 @@ function ChoiceMenu({
           ))}
         </div>
       ) : recos.length > 0 ? (
-        <ul className="imaging-gt-menu" role="listbox" aria-label={label}>
-          {recos.map((option) => (
+        <ul className="imaging-gt-menu" role="listbox" aria-label={label} ref={(el) => { listRef.current = el; }}>
+          {recos.map((option, index) => (
             <li key={option}>
-              <button type="button" role="option" onClick={() => pick(option)}>
+              <button type="button" role="option" tabIndex={-1} className={index === cursor ? "is-key" : undefined}
+                onClick={() => pick(option)}>
                 {option}
               </button>
             </li>
@@ -3017,6 +3035,13 @@ function PageDetails({
     !isInvoicePage(page) && // 2026-12-02 (user): an Invoice page is compared as any other page.
     lastBlankOrJunk(page).trim().toLowerCase().startsWith("yes") &&
     (page.groundTruth ? (blankJunkTruth(page.groundTruth) ?? "").toLowerCase().startsWith("yes") : false);
+  /** The fields Tab walks through, in the order the tables show them. */
+  function editableOrder(): string[] {
+    const list = [rows.member, rows.quality, rows.encounter, rows.classification, rows.provider].flat();
+    return list
+      .filter((row) => !row.noGroundTruth && !row.gtHidden && !row.fixedNa && !row.fixedText)
+      .map((row) => row.id);
+  }
   const sectionProps = {
     marksOff: bothBlankJunk,
     compact,
@@ -3055,6 +3080,14 @@ function PageDetails({
     onStartEdit: (id: string) => {
       setEditingId(id);
       setDraft(values[id] ?? "");
+    },
+    onMove: (id: string, next: string | null, dir: 1 | -1) => {
+      if (next != null) setField(id, next, "enter");
+      setSaveError(null);
+      const order = editableOrder();
+      const to = order[order.indexOf(id) + dir];
+      setEditingId(to ?? null);
+      setDraft(to ? (values[to] ?? "") : null);
     },
   };
   // Save / Discard show once something was changed; saving then stores the untouched fields'

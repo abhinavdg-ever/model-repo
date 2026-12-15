@@ -7620,3 +7620,15 @@ input {
 .confidence-report-cluster td { font-size: 0.75rem; padding-top: 0.12rem; padding-bottom: 0.12rem; line-height: 1.2; }
 .confidence-report-cluster td:first-child { color: var(--text-muted, #64748b); border-left: 3px solid #cbd5e1; }
 .confidence-report-cluster.is-odd td { box-shadow: inset 0 0 0 9999px rgba(15, 23, 42, 0.035); }
+
+/* 2026-12-15 (user): where the keys are -- the field being edited and the option the arrows are on. */
+tr.is-gt-editing > th {
+  box-shadow: inset 3px 0 0 var(--brand-800);
+  color: var(--brand-800);
+}
+.imaging-gt-options button.is-key,
+.imaging-gt-menu button.is-key {
+  outline: 2px solid var(--brand-800);
+  outline-offset: -2px;
+  background: var(--neutral-100);
+}
