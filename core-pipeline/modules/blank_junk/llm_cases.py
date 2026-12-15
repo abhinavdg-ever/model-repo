@@ -398,6 +398,10 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         if case is not None:
             carried = own_list_header(own_layout) or (
                 carried_list_header(prev_layout) if _verdict(by_row.get(prev_p["id"]) if prev_p else None) == "main" else None)
+            # 2026-12-15 (user: "Why should it even go to LLM.. page header Visit Diagnosis and Care timeline"): a page
+            # the rules keep that has such a list (its own, or carried on from the previous page) is not sent at all.
+            if carried and _verdict(row) == "main":
+                continue
             if carried:
                 case.values.setdefault("carried_list", carried)
             cases[pid] = case

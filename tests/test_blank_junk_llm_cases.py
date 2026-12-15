@@ -207,8 +207,10 @@ def test_a_page_after_a_visit_diagnoses_heading_is_never_junked_by_the_llm(monke
                 monkeypatch.setattr(mod, name, lambda *a, **k: None)
     pages = [{"id": 1, "page_number": 1, "page_name": "1.png"}, {"id": 2, "page_number": 2, "page_name": "2.png"}]
     rows = [{**row(), "page_id": 1}, {**row(is_short=True, p_junk=0.6, confidence=0.6), "page_id": 2}]
+    asked = []
+    monkeypatch.setattr(caller, "ask", lambda *a, **k: asked.append(k.get("page_id")) or {"json": {"verdict": "junk"}})
     llm_cases.run(1, "chart", pages, rows, {})
-    assert 2 not in kept or kept[2].get("method") == "rejected"
+    assert 2 not in asked and 2 not in kept  # not sent at all
 
 
 def test_a_card_back_phone_list_is_a_card():
