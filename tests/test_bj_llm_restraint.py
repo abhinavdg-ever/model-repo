@@ -37,5 +37,5 @@ def test_every_blank_junk_prompt_says_patient_pages_are_main_and_keep_unless_sur
                           / "llm_prompts.json").read_text(encoding="utf-8"))["tasks"]
     for key, text in prompts.items():
         if key.startswith("bj_") and key != "bj_card":
-            assert "very sure" in text and "consent and" in text, key
+            assert "very sure" in text and "consent or" in text, key
     assert llm_cases.SURE_TO_CHANGE == 0.9
