@@ -15,3 +15,12 @@ def test_cards_placeholders_and_vendor_pages_stay_junk():
     assert not stage.may_unjunk({"junk_subtype": "Cards", "reason": "card"})
     assert not stage.may_unjunk({"junk_subtype": "Others", "reason": "placeholder for a note not in the chart ('x')"})
     assert not stage.may_unjunk({"junk_subtype": "Record Request/Transmittal", "reason": "the records vendor's page"})
+
+
+def test_the_blank_junk_stage_runs_it_before_member_verification():
+    import inspect
+
+    from modules.blank_junk import stage as bj_stage
+
+    assert "unjunk_pn_signature_pages(" in inspect.getsource(bj_stage)
+    assert "may_unjunk(bj)" not in inspect.getsource(stage.run)

@@ -2662,6 +2662,11 @@ def _run_pass(
         except Exception as exc:  # noqa: BLE001 - the LLM never sinks the stage: the rules' verdicts stand
             logger.warning("blank/junk LLM not run: %s", exc)
             llm_result = {"error": str(exc)[:200]}
+        # 2026-12-16 (user: "Progress Note Signature Page if Junked should get unjunked"): before member
+        # verification, so the page gets its member values too.
+        from modules.page_classify.stage import unjunk_pn_signature_pages
+
+        pn_signature_unjunked = unjunk_pn_signature_pages(chart_id, ctx.chart_name)
         # 2026-12-05 (user): no duplicate_similarity_pass<N>.csv any more -- each page's top 3
         # matches are in blank_junk.json; an old file from an earlier run is removed.
         for old in (1, 2):
@@ -2680,6 +2685,7 @@ def _run_pass(
             "skipped": ctx.skipped,
             "counts": counts,
             "llm": llm_result,
+            "pn_signature_unjunked": pn_signature_unjunked,
         }
 
 

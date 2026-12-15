@@ -440,6 +440,46 @@ def is_pn_signature(page_axes: Any) -> bool:
     return l1 == "Progress Note" and str(l2 or row.get("page_subtype") or "").strip().casefold() == "signature"
 
 
+def unjunk_pn_signature_pages(chart_id: int, chart_name: str) -> int:
+    """2026-12-16 (user: "Progress Note Signature Page if Junked should get unjunked"; "yes matters"): run at the end
+    of the blank / junk stage, before member verification -- a junk page the page model reads as Progress Note /
+    Signature is Main again (not a card, placeholder, vendor, retrieval or fax cover page). Returns the pages made
+    Main. Never raises."""
+    from common.db import revise_blank_junk_final
+
+    try:
+        with connect() as conn:
+            bj_rows = get_blank_junk_final(conn, chart_id)
+            junk = {pid: row for pid, row in bj_rows.items()
+                    if str(row.get("blank_junk_flag") or "") == "junk" and may_unjunk(row)}
+            if not junk:
+                return 0
+            prelim = get_ocr_texts(conn, chart_id, "tesseract")
+            final1 = get_ocr_texts(conn, chart_id, "docling")
+            final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
+            quality = get_quality_map(conn, chart_id)
+        made: dict[int, str] = {}
+        for pid, row in junk.items():
+            f2, f1, pr = final2.get(pid), final1.get(pid), prelim.get(pid)
+            text = best_page_text(final2=f2, final1=f1, prelim=pr, quality_row=quality.get(pid))
+            if text.strip() and is_pn_signature(leaf.predict(text, tuple(_headings(f2, f1)))):
+                made[pid] = str(row.get("junk_subtype") or "Others")
+        if not made:
+            return 0
+        with connect() as conn:
+            for pid, subtype in made.items():
+                revise_blank_junk_final(conn, pid, blank_junk_flag="not_blank_junk", duplicate_of_page_id=None,
+                                        reason=f"{PN_SIGNATURE_MARK}{subtype} (Progress Note signature page -> Main)")
+            from modules.blank_junk.stage import _rewrite_csv
+
+            _rewrite_csv(conn, chart_id, chart_name)
+        logger.info("blank_junk chart=%s: %d junk Progress Note signature page(s) -> Main", chart_name, len(made))
+        return len(made)
+    except Exception as exc:  # noqa: BLE001 - the check never sinks the stage: the verdicts stand
+        logger.warning("Progress Note signature unjunk not run for %s: %s", chart_name, exc)
+        return 0
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
@@ -454,20 +494,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # original can come later in the chart.
         built: dict[int, tuple[dict[str, Any], Any, str]] = {}
         encounter_texts: dict[int, str] = {}
-        unjunked: dict[int, str] = {}  # page id -> its junk subtype, made Main (PN signature page)
         for page in ctx.pages:
             page_id = page["id"]
             bj = bj_rows.get(page_id) or {}
             flag = bj.get("blank_junk_flag") or "not_blank_junk"
             f2, f1, pr = final2.get(page_id), final1.get(page_id), prelim.get(page_id)
             page_axes = None
-            # 2026-12-16 (user: "Progress Note Signature Page if Junked should get unjunked"): a junk page the
-            # page model reads as Progress Note / Signature is Main again (not a card, placeholder or vendor page).
-            if flag == "junk" and may_unjunk(bj):
-                text = best_page_text(final2=f2, final1=f1, prelim=pr, quality_row=quality.get(page_id))
-                if is_pn_signature(leaf.predict(text, tuple(_headings(f2, f1)))):
-                    unjunked[page_id] = str(bj.get("junk_subtype") or "Others")
-                    flag = "not_blank_junk"
             if flag in BJ_EXCLUDE:
                 row = _blank_junk_row(flag, bj.get("junk_subtype"), bj.get("confidence"))
                 counts["blank_junk"] += 1
@@ -516,21 +548,6 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
         csv_rows: list[dict[str, Any]] = []
         staged: dict[str, dict[str, Any]] = {}
-        counts["pn_signature_unjunked"] = len(unjunked)
-        if unjunked:
-            from common.db import revise_blank_junk_final
-
-            with connect() as conn:
-                for page_id, subtype in unjunked.items():
-                    revise_blank_junk_final(conn, page_id, blank_junk_flag="not_blank_junk", duplicate_of_page_id=None,
-                                            reason=f"{PN_SIGNATURE_MARK}{subtype} (Progress Note signature page -> Main)")
-                try:
-                    from modules.blank_junk.stage import _rewrite_csv
-
-                    _rewrite_csv(conn, chart_id, ctx.chart_name)
-                except Exception as exc:  # noqa: BLE001 - the CSV is a convenience; the database is the record
-                    logger.warning("blank_junk CSV not rewritten: %s", exc)
-            logger.info("page_subtype chart=%s: %d junk Progress Note signature page(s) -> Main", ctx.chart_name, len(unjunked))
         with connect() as conn:
             for page in ctx.pages:
                 page_id = page["id"]
