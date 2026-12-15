@@ -103,13 +103,13 @@ def test_feature_levels_follow_their_scores():
     from app.services.chart_confidence import METRIC_SCORES, band_for, metric_score
 
     for key, rows in METRIC_SCORES.items():
-        assert [score for _, score in rows] in ([5, 4, 3, 2, 1], [5, 4, 3, 1], [5, 3, 2, 1], [5, 3, 1], [5, 3], [5, 4, 3, 1]) or (key, [score for _, score in rows]) in (("dos", [5, 3, 4, 1]), ("member", [5, 4, 5, 3, 1])), key  # DOS 50-70% 4 over 70-95% 3, Member 80-85% 5 over 85-90% 4: the user's, on the data (2026-12-15)
+        assert [score for _, score in rows] in ([5, 4, 3, 2, 1], [5, 4, 3, 1], [5, 3, 2, 1], [5, 3, 1], [5, 3], [5, 4, 3, 1]) or (key, [score for _, score in rows]) in (("dos", [5, 3, 4, 1]),), key  # DOS 50-70% 4 over 70-95% 3: the user's, on the data (2026-12-15)
         assert metric_score(key, 1.0) == 5 and metric_score(key, 0.0) == rows[-1][1]
     assert [band_for("blank_junk", v) for v in (0.995, 0.92, 0.7)] == ["high", "medium", "low"]
     # 2026-12-15 (user: "DOS 90-95 also give 3"): DOS is 5 3 2 1.
     assert [metric_score("dos", v) for v in (0.96, 0.92, 0.6, 0.45, 0.3)] == [5, 3, 4, 1, 1]
     # 2026-12-15 (user: "Member 80-90 give 4").
-    assert [metric_score("member", v) for v in (0.95, 0.85, 0.75, 0.5)] == [5, 4, 3, 1]
+    assert [metric_score("member", v) for v in (0.95, 0.85, 0.75, 0.6, 0.4)] == [5, 5, 3, 2, 1]  # 80%+ is 5 (2026-12-15c)
     assert [metric_score("orientation", v) for v in (0.96, 0.5)] == [5, 3]
 
 

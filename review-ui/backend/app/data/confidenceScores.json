@@ -26,20 +26,16 @@
   "metrics": {
     "member": [
       [
-        90,
-        5
-      ],
-      [
-        85,
-        4
-      ],
-      [
         80,
         5
       ],
       [
         70,
         3
+      ],
+      [
+        50,
+        2
       ],
       [
         0,
@@ -180,5 +176,5 @@
     "codability": 0.5
   },
   "codability_comment": "2026-12-13 (user: \"Codability make it same as Page Type\"): Codability scores on Page Type's ranges.",
-  "metrics_comment": "2026-12-14 (user: \"5,4,3,2,1 for all or 5,3,1\"; Orientation 5 and 3): each metric's ranges re-cut by rank on the Confidence Analysis of 2026-12-14 (652 charts, 25,177 pages): bands pooled so accuracy never falls, pools under 2% merged, the closest merged to five (5 4 3 2 1) or three (5 3 1). Member and Blank / Junk 5 / 3 / 1, Orientation 5 / 3. 2026-12-15 (user: \"in blank junk now give score of 3 to 95-99%\"): Blank / Junk 99%+ 5, 90-99% 3, under 90% 1. 2026-12-15 (user, later): Blank / Junk 99%+ 5, 95-99% 4, 90-95% 3, under 90% 1; DOS 95%+ 5, 70-95% 3, 50-70% 4 (\"contradiction but fine on data - we will fix this\"), under 50% 1. 2026-12-15 (user: \"member verification 80-85 make it 5 only\"): Member 90+ 5, 85-90 4, 80-85 5, 70-80 3, below 70 1."
+  "metrics_comment": "2026-12-14 (user: \"5,4,3,2,1 for all or 5,3,1\"; Orientation 5 and 3): each metric's ranges re-cut by rank on the Confidence Analysis of 2026-12-14 (652 charts, 25,177 pages): bands pooled so accuracy never falls, pools under 2% merged, the closest merged to five (5 4 3 2 1) or three (5 3 1). Member and Blank / Junk 5 / 3 / 1, Orientation 5 / 3. 2026-12-15 (user: \"in blank junk now give score of 3 to 95-99%\"): Blank / Junk 99%+ 5, 90-99% 3, under 90% 1. 2026-12-15 (user, later): Blank / Junk 99%+ 5, 95-99% 4, 90-95% 3, under 90% 1; DOS 95%+ 5, 70-95% 3, 50-70% 4 (\"contradiction but fine on data - we will fix this\"), under 50% 1. 2026-12-15 (user: \"member verification 80-85 make it 5 only\"): Member 80+ 5 (\"even 85-90\"), 70-80 3, 50-70 2, below 50 1."
 }
