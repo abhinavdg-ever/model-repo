@@ -4333,7 +4333,8 @@ export default function ImagingPanel({
     <div className="imaging-panel-stack">
       {/* 2026-11-16 (user): Last Updated above the manifest row; the full-screen Results
           drawer (compact) shows the manifest too. */}
-      <GroundTruthBanner folderId={document.folder_id} tab="page" update={pageUpdate(currentPage.groundTruth)} />
+      {/* 2026-12-15 (user: "remove top bar"): not in the full-screen drawer. */}
+      {compact ? null : <GroundTruthBanner folderId={document.folder_id} tab="page" update={pageUpdate(currentPage.groundTruth)} />}
       <ManifestDetails manifest={manifest} />
       {/* 2026-12-15 (user): no confidence strip on the full screen. */}
       {compact ? null : <PageConfidenceStrip page={currentPage} />}
