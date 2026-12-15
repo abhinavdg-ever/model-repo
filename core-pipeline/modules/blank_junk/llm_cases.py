@@ -200,6 +200,17 @@ def carried_list_header(previous_layout: Optional[str]) -> Optional[str]:
     return found
 
 
+def own_list_header(own_layout: Optional[str]) -> Optional[str]:
+    """2026-12-15 (user; 65233555_55193864 page 64, its own "Visit Diagnoses" box with two diagnoses): a heading on
+    this page that opens a clinical list, with a line under it, else None."""
+    bodies = [re.sub(r"^\s*y=[\d.]+\s*(?:\[[^\]]*\]\s*)?", "", line).strip()
+              for line in (own_layout or "").splitlines() if line.strip()]
+    for i, body in enumerate(bodies[:-1]):
+        if len(body.split()) <= 5 and LIST_HEADER.search(body) and re.search(r"[A-Za-z]{3,}", bodies[i + 1]):
+            return body[:60]
+    return None
+
+
 def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_row: Optional[dict[str, Any]],
            previous_layout: Optional[str], next_row: Optional[dict[str, Any]], headers: tuple[str, ...]) -> Optional[Case]:
     """The page's one case, or None. ``row``: the stage's classified row (flag, subtype, confidence,
@@ -385,7 +396,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
                       previous_row=by_row.get(prev_p["id"]) if prev_p else None, previous_layout=prev_layout,
                       next_row=by_row.get(next_p["id"]) if next_p else None, headers=headers_by_id.get(pid) or ())
         if case is not None:
-            carried = carried_list_header(prev_layout) if _verdict(by_row.get(prev_p["id"]) if prev_p else None) == "main" else None
+            carried = own_list_header(own_layout) or (
+                carried_list_header(prev_layout) if _verdict(by_row.get(prev_p["id"]) if prev_p else None) == "main" else None)
             if carried:
                 case.values.setdefault("carried_list", carried)
             cases[pid] = case

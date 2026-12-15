@@ -220,3 +220,12 @@ def test_a_card_back_phone_list_is_a_card():
             "Provider Support 000.000.0000\nMailing Claims: Example Plan, P.O. Box 0000\n"
             "Electronic Payer ID: 00000\nPharmacy Support 000.000.0000")
     assert card_rules.detect(text).is_card
+
+
+def test_a_page_with_its_own_visit_diagnoses_box_is_protected():
+    """2026-12-15 (user; a page's own Visit Diagnoses box, junked by the LLM). Made up."""
+    page = ("y=0.05 [text] Placeholder header\ny=0.10 [text] Famotidine 20 mg Oral 2 times daily PRN\n"
+            "y=0.14 [section_header] Visit Diagnoses\ny=0.16 [text] Routine general medical examination\n"
+            "y=0.18 [text] Gastroesophageal reflux disease")
+    assert lc.own_list_header(page) == "Visit Diagnoses"
+    assert lc.own_list_header("y=0.14 [section_header] Visit Diagnoses") is None
