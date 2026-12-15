@@ -441,7 +441,12 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
         return {"method": "rejected", "reason": "no member answer"}
     # 2026-12-13 (user): the name's words only (no numbers / IDs), widened to the whole name printed
     # on its line ("King" -> "King Robert B").
-    raw = [str((n or {}).get("value") or "") for n in found.get("names") or [] if isinstance(n, dict)]
+    # 2026-12-15 (user: "remove the redundant info"): names / dobs are plain strings; the old {"value", "line"}
+    # objects are still read.
+    def _text(item: Any) -> str:
+        return str((item.get("value") if isinstance(item, dict) else item) or "")
+
+    raw = [_text(n) for n in found.get("names") or [] if isinstance(n, (dict, str))]
     names = [cases.clean_name(n) for n in raw]
     # 2026-12-14 (user; 52750469_47615993 page 2: "Anderson Stephen" twice -> two people): a name that is already
     # the member's is kept as the LLM gave it; only another name is widened to its whole printed run.
@@ -454,7 +459,7 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
 
     names = [widened(n) for n in names if n and cases.name_on_page(n, page_text)]
     names = list(dict.fromkeys(names))
-    dobs = {cases.iso((d or {}).get("value")) for d in found.get("dobs") or [] if isinstance(d, dict)}
+    dobs = {cases.iso(_text(d)) for d in found.get("dobs") or [] if isinstance(d, (dict, str))}
     dobs.discard(None)
     member_name, member_dob = member_row.get("provided_name") or "", cases.iso(member_row.get("provided_dob"))
     # 2026-12-14 (user; 52745170_48221115 page 9: "Legal name is not needed"): a name printed as the patient's
@@ -495,30 +500,6 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
             "reason": "two patient names" if two_people else str(found.get("reason") or "")[:300]}
 
 
-
-def member_fallback(codes: list[str], staged_rows: Any, member_row: dict[str, Any]
-                    ) -> Optional[tuple[dict[str, Any], dict[str, Any]]]:
-    """2026-12-13 (user: "if LLM call fails all above 95% are sent"): an M2 / M4 page the LLM did not
-    answer (failed, rejected, not sent) keeps every contender (the direct match and the key / value
-    rows above 0.95, member.stage.contenders) -- two people or two DOBs, so the member match is No; the
-    name kept is the one closest to the member's. (values, detail), or None when there is nothing to keep."""
-    from modules.member.engine import closest_name
-    from modules.member.stage import contenders
-
-    if not ALWAYS_MEMBER & set(codes):
-        return None
-    member = str(member_row.get("provided_name") or "")
-    people, dates = contenders(member_row.get("extracted_name"), member_row.get("extracted_dob"), member,
-                               member_row.get("provided_dob"), staged_rows("name"), staged_rows("dob"))
-    if len(people) < 2:  # 2026-12-13 (user): DOBs never decide the member match
-        return None
-    values: dict[str, Any] = {"member_match": False}
-    kept_name = closest_name(people, member) if people else None
-    if kept_name:
-        values["member_name"] = kept_name
-    return values, {"method": "contenders_fallback", "match": False, "names": len(people), "dobs": len(dates),
-                    "two_people": len(people) > 1, "other_names": [n for n in people if n != kept_name],
-                    "reason": "LLM gave no answer: two people above the model threshold"}
 
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     from modules.extraction import staging as extraction_staging
@@ -664,9 +645,8 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
         for b in blocks:
             detail[b] = {"method": "not_sent", "why": not_sent, "flags": blocks[b]}
             check_rows.append(llm_checks.row(STAGE, page, b, case=case, sent=False, not_sent_why=not_sent or ""))
-            if b == "member" and (fallback := member_fallback(blocks[b], staged_rows, member_row)):
-                values.update(fallback[0])
-                detail[b] = {**detail[b], **fallback[1]}
+        # 2026-12-15 (user: "For failure it should be Final's"): a page not sent keeps Final's member values (the
+        # contenders fallback of 2026-12-13 is gone).
         return values, detail
     whole = got.get("json") if isinstance(got.get("json"), dict) else {}
     stamp = {k: got.get(k) for k in ("model", "prompt_version")}
@@ -690,16 +670,13 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
                          "final_provider": final_row.get("provider_name")}
         else:
             res = check_member(part, final_row, member_row, page_text)
-            fallback = member_fallback(blocks[b], staged_rows, member_row) if res["method"] != "llm" else None
-            if fallback:
-                values.update(fallback[0])
-                res = {**res, **fallback[1]}
-            elif res["method"] == "llm":
-                values["member_match"] = res["match"]
-                if res.get("name"):
-                    values["member_name"] = res["name"]
-                if res.get("dob"):
-                    values["member_dob"] = res["dob"]
+            # 2026-12-15 (user: "For failure it should be Final's"): a failed or rejected answer keeps Final's values.
+            if res["method"] == "llm":
+                # 2026-12-15 (user: "If list is empty it is Not Found no?"): what the LLM gave stands -- no patient
+                # name is a Not Found name and match, no DOB a Not Found DOB; Final's are never carried over.
+                values["member_match"] = res["match"] if res.get("names") else None
+                values["member_name"] = res.get("name") or None
+                values["member_dob"] = res.get("dob") or None
             kept = {"method": res["method"], "match": res.get("match"), "names": res.get("names"), "dobs": res.get("dobs")}
             extracted = {"member_name": member_row.get("provided_name"),
                          "member_dob": cases.iso(member_row.get("provided_dob"))}

@@ -104,8 +104,9 @@ def test_two_people_no_match_sound_alikes_one():
     assert one["match"] is True and one["name"] == "Kimberly Anderson" and one["names"] == 1
 
 
-def test_m2_without_an_llm_answer_keeps_both_names_and_no_match():
-    rows = [_row("Paulette Kordinak", 0.9887), _row("Kimberly Anderson", 0.9920, True), _row("Jones-Wood Hudson", 0.7790)]
+def test_m2_without_an_llm_answer_keeps_finals_values():
+    """2026-12-15 (user: "For failure it should be Final's"): not sent, failed or rejected -> Final stands."""
+    rows = [_row("Paulette Kordinak", 0.9887), _row("Kimberly Anderson", 0.9920, True)]
     member = {"provided_name": "Kimberly Anderson", "provided_dob": "1958-10-18",
               "extracted_name": "Kimberly Anderson", "extracted_dob": "1958-10-18"}
     staged = lambda field: rows if field == "name" else []  # noqa: E731
@@ -113,12 +114,17 @@ def test_m2_without_an_llm_answer_keeps_both_names_and_no_match():
     for got in (None, {"error": "timeout"}):
         values, detail = final_stage._apply(1, {"id": 1, "page_number": 57, "page_name": "57.jpg"}, {}, {"member": ["M2"]},
                                             got, "", member, staged, checks, not_sent="over the limit")
-        assert values == {"member_match": False, "member_name": "Kimberly Anderson"}
-        assert detail["member"]["method"] == "contenders_fallback" and detail["member"]["names"] == 2
-    # Not M2 / M4: no fallback, Final stands.
-    values, _ = final_stage._apply(1, {"id": 1, "page_number": 57, "page_name": "57.jpg"}, {}, {"member": ["M1"]},
-                                   None, "", member, staged, checks, not_sent="over the limit")
-    assert values == {}
+        assert values == {} and detail["member"]["method"] != "llm"
+
+
+def test_an_llm_answer_with_no_name_is_not_found():
+    """2026-12-15 (user: "If list is empty it is Not Found no?")."""
+    member = {"provided_name": "Kimberly Anderson", "provided_dob": "1958-10-18"}
+    got = {"json": {"member": {"names": [], "dobs": [], "matches_member": None, "confidence": 0.9, "reason": "none"}}}
+    values, detail = final_stage._apply(1, {"id": 1, "page_number": 5, "page_name": "5.jpg"}, {}, {"member": ["M2"]},
+                                        got, "Some page text", member, lambda f: [], [], not_sent="")
+    assert values == {"member_match": None, "member_name": None, "member_dob": None}
+    assert detail["member"]["other_names"] == []
 
 
 def test_the_llm_name_has_no_numbers_and_is_the_whole_printed_name():

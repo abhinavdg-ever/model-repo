@@ -46,7 +46,8 @@ export function finalLlmView(page: ImagingPageResult): ImagingPageResult {
     ...(llm.readable !== undefined ? { finalReadable: llm.readable } : {}),
     ...(llm.memberName !== undefined ? { memberName: llm.memberName ?? null, memberDob: llm.memberDob ?? null } : {}),
     ...(llm.memberMatch !== undefined ? { finalMemberMatch: llm.memberMatch ?? null } : {}),
-    ...(llm.memberOtherNames?.length ? { memberOtherNames: llm.memberOtherNames } : {}),
+    // 2026-12-15 (user): the LLM's list replaces Final's, empty too (two sent, one answered -> one).
+    ...(llm.memberOtherNames !== undefined ? { memberOtherNames: llm.memberOtherNames } : {}),
     ...(llm.dosFrom !== undefined ? { finalDosFrom: llm.dosFrom, finalDosTo: llm.dosTo } : {}),
     ...(llm.specialty !== undefined ? { finalSpecialty: llm.specialty } : {}),
     ...(llm.encounterType !== undefined ? { encounterType: llm.encounterType ?? null } : {}),

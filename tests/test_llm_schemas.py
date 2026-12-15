@@ -36,22 +36,21 @@ def test_llm_final_answers_one_key_per_question():
     model = schemas.model_for(["final_page", "member", "signature"])
     props = schemas.response_format(model)["json_schema"]["schema"]["properties"]
     assert set(props) == {"member", "signature"}
-    member = {"names": [{"value": "Doe Jane", "line": "Patient: Doe Jane"}], "dobs": [], "matches_member": True,
-              "confidence": 0.9, "reason": "header"}
+    member = {"names": ["Doe Jane"], "dobs": [], "confidence": 0.9, "reason": "header"}
     signature = {"signed": "yes", "provider_name": None, "credentials": "MD", "confidence": 0.9, "reason": "end"}
     found, problem = schemas.validate(model, {"member": member, "signature": signature})
-    assert problem is None and found["member"]["names"][0]["value"] == "Doe Jane"
+    assert problem is None and found["member"]["names"] == ["Doe Jane"]
     found, problem = schemas.validate(model, {"member": member})
     assert found is None and "signature" in problem
 
 
-def test_reserved_words_keep_their_keys():
+def test_a_reserved_word_keeps_its_key():
     found, problem = schemas.validate(schemas.TASKS["continuity"], {
-        "break": True, "section": "main", "split_inside_b": False, "split_line": None, "confidence": 0.8, "reason": "r"})
+        "break": True, "section": "main", "split_inside_b": False, "confidence": 0.8, "reason": "r"})
     assert problem is None and found["break"] is True
     found, problem = schemas.validate(schemas.TASKS["encounter_consistency"], {
-        "changes": [{"page": 3, "from": "A > B", "to": "A > C", "reason": "r"}]})
-    assert problem is None and found["changes"][0]["from"] == "A > B"
+        "changes": [{"page": 3, "to": "A > C", "reason": "r"}]})
+    assert problem is None and found["changes"][0]["to"] == "A > C"
 
 
 def test_a_task_without_a_model_asks_for_plain_json():
@@ -61,11 +60,19 @@ def test_a_task_without_a_model_asks_for_plain_json():
 def test_the_call_validates_the_reply():
     from modules.llm_assist.stage import _answer
 
-    reply = {"choices": [{"message": {"content": json.dumps({"degrees": 90, "majority": "text", "confidence": 0.9,
-                                                              "reason": "r"})}}]}
+    reply = {"choices": [{"message": {"content": json.dumps({"degrees": 90, "confidence": 0.9, "reason": "r"})}}]}
     out = _answer(reply, "gpt", schemas.TASKS["rotation"])
     assert out["json"]["degrees"] == 90 and out.get("validated") and "error" not in out
-    bad = {"choices": [{"message": {"content": json.dumps({"degrees": 45, "majority": "text", "confidence": 0.9,
-                                                            "reason": "r"})}}]}
+    bad = {"choices": [{"message": {"content": json.dumps({"degrees": 45, "confidence": 0.9, "reason": "r"})}}]}
     out = _answer(bad, "gpt", schemas.TASKS["rotation"])
     assert out["json"] is None and "schema" in out["error"]
+
+
+def test_member_names_are_plain_strings_and_old_objects_still_read():
+    from modules.llm_assist import final_stage
+
+    member = {"provided_name": "Doe Jane", "provided_dob": "1950-01-02"}
+    text = "Patient: Doe Jane DOB 01/02/1950"
+    for names in (["Doe Jane"], [{"value": "Doe Jane", "line": "Patient: Doe Jane"}]):
+        res = final_stage.check_member({"names": names, "dobs": ["1950-01-02"], "confidence": 0.9}, {}, member, text)
+        assert res["match"] is True and res["dob"] == "1950-01-02"

@@ -42,7 +42,7 @@ def ready() -> dict[str, Any]:
 
 
 def answer(found: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
-    """{rotation, confidence, majority, reason} from the JSON (``degrees``; ``rotation`` read too), or
+    """{rotation, confidence, reason} from the JSON (``degrees``; ``rotation`` read too), or
     None when the turn is not a quarter turn. The confidence is the LLM's own (missing: 0.50)."""
     if not isinstance(found, dict):
         return None
@@ -56,13 +56,12 @@ def answer(found: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     from modules import confidence as conf
 
     return {"rotation": turn, "confidence": conf.llm_stated(found.get("confidence")),
-            "majority": str(found.get("majority") or "")[:10] or None,
             "reason": str(found.get("reason") or "")[:200]}
 
 
 def ask(path: Path, candidates: dict[str, Any], *, chart_id: Optional[int] = None,
         page_id: Optional[int] = None) -> dict[str, Any]:
-    """One page: {rotation, confidence, majority, reason, model, prompt_version} or {error}.
+    """One page: {rotation, confidence, reason, model, prompt_version} or {error}.
     ``candidates``: tesseract_deg / _conf, opencv_deg / _conf."""
     image = caller.image_of(path)
     if image is None:

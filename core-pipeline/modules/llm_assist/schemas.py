@@ -1,7 +1,8 @@
 """The LLM's answers as Pydantic models (2026-12-15, user: "are we getting like a pydantic response from the LLM?
 if not please implement").
 
-Each task in ``llm_prompts.json`` ``tasks`` has a model here, written from the task's ANSWER shape. The call
+Each task in ``llm_prompts.json`` ``tasks`` has a model here, written from the task's ANSWER shape -- only the
+fields the code reads (2026-12-15, user: "remove the redundant info"). The call
 sends the model as the response schema (``response_format`` ``json_schema``, strict), so the provider returns
 exactly those keys and types, and the answer is validated against the same model before any stage reads it.
 llm_final asks several questions at once: its answer is one object with a key per question asked
@@ -25,7 +26,6 @@ class _Judged(_Answer):
 
 class Rotation(_Judged):
     degrees: Literal[0, 90, 180, 270]
-    majority: Literal["text", "picture", "none"]
 
 
 class Readability(_Judged):
@@ -50,8 +50,6 @@ class SpillOver(_Judged):
 class HeaderOnly(_Judged):
     verdict: Literal["main", "junk"]
     junk_subtype: Optional[str]
-    covers_next_page: bool
-    repeats_previous_header: bool
 
 
 class Placeholder(_Judged):
@@ -62,8 +60,6 @@ class Placeholder(_Judged):
 class FaxCover(_Judged):
     verdict: Literal["main", "junk"]
     junk_subtype: Optional[str]
-    clinical_record_below_header: bool
-    signed: bool
 
 
 class Card(_Judged):
@@ -73,7 +69,6 @@ class Card(_Judged):
 class Overturned(_Judged):
     verdict: Literal["main", "junk", "blank"]
     junk_subtype: Optional[str]
-    right_side: Literal["model", "rule", "neither"]
     continues_note: bool
 
 
@@ -85,7 +80,6 @@ class LowConfidence(_Judged):
 
 class PageType(_Judged):
     leaf: str
-    candidate: Optional[int]
     encounter_type: Optional[str]
     encounter_confidence: Optional[float]
 
@@ -94,18 +88,11 @@ class Continuity(_Judged):
     break_: bool = Field(alias="break")
     section: Literal["main", "additional"]
     split_inside_b: bool
-    split_line: Optional[str]
-
-
-class Found(_Answer):
-    value: str
-    line: str
 
 
 class Member(_Judged):
-    names: list[Found]
-    dobs: list[Found]
-    matches_member: Optional[bool]
+    names: list[str]
+    dobs: list[str]
 
 
 class Signature(_Judged):
@@ -123,17 +110,14 @@ class Dos(_Judged):
     dos_from: Optional[str]
     dos_to: Optional[str]
     not_found: bool
-    right_value: Literal["extracted", "final", "both", "neither"]
     wrong_because: Optional[Literal["dob", "print_stamp", "fax_stamp", "signature_date", "future_or_next_visit",
                                     "other_page", "not_on_page", "list_date", "admit_discharge_header",
                                     "header_mismatch", "other"]]
-    new_visit: Optional[bool]
     proof: Optional[Proof]
 
 
 class Change(_Answer):
     page: int
-    from_: str = Field(alias="from")
     to: str
     reason: str
 

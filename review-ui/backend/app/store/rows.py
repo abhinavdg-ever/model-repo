@@ -854,9 +854,10 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
     if specialty and "specialty" not in out:
         out["specialty"] = specialty
     member_detail = detail.get("member") if isinstance(detail.get("member"), dict) else {}
-    if member_detail.get("other_names"):
-        # 2026-12-13 (user): the other people the LLM (or the contenders) found, shown beside the member as No.
-        out["memberOtherNames"] = person_names(member_detail["other_names"])
+    if answered("member"):
+        # 2026-12-15 (user: "If i send 2 and it has 1 - it should do that"): the LLM's own list of other people,
+        # empty too -- Final's other names are never carried into Final (LLM) once the LLM answered.
+        out["memberOtherNames"] = person_names(member_detail.get("other_names") or [])
     if answered("member"):
         match = _truth(member_match)
         out["memberMatch"] = None if match is None else "Yes" if match else "No"

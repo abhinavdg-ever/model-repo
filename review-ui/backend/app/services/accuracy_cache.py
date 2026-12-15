@@ -349,7 +349,11 @@ _LLM_INPUT_COLUMNS = (
     "to_jsonb(f) ->> 'provider_confidence'", "to_jsonb(f) ->> 'specialty'", "to_jsonb(f) ->> 'member_match'",
     # The other people Final (LLM) found, else the extraction's -- an empty list from Final (LLM) falls back too
     # (2026-12-14, user: 65247852_55368231 pages 3 / 13 / 26 scored Yes, Page Details showed the second patient).
-    "COALESCE(NULLIF(to_jsonb(f) -> 'llm_detail' -> 'member' -> 'other_names', '[]'::jsonb), to_jsonb(m) -> 'other_names')",
+    # 2026-12-15 (user: "If i send 2 and it has 1 - it should do that"): once the LLM answered the member, its list
+    # stands, empty too; the fallback is only for a page the LLM did not answer.
+    "CASE WHEN to_jsonb(f) -> 'llm_detail' -> 'member' ->> 'method' IN ('llm', 'not_found', 'non_codable') "
+    "THEN COALESCE(to_jsonb(f) -> 'llm_detail' -> 'member' -> 'other_names', '[]'::jsonb) "
+    "ELSE to_jsonb(m) -> 'other_names' END",
 )
 _INPUT_FINAL_AT = 8
 _LLM_FINAL = (

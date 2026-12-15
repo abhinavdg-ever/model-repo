@@ -109,11 +109,13 @@ def test_the_no_llm_extracted_select_names_its_columns():
         assert f"AS {name}" in head, name
 
 
-def test_an_empty_final_llm_other_names_falls_back_to_the_extractions():
-    """2026-12-14 (user; 65247852_55368231 pages 3 / 13): Final (LLM)'s [] must not hide Extracted's second patient."""
+def test_the_llms_other_names_stand_once_it_answered():
+    """2026-12-15 (user: "If i send 2 and it has 1 - it should do that"; was 2026-12-14: an empty list fell back to
+    Extracted's): an answered member keeps the LLM's list, empty too; an unanswered one reads Final's."""
     from app.services import accuracy_cache as a
 
-    assert "NULLIF(to_jsonb(f) -> 'llm_detail' -> 'member' -> 'other_names', '[]'::jsonb)" in a._LLM_FINAL
+    assert "->> 'method' IN ('llm', 'not_found', 'non_codable') THEN COALESCE(" in a._LLM_FINAL
+    assert "ELSE to_jsonb(m) -> 'other_names' END" in a._LLM_FINAL
 
 
 def test_the_algo_sequence_survives_the_final_llm_overlay():
