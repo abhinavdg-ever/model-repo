@@ -32,18 +32,18 @@ export function isScoringAdmin(): boolean {
  * (2026-12-12, user: Extracted = the stage tables, Final = imaging_final, Final (LLM) =
  * imaging_final_llm). Everywhere else stays on Final: there is no Extracted / Final / Both switch. */
 export type ScoringMode = "extracted" | "final" | "both";
-export type AccuracyBasis = "raw" | "final" | "final_llm";
+export type AccuracyBasis = "raw" | "final" | "final_llm" | "client";
 
 let accuracyBasis: AccuracyBasis = "final";
 /** The Accuracy page's choice of Final table while it is open; null elsewhere (the backend's default:
  * Final (LLM) on the client's copy, else Final). */
-let finalOverride: "final" | "final_llm" | null = null;
+let finalOverride: "final" | "final_llm" | "client" | null = null;
 
 export function setAccuracyBasis(next: AccuracyBasis): void {
   accuracyBasis = next;
 }
 
-export function setFinalOverride(next: "final" | "final_llm" | null): void {
+export function setFinalOverride(next: "final" | "final_llm" | "client" | null): void {
   finalOverride = next;
 }
 

@@ -369,9 +369,16 @@ _LLM_FINAL = (
 )
 
 
-def _llm_final(cur, names: list[str], columns: set[str]) -> dict[tuple[str, str], tuple]:
-    """(chart, page) -> the page's imaging_final_llm values (_LLM_FINAL_COLUMNS, then the inputs')."""
-    cur.execute(resolve_reads(_LLM_FINAL, {"f": columns}), (names,))
+def _llm_final(cur, names: list[str], columns: set[str], source: str = "") -> dict[tuple[str, str], tuple]:
+    """(chart, page) -> the page's imaging_final_llm values (_LLM_FINAL_COLUMNS, then the inputs').
+    ``source``: Client's (final_source, 2026-12-16) -- Final with the LLM's DOS and Blank / Junk -- read in
+    place of imaging_final_llm."""
+    statement = _LLM_FINAL
+    if source:
+        from app.services import final_source
+
+        statement = statement.replace("FROM imaging_final_llm f", f"FROM {final_source._page_source(source, None)} f")
+    cur.execute(resolve_reads(statement, {"f": columns}), (names,))
     return {(str(row[0]), str(row[1])): tuple(row[2:]) for row in cur.fetchall()}
 
 
@@ -834,7 +841,10 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
             report_columns = [d.name for d in cur.description]
             llm_final: dict[tuple[str, str], tuple] = {}
             if ready:
-                llm_final = _llm_final(cur, names, _columns(cur, "imaging_final_llm"))
+                if final_source.client():
+                    llm_final = _llm_final(cur, names, _columns(cur, "imaging_final"), source=ready)
+                else:
+                    llm_final = _llm_final(cur, names, _columns(cur, "imaging_final_llm"))
                 rows = _with_llm_final(rows, report_columns, llm_final)
             cur.execute(_DUPLICATES, (names,))
             duplicates = {(str(chart), str(page)): (str(original), bool(full))

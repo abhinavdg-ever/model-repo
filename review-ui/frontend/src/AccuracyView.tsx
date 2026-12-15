@@ -2536,11 +2536,23 @@ function scoringKey(): string {
 
 const BASIS_KEY = "accuracy.basis";
 
-/** The Accuracy page's last Extracted / Final / Final (LLM) choice, else Final (LLM). */
+/** 2026-12-16 (user: "make each mode have a URL at top"): ?view=extracted | final | llm | client. */
+const VIEW_PARAM = "view";
+const VIEW_OF: Record<AccuracyBasis, string> = { raw: "extracted", final: "final", final_llm: "llm", client: "client" };
+const BASIS_OF: Record<string, AccuracyBasis> = { extracted: "raw", final: "final", llm: "final_llm", client: "client" };
+
+/** The Final table a basis reads (X-Final). */
+function finalTableOf(basis: AccuracyBasis): "final" | "final_llm" | "client" {
+  return basis === "final_llm" || basis === "client" ? basis : "final";
+}
+
+/** The page's view: the URL's ?view=, else the last choice, else Final (LLM). */
 function savedBasis(): AccuracyBasis {
   try {
+    const fromUrl = BASIS_OF[new URLSearchParams(window.location.search).get(VIEW_PARAM) ?? ""];
+    if (fromUrl) return fromUrl;
     const got = localStorage.getItem(BASIS_KEY);
-    if (got === "raw" || got === "final" || got === "final_llm") return got;
+    if (got === "raw" || got === "final" || got === "final_llm" || got === "client") return got;
   } catch {
     /* storage off */
   }
@@ -2551,13 +2563,25 @@ const BASIS_CHOICES: { basis: AccuracyBasis; label: string }[] = [
   { basis: "raw", label: "Extracted" },
   { basis: "final", label: "Final" },
   { basis: "final_llm", label: "Final (LLM)" },
+  { basis: "client", label: "Client" },
 ];
+
+/** Puts the view in the URL (?view=...), keeping the rest of it; no new history entry. */
+function writeViewParam(basis: AccuracyBasis): void {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set(VIEW_PARAM, VIEW_OF[basis]);
+    window.history.replaceState(window.history.state, "", url.toString());
+  } catch {
+    /* no URL API: the toggle still works */
+  }
+}
 
 /** Accuracy page: Extracted, Final or Final (LLM) (2026-12-12, user). Opens on Final. */
 function BasisToggle({ value, onChange }: { value: AccuracyBasis; onChange: (next: AccuracyBasis) => void }) {
   return (
-    <span className="accuracy-truth-toggle" role="group" aria-label="Score on Extracted, Final or Final (LLM)"
-          title="Extracted: the stages' own values. Final: the final stage, without the LLM. Final (LLM): Final with the LLM's answers (the client's Final). Opens on Final.">
+    <span className="accuracy-truth-toggle" role="group" aria-label="Score on Extracted, Final, Final (LLM) or Client"
+          title="Extracted: the stages' own values. Final: the final stage, without the LLM. Final (LLM): Final with every LLM answer. Client: Final with only the LLM's DOS and Blank / Junk (what the client sees). The choice is in the URL (?view=).">
       <span className="include-extracted">
         {BASIS_CHOICES.map(({ basis, label }) => (
           <button key={basis} type="button" aria-pressed={value === basis}
@@ -2734,8 +2758,9 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
   const [basis, setBasis] = useState<AccuracyBasis>(savedBasis);
   const changeBasis = (next: AccuracyBasis) => {
     setAccuracyBasis(next);
-    setFinalOverride(next === "final_llm" ? "final_llm" : "final");
+    setFinalOverride(finalTableOf(next));
     setBasis(next);
+    writeViewParam(next);
     try {
       localStorage.setItem(BASIS_KEY, next);
     } catch {
@@ -2744,7 +2769,8 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
   };
   useEffect(() => {
     setAccuracyBasis(basis);
-    setFinalOverride(basis === "final_llm" ? "final_llm" : "final");
+    setFinalOverride(finalTableOf(basis));
+    writeViewParam(basis);
     return () => {
       setAccuracyBasis("final");
       setFinalOverride(null); // back to the deployment's default

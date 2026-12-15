@@ -1,4 +1,4 @@
-"""2026-12-16 (user: "In client UI - Can we show only DOS and Blank/Junk for llm and rest from Final")."""
+"""2026-12-16 (user: "one more Client in the toggle"; "client ui will see the client ui")."""
 from __future__ import annotations
 
 import sys
@@ -25,12 +25,20 @@ class Cur:
 
 
 def test_the_client_takes_only_dos_and_blank_junk_from_the_llm(monkeypatch):
-    from app.core import config
-
-    monkeypatch.setattr(config.get_settings(), "client_view", True, raising=False)
-    sql = final_source._source(Cur())
+    sql = final_source._source(Cur(), client=True)
     assert 'l."dos_from"' in sql and 'l."blank_junk_flag"' in sql and 'x."provider_name"' in sql
     assert 'l."provider_name"' not in sql
     assert "IS DISTINCT FROM x.blank_junk_flag THEN l.\"page_type\"" in sql
-    monkeypatch.setattr(config.get_settings(), "client_view", False, raising=False)
     assert 'l."provider_name"' in final_source._source(Cur())
+
+
+def test_client_is_a_mode_and_the_client_copy_default(monkeypatch):
+    from app.core import config
+
+    token = final_source.use("client")
+    try:
+        assert final_source.client() and final_source.llm()
+    finally:
+        final_source.reset(token)
+    monkeypatch.setattr(config.get_settings(), "client_view", True, raising=False)
+    assert final_source.mode() == "client"

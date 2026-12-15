@@ -2,11 +2,11 @@
 imaging_final, Final_LLM -> imaging_final_llm"; "Now the Final will show the Final_LLM in client view").
 
 * ``final``: imaging_final (rules only). The admin's Page Details Final and the Accuracy page's Final.
-* ``final_llm``: imaging_final_llm (Final with the LLM's answers). The client's copy (CLIENT_VIEW=true)
-  always; the Accuracy page's Final (LLM). In the client's copy only the LLM's DOS and Blank / Junk are
-  used, every other value is Final's (2026-12-16, user; ``_client_column``).
+* ``final_llm``: imaging_final_llm (Final with the LLM's answers). The Accuracy page's Final (LLM).
+* ``client``: Final with only the LLM's DOS and Blank / Junk (2026-12-16, user; ``_client_column``). The
+  Accuracy page's Client, and the client's copy (CLIENT_VIEW=true) always.
 
-The browser sends ``X-Final: final | final_llm``; with no header the client's copy reads final_llm and
+The browser sends ``X-Final: final | final_llm | client``; with no header the client's copy reads client and
 any other deployment final. ``sql()`` points a statement's ``imaging_final f`` join (and the
 v_accuracy_page view) at imaging_final_llm, so every Final reader serves both. A database without
 imaging_final_llm (before migrations/2026-12-12.sql) keeps reading imaging_final.
@@ -19,7 +19,7 @@ import threading
 from typing import Any, Optional
 
 HEADER = "x-final"
-MODES = ("final", "final_llm")
+MODES = ("final", "final_llm", "client")
 _MODE: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("final_source", default=None)
 _TABLE_READY: dict[str, str] = {}
 _LOCK = threading.Lock()
@@ -39,21 +39,30 @@ def mode() -> str:
         return chosen
     from app.core.config import get_settings
 
-    return "final_llm" if get_settings().client_view else "final"
+    # 2026-12-16 (user: "client ui will see the client ui"): the client's copy reads Client.
+    return "client" if get_settings().client_view else "final"
 
 
 def llm() -> bool:
-    return mode() == "final_llm"
+    """Final (LLM) or Client: both read imaging_final_llm."""
+    return mode() in ("final_llm", "client")
+
+
+def client() -> bool:
+    """2026-12-16 (user: "one more Client in the toggle"): Final with only the LLM's DOS and Blank / Junk."""
+    return mode() == "client"
 
 
 def table_ready(cur: Any, key: str = "") -> str:
     """What Final (LLM) reads (checked once per database): the source below, or "" when
-    imaging_final_llm does not exist (before migrations/2026-12-12.sql) -- then Final stays imaging_final."""
+    imaging_final_llm does not exist (before migrations/2026-12-12.sql) -- then Final stays imaging_final.
+    Final (LLM) and Client have their own sources, kept apart."""
+    key = f"{key}|client" if client() else key
     with _LOCK:
         if key in _TABLE_READY:
             return _TABLE_READY[key]
     try:
-        source = _source(cur)
+        source = _source(cur, client=client())
     except Exception:  # noqa: BLE001 - an unreadable catalog reads as "not there"
         source = ""
     with _LOCK:
@@ -64,16 +73,17 @@ def table_ready(cur: Any, key: str = "") -> str:
 def prepare(database_url: str, db_schema: Optional[str]) -> str:
     """table_ready on a pooled connection (the repository's callers have no cursor of their own)."""
     key = f"{database_url}|{db_schema or ''}"
+    cached = f"{key}|client" if client() else key  # table_ready's own key
     with _LOCK:
-        if key in _TABLE_READY:
-            return _TABLE_READY[key]
+        if cached in _TABLE_READY:
+            return _TABLE_READY[cached]
     from app.services import db
 
     with db.connection(database_url, db_schema) as conn, conn.cursor() as cur:
         return table_ready(cur, key)
 
 
-def _source(cur: Any) -> str:
+def _source(cur: Any, client: bool = False) -> str:
     """2026-12-13 (user: Final (LLM) differed on charts not re-run): Final (LLM) is a page's
     imaging_final_llm row, else its imaging_final row -- a chart last run before imaging_final_llm
     existed has no row there, and read as Final with nothing in it. One derived table with
@@ -96,12 +106,10 @@ def _source(cur: Any) -> str:
     if not columns:
         return ""
     final = ", ".join(f'x."{name}"' for name, _kind, _has in columns)
-    from app.core.config import get_settings
-
-    if get_settings().client_view:
-        # 2026-12-16 (user: "In client UI - Can we show only DOS and Blank/Junk for llm and rest from Final"): the
-        # client's Final takes the LLM's DOS and Blank / Junk (and, on a page the LLM junked or unjunked, the values
-        # that go with that verdict); every other value is Final's.
+    if client:
+        # 2026-12-16 (user: "one more Client in the toggle which does this"): Client takes the LLM's DOS and Blank /
+        # Junk (and, on a page the LLM junked or unjunked, the values that go with that verdict) and their
+        # confidences; every other value and confidence is Final's.
         mixed = ", ".join(_client_column(name, has) for name, _kind, has in columns)
         return (f"(SELECT {mixed} FROM imaging_final_llm l JOIN imaging_final x ON x.page_id = l.page_id WHERE __L__ "
                 f"UNION ALL SELECT {final} FROM imaging_final x "
@@ -112,7 +120,7 @@ def _source(cur: Any) -> str:
             "WHERE __X__ AND NOT EXISTS (SELECT 1 FROM imaging_final_llm y WHERE y.page_id = x.page_id))")
 
 
-# The client's Final (2026-12-16, user): these from Final (LLM) ...
+# Client (2026-12-16, user): these from Final (LLM) ...
 CLIENT_LLM_COLUMNS = ("blank_junk_flag", "dos_from", "dos_to", "dos_source")
 # ... these too on a page whose Blank / Junk the LLM changed (Final (LLM) clears or carries them with the verdict) ...
 CLIENT_WITH_VERDICT = ("page_type", "page_subtype", "codability", "classification_category", "encounter_type", "specialty")
