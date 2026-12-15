@@ -436,6 +436,35 @@ def short_pages(chart_name: str) -> set[str]:
             if isinstance(page, dict) and isinstance(page.get("pass_2"), dict) and page["pass_2"].get("short_page")}
 
 
+SHORT_CARRY = "short_page_carry"
+
+
+def carry_short_pages(rows: dict[int, dict[str, Any]], pages: list[dict[str, Any]], short_names: set[str],
+                      classification: dict[int, dict[str, Any]]) -> int:
+    """2026-12-15 (user): each short page kept Main takes the previous Main page's Final page type, sub-type and
+    codability. Returns the pages changed."""
+    changed = 0
+    previous: Optional[dict[str, Any]] = None
+    for page in sorted(pages, key=lambda p: (int(p.get("page_number") or 0), p["id"])):
+        row = rows.get(page["id"])
+        if row is None or str(row.get("blank_junk_flag") or "") in ("blank", "junk", "duplicate"):
+            continue
+        kind = classification.get(page["id"]) or {}
+        own_kind = kind.get("decided_by") in (INVOICE_DECIDED_BY, SIGNATURE_LOG_DECIDED_BY)
+        if page["page_name"] in short_names and previous is not None and not own_kind and previous.get("page_type"):
+            subtype = previous.get("page_subtype")
+            new = {"page_type": previous.get("page_type"),
+                   "page_subtype": "Others" if str(subtype or "").casefold() == "signature" else subtype,
+                   "codability": previous.get("codability"),
+                   "classification_category": previous.get("classification_category")}
+            if any(row.get(k) != v for k, v in new.items()):
+                row.update(new)
+                row["page_type_source"] = SHORT_CARRY
+                changed += 1
+        previous = row
+    return changed
+
+
 def page_texts(conn: Any, chart_id: int, pages: list[dict[str, Any]], quality: dict[int, Any]) -> dict[int, str]:
     """Each page's best OCR text (Final 2, Final 1, then Tesseract), for note_sections."""
     from common.db import get_ocr_texts
@@ -908,6 +937,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             row["duplicate_of_page_id"] = original
             # Not a duplicate: the page-type row's duplicate_flag was written before the check.
             row["is_duplicate"] = False
+
+        # 2026-12-15 (user: "a short page non junked the page type - same as last page in Final"): a short page kept
+        # Main takes the previous Main page's Final type, sub-type and codability (an Invoice / Signature Log page
+        # keeps its own; a Signature sub-type is not carried).
+        carried_short = carry_short_pages(rows, ctx.pages, short_pages(ctx.chart_name), classification)
+        if carried_short:
+            logger.info("short pages typed as the page before: %d", carried_short)
 
         # 2026-12-09 (user): the last word -- no Non-Codable page keeps a provider signature, whatever
         # the duplicate / copy / sub-type steps above did.
