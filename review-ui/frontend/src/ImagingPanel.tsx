@@ -1817,6 +1817,14 @@ function ChoiceMenu({
       onCancel();
       return;
     }
+    // 2026-12-15 (user: "up/down should do that"): Up / Down go to the previous / next field; they walk the
+    // options only while a typed search's matches are open.
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && onMove && !(recos.length > 0 && !inline)) {
+      event.preventDefault();
+      const chosen = cursor >= 0 && recos[cursor] != null ? (cut ? `${head.trimEnd()} ${recos[cursor]}` : recos[cursor]) : text;
+      onMove(chosen !== initial ? (normalizeEntry(fieldId, chosen) ?? chosen.trim()) : null, event.key === "ArrowUp" ? -1 : 1);
+      return;
+    }
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && recos.length > 0) {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
@@ -3035,6 +3043,25 @@ function PageDetails({
     !isInvoicePage(page) && // 2026-12-02 (user): an Invoice page is compared as any other page.
     lastBlankOrJunk(page).trim().toLowerCase().startsWith("yes") &&
     (page.groundTruth ? (blankJunkTruth(page.groundTruth) ?? "").toLowerCase().startsWith("yes") : false);
+  // 2026-12-15 (user): with no field open, Down opens the first ground-truth field and Up the last (the pane
+  // in view: the full-screen drawer while full screen, else the side pane).
+  useEffect(() => {
+    function onKey(event: globalThis.KeyboardEvent) {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      if (editingId != null || frozen || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (Boolean(document.fullscreenElement) !== Boolean(compact)) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      const order = editableOrder();
+      if (!order.length) return;
+      event.preventDefault();
+      const id = event.key === "ArrowDown" ? order[0] : order[order.length - 1];
+      setEditingId(id);
+      setDraft(values[id] ?? "");
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   /** The fields Tab walks through, in the order the tables show them. */
   function editableOrder(): string[] {
     const list = [rows.member, rows.quality, rows.encounter, rows.classification, rows.provider].flat();
@@ -4308,7 +4335,8 @@ export default function ImagingPanel({
           drawer (compact) shows the manifest too. */}
       <GroundTruthBanner folderId={document.folder_id} tab="page" update={pageUpdate(currentPage.groundTruth)} />
       <ManifestDetails manifest={manifest} />
-      <PageConfidenceStrip page={currentPage} />
+      {/* 2026-12-15 (user): no confidence strip on the full screen. */}
+      {compact ? null : <PageConfidenceStrip page={currentPage} />}
       <PageDetails
         folderId={document.folder_id}
         page={currentPage}

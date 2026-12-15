@@ -1250,6 +1250,40 @@ export default function FolderViewer({
     setZoom((z) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((z + delta) * 100) / 100)));
   }
 
+  // 2026-12-15 (user): keys -- Left / Right the previous / next page (Shift+Right the next chart); in full screen
+  // + / - zoom and 0 back to 100%. Never while typing in a box or with a prompt open.
+  const keysRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  keysRef.current = (event: KeyboardEvent) => {
+    if (pendingLeave || event.altKey || event.ctrlKey || event.metaKey) return;
+    const target = event.target as HTMLElement | null;
+    if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      if (event.key === "ArrowRight" && event.shiftKey) {
+        if (findNextChart && onOpenNext && nextChart) guardLeave(() => onOpenNext(nextChart.id));
+        return;
+      }
+      goToPage((i) => (event.key === "ArrowLeft" ? Math.max(0, i - 1) : Math.min(pageCount - 1, i + 1)));
+      return;
+    }
+    if (!isFullscreen) return;
+    if (event.key === "+" || event.key === "=") {
+      event.preventDefault();
+      zoomBy(ZOOM_STEP);
+    } else if (event.key === "-" || event.key === "_") {
+      event.preventDefault();
+      zoomBy(-ZOOM_STEP);
+    } else if (event.key === "0") {
+      event.preventDefault();
+      resetZoom();
+    }
+  };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => keysRef.current(event);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   function keepSavedGroundTruth(pageNumber: number, fileName: string, groundTruth: PageGroundTruth) {
     setImagingDoc((doc) => {
       if (!doc) return doc;
