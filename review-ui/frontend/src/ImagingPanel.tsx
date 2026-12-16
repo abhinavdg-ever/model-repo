@@ -1001,6 +1001,15 @@ const PERSISTED_GT = new Set([
 const UNCOMPARED = new Set(["", "na", "n/a", "not found", "not available", "yet to process", "skipped"]);
 
 /** The pipeline's value offered as the ground truth on a page nobody has labelled. */
+/** What an unsaved ground-truth cell shows and saves by default: the algorithm's value ("" for its Not Found). */
+function defaultTruth(row: CompareRow): string {
+  const memberSide = /\((yes|no)\)$/i.exec(row.processed.trim())?.[1];
+  const processedSide = memberSide ? yesNo(memberSide) : yesNo(row.processed);
+  return row.presence
+    ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
+    : confirmedValue(row.processed);
+}
+
 function confirmedValue(processed: string): string {
   // "Yes (to page 4)" is offered as the ground-truth choice "Yes".
   // A member value's "(Yes)" / "(No)" (is it the manifest member) is not part of it: the QA
@@ -2901,9 +2910,16 @@ function PageDetails({
   const values = { ...stored, ...edits };
   // 2026-11-06 (user): nothing is checked across fields; Save never waits.
   const problems: Record<string, string> = {};
+  // 2026-12-16 (user: "save button only when something changed"): a change is against what the cell shows -- its
+  // saved value, else the algorithm's value it was prefilled with (Not Found = empty) -- so opening a cell or tabbing
+  // through one without changing it shows no Save.
+  const defaults = Object.fromEntries(Object.values(rows).flat().map((row) => [row.id, defaultTruth(row)]));
+  const shownBefore = (id: string) => stored[id] || defaults[id] || "";
+  const same = (a: string, b: string) =>
+    a.trim() === b.trim() || ([a, b].every((v) => v.trim() === "" || v.trim() === NOT_FOUND));
   const dirty =
-    Object.entries(edits).some(([id, value]) => value !== (stored[id] ?? "")) ||
-    (editingId != null && draft != null && draft !== (values[editingId] ?? ""));
+    Object.entries(edits).some(([id, value]) => !same(value, shownBefore(id))) ||
+    (editingId != null && draft != null && !same(draft, edits[editingId] ?? shownBefore(editingId)));
 
   function finishReview() {
     setEditingId(null);
