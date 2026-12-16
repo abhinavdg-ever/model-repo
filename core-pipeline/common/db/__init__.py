@@ -73,15 +73,33 @@ def _mirror(name: str, conn: Any, args: tuple, kwargs: dict, result: Any) -> Non
         mirror_write(name, conn, args, kwargs, result)
 
 
+# 2026-12-16 (user: "Procedure Note -> Others -> hard code change to Progress Note Others"): every Final and Final
+# (LLM) page type passes through here on its way to the database, whichever stage set it.
+HARD_PAGE_TYPES = {("procedure note", "others"): ("Progress Note", "Others")}
+_FINAL_TYPE_WRITERS = {"upsert_imaging_final": "row", "set_imaging_final_llm": "values"}
+
+
+def hard_page_type(values: dict[str, Any]) -> dict[str, Any]:
+    """The page type with the hard-coded rewrites applied (a copy when one applies)."""
+    key = (str(values.get("page_type") or "").strip().casefold(), str(values.get("page_subtype") or "").strip().casefold())
+    if "page_type" not in values or "page_subtype" not in values or key not in HARD_PAGE_TYPES:
+        return values
+    page_type, page_subtype = HARD_PAGE_TYPES[key]
+    return {**values, "page_type": page_type, "page_subtype": page_subtype}
+
+
 def _dispatch(fn):
     """Route to MemoryStore.<same name> when conn is the in-memory backend; run a Postgres
     write inside its own savepoint."""
     import functools
 
     is_write = fn.__name__.startswith(_WRITE_PREFIXES)
+    type_arg = _FINAL_TYPE_WRITERS.get(fn.__name__)
 
     @functools.wraps(fn)
     def wrapper(conn, *args, **kwargs):
+        if type_arg and isinstance(kwargs.get(type_arg), dict):
+            kwargs = {**kwargs, type_arg: hard_page_type(kwargs[type_arg])}
         if _mem(conn):
             method = getattr(conn, fn.__name__)
             return method(*args, **kwargs)

@@ -949,7 +949,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
         # 2026-12-16 (user: "Progress Note in Extracted can't become Demographics.. it will retain"): the last word on
         # the type -- a page Extracted as Progress Note keeps it whatever a step above turned it into.
-        from modules.page_classify.arbitration import progress_note_must_stay
+        from modules.page_classify.arbitration import (
+            _CATEGORY_OF_TAG, CODABILITY_OF, consent_must_stay, final_tag, progress_note_must_stay,
+        )
 
         for page_id, row in rows.items():
             kind = classification.get(page_id) or {}
@@ -960,6 +962,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 row.update(page_type=kind.get("page_type"), page_subtype=kind.get("page_subtype"), codability="Codable",
                            classification_category=CATEGORY.get("Codable"),
                            page_type_source="page", continuation_rule="progress_note_kept")
+            elif consent_must_stay(kind.get("page_type"), kind.get("page_subtype"),
+                                   row.get("page_type"), row.get("page_subtype")):
+                # 2026-12-16 (user): Extracted Consent and Authorization is never Demographics in Final.
+                tag = final_tag(kind.get("page_type"), kind.get("page_subtype"))
+                kept = CODABILITY_OF.get(_CATEGORY_OF_TAG.get(tag or "", "")) or row.get("codability")
+                row.update(page_type=kind.get("page_type"), page_subtype=kind.get("page_subtype"), codability=kept,
+                           classification_category=CATEGORY.get(kept) if kept else row.get("classification_category"),
+                           page_type_source="page", continuation_rule="consent_kept")
 
         # 2026-12-09 (user): the last word -- no Non-Codable page keeps a provider signature, whatever
         # the duplicate / copy / sub-type steps above did.
@@ -985,7 +995,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         with connect() as conn:
             for page in ctx.pages:
                 page_id = page["id"]
-                row = rows[page_id]
+                # The hard page-type rewrites (Procedure Note > Others -> Progress Note > Others, 2026-12-16): here
+                # too, so the Final CSV says what the table holds.
+                from common.db import hard_page_type
+
+                row = rows[page_id] = hard_page_type(rows[page_id])
                 upsert_imaging_final(conn, chart_id=chart_id, page_id=page_id, row=row)
                 if page_id in ctx.todo:
                     mark_completed(conn, ctx, page_id)

@@ -196,6 +196,16 @@ def progress_note_must_stay(extracted_type: Optional[str], extracted_subtype: Op
     return new == "Demographics" or final_tag(new_type, new_subtype) == "non_codeable"
 
 
+CONSENT = "Consent and Authorization"
+
+
+def consent_must_stay(extracted_type: Optional[str], extracted_subtype: Optional[str],
+                      new_type: Optional[str], new_subtype: Optional[str]) -> bool:
+    """2026-12-16 (user): a page Extracted as Consent and Authorization never becomes Demographics in Final."""
+    own, new = path_of(extracted_type, extracted_subtype)[0], path_of(new_type, new_subtype)[0]
+    return own == CONSENT and new == "Demographics"
+
+
 def final_tag(page_type: Optional[str], page_subtype: Optional[str]) -> Optional[str]:
     """The codeability tag of a Final page type; None when it has no L1."""
     return tax.codeability_of(*path_of(page_type, page_subtype))
