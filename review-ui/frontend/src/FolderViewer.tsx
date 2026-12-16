@@ -40,6 +40,7 @@ import {
   type OutputMode,
 } from "./api";
 import ImagingPanel, {
+  GT_SAVING,
   encounterRole,
   encounterSection,
   noteSectionLabel,
@@ -247,6 +248,12 @@ export default function FolderViewer({
   // 2026-12-16 (user): "Saving ground truth…" while the page being left is saved, then the move.
   const [savingMove, setSavingMove] = useState(false);
   const savingMoveRef = useRef(false);
+  const [savingAny, setSavingAny] = useState(false);
+  useEffect(() => {
+    const onSaving = (event: Event) => setSavingAny(Boolean((event as CustomEvent<boolean>).detail));
+    window.addEventListener(GT_SAVING, onSaving);
+    return () => window.removeEventListener(GT_SAVING, onSaving);
+  }, []);
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   const [leaveBusy, setLeaveBusy] = useState(false);
   const groundTruthLeave = useRef<GroundTruthLeave | null>(null);
@@ -496,6 +503,25 @@ export default function FolderViewer({
     setPendingLeave(() => run);
   }
 
+  /** 2026-12-16 (user): leaving a page -- another page, the next chart, back to the list -- saves it first as it
+   * stands ("Saving ground truth…"), under the signed-in user's name; a failed save falls back to the prompt. */
+  function saveThenLeave(run: () => void) {
+    const editor = (isFullscreen ? fsGroundTruthLeave.current : null) ?? groundTruthLeave.current;
+    if (!editor?.autoSave) {
+      guardLeave(run);
+      return;
+    }
+    if (savingMoveRef.current) return; // one save at a time: a second click waits for it
+    savingMoveRef.current = true;
+    setSavingMove(true);
+    void editor.autoSave()
+      .then((ok) => (ok ? run() : guardLeave(run)))
+      .finally(() => {
+        savingMoveRef.current = false;
+        setSavingMove(false);
+      });
+  }
+
   useEffect(() => {
     let cancelled = false;
     setChartReview(null);
@@ -528,22 +554,7 @@ export default function FolderViewer({
       // Outside fullscreen, new pages open at 100%. In fullscreen, keep the zoom.
       if (!isFullscreen) resetZoom();
     };
-    // 2026-12-16 (user): the page being left is saved as it stands, under the signed-in user's name; a failed
-    // save falls back to the unsaved-changes prompt.
-    const editor = (isFullscreen ? fsGroundTruthLeave.current : null) ?? groundTruthLeave.current;
-    if (editor?.autoSave) {
-      if (savingMoveRef.current) return; // one save at a time: a second click waits for it
-      savingMoveRef.current = true;
-      setSavingMove(true);
-      void editor.autoSave()
-        .then((ok) => (ok ? move() : guardLeave(move)))
-        .finally(() => {
-          savingMoveRef.current = false;
-          setSavingMove(false);
-        });
-      return;
-    }
-    guardLeave(move);
+    saveThenLeave(move);
   }
 
   const page = folder?.pages[pageIndex] ?? null;
@@ -1108,8 +1119,11 @@ export default function FolderViewer({
 
   const guardLeaveRef = useRef(guardLeave);
   guardLeaveRef.current = guardLeave;
+  // Leaving the chart from outside (the app's own navigation) saves the page first too (2026-12-16).
+  const saveThenLeaveRef = useRef(saveThenLeave);
+  saveThenLeaveRef.current = saveThenLeave;
   useEffect(() => {
-    onBindLeave?.((run) => guardLeaveRef.current(run));
+    onBindLeave?.((run) => saveThenLeaveRef.current(run));
     return () => onBindLeave?.(null);
   }, [onBindLeave]);
 
@@ -1290,7 +1304,7 @@ export default function FolderViewer({
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
       if (event.key === "ArrowRight" && event.shiftKey) {
-        if (findNextChart && onOpenNext && nextChart) guardLeave(() => onOpenNext(nextChart.id));
+        if (findNextChart && onOpenNext && nextChart) saveThenLeave(() => onOpenNext(nextChart.id));
         return;
       }
       goToPage((i) => (event.key === "ArrowLeft" ? Math.max(0, i - 1) : Math.min(pageCount - 1, i + 1)));
@@ -1421,7 +1435,7 @@ export default function FolderViewer({
       ) : null}
       <div className="workspace-header">
         <div className="workspace-header-start">
-          <button type="button" className="back-btn" onClick={() => guardLeave(onBack)}>
+          <button type="button" className="back-btn" onClick={() => saveThenLeave(onBack)}>
             <ArrowLeft size={15} aria-hidden="true" />
             Back
           </button>
@@ -1438,7 +1452,7 @@ export default function FolderViewer({
                     : "This is the last chart in the list"
               }
               onClick={() => {
-                if (nextChart) guardLeave(() => onOpenNext(nextChart.id));
+                if (nextChart) saveThenLeave(() => onOpenNext(nextChart.id));
               }}
             >
               Next
@@ -1796,7 +1810,7 @@ export default function FolderViewer({
                 />
               ) : null}
               {isFullscreen && shotError ? <div className="fs-shot-toast">{shotError}</div> : null}
-              {savingMove ? (
+              {savingMove || savingAny ? (
                 <div className="gt-saving-toast" role="status" aria-live="polite">Saving ground truth…</div>
               ) : null}
               {isFullscreen && !shot ? (

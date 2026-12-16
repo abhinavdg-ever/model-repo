@@ -7735,16 +7735,14 @@ tr.is-gt-focus > td.gt-shade {
 .status-pill.chart-status-completed { color: #fff; background: #15803d; }
 
 
-/* 2026-12-16 (user): full screen = the page on the left, the results open on the right (more than half);
-   the page bar small, fixed at the bottom middle of the page. */
+/* 2026-12-16 (user): full screen = the page on the left, the Results drawer (its earlier size and look) open on
+   the right; the page bar small, fixed at the bottom middle of the page. */
 .page-stage.is-fullscreen.has-fs-results {
-  padding-right: 56vw;
+  padding-right: calc(min(37.8rem, 43.2vw) + 6rem);
 }
-.page-stage.is-fullscreen .fullscreen-results-body {
-  width: 56vw;
-}
-.page-stage.is-fullscreen.has-fs-results .fs-chrome {
-  left: 22vw;
+.page-stage.is-fullscreen.has-fs-results .fs-chrome,
+.page-stage.is-fullscreen.has-fs-results .gt-saving-toast {
+  left: calc((100vw - min(37.8rem, 43.2vw) - 6rem) / 2);
 }
 .page-stage.is-fullscreen .fs-chrome {
   bottom: 0.6rem;
@@ -7789,4 +7787,3 @@ tr.is-gt-focus > td.gt-shade {
   font-weight: 600;
   pointer-events: none;
 }
-.page-stage.is-fullscreen.has-fs-results .gt-saving-toast { left: 22vw; }

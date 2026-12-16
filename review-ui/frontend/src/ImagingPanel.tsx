@@ -169,6 +169,9 @@ export type GroundTruthLeave = {
   autoSave?: () => Promise<boolean>;
 };
 
+/** Fired with true / false around a page's ground-truth save (FolderViewer shows "Saving ground truth…"). */
+export const GT_SAVING = "gt-saving";
+
 const YET_TO_PROCESS = "Yet to Process";
 const NOT_FOUND = "Not Found";
 const SKIPPED = "Skipped";
@@ -2980,6 +2983,8 @@ function PageDetails({
     }
     setSaving(true);
     setSaveError(null);
+    // The page shows "Saving ground truth…" for every save, side pane or full screen (2026-12-16).
+    window.dispatchEvent(new CustomEvent(GT_SAVING, { detail: true }));
     try {
       const saved = await savePageGroundTruth(folderId, groundTruthBody(page, merged));
       onSaved(saved);
@@ -2995,6 +3000,7 @@ function PageDetails({
       setSaveError(saveErrorMessage(err));
       return false;
     } finally {
+      window.dispatchEvent(new CustomEvent(GT_SAVING, { detail: false }));
       setSaving(false);
     }
   }
