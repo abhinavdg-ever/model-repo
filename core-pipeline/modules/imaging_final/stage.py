@@ -964,7 +964,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                            page_type_source="page", continuation_rule="progress_note_kept")
             elif consent_must_stay(kind.get("page_type"), kind.get("page_subtype"),
                                    row.get("page_type"), row.get("page_subtype")):
-                # 2026-12-16 (user): Extracted Consent and Authorization or Order and Requisition is never Demographics in Final.
+                # 2026-12-16 (user): only Extracted Clinical Summary / Forms / Administrative / Others may become Demographics in Final.
                 tag = final_tag(kind.get("page_type"), kind.get("page_subtype"))
                 kept = CODABILITY_OF.get(_CATEGORY_OF_TAG.get(tag or "", "")) or row.get("codability")
                 row.update(page_type=kind.get("page_type"), page_subtype=kind.get("page_subtype"), codability=kept,

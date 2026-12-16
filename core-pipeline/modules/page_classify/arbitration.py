@@ -197,16 +197,18 @@ def progress_note_must_stay(extracted_type: Optional[str], extracted_subtype: Op
 
 
 CONSENT = "Consent and Authorization"
-# 2026-12-16 (user): pages Extracted as these never become Demographics in Final (they may become anything else).
-NEVER_DEMOGRAPHICS = (CONSENT, "Order and Requisition")
+# 2026-12-16 (user: "majority of the L1s can't become Demographics"): only pages Extracted as these may become
+# Demographics in Final -- where a registration / face sheet page is really read. Every other L1 keeps its Extracted type
+# rather than take Demographics (it may become anything else).
+MAY_BECOME_DEMOGRAPHICS = ("Clinical Summary", "Forms and Questionnaires", "Administrative", "Others", "Demographics")
 
 
 def consent_must_stay(extracted_type: Optional[str], extracted_subtype: Optional[str],
                       new_type: Optional[str], new_subtype: Optional[str]) -> bool:
-    """2026-12-16 (user): a page Extracted as Consent and Authorization, or Order and Requisition, never becomes
-    Demographics in Final; it keeps its Extracted type."""
+    """2026-12-16 (user): a page Extracted as anything but Clinical Summary, Forms and Questionnaires, Administrative or
+    Others never becomes Demographics in Final; it keeps its Extracted type. (No Extracted L1: no rule.)"""
     own, new = path_of(extracted_type, extracted_subtype)[0], path_of(new_type, new_subtype)[0]
-    return own in NEVER_DEMOGRAPHICS and new == "Demographics"
+    return bool(own) and own not in MAY_BECOME_DEMOGRAPHICS and new == "Demographics"
 
 
 def final_tag(page_type: Optional[str], page_subtype: Optional[str]) -> Optional[str]:
