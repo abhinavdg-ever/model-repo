@@ -1257,8 +1257,8 @@ def decide(inputs: PageInputs) -> Verdict:
     step("R4c")
     blank_at = float((canon().raw.get("low_content") or {}).get("model_blank_above", 0.98))
     sure_blank = float((canon().raw.get("low_content") or {}).get("model_blank_is_blank_above", 0.995))
-    if p_blank is not None and p_blank > sure_blank:
-        # 2026-12-16 (user: "p(blank) > 99.5% = Yes (Blank)").
+    if p_blank is not None and p_blank > sure_blank and not inputs.signed and not inputs.patient_signed:
+        # 2026-12-16 (user: "p(blank) > 99.5% = Yes (Blank)"; "and no signature").
         return ruled(CODE_BLANK, "RB", f"RB model p(blank) {p_blank:.1%} > {sure_blank:.1%} -> Blank",
                      confidence=round(p_blank, 4))
     if p_blank is not None and p_blank > blank_at:

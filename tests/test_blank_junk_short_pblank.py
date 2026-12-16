@@ -26,3 +26,10 @@ def test_not_when_signed_or_unsure():
     assert _verdict(1.0, {20})["rule"] != "RB"
     assert _verdict(0.5, set())["rule"] != "RB"
     assert _verdict(0.99, set())["rule"] != "RB"  # over 98% but not 99.5%: the short page's own rules
+
+
+def test_a_long_page_is_blank_over_99_5_only_unsigned():
+    for signed, blank in ((False, True), (True, False)):
+        inputs = method.PageInputs(text="Clinic\n" + "Some line of text here\n" * 30, pass_no=2, signed=signed)
+        inputs.bert = {"p_keep": 0.0, "p_junk": 0.0, "p_blank": 1.0}
+        assert (method.decide(inputs).code == stage.CODE_BLANK) is blank, signed
