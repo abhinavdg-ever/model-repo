@@ -656,7 +656,9 @@ function blankJunkCompare(_extracted: string, final: string) {
 }
 /** The merged Page Type / Page Subtype ground truth takes either kind of name. */
 const PAGE_TYPE_AND_SUBTYPE_CHOICES = [...new Set([...PAGE_TYPE_CHOICES, ...PAGE_SUBTYPE_CHOICES])];
-const DUPLICATE_CHOICES = ["Yes", "Partial", "No"] as const;
+// 2026-12-16 (user): Is Duplicate is Yes / No / Not Found (Partial dropped from the choices; a stored Partial still
+// reads as No, and Not Found scores as No, as in the accuracy report).
+const DUPLICATE_CHOICES = ["Yes", "No", "Not Found"] as const;
 // Codable or Non-Codable only (2026-10-27, user): no Not Sure, no Discharge.
 const CODEABLE_CHOICES = ["Codable", "Non-Codable"] as const;
 const TYPE_CHOICES = ["Printed", "Handwritten", "Form", "Visual", "Blank"] as const;
