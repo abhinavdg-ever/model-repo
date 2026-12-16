@@ -445,8 +445,9 @@ DS_HEAD_PN_SHARE = 0.70
 def keep_progress_notes_under_ds_head(rows: dict[int, dict[str, Any]], pages: list[dict[str, Any]],
                                       classification: dict[int, dict[str, Any]]) -> int:
     """2026-12-16 (user; "Rest is coming majority progress note (>70%)"): a document whose first Main page is Extracted
-    as Discharge Summary and over DS_HEAD_PN_SHARE of its other Main pages as Progress Note: those Progress Note pages
-    keep their own Progress Note in Final (codable), marked
+    as Discharge Summary and over DS_HEAD_PN_SHARE of its other Main pages as Progress Note is a Progress Note document:
+    a Progress Note page keeps its own type, the head and any other page take the notes' most common one (codable);
+    each page changed is marked
     ``progress_note_kept`` -- the encounter LLM is told to decide them. Returns the pages changed."""
     from modules.page_classify.arbitration import path_of
 
@@ -468,12 +469,20 @@ def keep_progress_notes_under_ds_head(rows: dict[int, dict[str, Any]], pages: li
         notes = [pid for pid in rest if own_l1(pid) == "Progress Note"]
         if not rest or own_l1(head) != "Discharge Summary" or len(notes) <= DS_HEAD_PN_SHARE * len(rest):
             continue
-        for pid in notes:
+        # 2026-12-16 (user: "it will be better all are made Progress notes"): every Main page of the document is a
+        # Progress Note -- a Progress Note page its own type, the head and any other page the notes' most common one.
+        from collections import Counter
+
+        common = Counter((str((classification.get(pid) or {}).get("page_type") or ""),
+                          str((classification.get(pid) or {}).get("page_subtype") or "")) for pid in notes).most_common(1)[0][0]
+        for pid in members:
             row, kind = rows[pid], classification.get(pid) or {}
-            if path_of(row.get("page_type"), row.get("page_subtype"))[0] == "Progress Note":
+            page_type, page_subtype = ((kind.get("page_type"), kind.get("page_subtype")) if pid in notes else common)
+            if (row.get("page_type"), row.get("page_subtype")) == (page_type, page_subtype):
                 continue
-            row.update(page_type=kind.get("page_type"), page_subtype=kind.get("page_subtype"), codability="Codable",
-                       classification_category=CATEGORY.get("Codable"), page_type_source="page",
+            row.update(page_type=page_type, page_subtype=page_subtype, codability="Codable",
+                       classification_category=CATEGORY.get("Codable"),
+                       page_type_source="page" if pid in notes else "continuation",
                        continuation_rule="progress_note_kept")
             changed += 1
     return changed

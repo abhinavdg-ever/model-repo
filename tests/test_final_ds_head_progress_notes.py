@@ -16,10 +16,11 @@ def _chart(rest_types):
 
 def test_mostly_progress_notes_keep_their_type_and_go_to_the_llm():
     rows, pages, classification = _chart(["Progress Note"] * 8 + ["Lab Report"])
-    assert keep_progress_notes_under_ds_head(rows, pages, classification) == 8
+    assert keep_progress_notes_under_ds_head(rows, pages, classification) == 10
     assert rows[2]["page_type"] == "Progress Note" and rows[2]["continuation_rule"] == "progress_note_kept"
-    assert rows[10]["page_type"] == "Discharge Summary"  # the non-PN page is left alone
-    assert rows[1]["page_type"] == "Discharge Summary"
+    # 2026-12-16 (user: "better all are made Progress notes"): the head and the lab page too.
+    assert rows[1]["page_type"] == "Progress Note" and rows[10]["page_type"] == "Progress Note"
+    assert rows[1]["codability"] == "Codable"
 
 
 def test_not_when_70_percent_or_less():
