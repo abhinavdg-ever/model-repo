@@ -412,6 +412,9 @@ class TestStage:
         # Another test may have imported the stage while db.connect was faked.
         monkeypatch.setattr(continuity_stage, "connect", db.connect)
         monkeypatch.setattr(final_stage, "connect", db.connect)
+        # The Discharge Summary head over Progress Notes rule (2026-12-16) has its own tests
+        # (test_final_ds_head_progress_notes.py); here the document stays a Discharge Summary.
+        monkeypatch.setattr(final_stage, "DS_HEAD_PN_SHARE", 1.0)
         monkeypatch.setattr(
             extraction_stage, "ensure_staging",
             lambda *_: staging.Staged({"version": staging.SCHEMA_VERSION, "pages": {}}),

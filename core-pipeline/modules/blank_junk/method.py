@@ -1545,9 +1545,14 @@ def vendor_page(text: str) -> bool:
 
 # 2026-12-15 (user: "Note not downloaded in short page with electronic signature is also junk"): a short page that
 # stands in for a note not in the chart -- its signed / electronically signed line describes the missing note.
+# 2026-12-16 (user: "Note not downloaded page still not junked. check logic"): also "could not be downloaded",
+# "unable to download the note", and a line that is only "Not Downloaded".
 NOTE_NOT_HERE = re.compile(
-    r"(?i)\b(?:note|document|report|record|encounter|visit|letter)s?\b[^\n]{0,40}?\b(?:was\s+|is\s+|has\s+)?"
-    r"not\s+(?:been\s+)?(?:downloaded|retrieved|received|available|imported|scanned|attached)\b")
+    r"(?i)\b(?:note|document|report|record|encounter|visit|letter)s?\b[^\n]{0,40}?\b"
+    r"(?:(?:was|is|has|could|can|would|will)\s+)?not\s+(?:been\s+|be\s+)?"
+    r"(?:downloaded|retrieved|received|available|imported|scanned|attached)\b"
+    r"|\b(?:unable|failed)\s+to\s+(?:download|retrieve|import)\b[^\n]{0,30}?\b(?:note|document|report|record)s?\b"
+    r"|^\W*not\s+(?:downloaded|retrieved|available)\W*$")
 
 
 def note_not_here(text: str) -> Optional[str]:

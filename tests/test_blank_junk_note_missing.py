@@ -32,3 +32,13 @@ def test_a_sentence_in_a_note_is_not_a_placeholder():
     line = "Echocardiogram report was not available at the time of this visit so we will obtain it from the cardiology office"
     assert method.placeholder_line(line) is None
     assert method.placeholder_line("Note not downloaded") == "Note not downloaded"
+
+
+def test_other_wordings_of_the_placeholder():
+    """2026-12-16 (user: "Note not downloaded page still not junked. check logic")."""
+    for line in ("Document could not be downloaded", "Not Downloaded", "Unable to download note"):
+        text = LONG.replace("Note not downloaded", line)
+        inputs = method.PageInputs(text=text, pass_no=2, signed=True)
+        inputs.bert = {"p_keep": 0.25, "p_junk": 0.71, "p_blank": 0.04}
+        assert method.decide(inputs).rule == "R4g", line
+    assert method.placeholder_line("Lab results not available at this time, will follow") is None
