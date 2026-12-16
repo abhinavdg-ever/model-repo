@@ -25,6 +25,7 @@ from common.db import (
     get_additional_page_details_map,
     get_blank_junk_flags,
     get_imaging_final_llm_map,
+    get_imaging_final_map,
     get_continuity_map,
     get_ocr_texts,
     get_quality_map,
@@ -40,6 +41,7 @@ from apps.worker.stages._support import (
     stage_run,
 )
 from modules.sequencing import compute_sequence_assignments
+from modules.sequencing_v9.model_repo import run_v9
 
 logger = logging.getLogger(__name__)
 
@@ -129,11 +131,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             quality = get_quality_map(conn, chart_id)
             details = get_additional_page_details_map(conn, chart_id)
             continuity = get_continuity_map(conn, chart_id)
+            final_rows = get_imaging_final_map(conn, chart_id)
 
         # Main pages are ordered together, fenced by marker family, distance and
         # continuity document; blank / junk / duplicate pages get J1, J2 … in page order.
         seq_inputs: list[dict[str, Any]] = []
         sources: dict[int, str] = {}
+        texts: dict[int, str] = {}  # every page's, the set-aside ones too (sequencing v9 reads them)
         junk_seq = junk_sequences(ctx.pages, bj)
         for page in ctx.pages:
             page_id = page["id"]
@@ -141,18 +145,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             f1 = final1.get(page_id)
             pr = prelim.get(page_id)
             sources[page_id] = _ocr_source_label(final2=f2, final1=f1, prelim=pr)
+            texts[page_id] = best_page_text(final2=f2, final1=f1, prelim=pr, quality_row=quality.get(page_id))
             if bj.get(page_id, "not_blank_junk") in BJ_EXCLUDE:
                 continue
             seq_inputs.append(
                 {
                     "page_id": page_id,
                     "page_number": int(page.get("page_number") or 0),
-                    "text": best_page_text(
-                        final2=f2,
-                        final1=f1,
-                        prelim=pr,
-                        quality_row=quality.get(page_id),
-                    ),
+                    "text": texts[page_id],
                     "is_classified": False,
                     "page_marker": _printed_marker(details.get(page_id)),
                     "document": _fence(continuity.get(page_id) or {}),
@@ -160,6 +160,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             )
 
         assignments = compute_sequence_assignments(seq_inputs)
+        v9_summary = run_v9(ctx.chart_name, ctx.pages, texts, bj, final_rows, assignments)
         by_str_id = {str(a["page_id"]): a for a in assignments}
         ml_summary = _sequencing_shadow(ctx.chart_name, seq_inputs, {p["id"]: p["page_name"] for p in ctx.pages})
 
@@ -222,6 +223,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         return {
             "chart_id": chart_id,
             "sequencing_ml": ml_summary,
+            "sequencing_v9": v9_summary,
             "sequencing_csv": str(path),
             "pages_done": ctx.done,
             "skipped": ctx.skipped,

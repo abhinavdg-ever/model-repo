@@ -397,6 +397,14 @@ SEQUENCING_MODEL_DIR = _path_under_core(
     os.environ.get("SEQUENCING_MODEL_DIR"),
     "models/sequencing/pair_model",
 )
+# Sequencing v9 (modules/sequencing_v9, the trained page-order model): "shadow" (default) = it runs beside
+# the rules and its order goes to staging/sequencing_v9.json; "on" = its order is written; "off" = not run.
+# Missing model files or an error: the rules' order is kept and the stage's summary says why.
+SEQUENCING_V9_MODE = (os.environ.get("SEQUENCING_V9_MODE") or "shadow").strip().lower()
+SEQUENCING_V9_MODEL_DIR = _path_under_core(
+    os.environ.get("SEQUENCING_V9_MODEL_DIR"),
+    "models/sequencing/v9",
+)
 # Encounter model (folder written by training/bert-training-encounter/train_encounter.py:
 # encoder/, head.pt, label_space.json). Run per page in the page-type stage; continuity decides
 # each document from the answers (2026-12-06). Missing folder, or no transformers / torch: the
