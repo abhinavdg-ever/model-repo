@@ -71,6 +71,12 @@ class TitleCover(_Judged):
     verdict: Literal["cover", "not_cover"]
 
 
+class Contents(_Judged):
+    """2026-12-16 (user: "Can this be sent to another llm where it can check for contents"): R4d's contents page that
+    the model's p(keep) kept."""
+    verdict: Literal["contents", "not_contents"]
+
+
 class Overturned(_Judged):
     verdict: Literal["main", "junk", "blank"]
     junk_subtype: Optional[str]
@@ -141,6 +147,7 @@ TASKS: dict[str, Type[BaseModel]] = {
     "bj_fax_cover": FaxCover,
     "bj_card": Card,
     "bj_title_cover": TitleCover,
+    "bj_contents": Contents,
     "bj_overturned": Overturned,
     "bj_low_confidence": LowConfidence,
     "page_type": PageType,

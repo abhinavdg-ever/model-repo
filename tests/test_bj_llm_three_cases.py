@@ -95,3 +95,14 @@ def test_a_title_box_over_a_blank_page_is_junk_and_sent():
     assert case.task == "bj_title_cover" and case.images == ("this",)
     assert lc.checked("bj_title_cover", {"verdict": "cover", "confidence": 0.95})["junk_subtype"] == "Cover Page"
     assert lc.checked("bj_title_cover", {"verdict": "not_cover", "confidence": 0.95})["flag"] == "not_blank_junk"
+
+
+def test_a_contents_page_the_model_kept_is_checked_for_contents():
+    """2026-12-16 (user: "R4d will junk but p(keep) > 99% ... check for contents"). Made up."""
+    case = lc.detect(row("not_blank_junk", vetoed_by_model="INDEX", index_page="'Chart Contents:' and 12 lines"),
+                     text="x", layout=None, previous_row=None, previous_layout=None, next_row=None, headers=())
+    assert case.task == "bj_contents" and case.images == ("this",)
+    assert lc.checked("bj_contents", {"verdict": "contents", "confidence": 0.95})["junk_subtype"] == "Others"
+    assert lc.checked("bj_contents", {"verdict": "not_contents", "confidence": 0.95})["flag"] == "not_blank_junk"
+    assert lc.detect(row("not_blank_junk", vetoed_by_model="R4e"), text="x", layout=None, previous_row=None,
+                     previous_layout=None, next_row=None, headers=()) is None

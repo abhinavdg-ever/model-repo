@@ -309,6 +309,10 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # with an empty middle is no longer sent (it was bj_header_only, 53f757a0).
     # 5) 2026-12-16 (user: "headerbox with Operative Note or Office Note and header and then blank. Marked as Junk ->
     # Sent for test"): the rules' title box over a blank page (S21) is checked on itself and the next page.
+    # 6) 2026-12-16 (user; 65308488_55449263 p1: "Contents page not detected. R4d will junk but p(keep) > 99% ... Can
+    # this be sent to another llm where it can check for contents"): a contents page (R4d) the model's p(keep) kept.
+    if flag == "not_blank_junk" and (votes.get("vetoed_by_model") in ("INDEX", "R4d") or votes.get("index_page")):
+        return Case("bj_contents", ("this",), {"index": str(votes.get("index_page") or "a contents list")[:120]})
     # 2026-12-16 (user: "ask it to just check if it is a cover ... the image of the page should go alone").
     if flag == "junk" and votes.get("short_rule") == "S21":
         return Case("bj_title_cover", ("this",), {"title": str(row.get("reason") or "")[:80]})
@@ -340,6 +344,9 @@ def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[s
     if task == "bj_card":
         verdict = {"card_front": "junk", "card_back": "junk", "not_card": "main"}.get(verdict, "")
         subtype = "Cards" if verdict == "junk" else None
+    elif task == "bj_contents":
+        verdict = {"contents": "junk", "not_contents": "main"}.get(verdict, "")
+        subtype = "Others" if verdict == "junk" else None
     elif task == "bj_title_cover":
         verdict = {"cover": "junk", "not_cover": "main"}.get(verdict, "")
         subtype = "Cover Page" if verdict == "junk" else None
@@ -459,7 +466,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         # only a placeholder / retrieval answer may junk it.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
                 and not (row.get("votes") or {}).get("is_short") and cases[pid].task != "bj_placeholder"
-                and not cases[pid].values.get("empty_body")):
+                and not cases[pid].values.get("empty_body") and cases[pid].task != "bj_contents"):
             got = {**got, "error": "a long kept page is junked only as a placeholder / retrieval sheet"}
             value = None
         # 2026-12-15 (user: "Visit diagnosis continuation LLM made it junk in like 10 cases"): a short page the rules

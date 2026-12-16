@@ -173,7 +173,7 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         # placeholder for a record not in the chart (bj_placeholder), or a page whose body is empty (a banner and a
         # title over nothing, 2026-12-15, user).
         if (bj and str(bj.get("flag") or "") in ("blank", "junk") and flag not in ("blank", "junk", "duplicate")
-                and bj.get("task") not in ("bj_placeholder", "bj_card") and not bj.get("empty_body")
+                and bj.get("task") not in ("bj_placeholder", "bj_card", "bj_contents") and not bj.get("empty_body")
                 and _signed_or_sign_page(row, kinds.get(pid))):
             detail["blank_junk"] = {"method": "rejected", "task": bj.get("task"), "flag": bj.get("flag"),
                                     "error": "a signed / Progress Note Signature / Demographics / Invoice page is never junked"}
