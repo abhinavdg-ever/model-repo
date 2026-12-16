@@ -7733,27 +7733,3 @@ tr.is-gt-focus > td.gt-shade {
 .status-pill.chart-status-added,
 .status-pill.chart-status-completed { color: var(--status-success-fg); background: var(--status-success-bg); }
 
-/* Page Details: Mark All Correct / Save & Next, stuck to the top of the panel (2026-12-16). */
-.imaging-gt-sticky {
-  /* Flush with the scrolling panel's top edge: -0.9rem = .ocr-panel's top padding (the full-screen drawer's
-     0.75rem below), so no row shows above it while the page scrolls. */
-  position: sticky;
-  top: -0.9rem;
-  z-index: 20;
-  display: flex;
-  gap: 0.5rem;
-  justify-content: flex-end;
-  margin: 0 0 0.4rem;
-  padding: 0.5rem 0;
-  background: #fff;
-  border-bottom: 1px solid var(--neutral-200);
-  box-shadow: 0 4px 6px -4px rgba(0, 0, 0, 0.15);
-}
-.fullscreen-results-body .imaging-gt-sticky {
-  top: -0.75rem;
-}
-.imaging-gt-save.is-all-correct {
-  background: #1e6b34;
-  border-color: #1e6b34;
-  color: #fff;
-}

@@ -510,11 +510,19 @@ export default function FolderViewer({
     const current = pageIndexRef.current;
     const next = typeof idx === "function" ? idx(current) : idx;
     if (next === current) return;
-    guardLeave(() => {
+    const move = () => {
       setPageIndex(next);
       // Outside fullscreen, new pages open at 100%. In fullscreen, keep the zoom.
       if (!isFullscreen) resetZoom();
-    });
+    };
+    // 2026-12-16 (user): the page being left is saved as it stands, under the signed-in user's name; a failed
+    // save falls back to the unsaved-changes prompt.
+    const editor = (isFullscreen ? fsGroundTruthLeave.current : null) ?? groundTruthLeave.current;
+    if (editor?.autoSave) {
+      void editor.autoSave().then((ok) => (ok ? move() : guardLeave(move)));
+      return;
+    }
+    guardLeave(move);
   }
 
   const page = folder?.pages[pageIndex] ?? null;
@@ -1837,8 +1845,6 @@ export default function FolderViewer({
                         extractedPages={extractedPages}
                         groundTruthLeave={fsGroundTruthLeave}
                         onGroundTruthSaved={keepSavedGroundTruth}
-                        // Full screen keeps its zoom on the next page (2026-12-16).
-                        onNextPage={pageIndex < pageCount - 1 ? () => setPageIndex((i) => Math.min(pageCount - 1, i + 1)) : undefined}
                       />
                     </div>
                   ) : null}
@@ -2126,11 +2132,6 @@ export default function FolderViewer({
                   onHeaderHighlight={setHeaderHighlight}
                   groundTruthLeave={groundTruthLeave}
                   onGroundTruthSaved={keepSavedGroundTruth}
-                  // Saved already: straight to the next page, no unsaved-changes prompt (2026-12-16).
-                  onNextPage={pageIndex < pageCount - 1 ? () => {
-                    setPageIndex((i) => Math.min(pageCount - 1, i + 1));
-                    if (!isFullscreen) resetZoom();
-                  } : undefined}
                 />
               ) : loadingOcr ? (
                 <div className="ocr-loading">Loading OCR output…</div>

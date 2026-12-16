@@ -1,6 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import { frozenNote, useChartFrozen } from "./chartFrozen";
 import GroundTruthBanner, { pageUpdate } from "./GroundTruthBanner";
+import { readSession } from "./session";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, CircleMinus, Pencil, Plus, Save, X } from "lucide-react";
 import { FINAL_LLM_ROWS, finalLlmAnswered, finalLlmSent, finalLlmView, finalView, lastBlankOrJunk } from "./finalView";
 import {
@@ -157,8 +158,6 @@ type Props = {
   compact?: boolean;
   /** Admins: the current page from both X-Extracted modes, for Extracted and Extracted (LLM). */
   extractedPages?: ExtractedPages | null;
-  /** Page Details' Mark All Correct / Save & Next move here after saving (2026-12-16). */
-  onNextPage?: () => void;
 };
 
 export type GroundTruthLeave = {
@@ -166,6 +165,8 @@ export type GroundTruthLeave = {
   dirty: boolean;
   accept: () => Promise<boolean>;
   discard: () => void;
+  /** Saves the page as shown when the reviewer moves to another page (2026-12-16); unset when they may not save. */
+  autoSave?: () => Promise<boolean>;
 };
 
 const YET_TO_PROCESS = "Yet to Process";
@@ -2872,10 +2873,7 @@ function PageDetails({
   manifest,
   extraction = null,
   extractedPages = null,
-  onNextPage,
 }: {
-  /** The next page, after Mark All Correct / Save & Next (none on the last page). */
-  onNextPage?: () => void;
   folderId: string;
   page: ImagingPageResult;
   /** Admins: the page from both X-Extracted modes (Extracted and Extracted (LLM) columns). */
@@ -2998,15 +2996,18 @@ function PageDetails({
     }
   }
 
-  async function saveAndNext() {
-    if (await acceptAll()) onNextPage?.();
-  }
+  // 2026-12-16 (user): moving to another page saves this one as it stands -- every field as shown (the algorithm's
+  // value, else the reviewer's entry) -- under the signed-in user's name. Not for a viewer, a signed-out user,
+  // a chart marked Reviewed, or the testing user's QA mode.
+  const sessionUser = readSession()?.user;
+  const canAutoSave = Boolean(sessionUser) && sessionUser?.role !== "viewer" && !frozen && !qaMode;
 
   if (groundTruthLeave) {
     groundTruthLeave.current = {
       dirty,
       accept: acceptAll,
       discard: discardReview,
+      autoSave: canAutoSave ? acceptAll : undefined,
     };
   }
   useEffect(() => {
@@ -3251,34 +3252,11 @@ function PageDetails({
   return (
     <QaTruthContext.Provider value={qaPage}>
     <div className="imaging-page-details">
-      {/* 2026-12-16 (user): a sticky bar at the top -- Mark All Correct saves every field as shown and moves on; once
-          a value is changed it becomes Save & Next (with Discard). Not on a frozen (Reviewed) chart or the full screen. */}
-      {!frozen ? (
-        <div className="imaging-gt-sticky">
-          {dirty ? (
-            <>
-              <button type="button" className="imaging-gt-save" disabled={saving} onClick={() => void saveAndNext()}>
-                <Save size={15} aria-hidden="true" />
-                {saving ? "Saving…" : onNextPage ? "Save & Next" : "Save"}
-              </button>
-              <button type="button" className="imaging-gt-discard" disabled={saving} onClick={discardReview}>
-                <CircleMinus size={15} aria-hidden="true" />
-                Discard
-              </button>
-            </>
-          ) : (
-            <button type="button" className="imaging-gt-save is-all-correct" disabled={saving} onClick={() => void saveAndNext()}>
-              <Check size={15} aria-hidden="true" />
-              {saving ? "Saving…" : "Mark All Correct"}
-            </button>
-          )}
-        </div>
-      ) : null}
       {saveError ? <p className="imaging-gt-error">{saveError}</p> : null}
       <CompareSection
         {...sectionProps}
         title="Member Extraction"
-        toolbar={frozen ? saveBar : null}
+        toolbar={saveBar}
         rows={rows.member}
       />
       <CompareSection
@@ -4299,7 +4277,6 @@ export default function ImagingPanel({
   groundTruthLeave,
   compact = false,
   extractedPages = null,
-  onNextPage,
 }: Props) {
   if (tab === "additional") {
     return (
@@ -4476,7 +4453,6 @@ export default function ImagingPanel({
         sections={sections}
         compact={compact}
         groundTruthLeave={groundTruthLeave}
-        onNextPage={onNextPage}
         onSaved={(groundTruth) =>
           onGroundTruthSaved?.(currentPage.pageNumber, currentPage.fileName, groundTruth)
         }
