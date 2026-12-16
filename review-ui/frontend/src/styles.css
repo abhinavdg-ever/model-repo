@@ -7729,9 +7729,10 @@ tr.is-gt-focus > td.gt-shade {
 }
 
 /* The chart list's validation status, in the Status column's pill (2026-12-16). */
-.status-pill.chart-status-started,
-.status-pill.chart-status-added,
-.status-pill.chart-status-completed { color: var(--status-success-fg); background: var(--status-success-bg); }
+/* 2026-12-16 (user): Started yellow, Added light green (as IMAGING COMPLETED), Review Completed darker green. */
+.status-pill.chart-status-started { color: #854d0e; background: #fef08a; }
+.status-pill.chart-status-added { color: var(--status-success-fg); background: var(--status-success-bg); }
+.status-pill.chart-status-completed { color: #fff; background: #15803d; }
 
 
 /* 2026-12-16 (user): full screen = the page on the left, the results open on the right (more than half);
