@@ -317,13 +317,30 @@ def _broken_name(span: list[str], names: tuple[str, ...]) -> bool:
                for token in inside)
 
 
+def _split_name_hits(span: list[str], names: tuple[str, ...]) -> list[int]:
+    """2026-12-16 (user: "Regex not matching Anderson-Lee on the whole?"; manifest AndersonLee, page "Anderson-Lee"):
+    the words of a one-word name part written as two or three ("Anderson", "Lee"), as merge_compound joins them --
+    so the shown name keeps them instead of stopping at the first name."""
+    out: list[int] = []
+    for name in names:
+        if len(tokenize(name or "")) != 1 or len(_compact(name)) < 4:
+            continue
+        for i in range(len(span)):
+            for width in (3, 2):
+                parts = span[i : i + width]
+                if len(parts) == width and _compact("".join(parts)) == _compact(name):
+                    out.extend(range(i, i + width))
+                    break
+    return out
+
+
 def _name_only(span: list[str], names: tuple[str, ...]) -> str:
     """The span from its first to its last word of the member's name (2026-11-01): the
     widening to name-like neighbours must not keep 'Female' or a heading word after the
     name. A name part written with a hyphen ("Parker-Hill") is shown as written."""
-    hits = [i for i, token in enumerate(span) if _touches(token, *names)]
+    hits = [i for i, token in enumerate(span) if _touches(token, *names)] + _split_name_hits(span, names)
     if hits:
-        span = span[hits[0] : hits[-1] + 1]
+        span = span[min(hits) : max(hits) + 1]
     text = " ".join(span)
     for name in names:
         words = tokenize(name or "")
