@@ -7738,11 +7738,11 @@ tr.is-gt-focus > td.gt-shade {
 /* 2026-12-16 (user): full screen = the page on the left, the Results drawer (its earlier size and look) open on
    the right; the page bar small, fixed at the bottom middle of the page. */
 .page-stage.is-fullscreen.has-fs-results {
-  padding-right: calc(min(37.8rem, 43.2vw) + 6rem);
+  padding-right: calc(50vw + 6rem);
 }
 .page-stage.is-fullscreen.has-fs-results .fs-chrome,
 .page-stage.is-fullscreen.has-fs-results .gt-saving-toast {
-  left: calc((100vw - min(37.8rem, 43.2vw) - 6rem) / 2);
+  left: calc((50vw - 6rem) / 2);
 }
 .page-stage.is-fullscreen .fs-chrome {
   bottom: 0.6rem;
@@ -7786,4 +7786,9 @@ tr.is-gt-focus > td.gt-shade {
   font-size: 0.8rem;
   font-weight: 600;
   pointer-events: none;
+}
+
+/* The full-screen drawer holds the side panel itself (2026-12-16): the right half of the screen. */
+.page-stage.is-fullscreen .fullscreen-results-body {
+  width: 50vw;
 }

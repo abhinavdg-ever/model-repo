@@ -1858,9 +1858,12 @@ export default function FolderViewer({
                   </button>
                   {fsResultsOpen ? (
                     <div className="fullscreen-results-body">
+                      {/* 2026-12-16 (user: "the same old view just expanded"): the side panel as it is -- Last Updated,
+                          manifest strip, every column -- with the page on the left. */}
                       <ImagingPanel
                         tab="page"
-                        compact
+                        fullView
+                        shellManifest={folder?.manifest ?? null}
                         loading={loadingFolder || loadingImaging || (!imagingDoc && !imagingError)}
                         error={imagingError}
                         document={displayImagingDoc}
