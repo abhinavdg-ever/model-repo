@@ -7729,9 +7729,9 @@ tr.is-gt-focus > td.gt-shade {
 }
 
 /* The chart list's validation status, in the Status column's pill (2026-12-16). */
-.status-pill.chart-status-started { background: #fff4e0; color: #8a5a00; }
-.status-pill.chart-status-added { background: #e0f2fe; color: #075985; }
-.status-pill.chart-status-completed { background: #ede9fe; color: #5b21b6; }
+.status-pill.chart-status-started,
+.status-pill.chart-status-added,
+.status-pill.chart-status-completed { color: var(--status-success-fg); background: var(--status-success-bg); }
 
 /* Page Details: Mark All Correct / Save & Next, stuck to the top of the panel (2026-12-16). */
 .imaging-gt-sticky {

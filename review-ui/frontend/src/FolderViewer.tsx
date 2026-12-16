@@ -1837,6 +1837,8 @@ export default function FolderViewer({
                         extractedPages={extractedPages}
                         groundTruthLeave={fsGroundTruthLeave}
                         onGroundTruthSaved={keepSavedGroundTruth}
+                        // Full screen keeps its zoom on the next page (2026-12-16).
+                        onNextPage={pageIndex < pageCount - 1 ? () => setPageIndex((i) => Math.min(pageCount - 1, i + 1)) : undefined}
                       />
                     </div>
                   ) : null}

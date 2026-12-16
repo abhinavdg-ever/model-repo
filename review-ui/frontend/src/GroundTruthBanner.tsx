@@ -18,7 +18,7 @@ export type GroundTruthTab = Exclude<keyof ChartGroundTruthUpdates, "missing">;
 
 /** "Last Updated By Bulk Upload on X" / "Last Updated By User: Y on X". */
 export function lastUpdatedText(update: GroundTruthUpdate | undefined): string {
-  if (!update?.at) return "Last Updated: no ground truth yet";
+  if (!update?.at) return "Last Updated: No Ground Truth Yet";
   if (update.bulk) return `Last Updated By Bulk Upload on ${formatIst(update.at)}`;
   return `Last Updated By User: ${update.by || "unknown"} on ${formatIst(update.at)}`;
 }

@@ -3253,7 +3253,7 @@ function PageDetails({
     <div className="imaging-page-details">
       {/* 2026-12-16 (user): a sticky bar at the top -- Mark All Correct saves every field as shown and moves on; once
           a value is changed it becomes Save & Next (with Discard). Not on a frozen (Reviewed) chart or the full screen. */}
-      {!compact && !frozen ? (
+      {!frozen ? (
         <div className="imaging-gt-sticky">
           {dirty ? (
             <>
@@ -3278,7 +3278,7 @@ function PageDetails({
       <CompareSection
         {...sectionProps}
         title="Member Extraction"
-        toolbar={compact || frozen ? saveBar : null}
+        toolbar={frozen ? saveBar : null}
         rows={rows.member}
       />
       <CompareSection
