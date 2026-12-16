@@ -961,6 +961,15 @@ def short_verdict(
         return out(CODE_MAIN, "S1", f"the previous page ends in its '{section}' section and this page carries "
                                     f"'{line[:60]}' on -> Main", 1.0)
 
+    # 2026-12-16 (user: "pblank = 100% not taken care of"; a short page with a provider's name and the member's, kept
+    # by S11 at model p(blank) 100%): the model's p(blank) over low_content.model_blank_above (R4c) decides a short
+    # page too, before its keeps -- unless the page is signed.
+    _, _, p_blank = method._model_probs(own)
+    blank_at = float((method.canon().raw.get("low_content") or {}).get("model_blank_above", 0.98))
+    if p_blank is not None and p_blank > blank_at and pid not in signed:
+        step("R4c")
+        return out(method._junk_code("Others"), "RB", f"model p(blank) {p_blank:.1%} > {blank_at:.0%} -> Junk / Others", 1.0)
+
     # 2026-11-28 (user, Blank / Junk v2): each check is its own function; v1 runs them in today's
     # order (first that fires decides), v2 in tiers -- strong junk, keeps, weak junk, then the model.
     def check_S1() -> Optional[dict[str, Any]]:
