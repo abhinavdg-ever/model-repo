@@ -7773,3 +7773,20 @@ tr.is-gt-focus > td.gt-shade {
   width: 100vw;
   height: 100vh;
 }
+
+/* 2026-12-16: shown on the page while the page being left is saved, before the next one opens. */
+.gt-saving-toast {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  background: rgba(20, 22, 18, 0.85);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+.page-stage.is-fullscreen.has-fs-results .gt-saving-toast { left: 22vw; }

@@ -244,6 +244,9 @@ export default function FolderViewer({
   const [shotError, setShotError] = useState<string | null>(null);
   // Fullscreen: the page results drawer on the right, collapsed on entry.
   const [fsResultsOpen, setFsResultsOpen] = useState(false);
+  // 2026-12-16 (user): "Saving ground truth…" while the page being left is saved, then the move.
+  const [savingMove, setSavingMove] = useState(false);
+  const savingMoveRef = useRef(false);
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   const [leaveBusy, setLeaveBusy] = useState(false);
   const groundTruthLeave = useRef<GroundTruthLeave | null>(null);
@@ -529,7 +532,15 @@ export default function FolderViewer({
     // save falls back to the unsaved-changes prompt.
     const editor = (isFullscreen ? fsGroundTruthLeave.current : null) ?? groundTruthLeave.current;
     if (editor?.autoSave) {
-      void editor.autoSave().then((ok) => (ok ? move() : guardLeave(move)));
+      if (savingMoveRef.current) return; // one save at a time: a second click waits for it
+      savingMoveRef.current = true;
+      setSavingMove(true);
+      void editor.autoSave()
+        .then((ok) => (ok ? move() : guardLeave(move)))
+        .finally(() => {
+          savingMoveRef.current = false;
+          setSavingMove(false);
+        });
       return;
     }
     guardLeave(move);
@@ -1785,6 +1796,9 @@ export default function FolderViewer({
                 />
               ) : null}
               {isFullscreen && shotError ? <div className="fs-shot-toast">{shotError}</div> : null}
+              {savingMove ? (
+                <div className="gt-saving-toast" role="status" aria-live="polite">Saving ground truth…</div>
+              ) : null}
               {isFullscreen && !shot ? (
                 <FullscreenPageChrome
                   pageIndex={pageIndex}
