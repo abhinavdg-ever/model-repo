@@ -6,6 +6,8 @@ Improvements from Data/examp/dob.csv:
   - Value must normalize to a real calendar date (noise like names/page labels rejected)
   - Keyless DOB in header/footer (of the image or the text's extent) only for a date at least
     two years older than the page's other dates, so visit / print dates are not read as a DOB
+  - A patient line that says the birth date in words ('Emma Rodriguez - 79 y.o. Male; born Nov. 27,
+    1945') anywhere on a page that gave no other DOB (extract_born_dates)
   - Similar-key matching comes from Util.keys OCR fuzzy (all fields)
 """
 
@@ -16,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from math import hypot
 
-from ..util.dates import canonical_date, find_dates, normalize_date
+from ..util.dates import _MONTH, canonical_date, find_dates, normalize_date
 from ..util.keys import KeyHit
 from ..util.geometry import (
     Box,
@@ -335,6 +337,126 @@ def extract_keyless_edge_dates(words: list[Word], page_h: float) -> list[DobHit]
     return [row for _, _, row in found]
 
 
+BORN_SOURCE = "born_line"
+# The word 'born', also glued to the sex before it ('Maleborn'); never 'newborn' or 'stillborn'.
+# A place or a clock time may stand before 'on' ('born at Avon Hospital on', 'born in Ohio on', 'born at
+# 5:30 PM on'): capitalized words only, so 'born at home and seen on 03/04/1990' is not read.
+_BORN_PLACE = r"\s*(?i:at|in)\s+(?:\d{1,2}:\d{2}\s*(?i:[ap]\.?m\.?)?|(?:(?:[A-Z][\w.'&-]*|of|the),?\s+){1,6}?)\s*(?i:on)"
+_BORN = re.compile(
+    r"(?:(?<![A-Za-z])|(?<=[Mm]ale)|(?<=MALE))(?i:born)(?:" + _BORN_PLACE + r"|\s*(?i:on|at))?[\s:;,.(-]*"
+)
+# A month-name date whose spaces or comma OCR dropped or misread ('Nov.27,1945', 'Nov. 27. 1945').
+_BORN_MONTH_DATE = re.compile(rf"(?i)({_MONTH})(\.?)[\s,]*(\d{{1,2}})(?:st|nd|rd|th)?[\s.,]*(\d{{4}})(?!\d)")
+# Someone else's birth told on the patient's page ('Her daughter Mary was born 03/04/1990').
+_RELATIVE = re.compile(
+    r"(?i)\b(?:baby|babies|infant|newborn|child|children|kids?|sons?|daughters?|twins?|mother|father|mom|dad|"
+    r"parents?|wife|husband|spouse|partner|brothers?|sisters?|siblings?|grand\w+|aunt|uncle|cousin|niece|nephew)\b"
+)
+_BORN_CONTEXT = 12
+
+
+def _born_date(rest: str) -> tuple[str, int]:
+    """The date that starts right at the beginning of the text after 'born', and where it ends."""
+    month = _BORN_MONTH_DATE.match(rest)
+    if month:
+        name, dot, day, year = month.groups()
+        return f"{name}{dot} {day}, {year}", month.end()
+    first = next(iter(find_dates(rest)), None)
+    if first is None or first.start(1) != 0:
+        return "", 0
+    return normalize_date(first.group(1)), first.end(1)
+
+
+def _adjoining(upper: list[Word], lower: list[Word]) -> bool:
+    """Two rows printed as consecutive lines of one block (no blank line between)."""
+    height = max(max(word.box.height() for word in upper + lower), 1.0)
+    return union_boxes([word.box for word in lower]).cy - union_boxes([word.box for word in upper]).cy <= 2.0 * height
+
+
+def _has_person(text: str) -> bool:
+    """The text holds a person name of two capitalized words or more."""
+    for raw in predict(text, ["person"]):
+        name = text[raw["start"] : raw["end"]] if isinstance(raw.get("start"), int) and isinstance(raw.get("end"), int) else ""
+        if float(raw.get("score") or 0) >= _PERSON_MIN and len(re.findall(r"(?:^|[\s,])[A-Z][A-Za-z'.]+(?=$|[\s,])", name)) >= 2:
+            return True
+    return False
+
+
+def _names_member(before: list[Word], names: list[str]) -> bool:
+    """The words before 'born' name the member: the page's own member name when one was read, else
+    any person name. An age or a sex alone is not enough, nor is a relative's line."""
+    text = spaced(" ".join(word.content for word in before))
+    if not text or _RELATIVE.search(text):
+        return False
+    if names:
+        return any(_same_person(name, text) for name in names)
+    return _has_person(text)
+
+
+def extract_born_dates(words: list[Word], page_h: float, names: list[str]) -> list[DobHit]:
+    """Birth dates told by the word 'born' beside the member's name, anywhere on the page: the name
+    before 'born' on its line or on the line right above, and a full date right after it. The line
+    may wrap just after 'born'. The date must be years older than the page's other dates."""
+    found: list[DobHit] = []
+    seen: set[str] = set()
+    if not any("born" in word.content.casefold() for word in words):
+        return found
+    dates_on_page = page_dates(words)
+    text_box = union_boxes([word.box for word in words])
+    rows = group_lines(words)
+    for at, row in enumerate(rows):
+        if not any("born" in word.content.casefold() for word in row):
+            continue
+        above = rows[at - 1] if at and _adjoining(rows[at - 1], row) else []
+        below = rows[at + 1] if at + 1 < len(rows) and _adjoining(row, rows[at + 1]) else []
+        line, starts = "", []
+        for word in row + below:
+            starts.append(len(line) + (1 if line else 0))
+            line = f"{line} {word.content}" if line else word.content
+        row_end = starts[len(row)] if below else len(line) + 1
+        for match in _BORN.finditer(line):
+            if match.start() >= row_end:
+                break
+            value, length = _born_date(line[match.end():])
+            born = _as_date(value) if value else None
+            # The date is on the row of 'born', or starts the next row when 'born' ends this one.
+            if born is None or not _full_year(value) or not _old_enough(born, dates_on_page):
+                continue
+            marker = canonical_date(value)
+            first = max(i for i, start in enumerate(starts) if start <= match.start())
+            before = row[max(0, first - _BORN_CONTEXT) : first]
+            # 'Male;born' is one OCR word: the part before 'born' still describes the patient.
+            glued = line[starts[first] : match.start()]
+            if glued:
+                before = [*before, Word(index=row[first].index, content=glued, box=row[first].box)]
+            if marker in seen or _RELATIVE.search(" ".join(word.content for word in before)):
+                continue
+            if not _names_member(before, names):
+                before = [*above[-_BORN_CONTEXT:], *before]
+                if not above or not _names_member(before, names):
+                    continue
+            seen.add(marker)
+            date_start, date_end = match.end(), match.end() + length
+            used = [
+                word for word, start in zip(row + below, starts)
+                if start < date_end and start + len(word.content) > date_start
+            ]
+            band = edge_band(union_boxes([word.box for word in used]), page_h, text_box)
+            hit = DobHit(
+                key="Born",
+                region=f"keyless_{band}" if band else "mid",
+                sentence=" ".join(word.content for word in [*before, *used]),
+                ner_text=value,
+                value=value,
+                score=0.8,
+                accepted=True,
+                source=BORN_SOURCE,
+            )
+            hit.value_at = used
+            found.append(hit)
+    return found
+
+
 _DATE_KEY_FIELDS = frozenset({"dob", "dos"})
 
 
@@ -385,9 +507,12 @@ def _nearest_below(row: DobHit, hit: KeyHit, words: list[Word], hits: list[KeyHi
     row.accepted, row.source = True, "geometry_below"
 
 
-def extract_page(hits: list[KeyHit], words: list[Word], page_w: float, page_h: float) -> list[DobHit]:
+def extract_page(
+    hits: list[KeyHit], words: list[Word], page_w: float, page_h: float, names: list[str] | None = None
+) -> list[DobHit]:
     """Keyed DOB at every DOB key, then keyless header/footer dates if no key gave one, then (no
-    date yet) a DOB key's value printed outside its box (_nearest_below)."""
+    date yet) a DOB key's value printed outside its box (_nearest_below), then (still none) the date
+    after 'born' beside the member's name (names: the member names read on the page)."""
     del page_w
     from ..util.keys import extract_field_keys
 
@@ -398,6 +523,8 @@ def extract_page(hits: list[KeyHit], words: list[Word], page_w: float, page_h: f
         for row in rows:
             if not row.accepted and row.key_hit is not None:
                 _nearest_below(row, row.key_hit, words, hits)
+    if not any(row.accepted and row.value for row in rows):
+        rows.extend(extract_born_dates(words, page_h, names or []))
     mark_selected(rows)
     return rows
 
@@ -416,6 +543,24 @@ def mark_selected(rows: list[DobHit]) -> None:
     tied = [row for row in pool if counts[row.value.casefold()] == best_count]
     winner = max(tied, key=lambda row: (region_priority(row.region), row.score, -len(row.value)))
     winner.selected = True
+
+
+def fill_born_after_model(log):
+    """After a trained model's pick: a page where it picked no DOB takes the date the rules read after
+    'born'. The model was never trained on that source, so its low score for it means nothing."""
+    if "model_selected" not in log.columns:
+        return log
+    yes = {"1", "True", "true", "1.0"}
+    dob = log[(log["field"] == "dob") & (log["model_selected"].astype(str) != "")]
+    born = (dob["rule_source"].astype(str) == BORN_SOURCE) & dob["rule_selected"].astype(str).isin(yes)
+    if not born.any():
+        return log
+    picked = dob["model_selected"].astype(str).isin(yes)
+    for _, page in dob.groupby(["record_id", "file_name", "page_number"], sort=False):
+        fill = page.index[born[page.index]]
+        if len(fill) and not picked[page.index].any():
+            log.loc[fill[:1], ["model_selected", "model_accepted"]] = "1"
+    return log
 
 
 def _name_parts(value: str) -> list[str]:
