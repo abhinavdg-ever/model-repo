@@ -47,7 +47,7 @@ import {
 } from "./columnFilter";
 import { formatRunAfter as fmtRunAfter, ranAfter, RunAfterForm } from "./runAfter";
 import { readGroundTruthSource } from "./groundTruthSource";
-import { currentAccuracyBasis, isScoringAdmin, setAccuracyBasis, setFinalOverride, type AccuracyBasis } from "./clientView";
+import { currentAccuracyBasis, isClientCopy, isScoringAdmin, setAccuracyBasis, setFinalOverride, type AccuracyBasis } from "./clientView";
 import {
   LIVE_METRICS,
   METRICS,
@@ -2534,7 +2534,6 @@ function scoringKey(): string {
   return `${readGroundTruthSource()}|${currentAccuracyBasis()}|${accuracyTruth()}`;
 }
 
-const BASIS_KEY = "accuracy.basis";
 
 /** 2026-12-16 (user: "make each mode have a URL at top"): ?view=extracted | final | llm | client. */
 const VIEW_PARAM = "view";
@@ -2546,17 +2545,18 @@ function finalTableOf(basis: AccuracyBasis): "final" | "final_llm" | "client" {
   return basis === "final_llm" || basis === "client" ? basis : "final";
 }
 
-/** The page's view: the URL's ?view=, else the last choice, else Final (LLM). */
+/** The page's view (2026-12-16, user: "In main also default to Client on opening"; "in client - accuracy view -
+ * show only Client"): the client's copy is always Client; ours takes the URL's ?view= (a refresh keeps it), else
+ * opens on Client. */
 function savedBasis(): AccuracyBasis {
+  if (isClientCopy()) return "client";
   try {
     const fromUrl = BASIS_OF[new URLSearchParams(window.location.search).get(VIEW_PARAM) ?? ""];
     if (fromUrl) return fromUrl;
-    const got = localStorage.getItem(BASIS_KEY);
-    if (got === "raw" || got === "final" || got === "final_llm" || got === "client") return got;
   } catch {
-    /* storage off */
+    /* no URL API */
   }
-  return "final_llm";
+  return "client";
 }
 
 const BASIS_CHOICES: { basis: AccuracyBasis; label: string }[] = [
@@ -2583,7 +2583,7 @@ function BasisToggle({ value, onChange }: { value: AccuracyBasis; onChange: (nex
     <span className="accuracy-truth-toggle" role="group" aria-label="Score on Extracted, Final, Final (LLM) or Client"
           title="Extracted: the stages' own values. Final: the final stage, without the LLM. Final (LLM): Final with every LLM answer. Client: Final with only the LLM's DOS and Blank / Junk (what the client sees). The choice is in the URL (?view=).">
       <span className="include-extracted">
-        {BASIS_CHOICES.map(({ basis, label }) => (
+        {(isClientCopy() ? BASIS_CHOICES.filter((c) => c.basis === "client") : BASIS_CHOICES).map(({ basis, label }) => (
           <button key={basis} type="button" aria-pressed={value === basis}
                   className={`include-extracted-option${value === basis ? " is-active" : ""}`}
                   onClick={() => { if (value !== basis) onChange(basis); }}>
@@ -2761,11 +2761,6 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
     setFinalOverride(finalTableOf(next));
     setBasis(next);
     writeViewParam(next);
-    try {
-      localStorage.setItem(BASIS_KEY, next);
-    } catch {
-      /* storage off: the choice lasts this visit only */
-    }
   };
   useEffect(() => {
     setAccuracyBasis(basis);
