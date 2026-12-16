@@ -338,6 +338,11 @@ def says_duplicate(row):
     return normalize_labelled_yes_no(_raw_value(row, "Duplicate")) == "yes"
 
 
+def mutual_duplicate(gt_row, system_row):
+    """2026-12-17 (user): both sides call the page a Duplicate (Yes): every field matches, said so."""
+    return says_duplicate(gt_row) and says_duplicate(system_row)
+
+
 def says_invoice(row):
     """2026-12-02 (user): the row calls the page an Invoice (its Page Type, or its Blank / Junk
     note); such a page is compared as any other page, never left out as blank / junk."""
@@ -493,8 +498,10 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
     # carry their own type).
     invoice = says_invoice(gt_row) or says_invoice(system_row)
     both_out = page_type_out(gt_row) and page_type_out(system_row) and not invoice
-    # Both sides blank / junk: the page agrees, every field with it (2026-10-29, user).
-    both_skipped = system_skipped and says_blank_or_junk(gt_row) and not invoice
+    # Both sides blank / junk: the page agrees, every field with it (2026-10-29, user). So does a
+    # page both sides call a Duplicate (Yes) (2026-12-17, user: not scored, as the Accuracy View).
+    both_skipped = ((system_skipped and says_blank_or_junk(gt_row)) or mutual_duplicate(gt_row, system_row)) \
+        and not invoice
 
     for field_name in fields_to_compare:
 
@@ -662,6 +669,9 @@ def build_reason(status, field_results):
 
     if status == "BLANK_JUNK":
         return "Blank / Junk on both sides: every field matches."
+
+    if status == "DUPLICATE":
+        return "Duplicate on both sides: not scored, every field matches."
 
     mismatched_fields = [
         field_name

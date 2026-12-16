@@ -10,6 +10,7 @@ from .field_comparator import (
     determine_status,
     build_reason,
     mutual_blank_or_junk,
+    mutual_duplicate,
 )
 
 from .result_builder import (
@@ -205,7 +206,8 @@ def compare_frames(ground, system, fields_to_compare, second_is_ground=False):
         status = determine_status(field_results)
         # Both sides blank / junk: every field matches (compare_fields), said so.
         reason = build_reason(
-            "BLANK_JUNK" if status == "CORRECT" and mutual_blank_or_junk(gt_row, system_row) else status,
+            "BLANK_JUNK" if status == "CORRECT" and mutual_blank_or_junk(gt_row, system_row)
+            else "DUPLICATE" if status == "CORRECT" and mutual_duplicate(gt_row, system_row) else status,
             field_results,
         )
 

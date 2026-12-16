@@ -215,6 +215,13 @@ export function notScoredForPeople(page: ImagingPageResult): boolean {
   return pipelineBlankJunk && gtBlankJunk && !isInvoicePage(page);
 }
 
+/** 2026-12-17 (user: "Duplicate page if matched ... not scored, exclude"): a page the ground truth
+ * and the pipeline BOTH call a Duplicate (Yes, not Partial) is left out of every metric and of
+ * Overall; only the Duplicate metric still counts it. */
+export function bothDuplicate(page: ImagingPageResult): boolean {
+  return gtDuplicate(page.groundTruth?.isDuplicate) === "yes" && page.isDuplicate === true && !isInvoicePage(page);
+}
+
 /** 2026-12-02 (user): an Invoice page -- the ground truth's or the pipeline's -- is treated as any
  * other page: every metric scored, never left out as Blank / Junk. */
 export function isInvoicePage(page: ImagingPageResult): boolean {
@@ -1245,6 +1252,29 @@ export function scoreChart(
     if (!hasGroundTruth(raw.groundTruth)) continue;
     const page = asManifestMember(raw, doc.manifest);
     const scored = pageScores(page, sections, doc.manifest, raw);
+    if (bothDuplicate(raw)) {
+      // Duplicate on both sides: counted for the Duplicate metric only, every other metric not scored.
+      if (scored.dupCall) addRates(duplicateRates, scored.dupCall.expected, scored.dupCall.predicted);
+      if (scored.dupCell) dupMatrix.cells[scored.dupCell] = (dupMatrix.cells[scored.dupCell] ?? 0) + 1;
+      memberMatrix.excluded += 1;
+      dosMatrix.excluded += 1;
+      codableMatrix.excluded += 1;
+      pages.push({
+        pageNumber: raw.pageNumber,
+        fileName: raw.fileName,
+        scores: Object.fromEntries(METRICS.map((metric) => [metric.id, null])) as Record<MetricId, Verdict | null>,
+        overall: null,
+        matches: null,
+        values: pageValues(raw, doc.manifest),
+        confidence: pageConfidence(raw),
+        features: featureConfidences(raw),
+        rawFeatures: rawFeatureConfidences(raw),
+        tier: raw.classificationTier ?? null,
+        critical: isCriticalPageType(raw.finalPageType),
+        blankJunkCall: null,
+      });
+      continue;
+    }
     for (const metric of METRICS) add(metrics[metric.id], scored.scores[metric.id]);
     if (scored.signature) {
       addRates(signatureRates, scored.signature.expected, scored.signature.predicted);

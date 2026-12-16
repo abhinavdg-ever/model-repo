@@ -613,6 +613,8 @@ type CompareRow = {
   noMark?: boolean;
   /** No algorithm value is offered in the Ground Truth cell (a Page Subtype that does not fit the Page Type). */
   noOffer?: boolean;
+  /** 2026-12-17 (user): the page is a Duplicate (Yes) on both sides -- not scored, every field ticked. */
+  bothDuplicate?: boolean;
   /** A required label. Shown solid. Other empty labels stay faint. */
   key?: boolean;
   /** Shown on the right of Extracted and Final. Not part of the compared value. */
@@ -1560,7 +1562,9 @@ function GroundTruthCell({
   // The tick / cross against the ground truth: admins only since 2026-11-29; everyone again since 2026-12-16
   // (user: "in non admin on filling and saving tick x not shown"). The Accuracy page and the page-level marks
   // stay admin-only.
-  const mark = blankCross ? (
+  const mark = row.bothDuplicate && (stored || effective === "accept") ? (
+    <span className="imaging-gt-mark" aria-label="Not scored: duplicate on both sides" title="Duplicate on both sides: not scored">✓</span>
+  ) : blankCross ? (
     <span className="imaging-gt-mark gt-mismatch" aria-label="No">✕</span>
   ) : blankNone ? (
     <span className="imaging-gt-mark" aria-label="Yes">✓</span>
@@ -2939,9 +2943,12 @@ function PageDetails({
   const fold = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
   const subtypeFitsGtType = (type: string, subtype: string) =>
     PAGE_L1_CHOICES.some((l1) => fold(l1) === fold(type)) && subtypeFitsType(type, subtype);
-  const rows = Object.fromEntries(Object.entries(rawRows).map(([section, list]) => [section, list.map((row) =>
-    row.id === "page_subtype" && gtPageType && !subtypeFitsGtType(gtPageType, confirmedValue(row.processed))
-      ? { ...row, noOffer: true } : row)])) as typeof rawRows;
+  const dupBoth = page.isDuplicate === true && /^(yes|y|1|true)\b/i.test((values.duplicate ?? "").trim());
+  const rows = Object.fromEntries(Object.entries(rawRows).map(([section, list]) => [section, list.map((row) => {
+    const fitted = row.id === "page_subtype" && gtPageType && !subtypeFitsGtType(gtPageType, confirmedValue(row.processed))
+      ? { ...row, noOffer: true } : row;
+    return dupBoth && row.id !== "duplicate" ? { ...fitted, bothDuplicate: true } : fitted;
+  })])) as typeof rawRows;
   // 2026-11-06 (user): nothing is checked across fields; Save never waits.
   const problems: Record<string, string> = {};
   // 2026-12-16 (user: "save button only when something changed"): a change is against what the cell shows -- its
