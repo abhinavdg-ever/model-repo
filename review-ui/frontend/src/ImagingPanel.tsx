@@ -2949,7 +2949,7 @@ function PageDetails({
     finishReview();
   }
 
-  async function acceptAll(): Promise<boolean> {
+  async function acceptAll(force = false): Promise<boolean> {
     if (qaMode) return saveQa();
 
     // Every field with no ground truth that the reviewer did not touch takes its Final value
@@ -2970,7 +2970,8 @@ function PageDetails({
     const persistedChanged = [...PERSISTED_GT].some(
       (id) => (merged[id] ?? "") !== (stored[id] ?? ""),
     );
-    if (!persistedChanged) {
+    // force (moving to another page, 2026-12-16): saved even unchanged, so Last Updated shows who went through it.
+    if (!persistedChanged && !force) {
       if (editingId && draft != null && !PERSISTED_GT.has(editingId)) {
         setEdits((current) => ({ ...current, [editingId]: draft }));
       }
@@ -3009,7 +3010,7 @@ function PageDetails({
       dirty,
       accept: acceptAll,
       discard: discardReview,
-      autoSave: canAutoSave ? acceptAll : undefined,
+      autoSave: canAutoSave ? () => acceptAll(true) : undefined,
     };
   }
   useEffect(() => {
