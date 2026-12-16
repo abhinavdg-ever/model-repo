@@ -132,14 +132,6 @@ class TestDownstream:
         pages[1]["votes"] = True
         assert encounter.decide(pages, "Progress Note")["encounter_type"] == "inpatient"
 
-    def test_sequencing_fences_note_and_additional_apart(self):
-        from modules.sequencing.stage import _fence
-
-        assert _fence({"document_seq": 3}) == 3
-        assert _fence({"document_seq": 3, "pn_section": "note"}) == "3:note"
-        assert _fence({"document_seq": 3, "pn_section": "additional"}) == "3:additional"
-        assert _fence({}) is None
-
     def test_final_signature_is_anchored_on_the_note_end(self):
         from modules.imaging_final.stage import MIDDLE_SIGNATURE_FACTOR, progress_note_signatures
 

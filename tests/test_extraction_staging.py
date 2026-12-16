@@ -1,4 +1,4 @@
-"""Key/value extraction plumbing: OCR input, staging, headings, sequencing markers, chain order.
+"""Key/value extraction plumbing: OCR input, staging, headings, chain order.
 
 None of these load a model — the model run is covered by scripts/simulate_extraction.py.
 """
@@ -136,45 +136,6 @@ class TestHeadings:
 
 
 BODY = "Office visit note for the patient. Assessment and plan follow. " * 8
-
-
-class TestSequencingMarker:
-    def marker(self, page_no, page_total):
-        # The printed page number as the key/value stage stored it (additional_page_details).
-        from modules.sequencing.stage import _printed_marker
-
-        return _printed_marker({"printed_page_no": page_no, "printed_page_total": page_total})
-
-    def test_page_x_of_y(self):
-        m = self.marker(page_no="2", page_total="45")
-        assert (m.page_num, m.total_pages, m.pattern) == (2, 45, "page_x_of_y")
-
-    def test_page_x_alone(self):
-        m = self.marker(page_no="3", page_total="")
-        assert (m.page_num, m.total_pages, m.pattern) == (3, None, "page_x")
-
-    def test_impossible_numbers_are_not_markers(self):
-        assert self.marker(page_no="9", page_total="3") is None
-        assert self.marker(page_no="0", page_total="3") is None
-
-    def test_unread_page_has_none(self):
-        from modules.sequencing.stage import _printed_marker
-
-        assert _printed_marker(None) is None
-
-    def test_an_extracted_marker_is_used_and_text_still_runs_when_there_is_none(self):
-        from modules.sequencing import compute_sequence_assignments
-        from modules.sequencing.engine.types import ExplicitMarker
-
-        def page(pid, text, marker):
-            return {"page_id": pid, "page_number": pid, "text": text, "page_marker": marker}
-
-        pages = [
-            page(1, BODY + "Page 2 of 2", None),
-            page(2, BODY, ExplicitMarker(1, 2, "page_x_of_y", 1.0)),
-        ]
-        out = {a["page_id"]: a for a in compute_sequence_assignments(pages)}
-        assert out["2"]["marker_value"] == 1
 
 
 class TestChain:

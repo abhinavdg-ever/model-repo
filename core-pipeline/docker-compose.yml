@@ -63,8 +63,6 @@ services:
       AZURE_DI_FEATURES: ${AZURE_DI_FEATURES:-languages,barcodes}
       AZURE_DI_CONNECTION_POOL_SIZE: ${AZURE_DI_CONNECTION_POOL_SIZE:-32}
 
-      # Page sequencing (optional ONNX cross-encoder; default = markers/headers).
-
       # --- Member verification NER layer ---
       # OFF unless the GLiNER checkpoints are under models/ner. While off, no
       # page can be marked wrong_member, so no document can be Rejected.
@@ -90,8 +88,8 @@ services:
       - ${OUTPUTS_HOST_PATH:-./outputs}:/data/outputs
       # core-pipeline/models/ on the host: large checkpoints plus the small
       # models (blank-junk/, kv-extraction/, hw/). continuity/ (clue model + the int8 page-pair
-      # text model, `git lfs pull`) and sequencing/pair_model/ come with git (2026-11-22); the
-      # other weights are copied by hand. .env paths such as models/page-family/page-leaf resolve
+      # text model) and sequencing/v9/ (the page-order model) are copied by hand like the
+      # other weights. .env paths such as models/page-family/page-leaf resolve
       # here. Writable: GLiNER repairs encoder config.json on first load.
       - ${MODELS_HOST_PATH:-./models}:/app/core-pipeline/models
       - ${LOGS_HOST_PATH:-./logs}:/app/core-pipeline/logs

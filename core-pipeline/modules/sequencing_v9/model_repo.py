@@ -1,14 +1,9 @@
 """The link to model-repo's page_sequencing stage (core-pipeline/modules/sequencing/stage.py).
 
-``SEQUENCING_V9_MODE``:
-
-* ``off``    -- v9 does not run.
-* ``shadow`` -- (default) v9 runs beside the rules. The rules' order is written; v9's goes to
-  ``staging/sequencing_v9.json`` (page names and positions, no page text).
-* ``on``     -- v9's order is written.
-
-A missing model file or any error keeps the rules' order and is named in the summary. Only this file
-knows about model-repo; the rest of the package has no link to it.
+v9 is the page order (2026-12-16, user: it replaced the older rules + pair model). Its order also goes to
+``staging/sequencing.json`` (page names, positions and confidence; no page text). A missing model file or any
+error leaves the scan order, named in the stage's summary. Only this file knows about model-repo; the rest of
+the package has no link to it.
 """
 from __future__ import annotations
 
@@ -20,57 +15,50 @@ from .engine import Order, load, missing_files
 
 logger = logging.getLogger(__name__)
 
-STAGING_FILE = "sequencing_v9.json"
+STAGING_FILE = "sequencing.json"
 METHOD = "v9"
 
 
 def run_v9(chart_name: str, pages: list[dict[str, Any]], texts: dict[Any, str], verdicts: dict[Any, str],
-           final_rows: dict[Any, dict[str, Any]], assignments: list[dict[str, Any]]) -> dict[str, Any]:
-    """Run v9 on one chart; in mode ``on``, write its order into ``assignments`` (changed in place).
+           final_rows: dict[Any, dict[str, Any]]) -> tuple[dict[Any, dict[str, Any]], dict[str, Any]]:
+    """Order one chart's Main pages with v9 (2026-12-16, user: "remove the older sequencing and replace with this").
 
-    ``pages``: the page_list rows, every page. ``texts``: best_page_text by page id. ``verdicts``: the
-    blank / junk flag by page id the stage uses. ``final_rows``: imaging_final rows by page id.
-    ``assignments``: the rules' answer (compute_sequence_assignments). Returns a summary."""
-    from common.config import SEQUENCING_V9_MODE as mode
+    ``pages``: the page_list rows, every page. ``texts``: best_page_text by page id. ``verdicts``: the blank / junk
+    flag by page id the stage uses. ``final_rows``: imaging_final rows by page id.
 
-    if mode not in ("shadow", "on"):
-        return {"mode": "off"}
+    Returns (page id -> {sequence_position, sequence_method, sequence_confidence, sequence_review_flag}, summary).
+    The first is empty when v9 did not run (model files missing, an error): the summary says why, and the stage
+    keeps the scan order."""
+    from common.config import SEQUENCING_MODEL_DIR
+
     try:
-        from common.config import SEQUENCING_V9_MODEL_DIR
-
-        missing = missing_files(SEQUENCING_V9_MODEL_DIR)
+        missing = missing_files(SEQUENCING_MODEL_DIR)
         if missing:
-            return {"mode": mode, "ran": False, "reason": f"model files missing: {', '.join(missing)}"}
-        found = load(SEQUENCING_V9_MODEL_DIR).order_pages(
+            return {}, {"ran": False, "reason": f"model files missing: {', '.join(missing)}"}
+        found = load(SEQUENCING_MODEL_DIR).order_pages(
             _pages(chart_name, pages, texts, verdicts, final_rows), chart_name)
     except Exception as exc:  # noqa: BLE001 - v9 never stops the stage
-        logger.exception("sequencing v9 failed for chart=%s; the rules' order is kept", chart_name)
-        return {"mode": mode, "ran": False, "reason": f"{type(exc).__name__}: {exc}"[:200]}
+        logger.exception("sequencing v9 failed for chart=%s; scan order kept", chart_name)
+        return {}, {"ran": False, "reason": f"{type(exc).__name__}: {exc}"[:200]}
 
     by_number = {int(p["page_number"]): p for p in pages}
-    by_page = {str(a["page_id"]): a for a in assignments}
+    moved = set(found.moved)
+    out: dict[Any, dict[str, Any]] = {}
     rows = []
     for number, place in found.position.items():
         page = by_number[number]
-        rules = (by_page.get(str(page["id"])) or {}).get("sequence_position")
-        rows.append({"page": page["page_name"], "scan_page": number, "v9": place, "rules": rules,
-                     "confidence": _confidence(found, number)})
+        confidence = _confidence(found, number)
+        # A page v9 moved is flagged for review. Its confidence is not calibrated.
+        out[page["id"]] = {"sequence_position": place, "sequence_method": METHOD,
+                           "sequence_confidence": confidence, "sequence_review_flag": number in moved}
+        rows.append({"page": page["page_name"], "scan_page": number, "v9": place, "confidence": confidence})
     summary = {
-        "mode": mode, "ran": True, "written": "v9" if mode == "on" else "rules", "pages": len(rows),
-        "moved_from_scan": len(found.moved), "differs_from_rules": sum(r["v9"] != r["rules"] for r in rows),
+        "ran": True, "pages": len(rows), "moved_from_scan": len(found.moved),
         "p_out_of_order": None if found.p_out_of_order is None else round(found.p_out_of_order, 4),
         "margin": found.margin,
     }
-    if mode == "on":
-        moved = set(found.moved)
-        for number, place in found.position.items():
-            a = by_page.get(str(by_number[number]["id"]))
-            if a is not None:
-                # A page v9 moved is flagged for review. Its confidence is not calibrated.
-                a.update(sequence_position=place, sequence_method=METHOD,
-                         sequence_confidence=_confidence(found, number), sequence_review_flag=number in moved)
     _write(chart_name, {**summary, "order": rows})
-    return summary
+    return out, summary
 
 
 def _confidence(found: Order, number: int) -> float | None:

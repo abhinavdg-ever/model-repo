@@ -383,26 +383,17 @@ NOTE_END_MODEL_DIR = _path_under_core(
     os.environ.get("NOTE_END_MODEL_DIR"),
     "models/continuity/note_end_model",
 )
-# Sequencing (Brief 2, 2026-11-22): "rules" = today's stage; "ml" = the +-5 local repair with the pair
-# model (repair groups across soft boundaries, mismatches, window fix); "shadow" (default) = both
-# run, the rules order is written and the repair's moves go to staging/sequencing_shadow.json.
 # The page-pair text model (Bio_ClinicalBERT, ONNX on CPU; training/continuity/text-model): p_break
-# for continuity's clue model, p_follows for the sequencing repair. Missing: those clues are NaN.
+# for continuity's clue model. Missing: those clues are NaN.
 TEXT_MODEL_DIR = _path_under_core(
     os.environ.get("TEXT_MODEL_DIR"),
     "models/continuity/text_model",
 )
-SEQUENCING_MODE = (os.environ.get("SEQUENCING_MODE") or "shadow").strip().lower()
+# Page sequencing (2026-12-16, user): the trained v9 model (modules/sequencing_v9) orders the Main pages. Its folder:
+# model.joblib + seam/ (or the training machine's v9/model.joblib + seam/). Missing: the scan order is kept and the
+# stage's summary says why.
 SEQUENCING_MODEL_DIR = _path_under_core(
     os.environ.get("SEQUENCING_MODEL_DIR"),
-    "models/sequencing/pair_model",
-)
-# Sequencing v9 (modules/sequencing_v9, the trained page-order model): "shadow" (default) = it runs beside
-# the rules and its order goes to staging/sequencing_v9.json; "on" = its order is written; "off" = not run.
-# Missing model files or an error: the rules' order is kept and the stage's summary says why.
-SEQUENCING_V9_MODE = (os.environ.get("SEQUENCING_V9_MODE") or "shadow").strip().lower()
-SEQUENCING_V9_MODEL_DIR = _path_under_core(
-    os.environ.get("SEQUENCING_V9_MODEL_DIR"),
     "models/sequencing/v9",
 )
 # Encounter model (folder written by training/bert-training-encounter/train_encounter.py:

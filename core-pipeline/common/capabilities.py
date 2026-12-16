@@ -428,19 +428,19 @@ def _continuity_status() -> dict[str, Any]:
 
 
 def _sequencing_status() -> dict[str, Any]:
-    """Stage 14: SEQUENCING_MODE and whether its pair model loaded."""
-    from common.config import SEQUENCING_MODE
+    """Page sequencing: whether the v9 model's files are on disk (2026-12-16; without them the scan order is kept).
+    Only the files are checked: loading the model is left to the stage."""
+    from common.config import SEQUENCING_MODEL_DIR
 
-    out: dict[str, Any] = {"mode": SEQUENCING_MODE}
-    if SEQUENCING_MODE not in ("ml", "shadow"):
-        return {**out, "enabled": False, "ready": True, "reason": None}
+    out: dict[str, Any] = {"mode": "v9", "enabled": True, "model_dir": str(SEQUENCING_MODEL_DIR)}
     try:
-        from modules.sequencing.ml import model
+        from modules.sequencing_v9 import missing_files
 
-        found = model.status()
+        missing = missing_files(SEQUENCING_MODEL_DIR)
     except Exception as exc:  # noqa: BLE001 - a probe never raises
-        return {**out, "enabled": True, "ready": False, "reason": f"{type(exc).__name__}: {exc}"[:200]}
-    return {**out, "enabled": True, "ready": bool(found.get("ready")), "reason": found.get("reason")}
+        return {**out, "ready": False, "reason": f"{type(exc).__name__}: {exc}"[:200]}
+    return {**out, "ready": not missing,
+            "reason": f"model files missing: {', '.join(missing)} (scan order kept)" if missing else None}
 
 
 def _model_mode_line(st: dict[str, Any], extra: str = "") -> str:
