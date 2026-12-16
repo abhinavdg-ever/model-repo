@@ -611,6 +611,8 @@ type CompareRow = {
   noGroundTruth?: boolean;
   /** Show the value, but not a tick or cross. */
   noMark?: boolean;
+  /** No algorithm value is offered in the Ground Truth cell (a Page Subtype that does not fit the Page Type). */
+  noOffer?: boolean;
   /** A required label. Shown solid. Other empty labels stay faint. */
   key?: boolean;
   /** Shown on the right of Extracted and Final. Not part of the compared value. */
@@ -1010,6 +1012,7 @@ const UNCOMPARED = new Set(["", "na", "n/a", "not found", "not available", "yet 
 /** The pipeline's value offered as the ground truth on a page nobody has labelled. */
 /** What an unsaved ground-truth cell shows and saves by default: the algorithm's value ("" for its Not Found). */
 function defaultTruth(row: CompareRow): string {
+  if (row.noOffer) return "";
   const memberSide = /\((yes|no)\)$/i.exec(row.processed.trim())?.[1];
   const processedSide = memberSide ? yesNo(memberSide) : yesNo(row.processed);
   // A member field the algorithm found nothing for is Not Found, not No (2026-10-28 rule; 2026-12-16).
@@ -1532,7 +1535,7 @@ function GroundTruthCell({
         : dated(row.extracted) && dated(scored));
   // A blank the ground-truth rules read as Not Found (a labelled page's member fields, a DOS with no labelled date)
   // keeps its own tick / cross; everything else unsaved is the algorithm's value, ticked.
-  const offer = !stored && !verdict && !blankNone;
+  const offer = !stored && !verdict && !blankNone && !row.noOffer;
   // 2026-11-04 / 11-05 (user): a field with no ground truth and no change takes its Final
   // value when the reviewer saves another field, instead of an empty (Not Found) entry --
   // also on a page that already has ground truth for other fields.
@@ -2917,7 +2920,7 @@ function PageDetails({
     setFocusId(null);
   }, [page.pageNumber, page.fileName]);
 
-  const rows = withFinalLlm(
+  const rawRows = withFinalLlm(
     withFinalFromDb(
       withExtractedModes(pageCompareRows(page, sections, manifest, extraction), sections, manifest, extraction, extractedPages),
       pageCompareRows(finalView(page), sections, manifest, extraction),
@@ -2929,6 +2932,12 @@ function PageDetails({
   // Pipeline values the untouched cells offer (filled as the cells render).
   const offered = useRef<Record<string, string>>({});
   const values = { ...stored, ...edits };
+  // 2026-12-16 (user: "UI showing inconsistent page types"): with a ground-truth Page Type the algorithm's Page Subtype
+  // is offered only when it belongs to that type (Consent and Authorization is not offered Patient Information).
+  const gtPageType = (values.page_type ?? "").trim();
+  const rows = Object.fromEntries(Object.entries(rawRows).map(([section, list]) => [section, list.map((row) =>
+    row.id === "page_subtype" && gtPageType && !subtypeFitsType(gtPageType, confirmedValue(row.processed))
+      ? { ...row, noOffer: true } : row)])) as typeof rawRows;
   // 2026-11-06 (user): nothing is checked across fields; Save never waits.
   const problems: Record<string, string> = {};
   // 2026-12-16 (user: "save button only when something changed"): a change is against what the cell shows -- its
