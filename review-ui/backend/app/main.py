@@ -93,6 +93,20 @@ class ExtractedSwitch:
             if key.decode("latin-1").lower() == final_source.HEADER:
                 final_wanted = value.decode("latin-1").strip().lower()
         final_token = final_source.use(final_wanted)
+        # 2026-12-16 (user: "Hide charts, admins can show"): X-Show-Archived: 1 from a signed-in admin only.
+        from app.services import tag_archive
+
+        show = False
+        auth = ""
+        for key, value in scope.get("headers") or []:
+            name = key.decode("latin-1").lower()
+            if name == tag_archive.HEADER:
+                show = value.decode("latin-1").strip() == "1"
+            elif name == "authorization":
+                auth = value.decode("latin-1")
+        if show:
+            show = _is_admin(auth)
+        show_token = tag_archive.use(show)
 
         async def send_vary(message):
             # 2026-12-10: the same URL answers per X-Extracted -- a cache must keep the two apart
@@ -101,6 +115,7 @@ class ExtractedSwitch:
                 headers = list(message.get("headers") or [])
                 headers.append((b"vary", extracted_mode.HEADER.encode("latin-1")))
                 headers.append((b"vary", final_source.HEADER.encode("latin-1")))
+                headers.append((b"vary", tag_archive.HEADER.encode("latin-1")))
                 message = {**message, "headers": headers}
             await send(message)
 
@@ -109,6 +124,20 @@ class ExtractedSwitch:
         finally:
             extracted_mode.reset(token)
             final_source.reset(final_token)
+            tag_archive.reset(show_token)
+
+
+def _is_admin(authorization: str) -> bool:
+    """The Authorization header's token is a signed-in admin's."""
+    try:
+        from app.core.config import get_settings
+        from app.services.auth import read_token
+
+        token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else ""
+        user = read_token(get_settings(), token) if token else None
+        return bool(user and user.role == "admin")
+    except Exception:  # noqa: BLE001 - not an admin: archived charts stay hidden
+        return False
 
 
 app = FastAPI(title="Advantmed Imaging UI", version="0.1.0")

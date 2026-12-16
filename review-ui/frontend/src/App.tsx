@@ -10,6 +10,7 @@ import SearchView from "./SearchView";
 import ReviewLogView from "./ReviewLogView";
 import LoginPage from "./LoginPage";
 import UserProfileMenu from "./UserProfileMenu";
+import { readShowArchived, writeShowArchived } from "./tagArchive";
 import { fetchDbBackendInfo, getAppConfig, loadCalibration, type AppConfig, type OutputMode } from "./api";
 import { readDbChoice, readsFrom, storeLabel, writeDbChoice, type DbBackendInfo, type DbStore } from "./dbBackend";
 import { ClientViewContext, currentAccuracyBasis, isClientCopy, setScoreFinalOnly, setScoringAdmin } from "./clientView";
@@ -116,6 +117,14 @@ export default function App() {
     }
     writeDbChoice(readDbChoice()); // re-sets the cookie for page images after a reload
     fetchDbBackendInfo().then(setDbInfo).catch(() => setDbInfo(null));
+  }, [isAdmin]);
+  // 2026-12-16 (user): an admin's Show archived; anyone else never shows archived charts.
+  const [showArchived, setShowArchived] = useState<boolean>(readShowArchived);
+  useEffect(() => {
+    if (!isAdmin && readShowArchived()) {
+      writeShowArchived(false);
+      setShowArchived(false);
+    }
   }, [isAdmin]);
   const dbStore: DbStore = dbChoice ?? readsFrom(dbInfo?.configured);
   const onOtherStore = Boolean(dbInfo && dbChoice && dbChoice !== readsFrom(dbInfo.configured));
@@ -229,6 +238,16 @@ export default function App() {
             onOpenUsers={isAdmin ? () => guardedNavigate({ view: "users" }) : undefined}
             onOpenSearch={isAdmin ? () => guardedNavigate({ view: "search" }) : undefined}
             onOpenReviewLog={() => guardedNavigate({ view: "review-log" })}
+            showArchived={showArchived}
+            onChangeShowArchived={
+              isAdmin
+                ? (show) => {
+                    writeShowArchived(show);
+                    setShowArchived(show);
+                    setScoring((n) => n + 1); // the lists reload with or without the archived charts
+                  }
+                : undefined
+            }
             dbStore={dbStore}
             dbStores={isAdmin ? dbInfo?.available ?? [] : []}
             onChangeDbStore={

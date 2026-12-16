@@ -145,7 +145,12 @@ def playground_tags(
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="Only an admin can start a run")
     by_tag: dict[str, list[str]] = {}
+    from app.services import tag_archive
+
+    hidden = frozenset() if tag_archive.showing() else tag_archive.archived(settings.database_url, settings.db_schema)
     for chart, tags in _tag_map(settings).items():
+        if tag_archive.hides(tags, hidden):
+            continue  # 2026-12-16 (user): an archived tag's charts are hidden
         for tag in tags:
             key = next((k for k in by_tag if k.casefold() == tag.casefold()), tag)
             by_tag.setdefault(key, []).append(chart)

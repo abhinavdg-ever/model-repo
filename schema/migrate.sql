@@ -62,4 +62,6 @@ SET client_min_messages TO WARNING;
 \ir migrations/2026-12-09.sql
 \echo '2026-12-12  overhaul: an LLM check inside each stage; llm_page_type replaces llm_assist'
 \ir migrations/2026-12-12.sql
+\echo '2026-12-16  archived_tag: review-ui hides charts with an archived tag'
+\ir migrations/2026-12-16.sql
 \echo 'Done: the database matches schema/schema.sql.'

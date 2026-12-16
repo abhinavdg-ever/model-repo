@@ -63,6 +63,7 @@ logger = logging.getLogger("review_ui.cosmos.review")
 CHART_DOC = "chart"
 # metrics partition of the Page Type / Codability confidence curves (2026-11-25).
 CALIBRATION_PERIOD = "confidence_calibration"
+ARCHIVED_TAGS_PERIOD = "archived_tags"  # 2026-12-16 (user): review-ui's archived chart tags
 META = "_meta"
 SERVICE = "_service"
 MAX_LOGINS = 50
@@ -645,6 +646,32 @@ class CosmosReviewStore:
             return doc
 
         self.modify("metrics", feature, CALIBRATION_PERIOD, change)
+
+    # -- archived chart tags (metrics, partition "archived_tags"; 2026-12-16, user) --
+
+    def archived_tag_rows(self) -> list[str]:
+        """The archived tags, as SELECT tag FROM archived_tag."""
+        docs = self.query("metrics", "SELECT c.tag FROM c", ARCHIVED_TAGS_PERIOD)
+        return [str(d.get("tag")) for d in docs if d.get("tag")]
+
+    def save_archived_tag(self, tag: str, archive: bool, user_id: int | None) -> None:
+        """Archive a tag, or (``archive`` false) bring it back."""
+        doc_id = " ".join(tag.split()).casefold()
+        if not archive:
+            try:
+                self.c("metrics").delete_item(doc_id, partition_key=ARCHIVED_TAGS_PERIOD)
+            except Exception as exc:
+                if _status(exc) != 404:
+                    raise
+            return
+
+        def change(doc: dict[str, Any] | None) -> dict[str, Any]:
+            now = _now()
+            doc = doc or {"id": doc_id, "period": ARCHIVED_TAGS_PERIOD, "created_at": now}
+            doc.update({"tag": tag, "user_id": user_id, "updated_at": now})
+            return doc
+
+        self.modify("metrics", doc_id, ARCHIVED_TAGS_PERIOD, change)
 
     # -- QA ground truth (ground_truth, "qa-<n>" docs) -----------------------
 

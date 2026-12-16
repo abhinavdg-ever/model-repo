@@ -765,8 +765,10 @@ def load_report(
     # Extracted: LLM or No LLM (2026-12-05) builds its own report.
     from app.services import final_source
 
+    from app.services import tag_archive
+
     key = ("cosmos" if on_cosmos else settings.database_url, settings.db_schema, source, extracted_mode.mode(),
-           final_source.mode())
+           final_source.mode(), tag_archive.showing())
     asked = time.monotonic()
     if not fresh:
         with _reports_lock:

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Bot, ClipboardList, Database, FlaskConical, Keyboard, LogOut, Search, Users } from "lucide-react";
+import { Archive, Bot, ClipboardList, Database, FlaskConical, Keyboard, LogOut, Search, Users } from "lucide-react";
 import { KEYBOARD_SHORTCUTS } from "./shortcuts";
 import { type ExtractedMode } from "./extractedMode";
 import { type DbStore } from "./dbBackend";
@@ -26,6 +26,9 @@ type Props = {
   /** 2026-12-08 (user): admins on our copy: the chart view's Extracted, No LLM or LLM. */
   extractedMode?: ExtractedMode;
   onChangeExtractedMode?: (mode: ExtractedMode) => void;
+  /** 2026-12-16 (user): admins: charts with an archived tag hidden (default) or shown. */
+  showArchived?: boolean;
+  onChangeShowArchived?: (show: boolean) => void;
   onLogout: () => void;
 };
 
@@ -43,6 +46,8 @@ export default function UserProfileMenu({
   onChangeDbStore,
   extractedMode = "llm",
   onChangeExtractedMode,
+  showArchived = false,
+  onChangeShowArchived,
   onLogout,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -139,6 +144,33 @@ export default function UserProfileMenu({
                     }}
                   >
                     {mode === "llm" ? "LLM" : "No LLM"}
+                  </button>
+                ))}
+              </span>
+            </div>
+          ) : null}
+
+          {onChangeShowArchived ? (
+            <div
+              className="user-menu-item include-extracted-row"
+              role="group"
+              aria-label="Archived charts"
+              title="This browser: charts with an archived tag (Users page) are hidden for everyone; Show lists them again for you."
+            >
+              <Archive size={14} aria-hidden="true" />
+              <span className="user-menu-switch-label">Archived</span>
+              <span className="include-extracted">
+                {([false, true] as const).map((show) => (
+                  <button
+                    key={String(show)}
+                    type="button"
+                    className={`include-extracted-option${showArchived === show ? " is-active" : ""}`}
+                    aria-pressed={showArchived === show}
+                    onClick={() => {
+                      if (showArchived !== show) onChangeShowArchived(show);
+                    }}
+                  >
+                    {show ? "Show" : "Hide"}
                   </button>
                 ))}
               </span>

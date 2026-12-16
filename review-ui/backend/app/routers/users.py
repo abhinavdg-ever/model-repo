@@ -2,6 +2,7 @@
 
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
 from app.core.config import Settings, get_settings
 from app.core.schemas import (
     LoginRequest,
@@ -120,3 +121,55 @@ def change_user_role(
     )
     logger.info("role of %s set to %s by %s", changed["username"], changed["role"], admin.username)
     return changed
+
+
+# -- archived chart tags (2026-12-16, user: "within users can the admin get option to archive ... hide certain tags")
+
+
+class TagArchive(BaseModel):
+    tag: str
+    archived: bool
+
+
+@router.get("/admin/tags")
+def admin_tags(settings: Settings = Depends(get_settings), user: SignedInUser | None = Depends(current_user)) -> dict:
+    """Every chart tag with its chart count and whether it is archived (admins)."""
+    from app.services import tag_archive
+    from app.services.chart_tags import chart_tags_map
+
+    _admin_with_db(user, settings, "archive tags", "Tags are kept")
+    try:
+        tag_map = chart_tags_map(settings.database_url, settings.db_schema)
+        archived = tag_archive.list_archived(settings.database_url, settings.db_schema)
+    except Exception as exc:
+        logger.warning("tag list failed: %s", exc)
+        raise HTTPException(status_code=503, detail="Could not read the chart tags") from exc
+    counts: dict[str, int] = {}
+    names: dict[str, str] = {}
+    for tags in tag_map.values():
+        for tag in tags:
+            names.setdefault(tag.casefold(), tag)
+            counts[tag.casefold()] = counts.get(tag.casefold(), 0) + 1
+    for tag in archived:  # an archived tag no chart carries any more still shows, to bring back
+        names.setdefault(tag.casefold(), tag)
+    folded = {t.casefold() for t in archived}
+    return {"tags": [{"tag": names[k], "charts": counts.get(k, 0), "archived": k in folded}
+                     for k in sorted(names)]}
+
+
+@router.put("/admin/tags/archive")
+def archive_tag(body: TagArchive, settings: Settings = Depends(get_settings),
+                user: SignedInUser | None = Depends(current_user)) -> dict:
+    """Archive a tag (its charts are hidden) or bring it back (admins)."""
+    from app.services import tag_archive
+
+    admin = _admin_with_db(user, settings, "archive tags", "Tags are kept")
+    try:
+        archived = tag_archive.set_archived(settings.database_url, settings.db_schema, body.tag, body.archived, admin.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("tag archive failed: %s", exc)
+        raise HTTPException(status_code=503, detail="Could not save the archived tags") from exc
+    logger.info("tag %r %s by %s", body.tag, "archived" if body.archived else "brought back", admin.username)
+    return {"archived": archived}

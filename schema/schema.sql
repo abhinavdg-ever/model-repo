@@ -1346,6 +1346,21 @@ CREATE TRIGGER trg_confidence_calibration_updated_at
     BEFORE UPDATE ON confidence_calibration
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
+-- Archived chart tags (2026-12-16, user: "within users can the admin get option to archive ... hide certain
+-- tags"): review-ui hides every chart carrying one of these tags (chart list, Accuracy, Playground) unless an
+-- admin switches Show archived on. Written by review-ui's Users page; nothing is deleted.
+CREATE TABLE archived_tag (
+    id          BIGSERIAL PRIMARY KEY,
+    tag         VARCHAR(60) NOT NULL UNIQUE,
+    user_id     BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TRIGGER trg_archived_tag_updated_at
+    BEFORE UPDATE ON archived_tag
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
 -- QA ground truth (2026-11-25, user): every QA Ground Truth file loaded in Manual Review, its
 -- rows upserted by (chart_name, page_number) -- the latest load of a page wins. Columns are the
 -- Manual Review fields as the file gave them (after its headers are read); labels keeps the whole

@@ -9,6 +9,9 @@ import {
   listUsers,
   resetUserPassword,
   setUserRole,
+  getAdminTags,
+  setTagArchived,
+  type AdminTag,
   type UserRole,
   type UserRow,
 } from "./api";
@@ -322,6 +325,94 @@ export default function UsersView({ onBack }: Props) {
         </table>
       </section>
       </div>
+      <ArchivedTags />
     </div>
+  );
+}
+
+/** 2026-12-16 (user: "within users can the admin get option to archive. wherein he/she can hide certain tags"):
+ * every chart tag; an archived one hides its charts (chart list, Accuracy, Playground) for everyone. Admins see
+ * them again with Archived: Show in the profile menu. */
+function ArchivedTags() {
+  const [tags, setTags] = useState<AdminTag[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+
+  async function load() {
+    try {
+      setTags((await getAdminTags()).tags);
+      setError(null);
+    } catch (err) {
+      setError(errorDetail(err, "Could not load the tags"));
+    }
+  }
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function toggle(tag: AdminTag) {
+    setBusy(tag.tag);
+    try {
+      await setTagArchived(tag.tag, !tag.archived);
+      await load();
+    } catch (err) {
+      setError(errorDetail(err, "Could not save the tag"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const wanted = filter.trim().toLowerCase();
+  const shown = (tags ?? []).filter((t) => !wanted || t.tag.toLowerCase().includes(wanted));
+  const archivedCount = (tags ?? []).filter((t) => t.archived).length;
+  return (
+    <section className="accuracy-section users-list" aria-label="Archived tags">
+      <h2>Chart tags ({tags?.length ?? 0}, {archivedCount} archived)</h2>
+      <p className="accuracy-note">
+        Archive a tag to hide every chart carrying it from the chart list, Accuracy and the Playground, for everyone.
+        Nothing is deleted. Admins can see them again with Archived: Show in the profile menu.
+      </p>
+      {error ? <PageMessage kind="error">{error}</PageMessage> : null}
+      <input
+        type="search"
+        className="users-tag-filter"
+        placeholder="Filter tags"
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+        aria-label="Filter tags"
+      />
+      <table className="playground-users">
+        <thead>
+          <tr>
+            <th>Tag</th>
+            <th>Charts</th>
+            <th>Status</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {tags === null && !error ? (
+            <tr><td colSpan={4}>Loading tags...</td></tr>
+          ) : shown.length === 0 ? (
+            <tr><td colSpan={4}>No tags.</td></tr>
+          ) : (
+            shown.map((t) => (
+              <tr key={t.tag}>
+                <td>{t.tag}</td>
+                <td>{t.charts}</td>
+                <td>{t.archived ? "Archived (hidden)" : "Shown"}</td>
+                <td>
+                  <button type="button" className="landing-file-viewer-btn" disabled={busy !== null}
+                          onClick={() => void toggle(t)}>
+                    {busy === t.tag ? "Saving..." : t.archived ? "Unarchive" : "Archive"}
+                  </button>
+                </td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </section>
   );
 }
