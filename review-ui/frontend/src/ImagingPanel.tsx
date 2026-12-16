@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import { frozenNote, useChartFrozen } from "./chartFrozen";
-import GroundTruthBanner, { pageUpdate } from "./GroundTruthBanner";
+import GroundTruthBanner, { GT_SAVING, pageUpdate } from "./GroundTruthBanner";
 import { readSession } from "./session";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, CircleMinus, Pencil, Plus, Save, X } from "lucide-react";
 import { FINAL_LLM_ROWS, finalLlmAnswered, finalLlmSent, finalLlmView, finalView, lastBlankOrJunk } from "./finalView";
@@ -170,9 +170,6 @@ export type GroundTruthLeave = {
   /** Saves the page as shown when the reviewer moves to another page (2026-12-16); unset when they may not save. */
   autoSave?: () => Promise<boolean>;
 };
-
-/** Fired with true / false around a page's ground-truth save (FolderViewer shows "Saving ground truth…"). */
-export const GT_SAVING = "gt-saving";
 
 const YET_TO_PROCESS = "Yet to Process";
 const NOT_FOUND = "Not Found";

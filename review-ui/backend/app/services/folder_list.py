@@ -77,6 +77,16 @@ _CHART_STATUS_TO_OCR: dict[str, str] = {
 }
 
 
+def display_status(f: FolderSummary) -> str:
+    """The landing Status: REVIEW_COMPLETED / REVIEW_IN_PROGRESS for a finished chart under review, else its run status."""
+    if f.ocr_status == "IMAGING_COMPLETED":
+        if f.reviewed:
+            return "REVIEW_COMPLETED"
+        if f.ground_truth_pages > 0:
+            return "REVIEW_IN_PROGRESS"
+    return f.ocr_status
+
+
 def ocr_status_for(status: str | None, current_stage: str | None) -> OcrRunStatus:
     key = str(status or "").lower()
     mapped = _CHART_STATUS_TO_OCR.get(key, "QUEUED")
@@ -442,9 +452,12 @@ def filter_sort_page(
 
     filtered: list[FolderSummary] = []
     for f in active:
+        # 2026-12-16 (user): a finished chart's Status is its review -- Review Completed (marked Reviewed), Review In
+        # Progress (some pages with ground truth), else Imaging Completed -- and the Status filter reads the same.
+        shown_status = display_status(f)
         if q and q not in (f.name or "").casefold():
             continue
-        if status_set and f.ocr_status not in status_set:
+        if status_set and shown_status not in status_set:
             continue
         if run_set and (f.run_id is None or f.run_id not in run_set):
             continue

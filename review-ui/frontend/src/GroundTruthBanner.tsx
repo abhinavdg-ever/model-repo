@@ -13,6 +13,9 @@ import { ClientViewContext } from "./clientView";
 import { formatIst, serverTime } from "./istTime";
 import { readSession } from "./session";
 
+/** Fired with true / false around a page's ground-truth save: the banner shows "Saving ground truth…" (2026-12-16). */
+export const GT_SAVING = "gt-saving";
+
 /** The ground-truth tabs that carry the banner. */
 export type GroundTruthTab = Exclude<keyof ChartGroundTruthUpdates, "missing">;
 
@@ -53,6 +56,12 @@ export default function GroundTruthBanner({
   /** A line under it in the same box (Page Details: the Page Confidence line, 2026-12-16). */
   children?: ReactNode;
 }) {
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    const onSaving = (event: Event) => setSaving(Boolean((event as CustomEvent<boolean>).detail));
+    window.addEventListener(GT_SAVING, onSaving);
+    return () => window.removeEventListener(GT_SAVING, onSaving);
+  }, []);
   const review = useContext(ChartReviewContext);
   const onReviewChange = useContext(SetChartReviewContext);
   // Include Extracted: No (and the client's copy): as wide as the narrower Page Details.
@@ -122,7 +131,12 @@ export default function GroundTruthBanner({
             <span className="gt-banner-sep" aria-hidden="true">|</span>
           </>
         ) : null}
-        <span>{lastUpdatedText(update ?? updates?.[tab])}</span>
+        {/* 2026-12-16 (user): "Saving ground truth…" in green while a save runs, then the new Last Updated. */}
+        {saving && tab === "page" ? (
+          <span className="gt-banner-saving">Saving ground truth…</span>
+        ) : (
+          <span>{lastUpdatedText(update ?? updates?.[tab])}</span>
+        )}
         {canEnable ? (
           confirming ? (
             <span className="gt-banner-actions">

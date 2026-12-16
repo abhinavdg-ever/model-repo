@@ -40,7 +40,6 @@ import {
   type OutputMode,
 } from "./api";
 import ImagingPanel, {
-  GT_SAVING,
   encounterRole,
   encounterSection,
   noteSectionLabel,
@@ -246,14 +245,8 @@ export default function FolderViewer({
   // Fullscreen: the page results drawer on the right, collapsed on entry.
   const [fsResultsOpen, setFsResultsOpen] = useState(false);
   // 2026-12-16 (user): "Saving ground truth…" while the page being left is saved, then the move.
-  const [savingMove, setSavingMove] = useState(false);
+  const [, setSavingMove] = useState(false);
   const savingMoveRef = useRef(false);
-  const [savingAny, setSavingAny] = useState(false);
-  useEffect(() => {
-    const onSaving = (event: Event) => setSavingAny(Boolean((event as CustomEvent<boolean>).detail));
-    window.addEventListener(GT_SAVING, onSaving);
-    return () => window.removeEventListener(GT_SAVING, onSaving);
-  }, []);
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   const [leaveBusy, setLeaveBusy] = useState(false);
   const groundTruthLeave = useRef<GroundTruthLeave | null>(null);
@@ -515,7 +508,8 @@ export default function FolderViewer({
     savingMoveRef.current = true;
     setSavingMove(true);
     void editor.autoSave()
-      .then((ok) => (ok ? run() : guardLeave(run)))
+      // A moment on the new "Last Updated By" before the next page opens (2026-12-16, user).
+      .then((ok) => (ok ? new Promise<void>((done) => window.setTimeout(done, 700)).then(run) : guardLeave(run)))
       .finally(() => {
         savingMoveRef.current = false;
         setSavingMove(false);
@@ -1810,9 +1804,6 @@ export default function FolderViewer({
                 />
               ) : null}
               {isFullscreen && shotError ? <div className="fs-shot-toast">{shotError}</div> : null}
-              {savingMove || savingAny ? (
-                <div className="gt-saving-toast" role="status" aria-live="polite">Saving ground truth…</div>
-              ) : null}
               {isFullscreen && !shot ? (
                 <FullscreenPageChrome
                   pageIndex={pageIndex}

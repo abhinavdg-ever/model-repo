@@ -123,13 +123,20 @@ function readConfidenceFilter(raw: unknown): ConfidenceFilter | null {
   return confidenceFilterOn(filter) ? filter : null;
 }
 
-const STATUS_OPTIONS: OcrRunStatus[] = [
+// 2026-12-16 (user): the review statuses are Status options too (a finished chart shows its review).
+const STATUS_OPTIONS = [
   "IN_PROGRESS",
   "COMPLETED",
   "IMAGING_IN_PROGRESS",
   "IMAGING_COMPLETED",
+  "REVIEW_IN_PROGRESS",
+  "REVIEW_COMPLETED",
   "FAILED",
-];
+] as OcrRunStatus[];
+const REVIEW_STATUS_LABELS: Record<string, string> = {
+  REVIEW_IN_PROGRESS: "Review In Progress",
+  REVIEW_COMPLETED: "Review Completed",
+};
 
 const STATUS_VALUES = new Set<string>(STATUS_OPTIONS);
 
@@ -1014,7 +1021,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                             options={STATUS_OPTIONS}
                             selected={statusFilter}
                             onChange={(next) => setStatusFilter(next as OcrRunStatus[])}
-                            formatOption={(v) => OCR_STATUS_LABELS[v as OcrRunStatus] ?? v}
+                            formatOption={(v) => OCR_STATUS_LABELS[v as OcrRunStatus] ?? REVIEW_STATUS_LABELS[v] ?? v}
                           />
                         )}
                       </ColumnFilterButton>
@@ -1171,20 +1178,19 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                       <td className="landing-col-num">{formatBatchLabel(folder.batch_id)}</td>
                       <td className="landing-col-num">{folder.page_count}</td>
                       <td>
-                        {/* 2026-12-16 (user): a finished chart's Status is its validation -- REVIEW COMPLETED (marked
-                            Reviewed), VALIDATION ADDED (every page saved or marked correct), VALIDATION STARTED (some). */}
+                        {/* 2026-12-16 (user): a finished chart's Status is its review -- REVIEW COMPLETED (marked Reviewed),
+                            REVIEW IN PROGRESS (some pages with ground truth). */}
                         {(() => {
                           const done = folder.ground_truth_pages ?? 0;
+                          // Validation Added and Started are one: Review In Progress (2026-12-16, user).
                           const validation = folder.reviewed
                             ? "Review Completed"
-                            : folder.page_count > 0 && done >= folder.page_count
-                              ? "Validation Added"
-                              : done > 0
-                                ? "Validation Started"
-                                : null;
+                            : done > 0
+                              ? "Review In Progress"
+                              : null;
                           return validation && folder.ocr_status === "IMAGING_COMPLETED" ? (
                             <span
-                              className={`status-pill chart-status-${validation.split(" ")[1].toLowerCase()}`}
+                              className={`status-pill ${folder.reviewed ? "chart-status-completed" : "chart-status-started"}`}
                               title={`${done} of ${folder.page_count} pages validated`}
                             >
                               {validation}
