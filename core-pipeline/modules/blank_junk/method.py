@@ -846,6 +846,7 @@ CHECK_NAMES = {
     "R3": "Signature Log",
     "R4a": "Financials heading", "R4b": "retrieval cover sheet", "R4c": "model p(blank) > 98%",
     "R4d": "contents page", "R4e": "fax cover sheet", "R4f": "medical records request letter (2026-12-15)",
+    "R4g": "note not downloaded placeholder, signed or not (2026-12-16)",
     "S": "short page: the Short route",
     "S1": "document cover sheet", "S2": "End of Report", "S3": "next-page pointer",
     "S4": "header / footer only, 1-2 lines (Blank)", "S5": "running header / footer only",
@@ -866,7 +867,7 @@ CHECK_NAMES = {
 }
 # 2026-12-06 (user; Overview stage 6): one pass -- pass 1's rules (R1a-R1f, R2v, R2a, R2b) run inside it.
 PASS2_COMMON = ("R1a", "R1b", "R1c", "R2v", "R1d", "R1e", "R1f", "R2a", "R2b", "R3", "R4a", "R4b", "R4c", "R4d", "R4e",
-                "R4f")
+                "R4f", "R4g")
 PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V2"), "general": ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"),
                 "others": ("O1",)}
 PASS2_CHECKS = (PASS2_COMMON + PASS2_ROUTES["short"] + PASS2_ROUTES["visual"] + PASS2_ROUTES["general"]
@@ -1243,6 +1244,16 @@ def decide(inputs: PageInputs) -> Verdict:
     if cover:
         return veto(ruled(_junk_code("Cover Page"), "RC", f"RC retrieval cover sheet ({cover}) -> Junk / Cover Page",
                           1.0, confidence=conf.pass1_rule()), 1)
+    step("R4g")
+    # 2026-12-16 (user: "These are Note Not Downloaded page which should be junked. I thought we had a rule for note not
+    # downloaded keywords which can ignore signature rule"; 65308488_55449263 p36): on any page, not only short ones,
+    # a line of its own saying the note is not in the chart makes it a placeholder -- Junk / Others before the
+    # signature keep, the model and its p(keep) veto.
+    missing = placeholder_line(text)
+    if missing:
+        return ruled(_junk_code("Others"), "NOTE_MISSING",
+                     f"NOTE_MISSING: placeholder for a note not in the chart ('{missing}') -> Junk / Others",
+                     1.0, confidence=conf.pass1_rule())
     step("R4c")
     blank_at = float((canon().raw.get("low_content") or {}).get("model_blank_above", 0.98))
     sure_blank = float((canon().raw.get("low_content") or {}).get("model_blank_is_blank_above", 0.995))
@@ -1531,6 +1542,18 @@ def note_not_here(text: str) -> Optional[str]:
     """The line saying the note is not in the chart, else None."""
     for line in (text or "").splitlines():
         if NOTE_NOT_HERE.search(line):
+            return line.strip()[:80]
+    return None
+
+
+PLACEHOLDER_LINE_MAX_WORDS = 14  # the statement stands on its own line, not inside a note's sentence
+
+
+def placeholder_line(text: str) -> Optional[str]:
+    """A short line of its own saying the note is not in the chart ("Note not downloaded"), else None. A long
+    sentence that mentions a report not available is a note's content, not a placeholder."""
+    for line in (text or "").splitlines():
+        if NOTE_NOT_HERE.search(line) and len(re.findall(r"[A-Za-z0-9]+", line)) <= PLACEHOLDER_LINE_MAX_WORDS:
             return line.strip()[:80]
     return None
 
