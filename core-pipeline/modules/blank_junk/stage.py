@@ -962,13 +962,13 @@ def short_verdict(
                                     f"'{line[:60]}' on -> Main", 1.0)
 
     # 2026-12-16 (user: "pblank = 100% not taken care of"; a short page with a provider's name and the member's, kept
-    # by S11 at model p(blank) 100%): the model's p(blank) over low_content.model_blank_above (R4c) decides a short
-    # page too, before its keeps -- unless the page is signed.
+    # by S11 at model p(blank) 100%; "p(blank) > 99.5% = Yes (Blank)"): the model's p(blank) over
+    # low_content.model_blank_is_blank_above (99.5%) makes a short page Blank, before its keeps -- unless it is signed.
     _, _, p_blank = method._model_probs(own)
-    blank_at = float((method.canon().raw.get("low_content") or {}).get("model_blank_above", 0.98))
+    blank_at = float((method.canon().raw.get("low_content") or {}).get("model_blank_is_blank_above", 0.995))
     if p_blank is not None and p_blank > blank_at and pid not in signed:
         step("R4c")
-        return out(method._junk_code("Others"), "RB", f"model p(blank) {p_blank:.1%} > {blank_at:.0%} -> Junk / Others", 1.0)
+        return out(CODE_BLANK, "RB", f"model p(blank) {p_blank:.1%} > {blank_at:.1%} -> Blank", 1.0)
 
     # 2026-11-28 (user, Blank / Junk v2): each check is its own function; v1 runs them in today's
     # order (first that fires decides), v2 in tiers -- strong junk, keeps, weak junk, then the model.

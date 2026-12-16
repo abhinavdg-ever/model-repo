@@ -1,5 +1,5 @@
 """2026-12-16 (user: "pblank = 100% not taken care of"): a short page the model calls blank (p(blank) over
-low_content.model_blank_above) is Junk / Others, a provider's name on it notwithstanding; a signed page is not. Made up."""
+low_content.model_blank_above) is Blank (over 99.5%), a provider's name on it notwithstanding; a signed page is not. Made up."""
 from __future__ import annotations
 
 import modules.blank_junk.stage as stage
@@ -19,9 +19,10 @@ def _verdict(p_blank: float, signed: set[int]):
 
 def test_model_blank_decides_a_short_page():
     out = _verdict(1.0, set())
-    assert out["rule"] == "RB" and out["code"] == method._junk_code("Others"), out
+    assert out["rule"] == "RB" and out["code"] == stage.CODE_BLANK, out
 
 
 def test_not_when_signed_or_unsure():
     assert _verdict(1.0, {20})["rule"] != "RB"
     assert _verdict(0.5, set())["rule"] != "RB"
+    assert _verdict(0.99, set())["rule"] != "RB"  # over 98% but not 99.5%: the short page's own rules

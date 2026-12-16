@@ -1245,6 +1245,11 @@ def decide(inputs: PageInputs) -> Verdict:
                           1.0, confidence=conf.pass1_rule()), 1)
     step("R4c")
     blank_at = float((canon().raw.get("low_content") or {}).get("model_blank_above", 0.98))
+    sure_blank = float((canon().raw.get("low_content") or {}).get("model_blank_is_blank_above", 0.995))
+    if p_blank is not None and p_blank > sure_blank:
+        # 2026-12-16 (user: "p(blank) > 99.5% = Yes (Blank)").
+        return ruled(CODE_BLANK, "RB", f"RB model p(blank) {p_blank:.1%} > {sure_blank:.1%} -> Blank",
+                     confidence=round(p_blank, 4))
     if p_blank is not None and p_blank > blank_at:
         # Kept (2026-11-28, user: never undone), no veto.
         return ruled(_junk_code("Others"), "RB", f"RB model p(blank) {p_blank:.1%} > {blank_at:.0%} -> Junk / Others",
