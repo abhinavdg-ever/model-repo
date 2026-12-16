@@ -7728,19 +7728,10 @@ tr.is-gt-focus > td.gt-shade {
   color: #9b2c2c;
 }
 
-/* The chart list's validation status (2026-12-16). */
-.chart-status {
-  display: inline-block;
-  margin-left: 0.4rem;
-  padding: 0.05rem 0.45rem;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  white-space: nowrap;
-  vertical-align: middle;
-}
-.chart-status-started { background: #fff4e0; color: #8a5a00; }
-.chart-status-added { background: #e6f4ea; color: #1e6b34; }
-.chart-status-completed { background: #e3ecfb; color: #1f4f9a; }
+/* The chart list's validation status, in the Status column's pill (2026-12-16). */
+.status-pill.chart-status-started { background: #fff4e0; color: #8a5a00; }
+.status-pill.chart-status-added { background: #e0f2fe; color: #075985; }
+.status-pill.chart-status-completed { background: #ede9fe; color: #5b21b6; }
 
 /* Page Details: Mark All Correct / Save & Next, stuck to the top of the panel (2026-12-16). */
 .imaging-gt-sticky {

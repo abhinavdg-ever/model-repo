@@ -1061,7 +1061,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                     title="Marked Reviewed: the chart's ground truth is frozen"
                   >
                     <span className="column-th">
-                      <span className="column-th-label">Status</span>
+                      <span className="column-th-label">Reviewed</span>
                       <ColumnFilterButton label="Reviewed" active={Boolean(metaFilter.reviewed?.length)} icon={filterIcon}>
                         {() => (
                           <CheckListFilter
@@ -1171,9 +1171,30 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                       <td className="landing-col-num">{formatBatchLabel(folder.batch_id)}</td>
                       <td className="landing-col-num">{folder.page_count}</td>
                       <td>
-                        <span className={statusClass(folder.ocr_status)}>
-                          {OCR_STATUS_LABELS[folder.ocr_status]}
-                        </span>
+                        {/* 2026-12-16 (user): a finished chart's Status is its validation -- REVIEW COMPLETED (marked
+                            Reviewed), VALIDATION ADDED (every page saved or marked correct), VALIDATION STARTED (some). */}
+                        {(() => {
+                          const done = folder.ground_truth_pages ?? 0;
+                          const validation = folder.reviewed
+                            ? "Review Completed"
+                            : folder.page_count > 0 && done >= folder.page_count
+                              ? "Validation Added"
+                              : done > 0
+                                ? "Validation Started"
+                                : null;
+                          return validation && folder.ocr_status === "IMAGING_COMPLETED" ? (
+                            <span
+                              className={`status-pill chart-status-${validation.split(" ")[1].toLowerCase()}`}
+                              title={`${done} of ${folder.page_count} pages validated`}
+                            >
+                              {validation}
+                            </span>
+                          ) : (
+                            <span className={statusClass(folder.ocr_status)}>
+                              {OCR_STATUS_LABELS[folder.ocr_status]}
+                            </span>
+                          );
+                        })()}
                       </td>
                       <td className="landing-col-num">
                         {folder.ground_truth_available ? "Yes" : "No"}
@@ -1203,26 +1224,6 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                         >
                           <BadgeCheck size={15} aria-hidden="true" />
                         </button>
-                        {/* 2026-12-16 (user): Review Completed (marked Reviewed), Validation Added (every page saved or
-                            marked correct), Validation Started (some pages). */}
-                        {(() => {
-                          const done = folder.ground_truth_pages ?? 0;
-                          const status = folder.reviewed
-                            ? "Review Completed"
-                            : folder.page_count > 0 && done >= folder.page_count
-                              ? "Validation Added"
-                              : done > 0
-                                ? "Validation Started"
-                                : null;
-                          return status ? (
-                            <span
-                              className={`chart-status chart-status-${status.split(" ")[1].toLowerCase()}`}
-                              title={`${done} of ${folder.page_count} pages validated`}
-                            >
-                              {status}
-                            </span>
-                          ) : null;
-                        })()}
                       </td>
                       {isAdmin ? (
                       <td className="accuracy-col-confidence">
