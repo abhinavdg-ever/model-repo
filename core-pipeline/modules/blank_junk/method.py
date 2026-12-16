@@ -850,6 +850,7 @@ CHECK_NAMES = {
     "R4a": "Financials heading", "R4b": "retrieval cover sheet", "R4c": "model p(blank) > 98%",
     "R4d": "contents page", "R4e": "fax cover sheet", "R4f": "medical records request letter (2026-12-15)",
     "R4g": "note not downloaded placeholder, signed or not (2026-12-16)",
+    "R4h": "'Copia de Expediente' records-copy cover (2026-12-16)",
     "S": "short page: the Short route",
     "S1": "document cover sheet", "S2": "End of Report", "S3": "next-page pointer",
     "S4": "header / footer only, 1-2 lines (Blank)", "S5": "running header / footer only",
@@ -870,7 +871,7 @@ CHECK_NAMES = {
 }
 # 2026-12-06 (user; Overview stage 6): one pass -- pass 1's rules (R1a-R1f, R2v, R2a, R2b) run inside it.
 PASS2_COMMON = ("R1a", "R1b", "R1c", "R2v", "R1d", "R1e", "R1f", "R2a", "R2b", "R3", "R4a", "R4b", "R4c", "R4d", "R4e",
-                "R4f", "R4g")
+                "R4f", "R4g", "R4h")
 PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V2"), "general": ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"),
                 "others": ("O1",)}
 PASS2_CHECKS = (PASS2_COMMON + PASS2_ROUTES["short"] + PASS2_ROUTES["visual"] + PASS2_ROUTES["general"]
@@ -980,7 +981,7 @@ def decide(inputs: PageInputs) -> Verdict:
             reason_out = f"{rule_id}: {plain}"
         if checks and checks[-1]["result"] == "checking":
             checks[-1]["result"] = f"fired: {reason_out}"
-        if (code in KEEP_VETO_CODES and rule not in NO_TEXT_RULES + ("R5",) and not inputs.short_verdict
+        if (code in KEEP_VETO_CODES and rule not in NO_TEXT_RULES + ("R5", "COPY_COVER") and not inputs.short_verdict
                 and p_keep is not None and p_keep >= keep_veto_at()):
             votes["keep_veto"] = f"{rule_id} -> {code}: p(keep) {p_keep:.2%} >= {keep_veto_at():.0%}"
             votes["rule"] = KEEP99_ID
@@ -992,7 +993,8 @@ def decide(inputs: PageInputs) -> Verdict:
         # is not a cover page: Junk / Others.
         # 2026-11-21 (user): the short page's own cover rules (SC cover sheet, SE End of Report) read
         # its own lines only; their header / footer words do not count.
-        if code == CODE_COVER_PAGE and words > COVER_MAX_PAGE_WORDS and rule_id not in ("S1", "S2"):
+        # 2026-12-16: the records-copy cover (R4h) is a cover whatever its certification footer adds.
+        if code == CODE_COVER_PAGE and words > COVER_MAX_PAGE_WORDS and rule_id not in ("S1", "S2", "R4h"):
             votes["cover_to_others"] = f"{words} words > {COVER_MAX_PAGE_WORDS}"
             code = _junk_code("Others")
             reason_out = f"{reason_out}; {words} words, not a cover page -> Junk / Others"
@@ -1258,6 +1260,14 @@ def decide(inputs: PageInputs) -> Verdict:
     if missing and p_junk is not None and p_junk > NOTE_MISSING_MIN_P_JUNK:
         return ruled(_junk_code("Others"), "NOTE_MISSING",
                      f"NOTE_MISSING: placeholder for a note not in the chart ('{missing}') -> Junk / Others",
+                     1.0, confidence=conf.pass1_rule())
+    step("R4h")
+    # 2026-12-16 (user: "Yes!" to junking a "Copia de Expediente Medico" cover for sure; 56177955_47032936 p1): a
+    # Spanish records-copy cover -- the title, the patient header above it, the certification footer below -- is
+    # Junk / Cover Page, before the keeps and the p(keep) veto. Not a signed page, not a page with a body.
+    copy_title = copy_cover(text)
+    if copy_title and not inputs.signed and not inputs.patient_signed:
+        return ruled(_junk_code("Cover Page"), "COPY_COVER", f"COPY_COVER: records-copy cover ('{copy_title}') -> Junk / Cover Page",
                      1.0, confidence=conf.pass1_rule())
     step("R4c")
     blank_at = float((canon().raw.get("low_content") or {}).get("model_blank_above", 0.98))
@@ -1545,6 +1555,22 @@ def note_not_here(text: str) -> Optional[str]:
     for line in (text or "").splitlines():
         if NOTE_NOT_HERE.search(line):
             return line.strip()[:80]
+    return None
+
+
+# 2026-12-16 (user): "Copia de Expediente Medico" / "Copia del Record Medico" as a line of its own.
+COPY_COVER_TITLE = re.compile(r"(?i)^\W*copia\s+del?\s+(?:expediente|record|r[eé]cord)\b[^\n]{0,30}$")
+COPY_COVER_MAX_WORDS = 150  # the title, the patient header and the long certification footer; a note has more
+
+
+def copy_cover(text: str) -> Optional[str]:
+    """The records-copy cover title of a page with little else on it, else None."""
+    if _word_count(text or "") > COPY_COVER_MAX_WORDS:
+        return None
+    for line in (text or "").splitlines():
+        body = line.strip().strip("#*|").strip()
+        if COPY_COVER_TITLE.match(body):
+            return body[:60]
     return None
 
 
