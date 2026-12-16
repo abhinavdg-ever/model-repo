@@ -7076,6 +7076,11 @@ input {
 .confidence-score.level-low { color: var(--status-error-fg); }
 .confidence-score-differs { font-weight: 700; text-decoration: underline dotted; }
 .confidence-strip.is-final-only { max-width: calc(13.5rem + 2 * 12.5rem + 7.128rem + 0.55rem + 4rem); }
+/* 2026-12-16 (user: "Too many bars"): inside the Last Updated box, a line of it, not a box of its own. */
+.confidence-strip.is-inline, .confidence-strip.is-inline.level-high, .confidence-strip.is-inline.level-low {
+  margin: 0; padding: 0.3rem 0 0; border: 0; border-top: 1px solid var(--neutral-200); border-radius: 0; background: none;
+  max-width: none;
+}
 /* Chart Details (2026-11-19, user): a "Details" button like OCR / Imaging, left of them; the card. */
 .chart-glance-pill { padding: 0.1rem 0.45rem; border-radius: 999px; font-weight: 600;
   color: var(--status-warning-fg); background: var(--status-warning-bg); white-space: nowrap; }
@@ -7665,7 +7670,10 @@ tr.is-gt-editing > th {
    the tables, their section heads and the member bar end at the pane's edge like the bars above them. */
 .imaging-detail-table.imaging-value-table.is-final-only:not(.is-compact),
 .imaging-section.is-final-only > .imaging-section-head,
-.imaging-manifest-stack.is-final-only {
+.imaging-manifest-stack.is-final-only,
+/* 2026-12-16 (user: "the boxes inconsistent"): the Last Updated banner and the Page Confidence strip too. */
+.gt-banner.is-final-only,
+.confidence-strip.is-final-only {
   max-width: none;
 }
 

@@ -1523,9 +1523,10 @@ function GroundTruthCell({
       : scoreFinalOnly()
         ? dated(scored)
         : dated(row.extracted) && dated(scored));
-  // 2026-11-29 (user): page-level accuracy (the tick / cross against the ground truth) is for
-  // admins only.
-  const mark = !isScoringAdmin() ? null : blankCross ? (
+  // The tick / cross against the ground truth: admins only since 2026-11-29; everyone again since 2026-12-16
+  // (user: "in non admin on filling and saving tick x not shown"). The Accuracy page and the page-level marks
+  // stay admin-only.
+  const mark = blankCross ? (
     <span className="imaging-gt-mark gt-mismatch" aria-label="No">✕</span>
   ) : blankNone ? (
     <span className="imaging-gt-mark" aria-label="Yes">✓</span>
@@ -4192,7 +4193,7 @@ function DocSummary({
 
 /** Page Confidence (2026-11-19, user): the page's level from its fields' High / Medium / Low
  * (confidenceLevel.ts), at the top of Page Details. High pages can skip review. */
-function PageConfidenceStrip({ page }: { page: ImagingPageResult }) {
+function PageConfidenceStrip({ page, inline = false }: { page: ImagingPageResult; inline?: boolean }) {
   // 2026-11-19 (user): a small strip like the member bar above it; no "check" hint.
   const finalOnly = useContext(ClientViewContext);
   const pc = pageConfidence(page);
@@ -4201,7 +4202,7 @@ function PageConfidenceStrip({ page }: { page: ImagingPageResult }) {
   // 2026-12-13 (user): each metric's score 1-5 from its confidence; the page's points over the most.
   const detail = pc.fields.map((f) => `${f.label}: ${Math.round(f.value * 100)}% -> ${f.score}/5 (${levelLabel(f.level)})`).join("\n");
   return (
-    <div className={`confidence-strip level-${pc.level}${finalOnly ? " is-final-only" : ""}`} title={detail}>
+    <div className={`confidence-strip level-${pc.level}${finalOnly ? " is-final-only" : ""}${inline ? " is-inline" : ""}`} title={detail}>
       <span>
         <strong>Page Confidence:</strong> {pageLevelLabel(pc)}
         {pc.value != null ? ` (${Math.round(pc.value * 100)}%${pc.points != null ? ` · ${pc.points}/${pc.maxPoints}` : ""})` : ""}
@@ -4397,10 +4398,13 @@ export default function ImagingPanel({
       {/* 2026-11-16 (user): Last Updated above the manifest row; the full-screen Results
           drawer (compact) shows the manifest too. */}
       {/* 2026-12-15 (user: "remove top bar"): not in the full-screen drawer. */}
-      {compact ? null : <GroundTruthBanner folderId={document.folder_id} tab="page" update={pageUpdate(currentPage.groundTruth)} />}
+      {/* 2026-12-16 (user: "Too many bars"): the Page Confidence line sits inside the Last Updated box. */}
+      {compact ? null : (
+        <GroundTruthBanner folderId={document.folder_id} tab="page" update={pageUpdate(currentPage.groundTruth)}>
+          <PageConfidenceStrip page={currentPage} inline />
+        </GroundTruthBanner>
+      )}
       <ManifestDetails manifest={manifest} />
-      {/* 2026-12-15 (user): no confidence strip on the full screen. */}
-      {compact ? null : <PageConfidenceStrip page={currentPage} />}
       <PageDetails
         folderId={document.folder_id}
         page={currentPage}
