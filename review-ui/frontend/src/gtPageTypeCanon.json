@@ -3577,9 +3577,10 @@
         "Medication Record"
       ],
       "partial": [
+        "Order and Requisition > Medication Order",
         "Progress Note > Medication List"
       ],
-      "note": "2026-11-16 (user): from the GT page-type review."
+      "note": "2026-11-16 (user): from the GT page-type review. 2026-12-16 (user): Order and Requisition > Medication Order and Medication Record are a partial match of each other."
     },
     "medicationreconciliationform": {
       "label": "medication reconciliation form",
@@ -3728,8 +3729,10 @@
       "full": [
         "Order and Requisition"
       ],
-      "partial": [],
-      "note": "2026-11-16 (user): from the GT page-type review."
+      "partial": [
+        "Medication Record"
+      ],
+      "note": "2026-11-16 (user): from the GT page-type review. 2026-12-16 (user): Order and Requisition > Medication Order and Medication Record are a partial match of each other."
     },
     "blankjunkpage": {
       "label": "Blank/Junk Page",
