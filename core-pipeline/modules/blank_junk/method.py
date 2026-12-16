@@ -994,7 +994,7 @@ def decide(inputs: PageInputs) -> Verdict:
         # 2026-11-21 (user): the short page's own cover rules (SC cover sheet, SE End of Report) read
         # its own lines only; their header / footer words do not count.
         # 2026-12-16: the records-copy cover (R4h) is a cover whatever its certification footer adds.
-        if code == CODE_COVER_PAGE and words > COVER_MAX_PAGE_WORDS and rule_id not in ("S1", "S2", "R4h"):
+        if code == CODE_COVER_PAGE and words > COVER_MAX_PAGE_WORDS and rule_id not in ("S1", "S2", "S21", "R4h"):
             votes["cover_to_others"] = f"{words} words > {COVER_MAX_PAGE_WORDS}"
             code = _junk_code("Others")
             reason_out = f"{reason_out}; {words} words, not a cover page -> Junk / Others"

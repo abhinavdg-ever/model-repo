@@ -538,7 +538,7 @@ def test_end_of_report_alone_is_a_cover_page(monkeypatch):
     tops = {1: _spread(p33, 0.02, 0.97), 2: {head[0]: 0.02, head[1]: 0.06, "End Of Report": 0.08, p34[-1]: 0.97}}
     rows = _placed({1: "\n".join(p33), 2: "\n".join(p34)}, tops)
     assert rows[2]["flag"] == "junk" and "S2" in rows[2]["reason"], rows[2]["reason"]
-    assert rows[2]["subtype"] == "Cover Page" if "subtype" in rows[2] else True
+    assert rows[2]["subtype"] == "Cover Page" if "subtype" in rows[2] else True, (rows[2].get("subtype"), rows[2]["reason"])
 
 
 def _run_lines(texts, lines, signed=()):
