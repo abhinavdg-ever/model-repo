@@ -372,7 +372,7 @@ export default function FolderViewer({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [folderId, outputExpanded, isFullscreen]);
+  }, [folderId, outputExpanded, isFullscreen, fsResultsOpen]);
 
   const fittedImageSize = useMemo(() => {
     if (!imageNaturalSize?.w || !imageNaturalSize?.h || !stageSize?.w || !stageSize?.h) {
@@ -440,7 +440,8 @@ export default function FolderViewer({
       // place at 100%.
       setZoom(1);
       resetPan();
-      if (on) setFsResultsOpen(false);
+      // 2026-12-16 (user): full screen opens with the page on the left and the results open on the right.
+      if (on) setFsResultsOpen(true);
     }
     document.addEventListener("fullscreenchange", onFsChange);
     return () => document.removeEventListener("fullscreenchange", onFsChange);
@@ -1713,7 +1714,7 @@ export default function FolderViewer({
               </div>
             </div>
             <div
-              className={`page-stage${isFullscreen ? " is-fullscreen" : ""}${stageClassName ? ` ${stageClassName}` : ""}`}
+              className={`page-stage${isFullscreen ? " is-fullscreen" : ""}${isFullscreen && fsResultsOpen ? " has-fs-results" : ""}${stageClassName ? ` ${stageClassName}` : ""}`}
               ref={pageStageRef}
               {...stageProps}
             >

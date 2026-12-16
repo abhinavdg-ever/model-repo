@@ -7733,3 +7733,33 @@ tr.is-gt-focus > td.gt-shade {
 .status-pill.chart-status-added,
 .status-pill.chart-status-completed { color: var(--status-success-fg); background: var(--status-success-bg); }
 
+
+/* 2026-12-16 (user): full screen = the page on the left, the results open on the right (more than half);
+   the page bar small, fixed at the bottom middle of the page. */
+.page-stage.is-fullscreen.has-fs-results {
+  padding-right: 56vw;
+}
+.page-stage.is-fullscreen .fullscreen-results-body {
+  width: 56vw;
+}
+.page-stage.is-fullscreen.has-fs-results .fs-chrome {
+  left: 22vw;
+}
+.page-stage.is-fullscreen .fs-chrome {
+  bottom: 0.6rem;
+  gap: 0.35rem;
+  padding: 0.25rem 0.4rem;
+  border-radius: 9px;
+  cursor: auto;
+  flex-wrap: nowrap;
+}
+.page-stage.is-fullscreen .fs-chrome button {
+  min-width: 1.6rem;
+  height: 1.6rem;
+  padding: 0 0.3rem;
+  border-radius: 6px;
+}
+.page-stage.is-fullscreen .fs-chrome .zoom-reset { min-width: 2.8rem; font-size: 0.7rem; }
+.page-stage.is-fullscreen .fs-chrome-label { font-size: 0.72rem; min-width: 3.5rem; }
+.page-stage.is-fullscreen .fs-chrome-exit { font-size: 0.7rem; padding: 0 0.5rem !important; }
+.page-stage.is-fullscreen .fs-chrome-chart { display: none; }

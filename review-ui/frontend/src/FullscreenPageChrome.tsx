@@ -1,10 +1,8 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   Camera,
   ChevronLeft,
   ChevronRight,
   Download,
-  GripHorizontal,
   Minimize2,
   ZoomIn,
   ZoomOut,
@@ -34,9 +32,8 @@ type Props = {
   onScreenshot?: () => void;
 };
 
-type Pos = { x: number; y: number };
-
-/** Floating controls shown while the page stage is fullscreen (draggable). */
+/** Controls shown while the page stage is fullscreen: a small bar fixed at the bottom middle of the page
+ * (2026-12-16, user: "minimize and keep bottom middle"; was draggable). */
 export default function FullscreenPageChrome({
   pageIndex,
   pageCount,
@@ -57,97 +54,8 @@ export default function FullscreenPageChrome({
   chartName,
   onScreenshot,
 }: Props) {
-  const barRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    origX: number;
-    origY: number;
-  } | null>(null);
-  const [pos, setPos] = useState<Pos | null>(null);
-  const [dragging, setDragging] = useState(false);
-
-  // Default: centered near bottom of the fullscreen stage
-  useEffect(() => {
-    const el = barRef.current;
-    const parent = el?.offsetParent as HTMLElement | null;
-    if (!el || !parent) return;
-    const x = Math.max(8, (parent.clientWidth - el.offsetWidth) / 2);
-    const y = Math.max(8, parent.clientHeight - el.offsetHeight - 24);
-    setPos({ x, y });
-  }, []);
-
-  function clamp(next: Pos): Pos {
-    const el = barRef.current;
-    const parent = el?.offsetParent as HTMLElement | null;
-    if (!el || !parent) return next;
-    const maxX = Math.max(8, parent.clientWidth - el.offsetWidth - 8);
-    const maxY = Math.max(8, parent.clientHeight - el.offsetHeight - 8);
-    return {
-      x: Math.min(maxX, Math.max(8, next.x)),
-      y: Math.min(maxY, Math.max(8, next.y)),
-    };
-  }
-
-  function onPointerDown(e: ReactPointerEvent) {
-    if (!pos) return;
-    // Only drag from the handle / bar chrome, not from buttons or the page-number box: a drag
-    // there called preventDefault, so the box never took focus (2026-12-07, user).
-    const target = e.target as HTMLElement;
-    if (target.closest("button, input, select, textarea, [contenteditable]")) return;
-
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      origX: pos.x,
-      origY: pos.y,
-    };
-    setDragging(true);
-  }
-
-  function onPointerMove(e: ReactPointerEvent) {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
-    setPos(clamp({ x: drag.origX + dx, y: drag.origY + dy }));
-  }
-
-  function onPointerUp(e: ReactPointerEvent) {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    dragRef.current = null;
-    setDragging(false);
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      /* ignore */
-    }
-  }
-
   return (
-    <div
-      ref={barRef}
-      className={`fs-chrome${dragging ? " dragging" : ""}`}
-      role="toolbar"
-      aria-label="Fullscreen page controls"
-      style={
-        pos
-          ? { left: pos.x, top: pos.y, bottom: "auto", transform: "none" }
-          : undefined
-      }
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-    >
-      <span className="fs-chrome-handle" title="Drag to move" aria-hidden="true">
-        <GripHorizontal size={16} />
-      </span>
+    <div className="fs-chrome" role="toolbar" aria-label="Fullscreen page controls">
 
       {chartName ? (
         <span className="fs-chrome-chart" title={`Chart ${chartName}`}>
