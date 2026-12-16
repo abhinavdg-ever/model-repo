@@ -59,7 +59,6 @@ export default function GroundTruthBanner({
   const finalOnly = useContext(ClientViewContext);
   const [updates, setUpdates] = useState<ChartGroundTruthUpdates | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [finishing, setFinishing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,7 +81,6 @@ export default function GroundTruthBanner({
 
   useEffect(() => {
     setConfirming(false);
-    setFinishing(false);
     setError(null);
   }, [folderId, review?.reviewed]);
 
@@ -91,23 +89,6 @@ export default function GroundTruthBanner({
   const canEnable =
     Boolean(reviewed) &&
     (user?.role === "admin" || (user?.id != null && reviewed?.reviewedById === user.id));
-
-  // 2026-12-16 (user: "have like Save permanent"): mark the chart Reviewed from here -- its ground truth is frozen
-  // (the landing page's Mark Reviewed). Reviewers and admins; an Admin, or whoever marked it, can enable review again.
-  const canFinish = !reviewed && Boolean(user) && user?.role !== "viewer";
-
-  async function savePermanently() {
-    setBusy(true);
-    setError(null);
-    try {
-      onReviewChange?.(await setChartReview(folderId, true));
-    } catch (exc) {
-      setError(exc instanceof Error ? exc.message : String(exc));
-    } finally {
-      setBusy(false);
-      setFinishing(false);
-    }
-  }
 
   async function enableReview() {
     setBusy(true);
@@ -153,28 +134,6 @@ export default function GroundTruthBanner({
           ) : (
             <button type="button" className="gt-banner-enable" onClick={() => setConfirming(true)}>
               Enable review
-            </button>
-          )
-        ) : null}
-        {canFinish ? (
-          finishing ? (
-            <span className="gt-banner-actions gt-banner-enable">
-              Save permanently? The chart is marked Reviewed and its ground truth can no longer be edited.
-              <button type="button" disabled={busy} onClick={() => void savePermanently()}>
-                {busy ? "Saving…" : "Save permanently"}
-              </button>
-              <button type="button" disabled={busy} onClick={() => setFinishing(false)}>
-                Cancel
-              </button>
-            </span>
-          ) : (
-            <button
-              type="button"
-              className="gt-banner-enable"
-              title="Mark the chart Reviewed: its ground truth is frozen (an Admin can enable review again)"
-              onClick={() => setFinishing(true)}
-            >
-              <Lock size={11} aria-hidden="true" /> Save permanently
             </button>
           )
         ) : null}
