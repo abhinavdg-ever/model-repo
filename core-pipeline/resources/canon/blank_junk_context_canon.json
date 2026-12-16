@@ -854,7 +854,7 @@
   "low_content": {
     "model_blank_above": 0.98,
     "model_blank_is_blank_above": 0.995,
-    "model_blank_is_blank_note": "2026-12-16 (user: \"p(blank) > 99.5% = Yes (Blank)\"): DistilBERT p(blank) above this -> Blank (RB), on short pages too (before their keeps, not when signed); between model_blank_above and this a long page is Junk / Others as before.",
+    "model_blank_is_blank_note": "2026-12-16 (user: \"p(blank) > 99.5% = Yes (Blank)\"): DistilBERT p(blank) above this -> Blank (RB), short pages only (before their keeps, not when signed); a page with content in its body is never Blank -- over model_blank_above it is Junk / Others as before.",
     "model_blank_note": "2026-11-23 (user): DistilBERT p(blank) above this (98% since 2026-11-24, user; was 95%) -> Junk / Others (RB), before every keep and short-page rule."
   },
   "signed_undo": {
