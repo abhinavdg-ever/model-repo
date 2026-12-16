@@ -439,55 +439,6 @@ def short_pages(chart_name: str) -> set[str]:
 SHORT_CARRY = "short_page_carry"
 
 
-DS_HEAD_PN_SHARE = 0.70
-
-
-def keep_progress_notes_under_ds_head(rows: dict[int, dict[str, Any]], pages: list[dict[str, Any]],
-                                      classification: dict[int, dict[str, Any]]) -> int:
-    """2026-12-16 (user; "Rest is coming majority progress note (>70%)"): a document whose first Main page is Extracted
-    as Discharge Summary and over DS_HEAD_PN_SHARE of its other Main pages as Progress Note is a Progress Note document:
-    a Progress Note page keeps its own type, the head and any other page take the notes' most common one (codable);
-    each page changed is marked
-    ``progress_note_kept`` -- the encounter LLM is told to decide them. Returns the pages changed."""
-    from modules.page_classify.arbitration import path_of
-
-    order = {int(p["id"]): int(p.get("page_number") or 0) for p in pages}
-    documents: dict[int, list[int]] = {}
-    for pid, row in rows.items():
-        if str(row.get("blank_junk_flag") or "") in ("blank", "junk", "duplicate") or row.get("document_seq") is None:
-            continue
-        documents.setdefault(int(row["document_seq"]), []).append(pid)
-
-    def own_l1(pid: int) -> Optional[str]:
-        kind = classification.get(pid) or {}
-        return path_of(kind.get("page_type"), kind.get("page_subtype"))[0]
-
-    changed = 0
-    for members in documents.values():
-        members.sort(key=lambda pid: order.get(pid, 0))
-        head, rest = members[0], members[1:]
-        notes = [pid for pid in rest if own_l1(pid) == "Progress Note"]
-        if not rest or own_l1(head) != "Discharge Summary" or len(notes) <= DS_HEAD_PN_SHARE * len(rest):
-            continue
-        # 2026-12-16 (user: "it will be better all are made Progress notes"): every Main page of the document is a
-        # Progress Note -- a Progress Note page its own type, the head and any other page the notes' most common one.
-        from collections import Counter
-
-        common = Counter((str((classification.get(pid) or {}).get("page_type") or ""),
-                          str((classification.get(pid) or {}).get("page_subtype") or "")) for pid in notes).most_common(1)[0][0]
-        for pid in members:
-            row, kind = rows[pid], classification.get(pid) or {}
-            page_type, page_subtype = ((kind.get("page_type"), kind.get("page_subtype")) if pid in notes else common)
-            if (row.get("page_type"), row.get("page_subtype")) == (page_type, page_subtype):
-                continue
-            row.update(page_type=page_type, page_subtype=page_subtype, codability="Codable",
-                       classification_category=CATEGORY.get("Codable"),
-                       page_type_source="page" if pid in notes else "continuation",
-                       continuation_rule="progress_note_kept")
-            changed += 1
-    return changed
-
-
 def carry_short_pages(rows: dict[int, dict[str, Any]], pages: list[dict[str, Any]], short_names: set[str],
                       classification: dict[int, dict[str, Any]]) -> int:
     """2026-12-15 (user): each short page kept Main takes the previous Main page's Final page type, sub-type and
@@ -995,12 +946,6 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         carried_short = carry_short_pages(rows, ctx.pages, short_pages(ctx.chart_name), classification)
         if carried_short:
             logger.info("short pages typed as the page before: %d", carried_short)
-
-        # 2026-12-16 (user: "in an encounter - only 1st note is coming discharge summary and rest is coming as progress
-        # note. then can we like keep like progress notes in final? and force LLM check?").
-        kept_pn = keep_progress_notes_under_ds_head(rows, ctx.pages, classification)
-        if kept_pn:
-            logger.info("Progress Notes kept under a one-page Discharge Summary head: %d", kept_pn)
 
         # 2026-12-16 (user: "Progress Note in Extracted can't become Demographics.. it will retain"): the last word on
         # the type -- a page Extracted as Progress Note keeps it whatever a step above turned it into.
