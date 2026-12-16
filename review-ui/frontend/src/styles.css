@@ -7782,3 +7782,8 @@ tr.is-gt-focus > td.gt-shade {
   color: #15803d;
   font-weight: 600;
 }
+
+/* 2026-12-16 (user): no app banner (Advantmed / Document Processing AI) in full screen. */
+html[data-full-view] .topbar {
+  display: none;
+}
