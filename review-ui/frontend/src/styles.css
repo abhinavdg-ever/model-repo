@@ -7763,3 +7763,12 @@ tr.is-gt-focus > td.gt-shade {
 .page-stage.is-fullscreen .fs-chrome-label { font-size: 0.72rem; min-width: 3.5rem; }
 .page-stage.is-fullscreen .fs-chrome-exit { font-size: 0.7rem; padding: 0 0.5rem !important; }
 .page-stage.is-fullscreen .fs-chrome-chart { display: none; }
+
+/* The in-page full view (2026-12-16): the page stage fills the window. */
+.page-stage.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  width: 100vw;
+  height: 100vh;
+}

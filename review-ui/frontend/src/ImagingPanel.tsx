@@ -3122,8 +3122,19 @@ function PageDetails({
     function onKey(event: globalThis.KeyboardEvent) {
       const key = event.key;
       if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Tab" && key !== "Enter" && key !== "Escape") return;
+      // 2026-12-16 (user): Escape while a field is being edited closes that edit only; the next Escape leaves the
+      // full view. (The field's own box may already have taken it.)
+      const inBox = event.target instanceof HTMLElement
+        && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName));
+      if (key === "Escape" && editingId != null && !inBox && !event.defaultPrevented
+        && Boolean(document.documentElement.dataset.fullView) === Boolean(compact)) {
+        event.preventDefault();
+        setEditingId(null);
+        setDraft(null);
+        return;
+      }
       if (editingId != null || frozen || event.altKey || event.ctrlKey || event.metaKey) return;
-      if (Boolean(document.fullscreenElement) !== Boolean(compact)) return;
+      if (Boolean(document.documentElement.dataset.fullView) !== Boolean(compact)) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       const order = editableOrder();
@@ -3133,7 +3144,8 @@ function PageDetails({
       const opens = key === "Enter";
       if (opens || key === "Escape") {
         if (at < 0) return;
-        event.preventDefault();
+        // In the full view Escape lets go of the highlight and leaves the view in one press (2026-12-16).
+        if (!(key === "Escape" && compact)) event.preventDefault();
         if (key === "Escape") {
           setFocusId(null);
         } else {
@@ -3147,8 +3159,9 @@ function PageDetails({
       const next = at < 0 ? (back ? order.length - 1 : 0) : Math.min(order.length - 1, Math.max(0, at + (back ? -1 : 1)));
       setFocusId(order[next]);
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Capture: a highlighted field takes Escape before the full view would close (2026-12-16).
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   });
   // The field the keys are on stays in view.
   useEffect(() => {

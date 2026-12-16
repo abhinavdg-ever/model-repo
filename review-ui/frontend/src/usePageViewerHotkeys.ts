@@ -33,7 +33,22 @@ export function usePageViewerHotkeys({
     if (!enabled || pageCount <= 0) return;
 
     function onKey(e: KeyboardEvent) {
-      if (isTypingTarget(e.target)) return;
+      // 2026-12-16 (user): Escape clears what is selected first -- an open box, a highlighted field, a dropdown, the
+      // unsaved prompt (each marks the key handled) or selected text -- and only then leaves the full view.
+      if (e.key === "Escape" && isFullscreen && !e.defaultPrevented) {
+        if (isTypingTarget(e.target)) {
+          (e.target as HTMLElement).blur();
+          e.preventDefault();
+          return;
+        }
+        const selection = window.getSelection();
+        if (selection && !selection.isCollapsed && selection.toString().trim()) {
+          selection.removeAllRanges();
+          e.preventDefault();
+          return;
+        }
+      }
+      if (e.defaultPrevented || isTypingTarget(e.target)) return;
 
       // 2026-12-15 (user: "down button shouldn't change pages"): pages (Left / Right) and zoom moved to
       // FolderViewer's own keys; Up / Down belong to the ground-truth fields. Only Esc is left here.

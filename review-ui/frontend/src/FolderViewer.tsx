@@ -426,9 +426,11 @@ export default function FolderViewer({
     };
   }, [folderId]);
 
-  useEffect(() => {
-    function onFsChange() {
-      const on = document.fullscreenElement === pageStageRef.current;
+  // 2026-12-16 (user: "Escape should escape the selection first and then only exit the full screen"): full screen is
+  // an in-page full view (the page stage fills the window), not the browser's Fullscreen API -- the browser always
+  // left that on the first Escape, and its Keyboard Lock needs https. F11 still hides the browser's own bars.
+  function setFullView(on: boolean) {
+    {
       // Leaving fullscreen closes the drawer: its unsaved ground truth asks Save / Discard.
       if (!on && fsGroundTruthLeave.current?.dirty) {
         strandedLeave.current = fsGroundTruthLeave.current;
@@ -443,9 +445,16 @@ export default function FolderViewer({
       // 2026-12-16 (user): full screen opens with the page on the left and the results open on the right.
       if (on) setFsResultsOpen(true);
     }
-    document.addEventListener("fullscreenchange", onFsChange);
-    return () => document.removeEventListener("fullscreenchange", onFsChange);
-  }, [resetPan]);
+  }
+
+  // Other panes ask whether the full view is up (the ground-truth keys go to the pane in view).
+  useEffect(() => {
+    if (isFullscreen) document.documentElement.dataset.fullView = "1";
+    else delete document.documentElement.dataset.fullView;
+    return () => {
+      delete document.documentElement.dataset.fullView;
+    };
+  }, [isFullscreen]);
 
   pageIndexRef.current = pageIndex;
 
@@ -1100,8 +1109,9 @@ export default function FolderViewer({
       event.preventDefault();
       setPendingLeave(null);
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Capture: the prompt takes Escape before the full view would close.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [pendingLeave]);
 
   function downloadFullOcr() {
@@ -1306,20 +1316,8 @@ export default function FolderViewer({
     });
   }
 
-  async function toggleFullscreen() {
-    const el = pageStageRef.current;
-    if (!el) return;
-    try {
-      if (document.fullscreenElement === el) {
-        await document.exitFullscreen();
-      } else {
-        setZoom(1);
-        resetPan();
-        await el.requestFullscreen();
-      }
-    } catch {
-      /* ignore */
-    }
+  function toggleFullscreen() {
+    setFullView(!isFullscreen);
   }
 
   function takeScreenshot() {
@@ -1355,9 +1353,7 @@ export default function FolderViewer({
   }, [pageIndex, folderId, isFullscreen]);
 
   function exitFullscreen() {
-    if (document.fullscreenElement) {
-      void document.exitFullscreen();
-    }
+    if (isFullscreen) setFullView(false);
   }
 
   usePageViewerHotkeys({
