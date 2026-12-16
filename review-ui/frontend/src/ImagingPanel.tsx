@@ -3011,7 +3011,8 @@ function PageDetails({
   // value, else the reviewer's entry) -- under the signed-in user's name. Not for a viewer, a signed-out user,
   // a chart marked Reviewed, or the testing user's QA mode.
   const sessionUser = readSession()?.user;
-  const canAutoSave = Boolean(sessionUser) && sessionUser?.role !== "viewer" && !frozen && !qaMode;
+  // 2026-12-16 (user): reviewers only -- an admin moves between pages without saving.
+  const canAutoSave = sessionUser?.role === "reviewer" && !frozen && !qaMode;
 
   if (groundTruthLeave) {
     groundTruthLeave.current = {
