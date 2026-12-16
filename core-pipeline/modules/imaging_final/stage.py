@@ -964,12 +964,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                            page_type_source="page", continuation_rule="progress_note_kept")
             elif consent_must_stay(kind.get("page_type"), kind.get("page_subtype"),
                                    row.get("page_type"), row.get("page_subtype")):
-                # 2026-12-16 (user): Extracted Consent and Authorization is never Demographics in Final.
+                # 2026-12-16 (user): Extracted Consent and Authorization or Order and Requisition is never Demographics in Final.
                 tag = final_tag(kind.get("page_type"), kind.get("page_subtype"))
                 kept = CODABILITY_OF.get(_CATEGORY_OF_TAG.get(tag or "", "")) or row.get("codability")
                 row.update(page_type=kind.get("page_type"), page_subtype=kind.get("page_subtype"), codability=kept,
                            classification_category=CATEGORY.get(kept) if kept else row.get("classification_category"),
-                           page_type_source="page", continuation_rule="consent_kept")
+                           page_type_source="page", continuation_rule="kept_not_demographics")
 
         # 2026-12-09 (user): the last word -- no Non-Codable page keeps a provider signature, whatever
         # the duplicate / copy / sub-type steps above did.

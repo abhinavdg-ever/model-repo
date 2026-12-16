@@ -197,13 +197,16 @@ def progress_note_must_stay(extracted_type: Optional[str], extracted_subtype: Op
 
 
 CONSENT = "Consent and Authorization"
+# 2026-12-16 (user): pages Extracted as these never become Demographics in Final (they may become anything else).
+NEVER_DEMOGRAPHICS = (CONSENT, "Order and Requisition")
 
 
 def consent_must_stay(extracted_type: Optional[str], extracted_subtype: Optional[str],
                       new_type: Optional[str], new_subtype: Optional[str]) -> bool:
-    """2026-12-16 (user): a page Extracted as Consent and Authorization never becomes Demographics in Final."""
+    """2026-12-16 (user): a page Extracted as Consent and Authorization, or Order and Requisition, never becomes
+    Demographics in Final; it keeps its Extracted type."""
     own, new = path_of(extracted_type, extracted_subtype)[0], path_of(new_type, new_subtype)[0]
-    return own == CONSENT and new == "Demographics"
+    return own in NEVER_DEMOGRAPHICS and new == "Demographics"
 
 
 def final_tag(page_type: Optional[str], page_subtype: Optional[str]) -> Optional[str]:

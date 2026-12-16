@@ -27,3 +27,10 @@ def test_extracted_consent_never_becomes_demographics_but_may_become_progress_no
     assert consent_must_stay("Consent and Authorization", "Others", "Demographics", "Others")
     assert not consent_must_stay("Consent and Authorization", "Others", "Progress Note", "Summary")
     assert not consent_must_stay("Progress Note", "Summary", "Demographics", "Others")
+
+
+def test_extracted_order_never_becomes_demographics():
+    from modules.page_classify.arbitration import consent_must_stay
+
+    assert consent_must_stay("Order and Requisition", "Others", "Demographics", "Patient Information")
+    assert not consent_must_stay("Order and Requisition", "Others", "Progress Note", "Summary")
