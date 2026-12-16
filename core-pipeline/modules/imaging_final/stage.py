@@ -442,7 +442,9 @@ SHORT_CARRY = "short_page_carry"
 def carry_short_pages(rows: dict[int, dict[str, Any]], pages: list[dict[str, Any]], short_names: set[str],
                       classification: dict[int, dict[str, Any]]) -> int:
     """2026-12-15 (user): each short page kept Main takes the previous Main page's Final page type, sub-type and
-    codability. Returns the pages changed."""
+    codability -- only inside its own continuity document (2026-12-16, user: "Progress Note becoming Procedure Note
+    across encounters", 52745472_45728400 p5): a short page that starts a document keeps its own type, so a run of
+    short pages no longer carries one encounter's type into the next. Returns the pages changed."""
     changed = 0
     previous: Optional[dict[str, Any]] = None
     for page in sorted(pages, key=lambda p: (int(p.get("page_number") or 0), p["id"])):
@@ -451,7 +453,9 @@ def carry_short_pages(rows: dict[int, dict[str, Any]], pages: list[dict[str, Any
             continue
         kind = classification.get(page["id"]) or {}
         own_kind = kind.get("decided_by") in (INVOICE_DECIDED_BY, SIGNATURE_LOG_DECIDED_BY)
-        if page["page_name"] in short_names and previous is not None and not own_kind and previous.get("page_type"):
+        same_document = previous is not None and previous.get("document_seq") == row.get("document_seq")
+        if (page["page_name"] in short_names and previous is not None and same_document and not own_kind
+                and previous.get("page_type")):
             subtype = previous.get("page_subtype")
             new = {"page_type": previous.get("page_type"),
                    "page_subtype": "Others" if str(subtype or "").casefold() == "signature" else subtype,
