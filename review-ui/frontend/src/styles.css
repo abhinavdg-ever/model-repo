@@ -2394,9 +2394,9 @@ input {
   color: #a33b32;
 }
 
+/* 2026-12-16 (user: "show it in same font - some of it is like lightened"): fixed and copied values read like the rest. */
 .imaging-gt-copied {
-  color: var(--muted);
-  opacity: 0.72;
+  color: inherit;
 }
 
 .imaging-gt-pen {

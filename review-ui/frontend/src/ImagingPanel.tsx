@@ -1476,33 +1476,13 @@ function GroundTruthCell({
   // "Carl Rogers (Yes)" / "Trelegy Ellipta (No)": the bracket says whether it is the member.
   const memberSide = /\((yes|no)\)$/i.exec(row.processed.trim())?.[1];
   const processedSide = memberSide ? yesNo(memberSide) : yesNo(row.processed);
-  const copied = !suggest
-    ? ""
-    : row.presence
-      ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
-      : confirmedValue(row.processed);
-  const offer = suggest && !stored && !verdict;
-  // 2026-11-04 / 11-05 (user): a field with no ground truth and no change takes its Final
-  // value when the reviewer saves another field, instead of an empty (Not Found) entry --
-  // also on a page that already has ground truth for other fields.
-  if (offered) {
-    const fallback = row.presence
-      ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
-      : confirmedValue(row.processed);
-    if (!stored && !verdict && fallback) offered.current[row.id] = fallback;
-    else delete offered.current[row.id];
-  }
-  const fromStore = !verdict && Boolean(stored);
-  // 2026-12-15 (user): a page with no ground truth shows the algorithm's values as its ground truth,
-  // ticked; the reviewer edits only the ones that differ (an edit that differs turns the tick into a cross).
-  const prefilled = offer && Boolean(copied);
-  const effective = verdict ?? (fromStore ? "enter" : prefilled ? "accept" : undefined);
-  const compared =
-    stored && effective === "enter"
-      ? row.compare
-        ? row.compare(stored)
-        : enteredMark(row.extracted, row.scored ?? row.processed, stored, Boolean(row.presence))
-      : null;
+  // 2026-12-16 (user: "by default copy and show tick. on wrong becomes x"): every field with no saved ground truth
+  // shows the algorithm's value, ticked -- on any page, not only one nobody has labelled. An algorithm Not Found
+  // shows Not Found, ticked.
+  const copied = row.presence
+    ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
+    : confirmedValue(row.processed);
+  const algoNone = !row.presence && (row.processed.trim() === "" || row.processed.trim() === NOT_FOUND);
   // A blank label on a row that expects none (DOS): no date is a match, a date is wrong.
   // The 2222-02-02 placeholder is not a date.
   const truthBlank = noValue(stored);
@@ -1523,6 +1503,30 @@ function GroundTruthCell({
       : scoreFinalOnly()
         ? dated(scored)
         : dated(row.extracted) && dated(scored));
+  // A blank the ground-truth rules read as Not Found (a labelled page's member fields, a DOS with no labelled date)
+  // keeps its own tick / cross; everything else unsaved is the algorithm's value, ticked.
+  const offer = !stored && !verdict && !blankNone;
+  // 2026-11-04 / 11-05 (user): a field with no ground truth and no change takes its Final
+  // value when the reviewer saves another field, instead of an empty (Not Found) entry --
+  // also on a page that already has ground truth for other fields.
+  if (offered) {
+    const fallback = row.presence
+      ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
+      : confirmedValue(row.processed);
+    if (!stored && !verdict && fallback) offered.current[row.id] = fallback;
+    else delete offered.current[row.id];
+  }
+  const fromStore = !verdict && Boolean(stored);
+  // 2026-12-15 (user): a page with no ground truth shows the algorithm's values as its ground truth,
+  // ticked; the reviewer edits only the ones that differ (an edit that differs turns the tick into a cross).
+  const prefilled = offer && (Boolean(copied) || algoNone);
+  const effective = verdict ?? (fromStore ? "enter" : prefilled ? "accept" : undefined);
+  const compared =
+    stored && effective === "enter"
+      ? row.compare
+        ? row.compare(stored)
+        : enteredMark(row.extracted, row.scored ?? row.processed, stored, Boolean(row.presence))
+      : null;
   // The tick / cross against the ground truth: admins only since 2026-11-29; everyone again since 2026-12-16
   // (user: "in non admin on filling and saving tick x not shown"). The Accuracy page and the page-level marks
   // stay admin-only.
@@ -1542,11 +1546,11 @@ function GroundTruthCell({
     // A chart marked Reviewed: the saved ground truth and its mark, nothing to edit.
     return (
       <span className="imaging-gt-slot">
-        <span className={stored ? "imaging-gt-text" : "imaging-gt-copied"} title={stored || undefined}>
-          {row.truthShown ?? shownAs(row, stored || emptyLabel(row.id))}
+        <span className="imaging-gt-text" title={stored || undefined}>
+          {row.truthShown ?? shownAs(row, stored || (prefilled ? copied : "") || emptyLabel(row.id))}
         </span>
         {/* 2026-12-04 (user): a DOS with no labelled date shows its tick / cross too (Not Found = Not Found). */}
-        {(stored || blankCross || blankNone) && !row.noMark ? mark : null}
+        {(stored || blankCross || blankNone || prefilled) && !row.noMark ? mark : null}
       </span>
     );
   }
@@ -1566,10 +1570,10 @@ function GroundTruthCell({
     const raw = row.truthShown ?? shownAs(row, stored || (offer ? copied : "") || emptyLabel(row.id));
     // Provider Name / Credentials: several values show 1. / 2. / 3., also right after an edit.
     const shown = MULTI_ENTRY_FIELDS.has(row.id) ? numberedList(signerList(raw) || raw) : raw;
-    const dim = !stored && !prefilled && !row.key;
+    // 2026-12-16 (user: "show it in same font - some of it is like lightened"): one style for every value.
     return (
       <span className="imaging-gt-slot">
-        <span className={dim ? "imaging-gt-copied" : "imaging-gt-text"} title={shown}>{shown}</span>
+        <span className="imaging-gt-text" title={shown}>{shown}</span>
         {row.noMark ? null : mark}
         {actions}
       </span>
