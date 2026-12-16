@@ -25,6 +25,8 @@ export type FolderSummary = {
   run_id?: string | null;
   batch_id?: string | null;
   ground_truth_available?: boolean;
+  /** Pages with any ground truth (2026-12-16): the chart list's validation status. */
+  ground_truth_pages?: number;
   /** A QA Ground Truth file loaded in Manual Review covers this chart (qa_ground_truth). */
   qa_ground_truth_available?: boolean;
   /** Marked Reviewed in History: the chart's ground truth is frozen. */

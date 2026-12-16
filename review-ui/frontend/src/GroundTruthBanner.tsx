@@ -104,7 +104,10 @@ export default function GroundTruthBanner({
   }
 
   return (
-    <div className={`gt-banner${reviewed ? " is-reviewed" : ""}${finalOnly ? " is-final-only" : ""}`} role="status">
+    <div
+      className={`gt-banner${reviewed ? " is-reviewed" : ""}${finalOnly ? " is-final-only" : ""}${(update ?? updates?.[tab])?.at || reviewed ? "" : " is-empty"}`}
+      role="status"
+    >
       <div className="gt-banner-line">
         {reviewed ? (
           <>

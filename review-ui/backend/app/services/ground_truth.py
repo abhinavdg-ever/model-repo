@@ -266,6 +266,30 @@ def charts_with_ground_truth(database_url: str | None, db_schema: str = "public"
         return set()
 
 
+def ground_truth_page_counts(database_url: str | None, db_schema: str = "public") -> dict[str, int]:
+    """Pages with a ground-truth value, per chart (2026-12-16: the chart list's validation status)."""
+    if backend.reads_cosmos():
+        try:
+            counter = getattr(backend.cosmos(), "ground_truth_page_counts", None)
+            return counter() if counter else {}
+        except Exception as exc:
+            logger.warning("ground_truth page count failed: %s", exc)
+            return {}
+    if not database_url or not database_url_usable(database_url):
+        return {}
+    try:
+        with connection(database_url, db_schema) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT chart_name, COUNT(DISTINCT page_number) FROM page_ground_truth g "
+                    f"WHERE {_labelled_row_sql()} GROUP BY chart_name"
+                )
+                return {str(row[0]): int(row[1]) for row in cur.fetchall() if row[0]}
+    except Exception as exc:
+        logger.warning("page_ground_truth page count failed: %s", exc)
+        return {}
+
+
 def _page_id(file_name: str) -> int | None:
     stem = Path(file_name).stem
     if stem.isdigit() and int(stem) > 0:

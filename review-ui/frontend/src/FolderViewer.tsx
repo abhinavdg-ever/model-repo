@@ -2124,6 +2124,11 @@ export default function FolderViewer({
                   onHeaderHighlight={setHeaderHighlight}
                   groundTruthLeave={groundTruthLeave}
                   onGroundTruthSaved={keepSavedGroundTruth}
+                  // Saved already: straight to the next page, no unsaved-changes prompt (2026-12-16).
+                  onNextPage={pageIndex < pageCount - 1 ? () => {
+                    setPageIndex((i) => Math.min(pageCount - 1, i + 1));
+                    if (!isFullscreen) resetZoom();
+                  } : undefined}
                 />
               ) : loadingOcr ? (
                 <div className="ocr-loading">Loading OCR output…</div>

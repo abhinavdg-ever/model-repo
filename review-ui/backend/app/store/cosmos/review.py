@@ -401,6 +401,26 @@ class CosmosReviewStore:
                 out.append((str(chart), int(doc["page_number"]), labels))
         return out
 
+    def ground_truth_page_counts(self) -> dict[str, int]:
+        """Pages holding any label value, per chart (charts_with_ground_truth's test, one row per page)."""
+        from app.services.ground_truth import LABEL_COLUMNS, _EMPTY
+
+        cells = " OR ".join(
+            f"(IS_NUMBER(c.{col}) OR (IS_ARRAY(c.{col}) AND ARRAY_LENGTH(c.{col}) > 0) OR "
+            f"(IS_STRING(c.{col}) AND NOT ARRAY_CONTAINS(@empty, LOWER(TRIM(c.{col})))))"
+            for col in LABEL_COLUMNS
+        )
+        rows = self.query_all(
+            "ground_truth",
+            f"SELECT c.chart_name, c.page_number FROM c WHERE STARTSWITH(c.id, 'page-') AND ({cells})",
+            [{"name": "@empty", "value": sorted(_EMPTY)}],
+        )
+        pages: dict[str, set] = {}
+        for row in rows:
+            if row.get("chart_name"):
+                pages.setdefault(str(row["chart_name"]), set()).add(row.get("page_number"))
+        return {chart: len(numbers) for chart, numbers in pages.items()}
+
     def charts_with_ground_truth(self) -> set[str]:
         """Charts with a page holding any label value (ground_truth._labelled_row_sql). One
         cross-partition query that returns chart names only."""

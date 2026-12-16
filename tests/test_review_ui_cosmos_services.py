@@ -444,7 +444,9 @@ def test_landing_list_matches_postgres(cosmos, containers, monkeypatch):
     metadata = {"C1": {"source_name": None, "measure": "COL", "rr_method": None, "project_scope": None},
                 "C2": {"source_name": "Fax", "measure": None, "rr_method": None, "project_scope": "HEDIS"}}
     assert fl.chart_metadata_map(None) == metadata
+    counts = fl.ground_truth_page_counts(None)  # Cosmos: pages with ground truth per chart (2026-12-16)
     monkeypatch.setattr(backend, "mode", lambda: "postgres")
+    monkeypatch.setattr(fl, "ground_truth_page_counts", lambda *a: counts)
     monkeypatch.setattr(fl, "fetch_chart_summaries_from_db", lambda *a, **k: summaries)
     monkeypatch.setattr(fl, "chart_metadata_map", lambda *a, **k: metadata)
     monkeypatch.setattr(fl, "charts_with_ground_truth", lambda *a: {"C1"})

@@ -157,6 +157,8 @@ type Props = {
   compact?: boolean;
   /** Admins: the current page from both X-Extracted modes, for Extracted and Extracted (LLM). */
   extractedPages?: ExtractedPages | null;
+  /** Page Details' Mark All Correct / Save & Next move here after saving (2026-12-16). */
+  onNextPage?: () => void;
 };
 
 export type GroundTruthLeave = {
@@ -1005,6 +1007,8 @@ const UNCOMPARED = new Set(["", "na", "n/a", "not found", "not available", "yet 
 function defaultTruth(row: CompareRow): string {
   const memberSide = /\((yes|no)\)$/i.exec(row.processed.trim())?.[1];
   const processedSide = memberSide ? yesNo(memberSide) : yesNo(row.processed);
+  // A member field the algorithm found nothing for is Not Found, not No (2026-10-28 rule; 2026-12-16).
+  if (row.presence && MEMBER_FIELDS.has(row.id) && !processedSide && !valueFound(row.processed)) return NOT_FOUND;
   return row.presence
     ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
     : confirmedValue(row.processed);
@@ -1075,9 +1079,24 @@ function groundTruthMark(
   processed: string,
   truth: string,
   presence = false,
+  member = false,
 ): "match" | "mismatch" | null {
   const skipped = (raw: string) => raw.trim().toLowerCase() === "skipped";
   if (skipped(truth)) return skipped(processed) ? "match" : "mismatch";
+  // 2026-12-16 (user: "For member id it is not changing value of x, tick accordingly.. always showing tick"):
+  // Member Name / DOB / ID are Yes (the member's), No (someone else's) or Not Found (none), as the accuracy
+  // report scores them (accuracy.ts memberTruth / memberPipeline) -- Not Found was not compared at all.
+  if (presence && member) {
+    const folded = truth.trim().toLowerCase();
+    const truthSide = folded === "not found" ? "not_found" : yesNo(truth);
+    if (!truthSide) return null;
+    const marks = [...processed.matchAll(/\((yes|no)\)/gi)].map((m) => m[1].toLowerCase());
+    const own = yesNo(processed);
+    const pipeSide = !valueFound(processed)
+      ? "not_found"
+      : own ?? (marks.length ? (marks.includes("yes") ? "yes" : "no") : "yes");
+    return truthSide === pipeSide ? "match" : "mismatch";
+  }
   if (presence) {
     const side = yesNo(truth);
     if (!side) return null;
@@ -1148,14 +1167,15 @@ function enteredMark(
   final: string,
   truth: string,
   presence: boolean,
+  member = false,
 ): "match" | "partial" | "mismatch" | null {
   // Either the Final or the Extracted value matching is a match (2026-10-26, user); the
   // client's copy scores the Final alone (2026-10-27, user).
   // 2026-11-30 (user): Only E -- the Extracted value alone.
-  if (scoreExtractedOnly()) return groundTruthMark(extracted, truth, presence);
-  const againstFinal = groundTruthMark(final, truth, presence);
+  if (scoreExtractedOnly()) return groundTruthMark(extracted, truth, presence, member);
+  const againstFinal = groundTruthMark(final, truth, presence, member);
   if (againstFinal !== "mismatch" || scoreFinalOnly()) return againstFinal;
-  return groundTruthMark(extracted, truth, presence) === "match" ? "match" : "mismatch";
+  return groundTruthMark(extracted, truth, presence, member) === "match" ? "match" : "mismatch";
 }
 
 /** Rows still marked on a page both sides call Blank / Junk (2026-11-19, user): the verdict
@@ -1480,17 +1500,10 @@ function GroundTruthCell({
   // The column shows only the ground truth: an empty cell (blank, NA, Not Found) reads
   // Not Found and is not compared; nothing is copied in from the pipeline's value.
   const stored = row.presence ? presenceStored(value) : value.trim();
-  // A page nobody has labelled offers the pipeline's value; a Yes / No Final ("Provider
-  // Signature: No") is offered as itself, not as "a value was found".
-  // "Carl Rogers (Yes)" / "Trelegy Ellipta (No)": the bracket says whether it is the member.
-  const memberSide = /\((yes|no)\)$/i.exec(row.processed.trim())?.[1];
-  const processedSide = memberSide ? yesNo(memberSide) : yesNo(row.processed);
   // 2026-12-16 (user: "by default copy and show tick. on wrong becomes x"): every field with no saved ground truth
   // shows the algorithm's value, ticked -- on any page, not only one nobody has labelled. An algorithm Not Found
   // shows Not Found, ticked.
-  const copied = row.presence
-    ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
-    : confirmedValue(row.processed);
+  const copied = defaultTruth(row);
   const algoNone = !row.presence && (row.processed.trim() === "" || row.processed.trim() === NOT_FOUND);
   // A blank label on a row that expects none (DOS): no date is a match, a date is wrong.
   // The 2222-02-02 placeholder is not a date.
@@ -1519,10 +1532,9 @@ function GroundTruthCell({
   // value when the reviewer saves another field, instead of an empty (Not Found) entry --
   // also on a page that already has ground truth for other fields.
   if (offered) {
-    const fallback = row.presence
-      ? (processedSide ? processedSide === "yes" : valueFound(row.processed)) ? "Yes" : "No"
-      : confirmedValue(row.processed);
-    if (!stored && !verdict && fallback) offered.current[row.id] = fallback;
+    // What Save stores for an untouched field: what the cell shows (a blank the rules read as Not Found stays blank).
+    const fallback = defaultTruth(row);
+    if (offer && fallback) offered.current[row.id] = fallback;
     else delete offered.current[row.id];
   }
   const fromStore = !verdict && Boolean(stored);
@@ -1534,7 +1546,8 @@ function GroundTruthCell({
     stored && effective === "enter"
       ? row.compare
         ? row.compare(stored)
-        : enteredMark(row.extracted, row.scored ?? row.processed, stored, Boolean(row.presence))
+        : enteredMark(row.extracted, row.scored ?? row.processed, stored, Boolean(row.presence),
+            Boolean(row.presence) && MEMBER_FIELDS.has(row.id))
       : null;
   // The tick / cross against the ground truth: admins only since 2026-11-29; everyone again since 2026-12-16
   // (user: "in non admin on filling and saving tick x not shown"). The Accuracy page and the page-level marks
@@ -2859,7 +2872,10 @@ function PageDetails({
   manifest,
   extraction = null,
   extractedPages = null,
+  onNextPage,
 }: {
+  /** The next page, after Mark All Correct / Save & Next (none on the last page). */
+  onNextPage?: () => void;
   folderId: string;
   page: ImagingPageResult;
   /** Admins: the page from both X-Extracted modes (Extracted and Extracted (LLM) columns). */
@@ -2941,12 +2957,10 @@ function PageDetails({
     // (storedGroundTruth lists every field, "" when empty: an empty one must not hide the
     // Final value, so the Final values fill in after the merge, not under it.)
     const merged = { ...stored, ...edits };
-    // Only the page's first save (no ground truth yet) copies the Final values; after it the
-    // page is edited field by field like an uploaded one (2026-11-05, user).
-    if (!withTruth) {
-      for (const [id, value] of Object.entries(offered.current)) {
-        if (edits[id] === undefined && !(merged[id] ?? "").trim()) merged[id] = value;
-      }
+    // Every untouched field with nothing saved stores what its cell shows -- the algorithm's value -- on any page
+    // (2026-12-16, user: default copy with a tick; was the page's first save only, 2026-11-05).
+    for (const [id, value] of Object.entries(offered.current)) {
+      if (edits[id] === undefined && !(merged[id] ?? "").trim()) merged[id] = value;
     }
     if (editingId && draft != null) {
       merged[editingId] = normalizeEntry(editingId, draft) ?? draft.trim();
@@ -2982,6 +2996,10 @@ function PageDetails({
     } finally {
       setSaving(false);
     }
+  }
+
+  async function saveAndNext() {
+    if (await acceptAll()) onNextPage?.();
   }
 
   if (groundTruthLeave) {
@@ -3233,11 +3251,34 @@ function PageDetails({
   return (
     <QaTruthContext.Provider value={qaPage}>
     <div className="imaging-page-details">
+      {/* 2026-12-16 (user): a sticky bar at the top -- Mark All Correct saves every field as shown and moves on; once
+          a value is changed it becomes Save & Next (with Discard). Not on a frozen (Reviewed) chart or the full screen. */}
+      {!compact && !frozen ? (
+        <div className="imaging-gt-sticky">
+          {dirty ? (
+            <>
+              <button type="button" className="imaging-gt-save" disabled={saving} onClick={() => void saveAndNext()}>
+                <Save size={15} aria-hidden="true" />
+                {saving ? "Saving…" : onNextPage ? "Save & Next" : "Save"}
+              </button>
+              <button type="button" className="imaging-gt-discard" disabled={saving} onClick={discardReview}>
+                <CircleMinus size={15} aria-hidden="true" />
+                Discard
+              </button>
+            </>
+          ) : (
+            <button type="button" className="imaging-gt-save is-all-correct" disabled={saving} onClick={() => void saveAndNext()}>
+              <Check size={15} aria-hidden="true" />
+              {saving ? "Saving…" : "Mark All Correct"}
+            </button>
+          )}
+        </div>
+      ) : null}
       {saveError ? <p className="imaging-gt-error">{saveError}</p> : null}
       <CompareSection
         {...sectionProps}
         title="Member Extraction"
-        toolbar={saveBar}
+        toolbar={compact || frozen ? saveBar : null}
         rows={rows.member}
       />
       <CompareSection
@@ -4258,6 +4299,7 @@ export default function ImagingPanel({
   groundTruthLeave,
   compact = false,
   extractedPages = null,
+  onNextPage,
 }: Props) {
   if (tab === "additional") {
     return (
@@ -4434,6 +4476,7 @@ export default function ImagingPanel({
         sections={sections}
         compact={compact}
         groundTruthLeave={groundTruthLeave}
+        onNextPage={onNextPage}
         onSaved={(groundTruth) =>
           onGroundTruthSaved?.(currentPage.pageNumber, currentPage.fileName, groundTruth)
         }

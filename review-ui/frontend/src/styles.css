@@ -7720,3 +7720,43 @@ tr.is-gt-focus > td.gt-shade {
   border: 1px solid var(--border, #d0d5dd);
   border-radius: 6px;
 }
+
+/* 2026-12-16 (user): Last Updated with no ground truth yet has a reddish tinge. */
+.gt-banner.is-empty {
+  border-color: #f1b8b8;
+  background: #fdf0f0;
+  color: #9b2c2c;
+}
+
+/* The chart list's validation status (2026-12-16). */
+.chart-status {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.chart-status-started { background: #fff4e0; color: #8a5a00; }
+.chart-status-added { background: #e6f4ea; color: #1e6b34; }
+.chart-status-completed { background: #e3ecfb; color: #1f4f9a; }
+
+/* Page Details: Mark All Correct / Save & Next, stuck to the top of the panel (2026-12-16). */
+.imaging-gt-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  padding: 0.35rem 0;
+  margin-bottom: 0.4rem;
+  background: var(--surface, #fff);
+  border-bottom: 1px solid var(--neutral-200);
+}
+.imaging-gt-save.is-all-correct {
+  background: #1e6b34;
+  border-color: #1e6b34;
+  color: #fff;
+}
