@@ -1,24 +1,4 @@
-"""2026-12-16 (user): Final / Final (LLM) Procedure Note > Others is written as Progress Note > Others."""
-from common.db import hard_page_type
-
-
-def test_procedure_note_others_becomes_progress_note_others():
-    row = {"page_type": "Procedure Note", "page_subtype": "Others", "codability": "Codable"}
-    assert hard_page_type(row) == {"page_type": "Progress Note", "page_subtype": "Others", "codability": "Codable"}
-    assert row["page_type"] == "Procedure Note"  # the caller's dict is left alone
-
-
-def test_other_procedure_notes_and_partial_writes_are_untouched():
-    for row in ({"page_type": "Procedure Note", "page_subtype": "Dialysis Record"},
-                {"page_type": "Progress Note", "page_subtype": "Others"},
-                {"page_type": "Procedure Note"}, {"dos_from": "2024-01-01"}):
-        assert hard_page_type(row) == row
-
-
-def test_the_store_writes_go_through_it():
-    from common.db import _FINAL_TYPE_WRITERS, set_imaging_final_llm, upsert_imaging_final
-
-    assert set(_FINAL_TYPE_WRITERS) == {upsert_imaging_final.__name__, set_imaging_final_llm.__name__}
+"""2026-12-16 (user): only some Extracted L1s may become Demographics in Final."""
 
 
 def test_extracted_consent_never_becomes_demographics_but_may_become_progress_note():

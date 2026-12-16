@@ -995,11 +995,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         with connect() as conn:
             for page in ctx.pages:
                 page_id = page["id"]
-                # The hard page-type rewrites (Procedure Note > Others -> Progress Note > Others, 2026-12-16): here
-                # too, so the Final CSV says what the table holds.
-                from common.db import hard_page_type
-
-                row = rows[page_id] = hard_page_type(rows[page_id])
+                row = rows[page_id]
                 upsert_imaging_final(conn, chart_id=chart_id, page_id=page_id, row=row)
                 if page_id in ctx.todo:
                     mark_completed(conn, ctx, page_id)
