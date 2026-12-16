@@ -477,7 +477,11 @@
           "batch cover",
           "document cover",
           "chart cover",
-          "patient record cover"
+          "patient record cover",
+          "copia de expediente",
+          "copia del expediente",
+          "copia de record medico",
+          "copia del record medico"
         ]
       },
       "cover_stamps": {

@@ -733,7 +733,10 @@ def rule_confidence(code: int, rule: str, p_keep: Optional[float], p_junk: Optio
 # A cover mark on a page of fewer than COVER_MAX_WORDS words is a cover page, both passes
 # (2026-11-05, user; 2026-11-08, user: under 10 words, was 5). "End of Report" on a page of
 # fewer than COVER_MAX_WORDS words is its own rule (R1E), right after.
-COVER_MARKS = frozenset({"accept", "accepted", "unaccept", "unaccepted", "cover"})
+# 2026-12-16 (user: "Word Copia means what in Spanish? Add that to cover page words"): "copia" is "copy" ("Copia de
+# Expediente Medico" = "Copy of Medical Record", a Spanish chart's cover). Alone it counts only on a page of fewer than
+# COVER_MAX_WORDS words: every page of such a chart has "es copia fiel" in its certification footer.
+COVER_MARKS = frozenset({"accept", "accepted", "unaccept", "unaccepted", "cover", "copia"})
 COVER_MAX_WORDS = 10
 # Pass 2 rule 7: the service's JUNK stands only while the raw p(keep) is below this.
 JUNK_UNLESS_KEEP_AT = 0.99
