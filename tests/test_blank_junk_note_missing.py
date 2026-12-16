@@ -8,9 +8,24 @@ LONG = "\n".join(["Clinic Progress Notes", "Patient: Placeholder DOB 01/01/1900"
 
 def test_a_signed_long_placeholder_is_junk():
     inputs = method.PageInputs(text=LONG, pass_no=2, signed=True)
-    inputs.bert = {"p_keep": 1.0, "p_junk": 0.0, "p_blank": 0.0}
+    inputs.bert = {"p_keep": 0.25, "p_junk": 0.71, "p_blank": 0.04}
     verdict = method.decide(inputs)
     assert verdict.code == method._junk_code("Others") and "placeholder for a note" in verdict.reason, verdict.reason
+
+
+def test_not_when_the_model_does_not_lean_junk():
+    """2026-12-16 (user: "To avoid false positive - Note not Downloaded and p(junk) > 50%")."""
+    inputs = method.PageInputs(text=LONG, pass_no=2, signed=True)
+    inputs.bert = {"p_keep": 0.7, "p_junk": 0.3, "p_blank": 0.0}
+    assert "placeholder for a note" not in method.decide(inputs).reason
+
+
+def test_never_sent_to_the_llm():
+    from modules.blank_junk import llm_cases as lc
+
+    row = {"flag": "junk", "subtype": "Others", "confidence": 0.9, "votes": {"stats": {"visual": True}},
+           "reason": "R4g: placeholder for a note not in the chart ('Note not downloaded') -> Junk / Others"}
+    assert lc.detect(row, text="x", layout=None, previous_row=None, previous_layout=None, next_row=None, headers=()) is None
 
 
 def test_a_sentence_in_a_note_is_not_a_placeholder():

@@ -1249,8 +1249,10 @@ def decide(inputs: PageInputs) -> Verdict:
     # downloaded keywords which can ignore signature rule"; 65308488_55449263 p36): on any page, not only short ones,
     # a line of its own saying the note is not in the chart makes it a placeholder -- Junk / Others before the
     # signature keep, the model and its p(keep) veto.
+    # 2026-12-16 (user: "To avoid false positive - Note not Downloaded and p(junk) > 50%"): the model must lean junk
+    # too; with no model score the rule does not fire.
     missing = placeholder_line(text)
-    if missing:
+    if missing and p_junk is not None and p_junk > NOTE_MISSING_MIN_P_JUNK:
         return ruled(_junk_code("Others"), "NOTE_MISSING",
                      f"NOTE_MISSING: placeholder for a note not in the chart ('{missing}') -> Junk / Others",
                      1.0, confidence=conf.pass1_rule())
@@ -1546,6 +1548,7 @@ def note_not_here(text: str) -> Optional[str]:
     return None
 
 
+NOTE_MISSING_MIN_P_JUNK = 0.50  # R4g fires only when the model's p(junk) is over this
 PLACEHOLDER_LINE_MAX_WORDS = 14  # the statement stands on its own line, not inside a note's sentence
 
 

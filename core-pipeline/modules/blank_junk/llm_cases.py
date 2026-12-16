@@ -277,6 +277,9 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     if flag == "duplicate":
         return None
     votes = row.get("votes") or {}
+    # 2026-12-16 (user: "Note not Downloaded and p(junk) > 50% you can't unjunk"): R4g's placeholder is never sent.
+    if "placeholder for a note not in the chart" in str(row.get("reason") or "") and str(row.get("flag") or "") == "junk":
+        return None
     # 2026-12-14 (user: "Invoice page - please dont junk or send to LLM"): a page the invoice step kept
     # (O2, Page Type Invoice) never goes to the LLM.
     if votes.get("rule") == "O2" or votes.get("invoice_evidence"):
