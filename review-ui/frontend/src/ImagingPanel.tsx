@@ -2935,8 +2935,12 @@ function PageDetails({
   // 2026-12-16 (user: "UI showing inconsistent page types"): with a ground-truth Page Type the algorithm's Page Subtype
   // is offered only when it belongs to that type (Consent and Authorization is not offered Patient Information).
   const gtPageType = (values.page_type ?? "").trim();
+  // A client label that is not one of our L1s ("diagnostic summary form") has no sub-types of ours: nothing offered.
+  const fold = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const subtypeFitsGtType = (type: string, subtype: string) =>
+    PAGE_L1_CHOICES.some((l1) => fold(l1) === fold(type)) && subtypeFitsType(type, subtype);
   const rows = Object.fromEntries(Object.entries(rawRows).map(([section, list]) => [section, list.map((row) =>
-    row.id === "page_subtype" && gtPageType && !subtypeFitsType(gtPageType, confirmedValue(row.processed))
+    row.id === "page_subtype" && gtPageType && !subtypeFitsGtType(gtPageType, confirmedValue(row.processed))
       ? { ...row, noOffer: true } : row)])) as typeof rawRows;
   // 2026-11-06 (user): nothing is checked across fields; Save never waits.
   const problems: Record<string, string> = {};
