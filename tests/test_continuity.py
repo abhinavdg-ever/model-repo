@@ -446,8 +446,9 @@ class TestStage:
                     upsert_ocr_result(conn, chart_id=cid, page_id=p["id"],
                                       ocr_type="azuredocintel", raw_text=f"note {p['page_number']}")
                 first, second = pages[0]["id"], pages[1]["id"]
-                # Page 1: a Discharge Summary title. Page 2: untitled, reads
-                # like a Progress Note, printed "Page 2 of 2".
+                # Page 1: a Discharge Summary title. Page 2: untitled, the summary's second
+                # page, printed "Page 2 of 2" (2026-12-17: a Progress Note page there would be
+                # a new document -- a Discharge Summary is never one note with one).
                 upsert_page_classification(conn, chart_id=cid, page_id=first,
                                            page_type="Discharge Summary",
                                            page_subtype="Discharge Summary",
@@ -456,11 +457,11 @@ class TestStage:
                                            axes={"l1": "Discharge Summary", "title_l1": "Discharge Summary",
                                                  "specialty": "Cardiology"})
                 upsert_page_classification(conn, chart_id=cid, page_id=second,
-                                           page_type="Progress Note",
-                                           page_subtype="Progress Note",
+                                           page_type="Discharge Summary",
+                                           page_subtype="Others",
                                            classification_category="codeable",
                                            keyword_title_hit=False,
-                                           axes={"l1": "Progress Note", "specialty": "Neurology"})
+                                           axes={"l1": "Discharge Summary", "specialty": "Neurology"})
                 upsert_dos(conn, chart_id=cid, page_id=first,
                            date_of_service_from="2024-03-14", date_of_service_to="2024-03-14",
                            date_of_service_from_doclevel=None, date_of_service_to_doclevel=None,
@@ -515,12 +516,11 @@ class TestStage:
             assert grouping[second]["start_confirmed"] is True
             # Continue decided -> the first page's page type and DOS.
             assert rows[second]["page_type"] == "Discharge Summary"
-            # A Progress Note has no place under Discharge Summary: Others, never L1 / L1.
             assert rows[second]["page_subtype"] == "Others"
             # Each page keeps its own specialty: continuity never changes it (2026-12-13, user).
             assert (rows[first]["specialty"], rows[second]["specialty"]) == ("Cardiology", "Neurology")
-            assert rows[second]["page_type_source"] == "continuation"
-            assert rows[second]["continuation_rule"] == "agreed_first_page"
+            # Page 2 is a Discharge Summary page itself: it keeps its own type in its document.
+            assert rows[second]["page_type_source"] == "page"
             assert rows[second]["codability"] == "Discharge"
             # 2026-12-04 (user): the Final DOS is the page's own; page 2 has none (Not Found), the
             # document's date only cuts its confidence (0.90 x 0.90).
@@ -761,3 +761,22 @@ class TestSignatureAndSummaryBreaks:
         ]
         rows = assign(pages)
         assert [r["relation"] for r in rows[1:]] == ["new_document", "continue", "new_document"]
+
+
+class TestDischargeApart:
+    """2026-12-17 (user): a Discharge Summary is never one note with a Progress Note or Procedure Note."""
+
+    def test_discharge_summary_then_progress_note_breaks(self):
+        rows = assign([bare(1, printed=(1, 2), page_type="Discharge Summary"),
+                       bare(2, printed=(2, 2), page_type="Progress Note")])
+        assert (rows[1]["relation"], rows[1]["decided_by"]) == ("new_document", "decisive")
+
+    def test_procedure_note_then_discharge_summary_breaks(self):
+        rows = assign([bare(1, printed=(1, 2), page_type="Procedure Note"),
+                       bare(2, printed=(2, 2), page_type="Discharge Summary")])
+        assert rows[1]["relation"] == "new_document"
+
+    def test_two_progress_notes_still_join(self):
+        rows = assign([bare(1, printed=(1, 2), page_type="Progress Note"),
+                       bare(2, printed=(2, 2), page_type="Progress Note")])
+        assert rows[1]["relation"] == "continue"

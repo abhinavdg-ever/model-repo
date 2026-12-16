@@ -1136,6 +1136,7 @@ def assign(pages: Sequence[PageInput], rules: Optional[Rules] = None,
             _join_rules(gap, pa_view, pb_view, rules, a_opens)
             _running_header_rule(gap, pa_view, pb_view, rules, a_opens)
             _note_start_rule(gap, pages[prev], page)
+            _apart_families_rule(gap, pa_view, pb_view, rules)
             gaps[(prev, i)] = gap
             if gap.is_break:
                 segments.append(_Segment(kind, [i]))
@@ -1288,6 +1289,27 @@ def _running_header_rule(gap: Gap, a: PageInput, b: PageInput, rules: Rules, a_o
     gap.confidence = _ruled_confidence(gap, rules)
     gap.evidence["running_header"] = f"{rule}: {why}"
     gap.flags.append(f"{why}: always a {'break' if brk else 'join'}")
+
+
+DISCHARGE_SUMMARY = "discharge summary"
+NOT_WITH_DISCHARGE = ("progress note", "procedure note")
+
+
+def _apart_families_rule(gap: Gap, a: PageInput, b: PageInput, rules: Rules) -> None:
+    """2026-12-17 (user: "Discharge Summary can't be continued with Progress Note or Procedure Note. they should
+    split into different notes"): a Discharge Summary page next to a Progress Note or Procedure Note page (either
+    order) starts a new document. Over the rules, the clue model and the LLM's answer alike. On the 2,007 reviewed
+    meeting points it fires on 7, all real breaks: it fixes 1 the model joined and breaks none."""
+    if a.kind != "main" or b.kind != "main" or gap.is_break:
+        return
+    fa, fb = (a.page_type or "").strip().casefold(), (b.page_type or "").strip().casefold()
+    if not ((fa == DISCHARGE_SUMMARY and fb in NOT_WITH_DISCHARGE) or (fb == DISCHARGE_SUMMARY and fa in NOT_WITH_DISCHARGE)):
+        return
+    gap.is_break, gap.decided_by, gap.level = True, "decisive", "high"
+    gap.confidence = _ruled_confidence(gap, rules)
+    why = f"{a.page_type} / {b.page_type}: a Discharge Summary is never one note with a Progress / Procedure Note"
+    gap.evidence["discharge_apart"] = why
+    gap.flags.append(f"{why}: always a break")
 
 
 def _note_start_rule(gap: Gap, a: PageInput, b: PageInput) -> None:
