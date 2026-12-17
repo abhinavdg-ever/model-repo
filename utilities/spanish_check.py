@@ -3,6 +3,10 @@
     # a list of charts: one line per chart
     core-pipeline/.venv/bin/python utilities/spanish_check.py --charts <chart1> <chart2> ...
     core-pipeline/.venv/bin/python utilities/spanish_check.py --chart-list charts.txt --csv spanish.csv
+    core-pipeline/.venv/bin/python utilities/spanish_check.py --tags Run7 Batch3 --pages-csv spanish_pages.csv
+
+    # every page of every chart, each marked Spanish or not (2026-12-17, user: "mark pages as Spanish")
+    core-pipeline/.venv/bin/python utilities/spanish_check.py --chart-list charts.txt --pages-csv spanish_pages.csv
 
     # one chart, page by page (all pages, or the ones named)
     core-pipeline/.venv/bin/python utilities/spanish_check.py --charts <chart> --pages 3 4 5
@@ -16,7 +20,10 @@ Intelligence, else Docling, else Tesseract.
 Per chart: the first --sample (default 3) pages with enough words to tell are read together -- that call is the
 chart's. Every page is also called on its own, and the counts of Spanish / Mixed / English pages are shown beside it.
 --chart-list: a text or CSV file, one chart name per line (the first column; a header line "chart..." is skipped).
---pages: those pages only (with one chart, each page is printed). --csv writes one row per chart.
+--tags: every chart carrying any of these tags (chart_list.tags; the SQL in utilities/sql/charts_by_tag.sql).
+--pages: those pages only (with one chart, each page is printed). --csv writes one row per chart; --pages-csv one
+row per page with is_spanish (Yes / No) -- a page is Spanish when it reads Spanish on its own, or Mixed / Unknown
+in a chart that reads Spanish. The chart table lists each chart's Spanish page numbers.
 
 The rule (core-pipeline/modules/ocr/language.py): Spanish when at least 60% of the common function words found are
 Spanish and there are at least 12 of them; Mixed from 25%; English below; Unknown when too few words to tell.
@@ -36,7 +43,9 @@ from modules.ocr.language import detect, detect_note  # noqa: E402
 
 ENGINES = ("azuredocintel", "docling", "tesseract")
 CSV_COLUMNS = ["chart", "language", "spanish_share", "sample_pages", "pages", "spanish_pages", "mixed_pages",
-               "english_pages", "unknown_pages", "note"]
+               "english_pages", "unknown_pages", "spanish_page_numbers", "note"]
+PAGE_COLUMNS = ["chart", "page_number", "page_name", "is_spanish", "language", "spanish_share", "spanish_words",
+                "english_words", "spanish_letters"]
 
 
 def chart_pages(conn, chart_name: str, page_numbers: list[int]) -> list[tuple[str, str]] | None:
@@ -60,6 +69,28 @@ def chart_pages(conn, chart_name: str, page_numbers: list[int]) -> list[tuple[st
     return out
 
 
+def page_number_of(label: str) -> str:
+    return label.split(" (")[0].replace("page ", "")
+
+
+def page_name_of(label: str) -> str:
+    return label.split(" (", 1)[1].rstrip(")") if " (" in label else label
+
+
+def page_rows(chart_name: str, pages: list[tuple[str, str]], chart_language: str) -> list[dict[str, object]]:
+    """One row per page, marked Spanish: Spanish on its own, or Mixed / Unknown in a Spanish chart."""
+    rows = []
+    for label, text in pages:
+        call = detect(text)
+        spanish = call.language == "spanish" or (chart_language == "spanish" and call.language in ("mixed", "unknown")
+                                                 and text.strip() != "")
+        rows.append({"chart": chart_name, "page_number": page_number_of(label), "page_name": page_name_of(label),
+                     "is_spanish": "Yes" if spanish else "No", "language": call.language,
+                     "spanish_share": f"{call.spanish_share:.0%}", "spanish_words": call.spanish_words,
+                     "english_words": call.english_words, "spanish_letters": call.spanish_letters})
+    return rows
+
+
 def chart_row(chart_name: str, pages: list[tuple[str, str]] | None, sample: int) -> dict[str, object]:
     """One chart's call: the first ``sample`` pages with enough words, read together; every page counted on its own."""
     if pages is None:
@@ -72,13 +103,24 @@ def chart_row(chart_name: str, pages: list[tuple[str, str]] | None, sample: int)
     note = detect_note(text for _, text in picked)
     count = lambda lang: sum(1 for *_, call in calls if call.language == lang)  # noqa: E731
     return {"chart": chart_name, "language": note.language, "spanish_share": f"{note.spanish_share:.0%}",
-            "sample_pages": ", ".join(label.split(" (")[0].replace("page ", "") for label, _ in picked),
+            "sample_pages": ", ".join(page_number_of(label) for label, _ in picked),
             "pages": len(calls), "spanish_pages": count("spanish"), "mixed_pages": count("mixed"),
-            "english_pages": count("english"), "unknown_pages": count("unknown"), "note": ""}
+            "english_pages": count("english"), "unknown_pages": count("unknown"),
+            "spanish_page_numbers": ", ".join(str(r["page_number"]) for r in page_rows(chart_name, pages, note.language)
+                                              if r["is_spanish"] == "Yes"), "note": ""}
 
 
-def chart_names(args: argparse.Namespace) -> list[str]:
+CHARTS_BY_TAG = """
+SELECT chart_name FROM chart_list
+ WHERE source <> 'manifest' AND tags ?| %s::text[]
+ ORDER BY chart_name
+"""
+
+
+def chart_names(args: argparse.Namespace, conn=None) -> list[str]:
     names = list(args.charts or [])
+    if getattr(args, "tags", None) and conn is not None:
+        names += [r["chart_name"] for r in conn.execute(CHARTS_BY_TAG, (list(args.tags),)).fetchall()]
     if args.chart_list:
         with open(Path(args.chart_list).expanduser(), newline="", encoding="utf-8-sig") as handle:
             for i, row in enumerate(csv.reader(handle)):
@@ -115,12 +157,14 @@ def main() -> None:
     parser.add_argument("--chart-list", help="file with one chart name per line (txt or csv, first column)")
     parser.add_argument("--pages", nargs="*", type=int, default=[], help="page numbers only (default: every page)")
     parser.add_argument("--sample", type=int, default=3, help="pages read together for a chart's call (default 3)")
+    parser.add_argument("--tags", nargs="*", default=[], help="every chart carrying any of these tags")
     parser.add_argument("--csv", help="write one row per chart to this CSV")
+    parser.add_argument("--pages-csv", help="write one row per page, marked Spanish or not, to this CSV")
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args()
     names = chart_names(args)
-    if bool(names) == bool(args.files):
-        parser.error("give --charts / --chart-list, or text files / folders (not both)")
+    if bool(names or args.tags) == bool(args.files):
+        parser.error("give --charts / --chart-list / --tags, or text files / folders (not both)")
 
     if args.files:
         print_pages(texts_from_files(args.files))
@@ -129,7 +173,12 @@ def main() -> None:
     from common.db import connect
 
     rows = []
+    pages_out: list[dict[str, object]] = []
     with connect() as conn:
+        if args.tags:
+            names = chart_names(args, conn)
+            if not names:
+                raise SystemExit(f"No charts tagged {', '.join(args.tags)}.")
         if len(names) == 1 and args.pages:
             pages = chart_pages(conn, names[0], args.pages)
             if pages is None:
@@ -137,7 +186,11 @@ def main() -> None:
             print_pages(pages)
             return
         for name in names:
-            rows.append(chart_row(name, chart_pages(conn, name, args.pages), args.sample))
+            pages = chart_pages(conn, name, args.pages)
+            row = chart_row(name, pages, args.sample)
+            rows.append(row)
+            if pages:
+                pages_out += page_rows(name, pages, str(row["language"]))
 
     if args.json:
         print(json.dumps(rows, indent=2))
@@ -148,6 +201,8 @@ def main() -> None:
                   f"{str(r.get('pages', '')):>5}  {str(r.get('spanish_pages', '')):>4} {str(r.get('mixed_pages', '')):>4} "
                   f"{str(r.get('english_pages', '')):>4} {str(r.get('unknown_pages', '')):>4}  "
                   f"{r.get('sample_pages') or r.get('note') or ''}")
+            if r.get("spanish_page_numbers"):
+                print(f"{'':32} Spanish pages: {r['spanish_page_numbers']}")
         spanish = sum(1 for r in rows if r["language"] == "spanish")
         print(f"\n{len(rows)} charts: {spanish} Spanish, {sum(1 for r in rows if r['language'] == 'mixed')} Mixed, "
               f"{sum(1 for r in rows if r['language'] == 'english')} English")
@@ -157,6 +212,13 @@ def main() -> None:
             writer.writeheader()
             writer.writerows(rows)
         print(f"Wrote {args.csv}")
+    if args.pages_csv:
+        with open(Path(args.pages_csv).expanduser(), "w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=PAGE_COLUMNS)
+            writer.writeheader()
+            writer.writerows(pages_out)
+        print(f"Wrote {args.pages_csv}: {len(pages_out)} pages, "
+              f"{sum(1 for r in pages_out if r['is_spanish'] == 'Yes')} Spanish")
 
 
 if __name__ == "__main__":
