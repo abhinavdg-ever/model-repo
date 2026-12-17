@@ -1785,7 +1785,8 @@ function UseCaseTable({ whole, subset, title, rows, paired = false }: { whole: (
       </h3>
       {paired ? null : <p className="chart-details-note">{note}</p>}
       <div className="chart-details-table-wrap">
-        <table className="chart-details-table">
+        <table className="chart-details-table confidence-report-table" style={{ minWidth: reportMinWidth(header.length) }}>
+          <ReportColumns count={header.length} />
           <thead>
             <tr>{header.map((h, i) => (
               <th key={h} className={i ? "num" : undefined} style={i >= 3 ? { background: use.color } : undefined}>{h}</th>
@@ -1825,6 +1826,23 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
         </ReportBox>
       ))}
     </>
+  );
+}
+
+/** 2026-12-17 (user: "column width and the overflow ... finesse"): fixed widths for the band, Pages and % columns,
+ * the metric columns sharing the rest evenly, so no column overflows and side-by-side tables match. */
+/** The narrowest a report table may get: each metric column keeps 4.4rem, so a value like "100.0%" never clips --
+ * a wider table scrolls inside its box instead. */
+const reportMinWidth = (count: number) => `${18.7 + 4.4 * Math.max(0, count - 3)}rem`;
+
+function ReportColumns({ count }: { count: number }) {
+  return (
+    <colgroup>
+      <col className="confidence-report-col-band" />
+      <col className="confidence-report-col-pages" />
+      <col className="confidence-report-col-share" />
+      {Array.from({ length: Math.max(0, count - 3) }, (_, i) => <col key={i} />)}
+    </colgroup>
   );
 }
 
@@ -2172,7 +2190,8 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
       </h3>
       <p className="chart-details-note">{note}</p>
       <div className="chart-details-table-wrap">
-        <table className="chart-details-table">
+        <table className="chart-details-table confidence-report-table" style={{ minWidth: reportMinWidth(header.length) }}>
+          <ReportColumns count={header.length} />
           <thead>
             <tr>
               <th colSpan={3} />
@@ -2194,7 +2213,7 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
                     {reportLine(b, all).map((c, i) => (
                       <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(c) ?? "" : ""}` : undefined}
                           style={i >= 3 ? { background: tints[i - 3] } : undefined}>
-                        {i === 0 ? `${open ? "▾" : "▸"} ${c}` : <ReportValue value={c} />}
+                        {i === 0 ? <span title={String(c)}>{`${open ? "▾" : "▸"} ${c}`}</span> : <ReportValue value={c} />}
                       </td>
                     ))}
                   </tr>
@@ -2202,7 +2221,8 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
                     <tr key={`${b.label}|${c.cluster}`} className={`confidence-report-cluster${k % 2 ? " is-odd" : ""}`}>
                       {reportClusterLine(c, all, keys, set.subset).map((v, i) => (
                         <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(v) ?? "" : ""}` : undefined}
-                            style={i ? (i >= 3 ? { background: tints[i - 3] } : undefined) : { paddingLeft: "1.6rem" }}>
+                            style={i ? (i >= 3 ? { background: tints[i - 3] } : undefined) : { paddingLeft: "1.6rem" }}
+                            title={i === 0 ? String(v).trim() : undefined}>
                           <ReportValue value={v} />
                         </td>
                       ))}

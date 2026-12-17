@@ -7816,13 +7816,7 @@ html[data-full-view] .topbar {
   min-height: 1.8rem;
 }
 
-.confidence-report-pair .chart-details-table {
-  width: 100%;
-}
-
-.confidence-report-pair .chart-details-table th,
-.confidence-report-pair .chart-details-table td {
-  white-space: nowrap;
+.confidence-report-pair .confidence-report-table td {
   height: 2rem;
 }
 
@@ -7830,4 +7824,46 @@ html[data-full-view] .topbar {
   .confidence-report-pair {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* 2026-12-17 (user: "column width and the overflow of the columns ... finesse"): the report's tables lay out by
+   fixed widths -- band, Pages and % fixed, the metric columns sharing the rest evenly; headers wrap onto two or three
+   lines, centred and bottom-aligned; a value never spills into its neighbour (a long cluster name ends in "…", the
+   full name on hover). */
+.confidence-report-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.confidence-report-col-band { width: 9.5rem; }
+.confidence-report-col-pages { width: 4.4rem; }
+.confidence-report-col-share { width: 4.8rem; }
+
+.confidence-report-table thead th {
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+  vertical-align: bottom;
+  text-align: center;
+  line-height: 1.25;
+  font-size: 0.68rem;
+  letter-spacing: 0.02em;
+  padding: 0.35rem 0.35rem;
+}
+
+.confidence-report-table thead th:first-child { text-align: left; }
+
+.confidence-report-table td {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0.3rem 0.45rem;
+}
+
+.confidence-report-table td.num { text-align: center; }
+.confidence-report-table td:first-child { text-align: left; }
+
+.confidence-report-box .chart-details-table-wrap {
+  overflow-x: auto;
 }
