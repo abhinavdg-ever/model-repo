@@ -1763,7 +1763,14 @@ function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number],
 
 function useCaseHeader(whole: (typeof USE_CASES)[number], subset: ReportSubset): string[] {
   const use = useCaseOn(whole, subset);
-  return [`${use.title.split(" ")[0]} confidence`, "Pages", "% of pages", ...use.metrics.map((m) => m.label), "Accuracy (all match)"];
+  return subsetLabels([`${use.title.split(" ")[0]} confidence`, "Pages", "% of pages", ...use.metrics.map((m) => m.label),
+    "Accuracy (all match)"], subset);
+}
+
+/** 2026-12-17 (user: "no need of () data ... keep that in overall/total tables only"): the tagged tables' headers drop
+ * their bracketed detail ("Member (Name + DOB)" -> "Member", "Overall (7)" -> "Overall"); the Total tables keep it. */
+function subsetLabels(labels: string[], subset: ReportSubset): string[] {
+  return subset === "total" ? labels : labels.map((l) => l.replace(/\s*\([^)]*\)\s*$/, ""));
 }
 
 /** One use-case table (one subset of one use case). */
@@ -2116,7 +2123,7 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
             outline.push(1);
           }
         }
-        return { name: `${name.slice(0, 31 - set.tab.length)}${set.tab}`, header: reportHeader(set.columns.labels), rows: out,
+        return { name: `${name.slice(0, 31 - set.tab.length)}${set.tab}`, header: reportHeader(subsetLabels(set.columns.labels, set.subset)), rows: out,
                  outline, header_colors: ["", "", "", ...set.columns.colors], body_colors: ["", "", "", ...set.columns.tints] };
       }));
       // 2026-12-15 (user): the RR / Coding / Abstraction views, one tab each per subset, over the charts on screen.
@@ -2179,7 +2186,7 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
   });
   const all = report.total.pages.length;
   const { keys, labels, colors, tints } = set.columns;
-  const header = reportHeader(labels);
+  const header = reportHeader(subsetLabels(labels, set.subset));
   const note = set.subset === "main"
     ? "Pages the algorithm did not tag Blank / Junk, by page confidence. Overall (7): a page matches when none of the 7 metrics is a No Match."
     : set.subset === "bj"
