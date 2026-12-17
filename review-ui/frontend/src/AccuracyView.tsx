@@ -1685,7 +1685,7 @@ const USE_CASES: { id: string; title: string; color: string; metrics: { key: str
 const CONFIDENCE_LABEL: Record<string, string> = Object.fromEntries(CONFIDENCE_FIELDS);
 
 /** A use case's rows: [band, pages, % of pages, each metric's accuracy, the set's accuracy]. */
-function useCaseRows(charts: ChartAccuracy[], use: (typeof USE_CASES)[number]): (string | number)[][] {
+function useCaseRows(charts: ChartAccuracy[], use: (typeof USE_CASES)[number], mode: ReportMode = "all"): (string | number)[][] {
   const labels = [...REPORT_BANDS.map(([label]) => label), "No confidence"];
   const bands = labels.map(() => ({ pages: 0, metrics: use.metrics.map(() => emptyScore()), all: emptyScore(), bj: emptyRates() }));
   const total = { pages: 0, metrics: use.metrics.map(() => emptyScore()), all: emptyScore(), bj: emptyRates() };
@@ -1699,11 +1699,17 @@ function useCaseRows(charts: ChartAccuracy[], use: (typeof USE_CASES)[number]): 
       const mean = present.length
         ? present.reduce((sum, k) => sum + metricScore(k, page.features![k]), 0) / (5 * present.length)
         : null;
-      const scored = use.metrics.map((m) => verdicts[m.key]).filter((x): x is Verdict => x != null);
+      // 2026-12-17 (user): by the algorithm's Blank / Junk call -- a page it called Blank / Junk is judged on Blank /
+      // Junk and Orientation only; any other page on the set's metrics (a page the ground truth calls Blank / Junk
+      // and the algorithm does not already fails on Blank / Junk). Each column as the report's split set.
+      const called = mode === "split" && algoCalledBlankJunk(page);
+      const counts = (key: string) => mode !== "split" || key === "orientation" || (key === "blankJunk") === called;
+      const judged = called ? use.metrics.filter((m) => m.key === "blankJunk" || m.key === "orientation") : use.metrics;
+      const scored = judged.map((m) => verdicts[m.key]).filter((x): x is Verdict => x != null);
       const all: Verdict | null = scored.length ? (scored.every((x) => x === "yes" || x === "maybe") ? "yes" : "no") : null;
       for (const b of [bands[mean == null ? labels.length - 1 : bandIndex(Math.round(mean * 10000) / 10000, REPORT_BANDS)], total]) {
         b.pages += 1;
-        use.metrics.forEach((m, i) => addVerdict(b.metrics[i], verdicts[m.key]));
+        use.metrics.forEach((m, i) => { if (counts(m.key)) addVerdict(b.metrics[i], verdicts[m.key]); });
         addVerdict(b.all, all);
         if (page.blankJunkCall && verdicts.blankJunk != null) addRates(b.bj, page.blankJunkCall.expected, page.blankJunkCall.predicted);
       }
@@ -1721,8 +1727,8 @@ function useCaseHeader(use: (typeof USE_CASES)[number]): string[] {
   return [`${use.title.split(" ")[0]} confidence`, "Pages", "% of pages", ...use.metrics.map((m) => m.label), "Accuracy (all match)"];
 }
 
-function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
-  const tables = useMemo(() => USE_CASES.map((use) => ({ use, header: useCaseHeader(use), body: useCaseRows(rows, use) })), [rows]);
+function UseCaseReport({ rows, mode }: { rows: ChartAccuracy[]; mode: ReportMode }) {
+  const tables = useMemo(() => USE_CASES.map((use) => ({ use, header: useCaseHeader(use), body: useCaseRows(rows, use, mode) })), [rows, mode]);
   return (
     <>
       {tables.map(({ use, header, body }) => (
@@ -1733,7 +1739,8 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
           </h3>
           <p className="chart-details-note">
             Banded by the score of {use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}: each confidence to its 1–5 score, the points over the maximum, scaled to 100.
-            Accuracy: every scored metric of the set matches.
+            Accuracy: every scored metric of the set matches{mode === "split"
+              ? " -- a page the algorithm called Blank / Junk on Blank / Junk and Orientation only" : ""}.
           </p>
           <div className="chart-details-table-wrap">
             <table className="chart-details-table">
@@ -1995,7 +2002,10 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
   const tags = useMemo(() => tagChoices(tagRows), [tagRows]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const reports = useMemo(() => REPORT_SETS.map((set) => ({ set, report: reportBands(rows, set.mode) })), [rows]);
+  // 2026-12-17 (user: "an overall toggle"): All pages or By the algorithm's Blank / Junk call, for every table.
+  const [mode, setMode] = useState<ReportMode>("all");
+  const set = REPORT_SETS.find((x) => x.mode === mode)!;
+  const report = useMemo(() => reportBands(rows, mode), [rows, mode]);
 
   async function download() {
     setBusy(true);
@@ -2020,7 +2030,8 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
       // 2026-12-15 (user): the RR / Coding / Abstraction views, one tab each, over the charts on screen.
       for (const use of USE_CASES) {
         const head = useCaseHeader(use);
-        sheets.push({ name: use.title.split(" ")[0], header: head, rows: useCaseRows(rows, use), outline: [],
+        sheets.push({ name: `${use.title.split(" ")[0]}${REPORT_SETS.find((x) => x.mode === mode)!.tab}`, header: head,
+          rows: useCaseRows(rows, use, mode), outline: [],
           header_colors: head.map((_, i) => (i >= 3 ? use.color : "")), body_colors: head.map(() => "") });
       }
       const blob = await downloadXlsx(sheets);
@@ -2050,8 +2061,16 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
         </span>
       </h3>
       {error ? <p className="chart-details-note">{error}</p> : null}
-      {reports.map(({ set, report }) => <ReportTable key={set.mode} set={set} report={report} />)}
-      <UseCaseReport rows={rows} />
+      <div className="output-tabs confidence-tabs" role="tablist" aria-label="Confidence Report pages">
+        {REPORT_SETS.map((x) => (
+          <button key={x.mode} type="button" role="tab" aria-selected={mode === x.mode}
+                  className={mode === x.mode ? "active" : undefined} onClick={() => setMode(x.mode)}>
+            {x.title}
+          </button>
+        ))}
+      </div>
+      <ReportTable key={set.mode} set={set} report={report} />
+      <UseCaseReport rows={rows} mode={mode} />
     </section>
   );
 }
