@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { addSequencing, emptySequencing, type SequencingTally } from "./sequencing";
+import { addSequencing, emptySequencing } from "./sequencing";
 import { formatIstPlain } from "./istTime";
 import { createPortal } from "react-dom";
 import {
@@ -1061,17 +1061,6 @@ function addVerdict(score: LevelScore, verdict: string | null | undefined): void
 function fullOverall(verdict: Verdict | null | undefined): Verdict | null {
   return verdict === "yes" ? "yes" : verdict ? "no" : null;
 }
-/** " (F1 n%)" after a Blank / Junk accuracy (2026-12-15, user): F1 on Yes (blank or junk) over ``rates``. */
-function withF1(metric: MetricId, rates: (ClassRates | undefined)[]): string {
-  if (metric !== "blankJunk") return "";
-  const sum = rates.reduce<ClassRates>((t, r) => (r ? { tp: t.tp + r.tp, fp: t.fp + r.fp, fn: t.fn + r.fn, tn: t.tn + r.tn } : t),
-    { tp: 0, fp: 0, fn: 0, tn: 0 });
-  // 2026-12-15 (user: "why are some zero" / "if no exists - make it - and not 0%"): no page in the set is
-  // blank / junk by the ground truth -> F1 n/a (it would read 0% from a single false alarm).
-  if (sum.tp + sum.fn === 0) return sum.fp + sum.tn > 0 ? " (F1 n/a)" : "";
-  const f1 = f1Percent(sum);
-  return f1 == null ? "" : ` (F1 ${f1}%)`;
-}
 
 function scorePct(score: LevelScore): string {
   // 2026-12-14 (user): a Partial counts as a full match for now (PARTIAL_WEIGHT).
@@ -1149,51 +1138,6 @@ function metricBands(id: MetricId): [string, number][] {
   return TOP_FEATURES.has(feature) ? TOP_BANDS : STRICT_FEATURES.has(feature) ? STRICT_BANDS : BANDS;
 }
 
-/** 2026-12-13 (user): the score each band would earn on these pages -- the bands pooled from the
- * bottom so accuracy never falls as confidence rises (pool adjacent violators, a Partial counting
- * half), each pool scored by its accuracy (confidenceScores.json score_from_accuracy). null: a band
- * with no pages. ``buckets`` and the result are top band first. */
-function suggestedScores(buckets: LevelScore[]): (number | null)[] {
-  const pools: { idx: number[]; n: number; right: number }[] = [];
-  for (let i = buckets.length - 1; i >= 0; i -= 1) {
-    const b = buckets[i];
-    if (!b.pages) continue;
-    pools.push({ idx: [i], n: b.pages, right: b.yes + PARTIAL_WEIGHT * b.maybe });
-    while (pools.length > 1) {
-      const a = pools[pools.length - 2];
-      const c = pools[pools.length - 1];
-      if (a.right / a.n < c.right / c.n) break;
-      pools.splice(pools.length - 2, 2, { idx: [...a.idx, ...c.idx], n: a.n + c.n, right: a.right + c.right });
-    }
-  }
-  // 2026-12-14 (user: "5,4,3,2,1 for all or 5,3,1"): the score is the pool's rank on this metric, not a fixed
-  // accuracy cut -- a pool under 2% of the pages joins its closer neighbour, then the two closest neighbours
-  // merge until five are left; five pools score 5 4 3 2 1, three or four 5 3 1, two 5 3, one 5.
-  const total = pools.reduce((t, p) => t + p.n, 0);
-  const rate = (p: { n: number; right: number }) => p.right / p.n;
-  const merge = (i: number) => pools.splice(i, 2, { idx: [...pools[i].idx, ...pools[i + 1].idx],
-    n: pools[i].n + pools[i + 1].n, right: pools[i].right + pools[i + 1].right });
-  for (let small = pools.findIndex((p) => p.n < 0.02 * total); small >= 0 && pools.length > 1;
-    small = pools.findIndex((p) => p.n < 0.02 * total)) {
-    const below = small > 0 ? Math.abs(rate(pools[small]) - rate(pools[small - 1])) : Infinity;
-    const above = small < pools.length - 1 ? Math.abs(rate(pools[small]) - rate(pools[small + 1])) : Infinity;
-    merge(below <= above ? small - 1 : small);
-  }
-  const closest = () => {
-    let at = 0;
-    for (let i = 1; i < pools.length - 1; i += 1) {
-      if (rate(pools[i + 1]) - rate(pools[i]) < rate(pools[at + 1]) - rate(pools[at])) at = i;
-    }
-    return at;
-  };
-  while (pools.length > 5) merge(closest());
-  if (pools.length === 4) merge(closest());
-  // pools run from the lowest accuracy up
-  const ladder = pools.length === 5 ? [1, 2, 3, 4, 5] : pools.length === 3 ? [1, 3, 5] : pools.length === 2 ? [3, 5] : [5];
-  const out: (number | null)[] = buckets.map(() => null);
-  pools.forEach((pool, k) => { for (const i of pool.idx) out[i] = ladder[k]; });
-  return out;
-}
 
 /** The scores, top first, for the accuracy-by-score tables. */
 const SCORES = [5, 4, 3, 2, 1] as const;
@@ -1448,7 +1392,6 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                   const metric = LIVE_METRICS.find((m) => m.id === tab)!;
                   const buckets = data.deciles.get(metric.id)!;
                   const feature = METRIC_FEATURE[metric.id];
-                  const suggested = suggestedScores(buckets);
                   const byScore = data.scoreBuckets.get(metric.id)!;
                   const partial = buckets.some((b) => b.maybe > 0);
                   const all = buckets.reduce((t, b) => ({ pages: t.pages + b.pages, yes: t.yes + b.yes, maybe: t.maybe + b.maybe, no: t.no + b.no }), emptyScore());
@@ -1461,15 +1404,12 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                         <CopySectionTable />
                       </h3>
                       <p className="chart-details-note">
-                        Pages with ground truth, grouped by this metric's own confidence. Score: the 1-5 the band
-                        earns now (High 5, Medium 4 / 3, Low 2 / 1). Suggested: the score by rank on these pages
-                        (bands pooled so accuracy never falls as confidence rises, pools under 2% of the pages and then
-                        the closest pools merged; five pools score 5 4 3 2 1, three 5 3 1).
+                        Pages with ground truth, grouped by this metric's own confidence.
                       </p>
                       <table className="chart-details-table">
                         <thead>
                           <tr>
-                            <th>Confidence</th><th className="num">Score</th><th className="num">Suggested</th>
+                            <th>Confidence</th>
                             <th className="num">Pages</th><th className="num">Match</th>
                             {partial ? <th className="num">Partial</th> : null}
                             <th className="num">No Match</th><th className="num">Accuracy</th>
@@ -1479,27 +1419,23 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                           {metricBands(metric.id).map(([label, lo], i) => {
                             const b = buckets[i];
                             const level = bandFor(feature, lo);
-                            const now = metricScore(feature, lo);
-                            const next = suggested[i];
                             return (
                               <tr key={label}>
                                 <td className={`level-text-${level}`}>{label}</td>
-                                <td className={`num level-text-${scoreLevel(now)}`}>{now}</td>
-                                <td className={`num${next != null && next !== now ? " confidence-score-differs" : ""}`}>{next ?? "—"}</td>
                                 <td className="num">{b.pages.toLocaleString()}</td>
                                 <td className="num">{b.yes.toLocaleString()}</td>
                                 {partial ? <td className="num">{b.maybe.toLocaleString()}</td> : null}
                                 <td className="num">{b.no.toLocaleString()}</td>
-                                <td className="num">{scorePct(b)}{withF1(metric.id, [data.bjRates[i]])}</td>
+                                <td className="num">{scorePct(b)}</td>
                               </tr>
                             );
                           })}
                           <tr className="chart-details-total">
-                            <td>Total</td><td /><td /><td className="num">{all.pages.toLocaleString()}</td>
+                            <td>Total</td><td className="num">{all.pages.toLocaleString()}</td>
                             <td className="num">{all.yes.toLocaleString()}</td>
                             {partial ? <td className="num">{all.maybe.toLocaleString()}</td> : null}
                             <td className="num">{all.no.toLocaleString()}</td>
-                            <td className="num">{scorePct(all)}{withF1(metric.id, data.bjRates)}</td>
+                            <td className="num">{scorePct(all)}</td>
                           </tr>
                         </tbody>
                       </table>
@@ -1775,7 +1711,7 @@ function useCaseRows(charts: ChartAccuracy[], use: (typeof USE_CASES)[number]): 
   }
   const share = (n: number) => (total.pages ? `${Math.round((1000 * n) / total.pages) / 10}%` : "—");
   const row = (label: string, b: typeof total) => [label, b.pages, share(b.pages),
-    ...b.metrics.map((score, i) => scorePct(score) + (use.metrics[i].key === "blankJunk" && score.pages ? withF1("blankJunk", [b.bj]) : "")),
+    ...b.metrics.map((score) => scorePct(score)),
     scorePct(b.all)];
   return [...bands.map((b, i) => (b.pages ? row(labels[i], b) : null)).filter((r): r is (string | number)[] => r != null),
     row("Total", total)];
@@ -1824,8 +1760,6 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
   );
 }
 
-/** 2026-12-14 (user: "a tab before Report on Page Sequencing"): the chart Page Sequencing table's measures over
- * every chart with a sequencing ground truth, then by cluster. Accuracy = 1 - breaks / Main-page joins. */
 /** 2026-12-17 (user): Service Window -- the algorithm's Progress Note pages, in or out of the chart's service window
  * (the manifest's service note) by the algorithm's DOS and by the ground truth's DOS: a cross tab, then by the page's
  * DOS confidence. A page with no date of its own takes its continuity document's first Progress Note date. Kept on
@@ -1840,10 +1774,8 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
   const tallies = labels.map(empty);
   const total = empty();
   let charts = 0;
-  let pnCharts = 0;
   for (const chart of rows) {
     if (chart.pages.some((p) => p.service)) charts += 1;
-    if (chart.pages.some((p) => p.service?.algo)) pnCharts += 1;
     for (const page of chart.pages) {
       const s = page.service;
       if (!s?.algo || !s.gt) continue;
@@ -1862,28 +1794,29 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
     <>
       <section>
         <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-          Service Window · Progress Note pages {total.pages.toLocaleString()}
+          Service Window
           <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
         </h3>
-        <p className="chart-details-note">
-          The algorithm's Progress Note pages (Final Page Type) with ground truth, in or out of the chart's service window
-          from the manifest's service note: by the algorithm's DOS (rows) and the ground truth's DOS (columns). A page with no
-          date takes the first Progress Note date of its continuity document. Accuracy: both agree on in service or not.
-        </p>
         {/* 2026-12-17 (user): "number of charts, charts with service window and all stats". */}
         <table className="chart-details-table" style={{ marginBottom: "0.8rem" }}>
           <tbody>
             <tr><td>Charts</td><td className="num">{rows.length.toLocaleString()}</td></tr>
-            <tr><td>Charts with a service window</td><td className="num">{charts.toLocaleString()} ({pct(charts, rows.length)})</td></tr>
-            <tr><td>Charts with no service window (left out)</td><td className="num">{(rows.length - charts).toLocaleString()}</td></tr>
-            <tr><td>Charts with an algorithm Progress Note page</td><td className="num">{pnCharts.toLocaleString()}</td></tr>
-            <tr><td>Progress Note pages (algorithm, with ground truth)</td><td className="num">{total.pages.toLocaleString()}</td></tr>
-            <tr><td>Algorithm in service</td><td className="num">{n(total, "in", null).toLocaleString()} ({pct(n(total, "in", null), total.pages)})</td></tr>
-            <tr><td>Ground truth in service</td><td className="num">{n(total, null, "in").toLocaleString()} ({pct(n(total, null, "in"), total.pages)})</td></tr>
+            <tr><td>Charts with a Service Window</td><td className="num">{charts.toLocaleString()} ({pct(charts, rows.length)})</td></tr>
+            <tr><td>Progress Note pages with a Service Window</td><td className="num">{total.pages.toLocaleString()}</td></tr>
+            <tr><td>Algorithm in service</td><td className="num">{n(total, "in", null).toLocaleString()}</td></tr>
+            <tr><td>Ground truth in service</td><td className="num">{n(total, null, "in").toLocaleString()}</td></tr>
             <tr><td>Both in service</td><td className="num">{n(total, "in", "in").toLocaleString()}</td></tr>
-            <tr><td>Ground truth in service the algorithm also has (Found)</td><td className="num">{pct(n(total, "in", "in"), n(total, null, "in"))}</td></tr>
-            <tr><td>Algorithm in service the ground truth agrees (Precision)</td><td className="num">{pct(n(total, "in", "in"), n(total, "in", null))}</td></tr>
-            <tr className="chart-details-total"><td>Accuracy (in service or not agrees)</td><td className="num">{pct(total.match, total.pages)}</td></tr>
+            <tr className="chart-details-total">
+              <td>
+                Match Rate
+                <InfoTip text={[{ title: "Match Rate", lines: [
+                  "The algorithm's Progress Note pages (Final Page Type) with ground truth, in a chart with a Service Window (read from the manifest's service note).",
+                  "Each side's DOS is in service when it falls inside the window; a page with no date takes the first Progress Note date of its encounter.",
+                  "Match Rate = pages where both sides agree (both in service, or both not) / Progress Note pages.",
+                ] }]} />
+              </td>
+              <td className="num">{pct(total.match, total.pages)}</td>
+            </tr>
           </tbody>
         </table>
         <table className="chart-details-table">
@@ -1949,82 +1882,59 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
   );
 }
 
+/** 2026-12-14 (user: "a tab before Report on Page Sequencing"): the chart Page Sequencing table's measures over
+ * every chart with a sequencing ground truth. 2026-12-17 (user): Charts, Pages and Breaks sections, the sequencing
+ * accuracy last with an i; no cluster table. Accuracy = 1 - breaks / Main-page joins. */
 function SequencingReport({ rows }: { rows: ChartAccuracy[] }) {
-  const tally = (charts: ChartAccuracy[]) => {
-    const t = emptySequencing();
-    let scored = 0;
-    let inOrder = 0;
-    for (const chart of charts) {
-      const s = chart.sequencing;
-      if (!s || s.inOrder == null) continue;
-      scored += 1;
-      if (s.inOrder) inOrder += 1;
-      addSequencing(t, s);
-    }
-    return { t, scored, inOrder };
-  };
+  const t = emptySequencing();
+  let scored = 0;
+  let inOrder = 0;
+  for (const chart of rows) {
+    const s = chart.sequencing;
+    if (!s || s.inOrder == null) continue;
+    scored += 1;
+    if (s.inOrder) inOrder += 1;
+    addSequencing(t, s);
+  }
   const pct = (n: number, d: number) => (d ? `${Math.round((1000 * n) / d) / 10}%` : "—");
   const of = (n: number, d: number) => `${n.toLocaleString()} of ${d.toLocaleString()} (${pct(n, d)})`;
-  const all = tally(rows);
-  const clusters = new Map<string, ChartAccuracy[]>();
-  for (const chart of rows) {
-    const key = chart.chartCluster || NO_CLUSTER;
-    clusters.set(key, [...(clusters.get(key) ?? []), chart]);
-  }
-  const byCluster = [...clusters.entries()].map(([name, charts]) => ({ name, ...tally(charts) }))
-    .filter((c) => c.scored).sort((a, b) => b.t.pages - a.t.pages);
-  const accuracy = (t: SequencingTally) => (t.joins ? pct(t.joins - t.breaks, t.joins) : "—");
+  const accuracy = t.joins ? pct(t.joins - t.breaks, t.joins) : "—";
+  const group = (title: string) => (
+    <tr><th colSpan={2} style={{ textAlign: "left", background: "#f3f4f6" }}>{title}</th></tr>
+  );
   return (
-    <>
-      <section>
-        <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-          Page Sequencing
-          <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
-        </h3>
-        <table className="chart-details-table">
-          <tbody>
-            <tr><td>Charts scored</td><td className="num">{all.scored.toLocaleString()}</td></tr>
-            <tr><td>Charts fully in order</td><td className="num">{of(all.inOrder, all.scored)}</td></tr>
-            <tr className="chart-details-total">
-              <td>Sequencing accuracy (1 − breaks / Main-page joins)</td>
-              <td className="num">{accuracy(all.t)} · {all.t.breaks.toLocaleString()} breaks in {all.t.joins.toLocaleString()} joins</td>
-            </tr>
-            <tr><td>Pages scored</td><td className="num">{all.t.pages.toLocaleString()}</td></tr>
-            <tr><td>Pages with the same sequence</td><td className="num">{of(all.t.same, all.t.pages)}</td></tr>
-            <tr><td>Main pages with the same number</td><td className="num">{of(all.t.mainSame, all.t.main)}</td></tr>
-            <tr><td>Blank / junk pages that agree</td><td className="num">{of(all.t.junkSame, all.t.junk)}</td></tr>
-          </tbody>
-        </table>
-      </section>
-      <section>
-        <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-          By cluster
-          <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
-        </h3>
-        <div className="chart-details-table-wrap">
-          <table className="chart-details-table">
-            <thead>
-              <tr>
-                <th>Cluster</th><th className="num">Charts</th><th className="num">In order</th>
-                <th className="num">Accuracy</th><th className="num">Breaks</th><th className="num">Pages</th>
-                <th className="num">Same sequence</th><th className="num">Main same</th><th className="num">Blank / junk agree</th>
-              </tr>
-            </thead>
-            <tbody>
-              {byCluster.map((c) => (
-                <tr key={c.name}>
-                  <td>{c.name}</td><td className="num">{c.scored}</td><td className="num">{pct(c.inOrder, c.scored)}</td>
-                  <td className={`num ${reportCellClass(accuracy(c.t)) ?? ""}`}>{accuracy(c.t)}</td>
-                  <td className="num">{c.t.breaks}</td><td className="num">{c.t.pages.toLocaleString()}</td>
-                  <td className="num">{pct(c.t.same, c.t.pages)}</td><td className="num">{pct(c.t.mainSame, c.t.main)}</td>
-                  <td className="num">{pct(c.t.junkSame, c.t.junk)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </>
+    <section>
+      <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+        Page Sequencing
+        <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
+      </h3>
+      <table className="chart-details-table">
+        <tbody>
+          {group("Charts")}
+          <tr><td>Charts scored</td><td className="num">{scored.toLocaleString()}</td></tr>
+          <tr><td>Charts fully in order</td><td className="num">{of(inOrder, scored)}</td></tr>
+          {group("Pages")}
+          <tr><td>Pages scored</td><td className="num">{t.pages.toLocaleString()}</td></tr>
+          <tr><td>Pages with the same sequence</td><td className="num">{of(t.same, t.pages)}</td></tr>
+          {group("Breaks")}
+          <tr><td>Main pages with the same number</td><td className="num">{of(t.mainSame, t.main)}</td></tr>
+          <tr><td>Blank / Junk pages that agree</td><td className="num">{of(t.junkSame, t.junk)}</td></tr>
+          <tr><td>Breaks in the Main-page order</td><td className="num">{t.breaks.toLocaleString()} in {t.joins.toLocaleString()} joins</td></tr>
+          <tr className="chart-details-total">
+            <td>
+              Sequencing Accuracy (basis number of breaks)
+              <InfoTip text={[{ title: "Sequencing Accuracy", lines: [
+                "Walk the Main pages in the algorithm's order: each step from one page to the next is a join.",
+                "A break is a join where the ground truth's order does not follow -- the next page is not the one the ground truth puts next.",
+                "Accuracy = 1 − breaks / joins: the share of steps that follow the ground truth's order.",
+                "Unlike \"Pages with the same sequence\", one page out of place costs one or two breaks, not every page after it.",
+              ] }]} />
+            </td>
+            <td className="num">{accuracy}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
   );
 }
 
