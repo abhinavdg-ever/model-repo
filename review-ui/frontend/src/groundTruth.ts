@@ -345,18 +345,6 @@ type GtCanonEntry = { label: string; status: "mapped" | "ambiguous" | "exclude";
  * built by training/taxonomy/build_gt_mapping.py), keyed by ``acceptKey``. */
 const GT_CANON = (gtPageTypeCanon as { labels: Record<string, GtCanonEntry> }).labels;
 
-/** 2026-12-17 (user; Service Year): the L1 a client GT page-type label maps to (its first full target), else the
- * label itself when it is one of our L1s; null for an unknown or excluded label. */
-export function gtCanonL1(label: string | null | undefined): string | null {
-  const raw = (label ?? "").trim();
-  if (!raw) return null;
-  const entry = GT_CANON[acceptKey(raw)];
-  const full = entry?.full?.[0];
-  if (full) return full.split(" > ")[0];
-  const own = raw.split(">")[0].trim().toLowerCase();
-  return (pageTaxonomy.L1 as string[]).find((l1) => l1.toLowerCase() === own) ?? null;
-}
-
 /** Every client GT page-type label the canon scores, A to Z: the Page Type ground-truth
  * options (2026-10-26, user). */
 export const GT_PAGE_TYPE_LABELS: readonly string[] = Object.values(GT_CANON)

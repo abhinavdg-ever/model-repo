@@ -1826,12 +1826,15 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
 
 /** 2026-12-14 (user: "a tab before Report on Page Sequencing"): the chart Page Sequencing table's measures over
  * every chart with a sequencing ground truth, then by cluster. Accuracy = 1 - breaks / Main-page joins. */
-/** 2026-12-17 (user): Service Year -- Progress Note pages in or out of the chart's service window (the manifest's
- * service note), the ground truth's against the algorithm's, by the page's DOS confidence. A page with no date of
- * its own takes its continuity document's first Progress Note date. Kept on its own tab for now. */
+/** 2026-12-17 (user): Service Year -- the algorithm's Progress Note pages, in or out of the chart's service window
+ * (the manifest's service note) by the algorithm's DOS and by the ground truth's DOS: a cross tab, then by the page's
+ * DOS confidence. A page with no date of its own takes its continuity document's first Progress Note date. Kept on
+ * its own tab for now. */
 function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
-  type Tally = { pages: number; gt: Record<ServiceCall, number>; algo: Record<ServiceCall, number>; bothIn: number; match: number };
-  const empty = (): Tally => ({ pages: 0, gt: { in: 0, out: 0, none: 0 }, algo: { in: 0, out: 0, none: 0 }, bothIn: 0, match: 0 });
+  const CALLS: ServiceCall[] = ["in", "out", "none"];
+  const CALL_LABEL: Record<ServiceCall, string> = { in: "In service", out: "Out of service", none: "No date" };
+  type Tally = { pages: number; cross: Record<string, number>; match: number };
+  const empty = (): Tally => ({ pages: 0, cross: {}, match: 0 });
   const bands = metricBands("dos");
   const labels = [...bands.map(([label]) => label), "No confidence"];
   const tallies = labels.map(empty);
@@ -1839,66 +1842,95 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
   let charts = 0;
   let noWindow = 0;
   for (const chart of rows) {
-    const has = chart.pages.some((p) => p.service);
-    if (has) charts += 1; else if (chart.pages.length) noWindow += 1;
+    if (chart.pages.some((p) => p.service)) charts += 1; else if (chart.pages.length) noWindow += 1;
     for (const page of chart.pages) {
       const s = page.service;
-      if (!s || (s.gt == null && s.algo == null)) continue;
+      if (!s?.algo || !s.gt) continue;
       const value = page.features?.dos;
       for (const t of [tallies[value == null ? labels.length - 1 : bandIndex(value, bands)], total]) {
         t.pages += 1;
-        if (s.gt) t.gt[s.gt] += 1;
-        if (s.algo) t.algo[s.algo] += 1;
-        if (s.gt === "in" && s.algo === "in") t.bothIn += 1;
+        t.cross[`${s.algo}|${s.gt}`] = (t.cross[`${s.algo}|${s.gt}`] ?? 0) + 1;
         if ((s.gt === "in") === (s.algo === "in")) t.match += 1;
       }
     }
   }
   const pct = (n: number, d: number) => (d ? `${Math.round((1000 * n) / d) / 10}%` : "—");
-  const cells = (t: Tally) => [t.pages, t.gt.in, t.gt.out, t.gt.none, t.algo.in, t.algo.out, t.algo.none, t.bothIn,
-    pct(t.bothIn, t.gt.in), pct(t.match, t.pages)];
+  const n = (t: Tally, algo: ServiceCall | null, gt: ServiceCall | null) => CALLS.reduce((sum, a) => sum + CALLS.reduce(
+    (inner, g) => inner + ((algo == null || algo === a) && (gt == null || gt === g) ? t.cross[`${a}|${g}`] ?? 0 : 0), 0), 0);
   return (
-    <section>
-      <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-        Service Year
-        <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
-      </h3>
-      <p className="chart-details-note">
-        Progress Note pages only (the ground truth's Page Type for its side, the algorithm's Final Page Type for its own), in
-        or out of the chart's service window from the manifest's service note. A page with no date takes the first
-        Progress Note date of its continuity document. Pages: a Progress Note on either side; by the page's DOS
-        confidence. Found = of the ground truth's in-service pages, the share the algorithm also has in service; Accuracy =
-        both sides agree on in service or not. {charts.toLocaleString()} charts{noWindow ? ` (${noWindow.toLocaleString()} more have no service window and are left out)` : ""}.
-      </p>
-      <div className="chart-details-table-wrap">
+    <>
+      <section>
+        <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+          Service Year · Progress Note pages {total.pages.toLocaleString()}
+          <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
+        </h3>
+        <p className="chart-details-note">
+          The algorithm's Progress Note pages (Final Page Type) with ground truth, in or out of the chart's service window
+          from the manifest's service note: by the algorithm's DOS (rows) and the ground truth's DOS (columns). A page with no
+          date takes the first Progress Note date of its continuity document. {charts.toLocaleString()} charts
+          {noWindow ? ` (${noWindow.toLocaleString()} more have no service window and are left out)` : ""}.
+          Accuracy: both agree on in service or not -- {pct(total.match, total.pages)}.
+        </p>
         <table className="chart-details-table">
           <thead>
             <tr>
-              <th colSpan={2} />
-              <th colSpan={3} style={{ textAlign: "center", background: "#dcfce7" }}>Ground truth</th>
-              <th colSpan={3} style={{ textAlign: "center", background: "#dbeafe" }}>Algorithm</th>
-              <th colSpan={3} />
-            </tr>
-            <tr>
-              <th>DOS confidence</th><th className="num">Pages</th>
-              <th className="num">In service</th><th className="num">Out of service</th><th className="num">No date</th>
-              <th className="num">In service</th><th className="num">Out of service</th><th className="num">No date</th>
-              <th className="num">Both in service</th><th className="num">Found</th><th className="num">Accuracy</th>
+              <th>Algorithm \ Ground truth</th>
+              {CALLS.map((g) => <th key={g} className="num">{CALL_LABEL[g]}</th>)}
+              <th className="num">Total</th>
             </tr>
           </thead>
           <tbody>
-            {[...labels.map((label, i) => [label, tallies[i]] as const).filter(([, t]) => t.pages), ["Total", total] as const].map(([label, t]) => (
-              <tr key={label} className={label === "Total" ? "chart-details-total" : undefined}>
-                <td>{label}</td>
-                {cells(t).map((c, i) => (
-                  <td key={i} className={`num ${i >= 8 ? reportCellClass(c) ?? "" : ""}`}>{typeof c === "number" ? c.toLocaleString() : c}</td>
-                ))}
+            {CALLS.map((a) => (
+              <tr key={a}>
+                <td>{CALL_LABEL[a]}</td>
+                {CALLS.map((g) => <td key={g} className="num">{n(total, a, g).toLocaleString()}</td>)}
+                <td className="num">{n(total, a, null).toLocaleString()}</td>
               </tr>
             ))}
+            <tr className="chart-details-total">
+              <td>Total</td>
+              {CALLS.map((g) => <td key={g} className="num">{n(total, null, g).toLocaleString()}</td>)}
+              <td className="num">{total.pages.toLocaleString()}</td>
+            </tr>
           </tbody>
         </table>
-      </div>
-    </section>
+      </section>
+      <section>
+        <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+          By DOS confidence
+          <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
+        </h3>
+        <div className="chart-details-table-wrap">
+          <table className="chart-details-table">
+            <thead>
+              <tr>
+                <th colSpan={2} />
+                <th colSpan={3} style={{ textAlign: "center", background: "#dbeafe" }}>Algorithm</th>
+                <th colSpan={3} style={{ textAlign: "center", background: "#dcfce7" }}>Ground truth</th>
+                <th colSpan={2} />
+              </tr>
+              <tr>
+                <th>DOS confidence</th><th className="num">Pages</th>
+                {[...CALLS, ...CALLS].map((c, i) => <th key={i} className="num">{CALL_LABEL[c]}</th>)}
+                <th className="num">Both in service</th><th className="num">Accuracy</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...labels.map((label, i) => [label, tallies[i]] as const).filter(([, t]) => t.pages), ["Total", total] as const].map(([label, t]) => (
+                <tr key={label} className={label === "Total" ? "chart-details-total" : undefined}>
+                  <td>{label}</td>
+                  <td className="num">{t.pages.toLocaleString()}</td>
+                  {CALLS.map((a) => <td key={`a${a}`} className="num">{n(t, a, null).toLocaleString()}</td>)}
+                  {CALLS.map((g) => <td key={`g${g}`} className="num">{n(t, null, g).toLocaleString()}</td>)}
+                  <td className="num">{n(t, "in", "in").toLocaleString()}</td>
+                  <td className={`num ${reportCellClass(pct(t.match, t.pages)) ?? ""}`}>{pct(t.match, t.pages)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
   );
 }
 

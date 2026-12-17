@@ -9,7 +9,6 @@ import type { ImagingManifestDetails,
 import {
   blankJunkTruth,
   groundTruthBits,
-  gtCanonL1,
   gtCredentials,
   gtPageTypeLabel,
   gtSignature,
@@ -387,16 +386,18 @@ function isoDate(value: string | null | undefined): string {
   return "";
 }
 
-/** 2026-12-17 (user: "service year ... consider only progress note ... continue logic will apply"): every page's
- * Service Year call on both sides. A Progress Note page with no date of its own takes the first date of a Progress
- * Note page in its continuity document (the algorithm's documents, for both sides). In = the date inside the
- * manifest's service window. */
+/** 2026-12-17 (user: "service year ... consider only progress note ... continue logic will apply"): on the
+ * algorithm's Progress Note pages, each side's Service Year call -- the algorithm's DOS and the ground truth's DOS. A
+ * page with no date of its own takes the first date on a Progress Note page of its continuity document (the
+ * algorithm's documents, for both sides). In = the date inside the manifest's service window. */
 function serviceCalls(pages: ImagingPageResult[], from: string, to: string): Map<number, { gt: ServiceCall | null; algo: ServiceCall | null }> {
   const isPn = (l1: string | null | undefined) => (l1 ?? "").trim().toLowerCase() === "progress note";
   const sides = pages.map((page) => {
     const gt = page.groundTruth;
-    const gtPn = hasGroundTruth(gt) && isPn(gtCanonL1(gt ? gtPageTypeLabel(gt) : null));
+    // 2026-12-17 (user: "Take algos progress Notes and then compare"): the algorithm's Progress Note pages, the
+    // ground truth's date on the same pages.
     const algoPn = isPn(splitPageType(text(page.finalPageType) || text(page.pageType)).family);
+    const gtPn = algoPn && hasGroundTruth(gt);
     const algoDate = finalNotFound(page) ? "" : isoDate(pipelineDate(page.finalDosFrom) || pipelineDate(page.dosFrom));
     return { page, gtPn, algoPn, gtDate: gtPn ? isoDate(gt?.dosFrom) : "", algoDate: algoPn ? algoDate : "" };
   });
