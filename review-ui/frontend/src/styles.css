@@ -7835,9 +7835,9 @@ html[data-full-view] .topbar {
   width: 100%;
 }
 
-.confidence-report-col-band { width: 9.5rem; }
-.confidence-report-col-pages { width: 4.4rem; }
-.confidence-report-col-share { width: 4.8rem; }
+.confidence-report-col-band { width: 7rem; }
+.confidence-report-col-pages { width: 4rem; }
+.confidence-report-col-share { width: 4.2rem; }
 
 .confidence-report-table thead th {
   white-space: normal;
@@ -7858,7 +7858,7 @@ html[data-full-view] .topbar {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 0.3rem 0.45rem;
+  padding: 0.3rem 0.35rem;
 }
 
 .confidence-report-table td.num { text-align: center; }
@@ -7867,3 +7867,8 @@ html[data-full-view] .topbar {
 .confidence-report-box .chart-details-table-wrap {
   overflow-x: auto;
 }
+
+/* 2026-12-17 (user's screenshots: columns cut off, scrollbars): the Confidence Report uses the screen's width, so All
+   Metrics and the side-by-side pairs fit without scrolling on a laptop. */
+.confidence-metrics-card.is-report { width: min(110rem, calc(100vw - 2rem)); }
+.confidence-report-box { padding: 0.5rem 0.7rem 0.7rem; }

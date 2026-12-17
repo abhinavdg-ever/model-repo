@@ -1355,7 +1355,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
       {open && data
         ? createPortal(
             <div className="modal-backdrop" role="presentation" onClick={() => setOpen(false)}>
-              <div className="modal-card chart-details-card confidence-metrics-card" role="dialog" aria-modal="true"
+              <div className={`modal-card chart-details-card confidence-metrics-card${tab === "report" ? " is-report" : ""}`} role="dialog" aria-modal="true"
                    aria-labelledby="confidence-metrics-title" onClick={(event) => event.stopPropagation()}>
                 <div className="modal-card-header">
                   <h2 id="confidence-metrics-title">
@@ -1831,9 +1831,9 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
 
 /** 2026-12-17 (user: "column width and the overflow ... finesse"): fixed widths for the band, Pages and % columns,
  * the metric columns sharing the rest evenly, so no column overflows and side-by-side tables match. */
-/** The narrowest a report table may get: each metric column keeps 4.4rem, so a value like "100.0%" never clips --
+/** The narrowest a report table may get: each metric column keeps 3.9rem, so a value like "100.0%" never clips --
  * a wider table scrolls inside its box instead. */
-const reportMinWidth = (count: number) => `${18.7 + 4.4 * Math.max(0, count - 3)}rem`;
+const reportMinWidth = (count: number) => `${15.2 + 3.9 * Math.max(0, count - 3)}rem`;
 
 function ReportColumns({ count }: { count: number }) {
   return (
