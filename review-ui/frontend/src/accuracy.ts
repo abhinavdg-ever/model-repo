@@ -1120,6 +1120,17 @@ function overallVerdict(
   return { verdict, matches };
 }
 
+/** 2026-12-17 (user: "why no match for the blank junk detected correctly"): a page both sides call Blank / Junk is
+ * judged on Blank / Junk and Orientation only -- both match = 7/7 Match; the other streams are not held against it. */
+function bothBlankJunk(call: { expected: boolean; predicted: boolean } | null | undefined): boolean {
+  return !!call && call.expected && call.predicted;
+}
+
+function blankJunkOverall(scores: Record<MetricId, Verdict | null>): { verdict: Verdict; matches: number } {
+  const misses = (["blankJunk", "orientation"] as MetricId[]).filter((id) => scores[id] === "no").length;
+  return { verdict: misses === 0 ? "yes" : "no", matches: OVERALL_STREAMS - misses };
+}
+
 function emptyOverall(): Tally {
   return { ...emptyTally(), matched: [], fullOnly: true };
 }
@@ -1342,7 +1353,9 @@ export function scoreChart(
     if (scored.dupCall) addRates(duplicateRates, scored.dupCall.expected, scored.dupCall.predicted);
     if (scored.dupCell) dupMatrix.cells[scored.dupCell] = (dupMatrix.cells[scored.dupCell] ?? 0) + 1;
 
-    const pageOverall = overallVerdict(scored.scores, scored.applicable);
+    const pageOverall = bothBlankJunk(scored.blankJunk)
+      ? blankJunkOverall(scored.scores)
+      : overallVerdict(scored.scores, scored.applicable);
     pages.push({
       pageNumber: raw.pageNumber,
       fileName: raw.fileName,
