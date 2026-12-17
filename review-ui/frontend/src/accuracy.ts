@@ -386,12 +386,15 @@ function isoDate(value: string | null | undefined): string {
   return "";
 }
 
+const SERVICE_NOTE_FAMILIES = new Set(["progress note", "operative note", "procedure note", "discharge summary"]);
+
 /** 2026-12-17 (user: "service year ... consider only progress note ... continue logic will apply"): on the
  * algorithm's Progress Note pages, each side's Service Window call -- the algorithm's DOS and the ground truth's DOS. A
  * page with no date of its own takes the first date on a Progress Note page of its continuity document (the
  * algorithm's documents, for both sides). In = the date inside the manifest's service window. */
 function serviceCalls(pages: ImagingPageResult[], from: string, to: string): Map<number, { gt: ServiceCall | null; algo: ServiceCall | null }> {
-  const isPn = (l1: string | null | undefined) => (l1 ?? "").trim().toLowerCase() === "progress note";
+  // 2026-12-17 (user: "Expand from progress note to Operative note, Procedure Note, Discharge related also").
+  const isPn = (l1: string | null | undefined) => SERVICE_NOTE_FAMILIES.has((l1 ?? "").trim().toLowerCase());
   const sides = pages.map((page) => {
     const gt = page.groundTruth;
     // 2026-12-17 (user: "Take algos progress Notes and then compare"): the algorithm's Progress Note pages, the

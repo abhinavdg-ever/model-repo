@@ -1809,7 +1809,7 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
           <tbody>
             <tr><td>Charts</td><td className="num">{rows.length.toLocaleString()}</td></tr>
             <tr><td>Charts with a Service Window</td><td className="num">{charts.toLocaleString()} ({pct(charts, rows.length)})</td></tr>
-            <tr><td>Progress Note pages with a Service Window</td><td className="num">{total.pages.toLocaleString()}</td></tr>
+            <tr><td>Note pages with a Service Window (Progress / Operative / Procedure / Discharge)</td><td className="num">{total.pages.toLocaleString()}</td></tr>
             <tr><td>Algorithm in service</td><td className="num">{n(total, "in", null).toLocaleString()}</td></tr>
             <tr><td>Ground truth in service</td><td className="num">{n(total, null, "in").toLocaleString()}</td></tr>
             <tr><td>Both in service</td><td className="num">{n(total, "in", "in").toLocaleString()}</td></tr>
@@ -1817,9 +1817,9 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
               <td>
                 Match Rate
                 <InfoTip text={[{ title: "Match Rate", lines: [
-                  "The algorithm's Progress Note pages (Final Page Type) with ground truth, in a chart with a Service Window (read from the manifest's service note).",
-                  "Each side's DOS is in service when it falls inside the window; a page with no date takes the first Progress Note date of its encounter.",
-                  "Match Rate = pages where both sides agree (both in service, or both not) / Progress Note pages.",
+                  "The algorithm's Progress Note, Operative Note, Procedure Note and Discharge Summary pages (Final Page Type) with ground truth, in a chart with a Service Window (read from the manifest's service note).",
+                  "Each side's DOS is in service when it falls inside the window; a page with no date takes the first date of such a page in its encounter.",
+                  "Match Rate = pages where both sides agree (both in service, or both not) / those note pages.",
                 ] }]} />
               </td>
               <td className="num">{pct(total.match, total.pages)}</td>
