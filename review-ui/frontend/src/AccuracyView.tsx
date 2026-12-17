@@ -1355,7 +1355,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
       {open && data
         ? createPortal(
             <div className="modal-backdrop" role="presentation" onClick={() => setOpen(false)}>
-              <div className={`modal-card chart-details-card confidence-metrics-card${tab === "report" ? " is-report" : ""}`} role="dialog" aria-modal="true"
+              <div className="modal-card chart-details-card confidence-metrics-card" role="dialog" aria-modal="true"
                    aria-labelledby="confidence-metrics-title" onClick={(event) => event.stopPropagation()}>
                 <div className="modal-card-header">
                   <h2 id="confidence-metrics-title">

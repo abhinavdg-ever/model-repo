@@ -7882,7 +7882,5 @@ html[data-full-view] .topbar {
 .confidence-report-table td { font-size: clamp(0.7rem, 0.75vw, 0.85rem); }
 .confidence-report-table thead th { font-size: clamp(0.58rem, 0.6vw, 0.68rem); padding-left: 0.2rem; padding-right: 0.2rem; }
 
-/* 2026-12-17 (user's screenshots: columns cut off, scrollbars): the Confidence Report uses the screen's width, so All
-   Metrics and the side-by-side pairs fit without scrolling on a laptop. */
-.confidence-metrics-card.is-report { width: min(110rem, calc(100vw - 2rem)); }
+/* 2026-12-17 (user: "going full screen now"): the report keeps the modal's own width; its tables fit by percentage. */
 .confidence-report-box { padding: 0.5rem 0.7rem 0.7rem; }
