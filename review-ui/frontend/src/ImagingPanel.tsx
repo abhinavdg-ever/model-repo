@@ -3498,7 +3498,7 @@ function RejectionRules({
   const tabs: [RejectionTab, string][] = [
     ["member", "Member Verification"],
     ["quality", `Image Quality (${quality.length})`],
-    ["service", `Service Date${service.verdict === "in" || service.verdict === "no_window" ? "" : " ⚠"}`],
+    ["service", `Service Window${service.verdict === "in" || service.verdict === "no_window" ? "" : " ⚠"}`],
     ["duplicate", `Duplicates (${duplicates.filter((r) => r.kind === "duplicate").length})`],
   ];
   return (

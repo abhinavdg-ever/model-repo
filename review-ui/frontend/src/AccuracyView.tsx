@@ -1437,7 +1437,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                     <button key={id} type="button" role="tab" aria-selected={tab === id}
                             className={tab === id ? "active" : undefined} onClick={() => setTab(id)}>
                       {id === "overview" ? "Overview" : id === "report" ? "Confidence Report" : id === "sequencing" ? "Page Sequencing"
-                        : id === "serviceYear" ? "Service Year"
+                        : id === "serviceYear" ? "Service Window"
                         : (LIVE_METRICS.find((m) => m.id === id)?.tableLabel ?? LIVE_METRICS.find((m) => m.id === id)?.label)}
                     </button>
                   ))}
@@ -1826,7 +1826,7 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
 
 /** 2026-12-14 (user: "a tab before Report on Page Sequencing"): the chart Page Sequencing table's measures over
  * every chart with a sequencing ground truth, then by cluster. Accuracy = 1 - breaks / Main-page joins. */
-/** 2026-12-17 (user): Service Year -- the algorithm's Progress Note pages, in or out of the chart's service window
+/** 2026-12-17 (user): Service Window -- the algorithm's Progress Note pages, in or out of the chart's service window
  * (the manifest's service note) by the algorithm's DOS and by the ground truth's DOS: a cross tab, then by the page's
  * DOS confidence. A page with no date of its own takes its continuity document's first Progress Note date. Kept on
  * its own tab for now. */
@@ -1862,7 +1862,7 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
     <>
       <section>
         <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-          Service Year · Progress Note pages {total.pages.toLocaleString()}
+          Service Window · Progress Note pages {total.pages.toLocaleString()}
           <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
         </h3>
         <p className="chart-details-note">

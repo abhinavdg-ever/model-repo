@@ -369,7 +369,7 @@ export type PageAccuracy = {
   tier?: string | null;
   /** A critical page (CRITICAL_PAGE_TYPES, its Final page type; 2026-11-23, user). */
   critical?: boolean;
-  /** 2026-12-17 (user): Service Year -- each side's call on a Progress Note page: in / out of the chart's service
+  /** 2026-12-17 (user): Service Window -- each side's call on a Progress Note page: in / out of the chart's service
    * window, or no date; null when that side does not call the page a Progress Note (or the chart has no window). */
   service?: { gt: ServiceCall | null; algo: ServiceCall | null };
 };
@@ -387,7 +387,7 @@ function isoDate(value: string | null | undefined): string {
 }
 
 /** 2026-12-17 (user: "service year ... consider only progress note ... continue logic will apply"): on the
- * algorithm's Progress Note pages, each side's Service Year call -- the algorithm's DOS and the ground truth's DOS. A
+ * algorithm's Progress Note pages, each side's Service Window call -- the algorithm's DOS and the ground truth's DOS. A
  * page with no date of its own takes the first date on a Progress Note page of its continuity document (the
  * algorithm's documents, for both sides). In = the date inside the manifest's service window. */
 function serviceCalls(pages: ImagingPageResult[], from: string, to: string): Map<number, { gt: ServiceCall | null; algo: ServiceCall | null }> {
