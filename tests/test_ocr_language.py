@@ -28,3 +28,40 @@ def test_an_english_note_is_english():
 def test_a_bilingual_note_is_mixed_and_a_short_page_unknown():
     assert detect_note([ENGLISH, SPANISH]).language in ("mixed", "spanish")
     assert detect("Fecha 12/03/2025").language == "unknown"
+
+
+def test_the_check_writes_each_charts_language_to_chart_list():
+    """2026-12-17 (user): utilities/spanish_check.py writes chart_list.language, pausing the updated_at trigger."""
+    import contextlib
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "spanish_check", Path(__file__).resolve().parents[1] / "utilities" / "spanish_check.py")
+    check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check)
+
+    class Conn:
+        def __init__(self):
+            self.sql, self.rows = [], []
+
+        @contextlib.contextmanager
+        def transaction(self):
+            yield
+
+        def execute(self, sql, *args):
+            self.sql.append(sql)
+
+        @contextlib.contextmanager
+        def cursor(self):
+            conn = self
+
+            class Cur:
+                def executemany(self, sql, rows):
+                    conn.rows = list(rows)
+            yield Cur()
+
+    conn = Conn()
+    check.write_languages(conn, [{"chart": "A", "language": "spanish"}, {"chart": "B", "language": "english"},
+                                 {"chart": "C", "language": "not found"}])
+    assert conn.rows == [("spanish", "A"), ("english", "B")]
+    assert any("DISABLE TRIGGER" in s for s in conn.sql) and any("ENABLE TRIGGER" in s for s in conn.sql)

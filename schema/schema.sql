@@ -267,6 +267,9 @@ CREATE TABLE chart_list (
     -- review-ui's History and Accuracy filter on them. Setting them leaves updated_at (the
     -- chart's Last Run At) alone.
     tags                JSONB NOT NULL DEFAULT '[]'::jsonb,
+    -- 2026-12-17 (user): the chart's language -- spanish / mixed / english / unknown -- written by
+    -- utilities/spanish_check.py (NULL: not checked). review-ui's Accuracy leaves Spanish charts out.
+    language            VARCHAR(20),
     -- 2026-11-15: the chart's segment from chart-clustering (C01, C02 ... or Others);
     -- written by `python -m chart_clustering ... --write-db`, filtered on in review-ui.
     chart_cluster       VARCHAR(100),

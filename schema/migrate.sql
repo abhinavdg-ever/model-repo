@@ -64,4 +64,6 @@ SET client_min_messages TO WARNING;
 \ir migrations/2026-12-12.sql
 \echo '2026-12-16  archived_tag: review-ui hides charts with an archived tag'
 \ir migrations/2026-12-16.sql
+\echo '2026-12-17  chart_list.language: the Spanish check writes it; Accuracy leaves Spanish charts out'
+\ir migrations/2026-12-17.sql
 \echo 'Done: the database matches schema/schema.sql.'

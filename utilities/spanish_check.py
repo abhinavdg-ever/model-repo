@@ -25,6 +25,12 @@ chart's. Every page is also called on its own, and the counts of Spanish / Mixed
 row per page with is_spanish (Yes / No) -- a page is Spanish when it reads Spanish on its own, or Mixed / Unknown
 in a chart that reads Spanish. The chart table lists each chart's Spanish page numbers.
 
+Writes each chart's call to chart_list.language (2026-12-17, user: "writes directly to the chart_list"; review-ui's
+Accuracy View leaves Spanish charts out): spanish / mixed / english / unknown. Not with --pages (a few pages do not
+decide a chart), not with --no-write; a chart not in the database is skipped. The chart's Last Run At (updated_at)
+is kept when the database lets the trigger pause (the table owner), as utilities/tag_chart.py does.
+Needs schema/migrations/2026-12-17.sql.
+
 The rule (core-pipeline/modules/ocr/language.py): Spanish when at least 60% of the common function words found are
 Spanish and there are at least 12 of them; Mixed from 25%; English below; Unknown when too few words to tell.
 """
@@ -117,6 +123,41 @@ SELECT chart_name FROM chart_list
 """
 
 
+TRIGGER = "trg_chart_list_updated_at"
+LANGUAGES = ("spanish", "mixed", "english", "unknown")
+
+
+def write_languages(conn, rows: list[dict[str, object]]) -> None:
+    """chart_list.language for every chart found. Keeps updated_at (Last Run At) when the trigger may pause."""
+    import psycopg
+
+    calls = [(str(r["language"]), str(r["chart"])) for r in rows if r["language"] in LANGUAGES]
+    if not calls:
+        return
+    if not hasattr(conn, "transaction"):
+        print("chart_list.language not written: Postgres only (DB_BACKEND=postgres or both)")
+        return
+
+    def write(pause: bool) -> None:
+        with conn.transaction():
+            if pause:
+                conn.execute(f"ALTER TABLE chart_list DISABLE TRIGGER {TRIGGER}")
+            with conn.cursor() as cur:
+                cur.executemany("UPDATE chart_list SET language = %s WHERE chart_name = %s", calls)
+            if pause:
+                conn.execute(f"ALTER TABLE chart_list ENABLE TRIGGER {TRIGGER}")
+
+    try:
+        write(pause=True)
+        print(f"chart_list.language written for {len(calls)} chart(s)")
+    except psycopg.errors.UndefinedColumn:
+        raise SystemExit("chart_list has no language column: run schema/migrations/2026-12-17.sql (or migrate.sql)")
+    except psycopg.errors.InsufficientPrivilege:
+        write(pause=False)
+        print(f"chart_list.language written for {len(calls)} chart(s) "
+              "(not the table owner: their Last Run At moved to now)")
+
+
 def chart_names(args: argparse.Namespace, conn=None) -> list[str]:
     names = list(args.charts or [])
     if getattr(args, "tags", None) and conn is not None:
@@ -161,6 +202,7 @@ def main() -> None:
     parser.add_argument("--csv", help="write one row per chart to this CSV")
     parser.add_argument("--pages-csv", help="write one row per page, marked Spanish or not, to this CSV")
     parser.add_argument("--json", action="store_true", help="print JSON")
+    parser.add_argument("--no-write", action="store_true", help="do not write chart_list.language")
     args = parser.parse_args()
     names = chart_names(args)
     if bool(names or args.tags) == bool(args.files):
@@ -191,6 +233,8 @@ def main() -> None:
             rows.append(row)
             if pages:
                 pages_out += page_rows(name, pages, str(row["language"]))
+        if not args.no_write and not args.pages:
+            write_languages(conn, rows)
 
     if args.json:
         print(json.dumps(rows, indent=2))
