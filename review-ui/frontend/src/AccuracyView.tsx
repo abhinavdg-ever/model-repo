@@ -1306,6 +1306,8 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
     for (const metric of LIVE_METRICS) deciles.set(metric.id, Array.from({ length: metricBands(metric.id).length }, emptyScore));
     // 2026-12-15 (user): Blank / Junk's F1 (Yes = blank or junk) in each of its confidence bands.
     const bjRates: ClassRates[] = Array.from({ length: metricBands("blankJunk").length }, emptyRates);
+    // 2026-12-17 (user): the pages the algorithm called Blank / Junk, by that call's confidence.
+    const bjCalled: LevelScore[] = Array.from({ length: metricBands("blankJunk").length }, emptyScore);
     // 2026-11-23 (user): charts by their own confidence band; Match = a page with every metric matching.
     const chartBands = Array.from({ length: BANDS.length }, () => ({ charts: 0, pages: 0, yes: 0, streams: new Array<number>(OVERALL_STREAMS + 1).fill(0) }));
     // 2026-11-25 (user): per metric, its accuracy on the pages of each CHART confidence band.
@@ -1361,6 +1363,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
           addVerdict(deciles.get(metric.id)![bandIndex(value, metricBands(metric.id))], verdict);
           if (metric.id === "blankJunk" && page.blankJunkCall) {
             addRates(bjRates[bandIndex(value, metricBands(metric.id))], page.blankJunkCall.expected, page.blankJunkCall.predicted);
+            if (page.blankJunkCall.predicted) addVerdict(bjCalled[bandIndex(value, metricBands(metric.id))], verdict);
           }
           addVerdict(scoreBuckets.get(metric.id)![5 - metricScore(key, value)], verdict);
         }
@@ -1395,7 +1398,8 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
     const chartMean = chartValues.length ? Math.round((100 * chartValues.reduce((s, x) => s + x, 0)) / chartValues.length) : null;
     return { pageLevels, total, level: score?.level ?? null, reason: score?.reason ?? null, pageBands, pageMetricBands, pageStreams,
              bucketBands, bucketMetricBands, bucketStreams, chartBands, chartMetricBands, chartMean,
-             mean: score ? Math.round(100 * score.value) : null, perFeature, cross, byMetric, pooled, deciles, scoreBuckets, agreement, bjRates };
+             mean: score ? Math.round(100 * score.value) : null, perFeature, cross, byMetric, pooled, deciles, scoreBuckets, agreement, bjRates,
+             bjCalled };
   }, [open, rows]);
 
   return (
@@ -1496,6 +1500,47 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                           </tr>
                         </tbody>
                       </table>
+                      {metric.id === "blankJunk" ? (() => {
+                        const calledAll = data.bjCalled.reduce((t, b) => ({ pages: t.pages + b.pages, yes: t.yes + b.yes,
+                          maybe: t.maybe + b.maybe, no: t.no + b.no }), emptyScore());
+                        return (
+                          <>
+                            <h3>Blank / Junk: pages called Blank / Junk, accuracy by confidence</h3>
+                            <p className="chart-details-note">
+                              Only the pages the algorithm called Blank / Junk, by that call's confidence. Accuracy: the
+                              ground truth agrees the page is Blank / Junk.
+                            </p>
+                            <table className="chart-details-table">
+                              <thead>
+                                <tr>
+                                  <th>Confidence</th><th className="num">Pages</th><th className="num">Match</th>
+                                  <th className="num">No Match</th><th className="num">Accuracy</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {metricBands(metric.id).map(([label, lo], i) => {
+                                  const b = data.bjCalled[i];
+                                  return (
+                                    <tr key={label}>
+                                      <td className={`level-text-${bandFor(feature, lo)}`}>{label}</td>
+                                      <td className="num">{b.pages.toLocaleString()}</td>
+                                      <td className="num">{(b.yes + b.maybe).toLocaleString()}</td>
+                                      <td className="num">{b.no.toLocaleString()}</td>
+                                      <td className="num">{scorePct(b)}</td>
+                                    </tr>
+                                  );
+                                })}
+                                <tr className="chart-details-total">
+                                  <td>Total</td><td className="num">{calledAll.pages.toLocaleString()}</td>
+                                  <td className="num">{(calledAll.yes + calledAll.maybe).toLocaleString()}</td>
+                                  <td className="num">{calledAll.no.toLocaleString()}</td>
+                                  <td className="num">{scorePct(calledAll)}</td>
+                                </tr>
+                              </tbody>
+                            </table>
+                          </>
+                        );
+                      })() : null}
                       <h3>{metric.label}: accuracy by score</h3>
                       <p className="chart-details-note">
                         The same pages by the score their confidence earns. Accuracy should fall from 5 to 1.
@@ -1650,24 +1695,30 @@ function pageVerdicts(page: PageAccuracy): Record<string, Verdict | null> {
   return out;
 }
 
-/** " (F1 n%)" for a set of pages' Blank / Junk (2026-12-15, user: the Confidence Report too). */
-function bjF1Of(pages: PageAccuracy[]): string {
-  const rates = emptyRates();
-  for (const page of pages) if (page.blankJunkCall) addRates(rates, page.blankJunkCall.expected, page.blankJunkCall.predicted);
-  return withF1("blankJunk", [rates]);
+/** A report line's accuracy cells: each key's % (2026-12-17, user: no F1 in the report). */
+function reportCells(scores: LevelScore[]): string[] {
+  return scores.map((score) => scorePct(score));
 }
 
-/** A report line's accuracy cells: each key's %, Blank / Junk with its F1. */
-function reportCells(scores: LevelScore[], pages: PageAccuracy[]): string[] {
-  return scores.map((score, i) => scorePct(score) + (REPORT_KEYS[i] === "blankJunk" && score.pages ? bjF1Of(pages) : ""));
+/** 2026-12-17 (user): the report's two sets. ``all``: every page in every column. ``split``: Blank / Junk on the
+ * pages the algorithm called Blank / Junk (how often that call is right), every other column on the pages it did
+ * not -- each page in its own page-confidence band. */
+type ReportMode = "all" | "split";
+
+function algoCalledBlankJunk(page: PageAccuracy): boolean {
+  return page.blankJunkCall?.predicted === true;
 }
 
 /** The report's scores for a set of pages: one LevelScore per REPORT_COLUMNS entry. */
-function reportScores(pages: PageAccuracy[]): LevelScore[] {
+function reportScores(pages: PageAccuracy[], mode: ReportMode = "all"): LevelScore[] {
   const by = new Map(REPORT_KEYS.map((k) => [k, emptyScore()] as [string, LevelScore]));
   for (const page of pages) {
     const verdicts = pageVerdicts(page);
-    for (const key of REPORT_KEYS) addVerdict(by.get(key)!, verdicts[key]);
+    const called = algoCalledBlankJunk(page);
+    for (const key of REPORT_KEYS) {
+      if (mode === "split" && (key === "blankJunk") !== called) continue;
+      addVerdict(by.get(key)!, verdicts[key]);
+    }
   }
   return REPORT_KEYS.map((k) => by.get(k)!);
 }
@@ -1856,7 +1907,7 @@ type ReportBand = { label: string; charts: number; byCluster: { cluster: string;
 
 /** The report's bands (2026-12-14, user: "Confidence Report is at page level"): each page by its own confidence
  * (the Page Confidence bands, top first, then pages with none). */
-function reportBands(charts: ChartAccuracy[]): { bands: ReportBand[]; total: ReportBand } {
+function reportBands(charts: ChartAccuracy[], mode: ReportMode = "all"): { bands: ReportBand[]; total: ReportBand } {
   const labels = [...REPORT_BANDS.map(([label]) => label), "No confidence"];
   // 2026-12-14 (user: "expandable collapsible to see the metric by cluster"): each band's pages by chart cluster.
   type Cell = { pages: PageAccuracy[]; charts: Set<string> };
@@ -1881,7 +1932,7 @@ function reportBands(charts: ChartAccuracy[]): { bands: ReportBand[]; total: Rep
       .map(([cluster, cell]) => ({ cluster, charts: cell.charts.size, pages: cell.pages }));
     const pages = byCluster.flatMap((c) => c.pages);
     const charts = new Set([...map.values()].flatMap((c) => [...c.charts])).size;
-    return { label, charts, byCluster, pages, scores: reportScores(pages) };
+    return { label, charts, byCluster, pages, scores: reportScores(pages, mode) };
   };
   return { bands: labels.map((label, i) => band(label, grouped[i])).filter((b) => b.pages.length), total: band("Total", all) };
 }
@@ -1894,51 +1945,41 @@ function reportTagOf(rows: ChartAccuracy[], tag: string): ChartAccuracy[] {
 
 /** ``rows``: the charts of the chosen tag and cluster (the screen); ``tagRows``: the cluster's charts, one Excel
  * tab per tag. */
+const REPORT_SETS: { mode: ReportMode; title: string; note: string; tab: string }[] = [
+  { mode: "all", title: "All pages", tab: "",
+    note: "Every page with ground truth, in its page-confidence band; every column on every page it is scored on." },
+  { mode: "split", title: "By the algorithm's Blank / Junk call", tab: " · BJ split",
+    note: "Blank / Junk: only the pages the algorithm called Blank / Junk -- how often that call is right. Every other column: only the pages the algorithm did not call Blank / Junk. Pages: every page in the band." },
+];
+
+/** ``rows``: the charts of the chosen tag and cluster (the screen); ``tagRows``: the cluster's charts, one Excel
+ * tab per tag (and per set). */
 function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: ChartAccuracy[] }) {
   const tags = useMemo(() => tagChoices(tagRows), [tagRows]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const report = useMemo(() => reportBands(rows), [rows]);
-  // 2026-12-14 (user: "Charts remove").
-  // 2026-12-14 (user: "the Distribution of pages along with the count"): % of the table's pages beside the count.
-  const header = ["Page confidence", "Pages", "% of pages", ...REPORT_COLUMNS];
-  const share = (n: number, all: number) => (all ? `${Math.round((1000 * n) / all) / 10}%` : "—");
-  const line = (b: ReportBand, all: number): (string | number)[] =>
-    [b.label, b.pages.length, share(b.pages.length, all), ...reportCells(b.scores, b.pages)];
-  const clusterLine = (c: ReportBand["byCluster"][number], all: number): (string | number)[] =>
-    [`   ${c.cluster}`, c.pages.length, share(c.pages.length, all), ...reportCells(reportScores(c.pages), c.pages)];
-  const [openBands, setOpenBands] = useState<Set<string>>(new Set());
-  const toggle = (label: string) => setOpenBands((now) => {
-    const next = new Set(now);
-    if (next.has(label)) next.delete(label); else next.add(label);
-    return next;
-  });
+  const reports = useMemo(() => REPORT_SETS.map((set) => ({ set, report: reportBands(rows, set.mode) })), [rows]);
 
   async function download() {
     setBusy(true);
     setError(null);
     try {
-      // One tab per tag; each band's charts follow it, grouped (outline level 1, collapsed).
-      const sheets = tags.map((name) => {
-        const { bands, total } = reportBands(reportTagOf(tagRows, name));
+      // One tab per tag and set; each band's clusters follow it, grouped (outline level 1, collapsed).
+      const sheets = REPORT_SETS.flatMap((set) => tags.map((name) => {
+        const { bands, total } = reportBands(reportTagOf(tagRows, name), set.mode);
         const out: (string | number)[][] = [];
         const outline: number[] = [];
-        for (const b of bands) {
-          out.push(line(b, total.pages.length));
+        for (const b of [...bands, total]) {
+          out.push(reportLine(b, total.pages.length));
           outline.push(0);
           for (const c of b.byCluster) {
-            out.push(clusterLine(c, total.pages.length));
+            out.push(reportClusterLine(c, total.pages.length, set.mode));
             outline.push(1);
           }
         }
-        out.push(line(total, total.pages.length));
-        outline.push(0);
-        for (const c of total.byCluster) {
-          out.push(clusterLine(c, total.pages.length));
-          outline.push(1);
-        }
-        return { name: name.slice(0, 31), header, rows: out, outline, header_colors: ["", "", "", ...REPORT_COLORS], body_colors: ["", "", "", ...REPORT_TINTS] };
-      });
+        return { name: `${name.slice(0, 31 - set.tab.length)}${set.tab}`, header: REPORT_HEADER, rows: out, outline,
+                 header_colors: ["", "", "", ...REPORT_COLORS], body_colors: ["", "", "", ...REPORT_TINTS] };
+      }));
       // 2026-12-15 (user): the RR / Coding / Abstraction views, one tab each, over the charts on screen.
       for (const use of USE_CASES) {
         const head = useCaseHeader(use);
@@ -1961,18 +2002,47 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
 
   return (
     <section>
-      {/* 2026-12-14 (user): no description; download and copy on the right. */}
+      {/* 2026-12-14 (user): no description; download on the right. */}
       <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
         Confidence Report
         <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
           <button type="button" className="action-icon-btn action-icon-only" onClick={download} disabled={busy}
-                  title="Download Excel (one tab per tag)" aria-label="Download Excel (one tab per tag)">
+                  title="Download Excel (one tab per tag and set)" aria-label="Download Excel (one tab per tag and set)">
             {busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <FileSpreadsheet size={15} aria-hidden="true" />}
           </button>
-          <CopySectionTable />
         </span>
       </h3>
       {error ? <p className="chart-details-note">{error}</p> : null}
+      {reports.map(({ set, report }) => <ReportTable key={set.mode} set={set} report={report} />)}
+      <UseCaseReport rows={rows} />
+    </section>
+  );
+}
+
+// 2026-12-14 (user): "Charts remove"; "the Distribution of pages along with the count": % of pages beside the count.
+const REPORT_HEADER = ["Page confidence", "Pages", "% of pages", ...REPORT_COLUMNS];
+const reportShare = (n: number, all: number) => (all ? `${Math.round((1000 * n) / all) / 10}%` : "—");
+const reportLine = (b: ReportBand, all: number): (string | number)[] =>
+  [b.label, b.pages.length, reportShare(b.pages.length, all), ...reportCells(b.scores)];
+const reportClusterLine = (c: ReportBand["byCluster"][number], all: number, mode: ReportMode): (string | number)[] =>
+  [`   ${c.cluster}`, c.pages.length, reportShare(c.pages.length, all), ...reportCells(reportScores(c.pages, mode))];
+
+/** One set of the report: bands top first, then Total, each opening onto its clusters. */
+function ReportTable({ set, report }: { set: (typeof REPORT_SETS)[number]; report: { bands: ReportBand[]; total: ReportBand } }) {
+  const [openBands, setOpenBands] = useState<Set<string>>(new Set());
+  const toggle = (label: string) => setOpenBands((now) => {
+    const next = new Set(now);
+    if (next.has(label)) next.delete(label); else next.add(label);
+    return next;
+  });
+  const all = report.total.pages.length;
+  return (
+    <section>
+      <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+        {set.title}
+        <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
+      </h3>
+      <p className="chart-details-note">{set.note}</p>
       <div className="chart-details-table-wrap">
         <table className="chart-details-table">
           <thead>
@@ -1982,7 +2052,7 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
                 <th key={g.title} colSpan={g.columns.length} style={{ background: g.color, textAlign: "center" }}>{g.title}</th>
               ))}
             </tr>
-            <tr>{header.map((h, i) => (
+            <tr>{REPORT_HEADER.map((h, i) => (
               <th key={h} className={i ? "num" : undefined} style={i >= 3 ? { background: REPORT_COLORS[i - 3] } : undefined}>{h}</th>
             ))}</tr>
           </thead>
@@ -1993,7 +2063,7 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
                 <Fragment key={b.label}>
                   <tr className={b === report.total ? "chart-details-total" : undefined} style={{ cursor: "pointer" }}
                       onClick={() => toggle(b.label)} aria-expanded={open} title="Show / hide its clusters">
-                    {line(b, report.total.pages.length).map((c, i) => (
+                    {reportLine(b, all).map((c, i) => (
                       <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(c) ?? "" : ""}` : undefined}
                           style={i >= 3 ? { background: REPORT_TINTS[i - 3] } : undefined}>
                         {i === 0 ? `${open ? "▾" : "▸"} ${c}` : <ReportValue value={c} />}
@@ -2002,7 +2072,7 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
                   </tr>
                   {open ? b.byCluster.map((c, k) => (
                     <tr key={`${b.label}|${c.cluster}`} className={`confidence-report-cluster${k % 2 ? " is-odd" : ""}`}>
-                      {clusterLine(c, report.total.pages.length).map((v, i) => (
+                      {reportClusterLine(c, all, set.mode).map((v, i) => (
                         <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(v) ?? "" : ""}` : undefined}
                             style={i ? (i >= 3 ? { background: REPORT_TINTS[i - 3] } : undefined) : { paddingLeft: "1.6rem" }}>
                           <ReportValue value={v} />
@@ -2016,7 +2086,6 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
           </tbody>
         </table>
       </div>
-      <UseCaseReport rows={rows} />
     </section>
   );
 }
