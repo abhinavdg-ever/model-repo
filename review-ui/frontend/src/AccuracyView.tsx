@@ -1723,7 +1723,8 @@ function useCaseOn(use: (typeof USE_CASES)[number], subset: ReportSubset): (type
 
 function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number], subset: ReportSubset): (string | number)[][] {
   const use = useCaseOn(whole, subset);
-  const labels = [...REPORT_BANDS.map(([label]) => label), "No confidence"];
+  // 2026-12-17 (user: "No confidence ... club with <60%"): a page with no confidence is in the lowest band.
+  const labels = REPORT_BANDS.map(([label]) => label);
   const bands = labels.map(() => ({ pages: 0, metrics: use.metrics.map(() => emptyScore()), all: emptyScore(), bj: emptyRates() }));
   const total = { pages: 0, metrics: use.metrics.map(() => emptyScore()), all: emptyScore(), bj: emptyRates() };
   for (const chart of charts) {
@@ -1844,7 +1845,8 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
   type Tally = { pages: number; cross: Record<string, number>; match: number };
   const empty = (): Tally => ({ pages: 0, cross: {}, match: 0 });
   const bands = metricBands("dos");
-  const labels = [...bands.map(([label]) => label), "No confidence"];
+  // 2026-12-17 (user): a page with no DOS confidence is in the lowest band.
+  const labels = bands.map(([label]) => label);
   const tallies = labels.map(empty);
   const total = empty();
   let charts = 0;
@@ -2020,7 +2022,8 @@ type ReportBand = { label: string; charts: number; byCluster: { cluster: string;
  * (the Page Confidence bands, top first, then pages with none). */
 function reportBands(charts: ChartAccuracy[], subset: ReportSubset): { bands: ReportBand[]; total: ReportBand } {
   const keys = REPORT_SUBSETS.find((x) => x.subset === subset)!.columns.keys;
-  const labels = [...REPORT_BANDS.map(([label]) => label), "No confidence"];
+  // 2026-12-17 (user: "No confidence ... club with <60%"): a page with no confidence is in "<60%".
+  const labels = REPORT_BANDS.map(([label]) => label);
   // 2026-12-14 (user: "expandable collapsible to see the metric by cluster"): each band's pages by chart cluster.
   type Cell = { pages: PageAccuracy[]; charts: Set<string> };
   const grouped = labels.map(() => new Map<string, Cell>());
