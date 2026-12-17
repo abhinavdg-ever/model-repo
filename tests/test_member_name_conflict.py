@@ -146,3 +146,11 @@ def test_the_llm_member_name_is_finals_or_the_manifests():
     assert got["name"] == "Timothy Johnson" and got["match"] is True
     got = check_member(found, {"member_name": None}, member_row, page.replace("\\\\n", "\\n"))
     assert got["name"] == "Timothy Johnson"
+
+
+def test_a_joined_or_hyphenated_surname_is_one_person():
+    """2026-12-17 (user: "why 2 names?"): "Martinez-Cruz Kevin" on the page is the manifest's "Kevin MartinezCruz"."""
+    assert not names_conflict("Martinez-Cruz Kevin", "Kevin MartinezCruz")
+    assert not names_conflict("Kevin Martinez Cruz", "Kevin MartinezCruz")
+    assert names_conflict("Maria Cruz", "Kevin MartinezCruz")
+    assert stage.with_contenders(["Martinez-Cruz Kevin"], "Martinez-Cruz Kevin", None, "Kevin MartinezCruz", None, None) == []

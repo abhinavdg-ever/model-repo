@@ -396,8 +396,14 @@ def names_conflict(model: str, member: str) -> bool:
     b = [w.casefold() for w in tokenize(member) if w and w.casefold().rstrip(".") not in NAME_SUFFIXES]
     if not a or not b:
         return False
+    # 2026-12-17 (user; 56188460_51108016 "why 2 names?"): a surname written joined or split
+    # ("Martinez-Cruz" / "MartinezCruz") is one word: next words are also tried joined.
+    def found(short: list[str], long_: list[str]) -> bool:
+        pool = long_ + [x + y for x, y in zip(long_, long_[1:])]
+        return all(any(_same_word(w, other) for other in pool) for w in short)
+
     short, long_ = (a, b) if len(a) <= len(b) else (b, a)
-    return not all(any(_same_word(w, other) for other in long_) for w in short)
+    return not (found(short, long_) or found(long_, short))
 
 
 
