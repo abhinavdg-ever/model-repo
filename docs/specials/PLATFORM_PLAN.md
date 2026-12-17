@@ -544,15 +544,17 @@ python ..\utilities\tag_chart.py --list-tags
 client's review database (`CLIENT_DATABASE_URL`, read only) and writes ours (`DATABASE_URL`).
 For every chart the client has ground truth on, ours is replaced by theirs (page labels and
 history, member decision, encounters, Reviewed mark, Review Log); other charts keep ours.
-`--apply` first backs up all six tables (schema `gt_backup_<stamp>` in our database, plus CSVs
-in `utilities/output/gt_backup_<stamp>/`). Without `--apply` it is a dry run.
+No backup by default (2026-12-17); `--apply --backup` first backs up the tables (schema
+`gt_backup_<stamp>` in our database, plus CSVs in `utilities/output/gt_backup_<stamp>/`). Without
+`--apply` it is a dry run.
 
 ```bash
 # Ubuntu VM
 cd ~/advantmed-imaging-pipeline/core-pipeline && source .venv/bin/activate
 export CLIENT_DATABASE_URL='postgresql://...the client database...'
 python ../utilities/pull_client_ground_truth.py                       # dry run: counts per table
-python ../utilities/pull_client_ground_truth.py --apply               # back up, then copy
+python ../utilities/pull_client_ground_truth.py --apply               # copy (no backup)
+python ../utilities/pull_client_ground_truth.py --apply --backup      # back up, then copy
 python ../utilities/pull_client_ground_truth.py --apply --charts-file charts.txt   # only these
 python ../utilities/pull_client_ground_truth.py --apply --add-users   # client accounts too (inactive)
 python ../utilities/pull_client_ground_truth.py --list-backups
@@ -565,5 +567,6 @@ cd core-pipeline && .venv\Scripts\activate.bat
 set "CLIENT_DATABASE_URL=postgresql+psycopg://aiuser:<password>@172.20.4.170:5432/imaging_outputs_client"
 python ..\utilities\pull_client_ground_truth.py
 python ..\utilities\pull_client_ground_truth.py --apply
+python ..\utilities\pull_client_ground_truth.py --apply --backup
 python ..\utilities\pull_client_ground_truth.py --restore gt_backup_20261108_093000
 ```

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Bring the client's ground truth into our database (2026-11-08, user): back ours up, then
-replace it, chart by chart, with what the client's review database holds.
+"""Bring the client's ground truth into our database (2026-11-08, user): replace ours, chart by
+chart, with what the client's review database holds.
 
     python utilities/pull_client_ground_truth.py                     # dry run: what would change
-    python utilities/pull_client_ground_truth.py --apply             # back up, then copy
+    python utilities/pull_client_ground_truth.py --apply             # copy (no backup)
+    python utilities/pull_client_ground_truth.py --apply --backup    # back up, then copy
     python utilities/pull_client_ground_truth.py --apply --charts-file charts.txt   # only these
     python utilities/pull_client_ground_truth.py --list-backups
     python utilities/pull_client_ground_truth.py --restore gt_backup_20261108_093000  # undo
@@ -22,9 +23,10 @@ For each, our rows in all seven tables are deleted and the client's copied in, s
 client changed, cleared or added comes out as theirs. A chart the client has no ground truth
 for keeps ours untouched.
 
-Backup first, always (``--apply``): a schema ``gt_backup_<YYYYMMDD_HHMMSS>`` in our database
-with a full copy of the seven tables (every chart, not only the replaced ones), plus the same
-tables as CSV files under ``--backup-dir`` (default utilities/output/gt_backup_<stamp>/).
+No backup unless asked (2026-12-17, user: "no need of back up"). ``--backup`` first takes a schema
+``gt_backup_<YYYYMMDD_HHMMSS>`` in our database with a full copy of the seven tables (every chart,
+not only the replaced ones), plus the same tables as CSV files under ``--backup-dir`` (default
+utilities/output/gt_backup_<stamp>/).
 ``--restore <schema>`` puts a backup back: the seven tables are emptied and refilled from it.
 The copy runs in one transaction: it lands whole or not at all.
 
@@ -278,7 +280,9 @@ def copy_ground_truth(client, ours, charts: list[str], add_users: bool = False) 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--apply", action="store_true", help="back up ours, then copy (default: a dry run)")
+    parser.add_argument("--apply", action="store_true", help="copy the client's ground truth (default: a dry run)")
+    parser.add_argument("--backup", action="store_true",
+                        help="with --apply: back ours up first (schema + CSVs); off by default (2026-12-17)")
     parser.add_argument("--charts-file", help="only these charts (one chart name per line)")
     parser.add_argument("--add-users", action="store_true",
                         help="create the client's accounts we lack, inactive, so their saves keep a name")
@@ -325,19 +329,23 @@ def main() -> int:
         print(f"{table:<26}{n_ours:>10}{n_client:>10}")
 
     if not args.apply:
-        print("\ndry run: nothing changed. --apply backs ours up and replaces these charts' rows with the client's")
+        print("\ndry run: nothing changed. --apply replaces these charts' rows with the client's (--backup to back ours up first)")
         return 0
 
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_dir = Path(args.backup_dir) if args.backup_dir else REPO / "utilities" / "output" / f"gt_backup_{stamp}"
-    schema = backup(ours, stamp, out_dir)
-    print(f"\nbackup : schema {schema} + CSVs in {out_dir}")
+    schema = None
+    if args.backup:
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        out_dir = Path(args.backup_dir) if args.backup_dir else REPO / "utilities" / "output" / f"gt_backup_{stamp}"
+        schema = backup(ours, stamp, out_dir)
+        print(f"\nbackup : schema {schema} + CSVs in {out_dir}")
+    else:
+        print("\nbackup : none (--backup to take one)")
     counts = copy_ground_truth(client, ours, charts, add_users=args.add_users)
     for key, n in counts.items():
         print(f"  {key:<40}{n}")
     if counts.get("client_users_not_here") and not args.add_users:
         print("  (their saves have no user here; --add-users would create those accounts, inactive)")
-    print(f"done. Undo: python utilities/pull_client_ground_truth.py --restore {schema}")
+    print(f"done. Undo: python utilities/pull_client_ground_truth.py --restore {schema}" if schema else "done.")
     return 0
 
 
