@@ -1847,7 +1847,9 @@ function ReportColumns({ count }: { count: number }) {
 
 /** 2026-12-17 (user: "dont stretch the columns"): each column has its natural width (rem); a table is only as wide as
  * its columns, shrinking in proportion when its box is narrower -- never stretched, never scrolling. */
-const REPORT_COL = { band: 7.5, pages: 4.6, share: 4.8, metric: 5.6 };
+// 2026-12-17 (user's screenshot: Total "246..." clipped): Pages / % weigh more, so a shrunk table keeps room for
+// a five-digit count.
+const REPORT_COL = { band: 7, pages: 5.4, share: 5, metric: 4.8 };
 const reportTableWidth = (count: number) =>
   REPORT_COL.band + REPORT_COL.pages + REPORT_COL.share + REPORT_COL.metric * Math.max(0, count - 3);
 const reportTableStyle = (count: number) => ({ width: `min(100%, ${reportTableWidth(count)}rem)` });
