@@ -1657,26 +1657,36 @@ function reportCells(scores: LevelScore[]): string[] {
 /** 2026-12-17 (user: "Algo Tagged Non Blank Junk ... 7 metrics, ... Algo Tagged Blank Junk ... 2 metrics"): every
  * table of the report twice -- the pages the algorithm did not tag Blank / Junk on their metrics, the pages it tagged
  * Blank / Junk on Blank / Junk and Orientation. */
-type ReportSubset = "main" | "bj";
+type ReportSubset = "main" | "bj" | "total";
 
 function algoCalledBlankJunk(page: PageAccuracy): boolean {
   return page.blankJunkCall?.predicted === true;
 }
 
 function inSubset(page: PageAccuracy, subset: ReportSubset): boolean {
-  return algoCalledBlankJunk(page) === (subset === "bj");
+  return subset === "total" || algoCalledBlankJunk(page) === (subset === "bj");
+}
+
+/** A page's verdicts in a subset. Total (2026-12-17, user: "Total (Weighted Average)"): a page the algorithm tagged
+ * Blank / Junk counts only on Blank / Junk and Orientation, its Overall = both match; any other page on everything --
+ * so each Total cell is the two tables' accuracies weighted by their pages. */
+function subsetVerdicts(page: PageAccuracy, subset: ReportSubset): Record<string, Verdict | null> {
+  const v = pageVerdicts(page);
+  if (subset !== "total" || !algoCalledBlankJunk(page)) return v;
+  return { blankJunk: v.blankJunk, orientation: v.orientation, overall7: v.overall2, overall2: v.overall2 };
 }
 
 const REPORT_SUBSETS: { subset: ReportSubset; title: string; tab: string; columns: ReturnType<typeof columnsOf> }[] = [
-  { subset: "main", title: "Algo Tagged Non Blank / Junk", tab: " · Non BJ", columns: columnsOf(REPORT_GROUPS) },
+  { subset: "main", title: "Algo Tagged NOT Blank / Junk", tab: " · Non BJ", columns: columnsOf(REPORT_GROUPS) },
   { subset: "bj", title: "Algo Tagged Blank / Junk", tab: " · BJ", columns: columnsOf(BJ_GROUPS) },
+  { subset: "total", title: "Total (Weighted Average)", tab: " · Total", columns: columnsOf(REPORT_GROUPS) },
 ];
 
 /** The report's scores for a set of pages: one LevelScore per key. */
-function reportScores(pages: PageAccuracy[], keys: string[]): LevelScore[] {
+function reportScores(pages: PageAccuracy[], keys: string[], subset: ReportSubset): LevelScore[] {
   const by = new Map(keys.map((k) => [k, emptyScore()] as [string, LevelScore]));
   for (const page of pages) {
-    const verdicts = pageVerdicts(page);
+    const verdicts = subsetVerdicts(page, subset);
     for (const key of keys) addVerdict(by.get(key)!, verdicts[key]);
   }
   return keys.map((k) => by.get(k)!);
@@ -1707,7 +1717,7 @@ const CONFIDENCE_LABEL: Record<string, string> = Object.fromEntries(CONFIDENCE_F
 /** A use case on one subset: its own metrics on the pages the algorithm did not tag Blank / Junk, Blank / Junk and
  * Orientation (and their confidences for the band) on the pages it tagged Blank / Junk. */
 function useCaseOn(use: (typeof USE_CASES)[number], subset: ReportSubset): (typeof USE_CASES)[number] {
-  return subset === "main" ? use : { ...use, metrics: use.metrics.filter((m) => m.key === "blankJunk" || m.key === "orientation"),
+  return subset !== "bj" ? use : { ...use, metrics: use.metrics.filter((m) => m.key === "blankJunk" || m.key === "orientation"),
     confidence: use.confidence.filter((k) => k === "blank_junk" || k === "orientation") };
 }
 
@@ -1720,18 +1730,21 @@ function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number],
     for (const page of chart.pages) {
       if (!inSubset(page, subset)) continue;
       const verdicts = pageVerdicts(page);
+      // Total: a page the algorithm tagged Blank / Junk on Blank / Junk and Orientation (and their confidences) only.
+      const own = subset === "total" ? useCaseOn(whole, algoCalledBlankJunk(page) ? "bj" : "main") : use;
+      const counted = new Set(own.metrics.map((m) => m.key));
       // 2026-12-15 (user: "same approach ... use 5, 4, 3 and then scale up to 100"): as the page confidence --
       // each metric's confidence to its 1-5 score (metricScore), the points over 5 x the metrics. Every metric
       // weighs 1 here, Page Type too (2026-12-15, user; the page confidence keeps its half).
-      const present = use.confidence.filter((k) => typeof page.features?.[k] === "number");
+      const present = own.confidence.filter((k) => typeof page.features?.[k] === "number");
       const mean = present.length
         ? present.reduce((sum, k) => sum + metricScore(k, page.features![k]), 0) / (5 * present.length)
         : null;
-      const scored = use.metrics.map((m) => verdicts[m.key]).filter((x): x is Verdict => x != null);
+      const scored = own.metrics.map((m) => verdicts[m.key]).filter((x): x is Verdict => x != null);
       const all: Verdict | null = scored.length ? (scored.every((x) => x === "yes" || x === "maybe") ? "yes" : "no") : null;
       for (const b of [bands[mean == null ? labels.length - 1 : bandIndex(Math.round(mean * 10000) / 10000, REPORT_BANDS)], total]) {
         b.pages += 1;
-        use.metrics.forEach((m, i) => addVerdict(b.metrics[i], verdicts[m.key]));
+        use.metrics.forEach((m, i) => { if (counted.has(m.key)) addVerdict(b.metrics[i], verdicts[m.key]); });
         addVerdict(b.all, all);
         if (page.blankJunkCall && verdicts.blankJunk != null) addRates(b.bj, page.blankJunkCall.expected, page.blankJunkCall.predicted);
       }
@@ -1750,46 +1763,74 @@ function useCaseHeader(whole: (typeof USE_CASES)[number], subset: ReportSubset):
   return [`${use.title.split(" ")[0]} confidence`, "Pages", "% of pages", ...use.metrics.map((m) => m.label), "Accuracy (all match)"];
 }
 
+/** One use-case table (one subset of one use case). */
+function UseCaseTable({ whole, subset, title, rows }: { whole: (typeof USE_CASES)[number]; subset: ReportSubset; title: string;
+  rows: ChartAccuracy[] }) {
+  const use = useCaseOn(whole, subset);
+  const header = useCaseHeader(whole, subset);
+  const body = useMemo(() => useCaseRows(rows, whole, subset), [rows, whole, subset]);
+  return (
+    <section>
+      <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+        {title}
+        <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
+      </h3>
+      <p className="chart-details-note">
+        Banded by the score of {use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}
+        {subset === "total" ? " (Blank / Junk and Orientation on a page the algorithm tagged Blank / Junk)" : ""}: each
+        confidence to its 1–5 score, the points over the maximum, scaled to 100. Accuracy: every scored metric of the set matches.
+      </p>
+      <div className="chart-details-table-wrap">
+        <table className="chart-details-table">
+          <thead>
+            <tr>{header.map((h, i) => (
+              <th key={h} className={i ? "num" : undefined} style={i >= 3 ? { background: use.color } : undefined}>{h}</th>
+            ))}</tr>
+          </thead>
+          <tbody>
+            {body.map((r) => (
+              <tr key={String(r[0])} className={r[0] === "Total" ? "chart-details-total" : undefined}>
+                {r.map((c, i) => (
+                  <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(c) ?? "" : ""}` : undefined}
+                      style={i === r.length - 1 ? { fontWeight: 600 } : undefined}><ReportValue value={c} /></td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** 2026-12-17 (user): RR, Coding and Abstraction, a box each with the three tables. */
 function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
-  const tables = useMemo(() => USE_CASES.flatMap((whole) => REPORT_SUBSETS.map(({ subset, title }) => {
-    const use = useCaseOn(whole, subset);
-    return { key: `${use.id}-${subset}`, use: { ...use, title: `${whole.title} · ${title}` },
-             header: useCaseHeader(whole, subset), body: useCaseRows(rows, whole, subset) };
-  })), [rows]);
   return (
     <>
-      {tables.map(({ key, use, header, body }) => (
-        <section key={key}>
-          <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-            {use.title}
-            <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
-          </h3>
-          <p className="chart-details-note">
-            Banded by the score of {use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}: each confidence to its 1–5 score, the points over the maximum, scaled to 100.
-            Accuracy: every scored metric of the set matches.
-          </p>
-          <div className="chart-details-table-wrap">
-            <table className="chart-details-table">
-              <thead>
-                <tr>{header.map((h, i) => (
-                  <th key={h} className={i ? "num" : undefined} style={i >= 3 ? { background: use.color } : undefined}>{h}</th>
-                ))}</tr>
-              </thead>
-              <tbody>
-                {body.map((r) => (
-                  <tr key={String(r[0])} className={r[0] === "Total" ? "chart-details-total" : undefined}>
-                    {r.map((c, i) => (
-                      <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(c) ?? "" : ""}` : undefined}
-                          style={i === r.length - 1 ? { fontWeight: 600 } : undefined}><ReportValue value={c} /></td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {USE_CASES.map((whole) => (
+        <ReportBox key={whole.id} title={whole.title}>
+          {/* 2026-12-17 (user): the two tagged tables side by side, the Total under them. */}
+          <div className="confidence-report-pair">
+            {REPORT_SUBSETS.filter((x) => x.subset !== "total").map(({ subset, title }) => (
+              <UseCaseTable key={subset} whole={whole} subset={subset} title={title} rows={rows} />
+            ))}
           </div>
-        </section>
+          {REPORT_SUBSETS.filter((x) => x.subset === "total").map(({ subset, title }) => (
+            <UseCaseTable key={subset} whole={whole} subset={subset} title={title} rows={rows} />
+          ))}
+        </ReportBox>
       ))}
     </>
+  );
+}
+
+/** A box of the Confidence Report (2026-12-17, user: "4 boxes"). */
+function ReportBox({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="confidence-report-box">
+      <h3 className="confidence-report-box-title">{title}</h3>
+      {children}
+    </div>
   );
 }
 
@@ -2004,7 +2045,7 @@ function reportBands(charts: ChartAccuracy[], subset: ReportSubset): { bands: Re
       .map(([cluster, cell]) => ({ cluster, charts: cell.charts.size, pages: cell.pages }));
     const pages = byCluster.flatMap((c) => c.pages);
     const charts = new Set([...map.values()].flatMap((c) => [...c.charts])).size;
-    return { label, charts, byCluster, pages, scores: reportScores(pages, keys) };
+    return { label, charts, byCluster, pages, scores: reportScores(pages, keys, subset) };
   };
   return { bands: labels.map((label, i) => band(label, grouped[i])).filter((b) => b.pages.length), total: band("Total", all) };
 }
@@ -2039,7 +2080,7 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
           out.push(reportLine(b, total.pages.length));
           outline.push(0);
           for (const c of b.byCluster) {
-            out.push(reportClusterLine(c, total.pages.length, set.columns.keys));
+            out.push(reportClusterLine(c, total.pages.length, set.columns.keys, set.subset));
             outline.push(1);
           }
         }
@@ -2080,7 +2121,9 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
         </span>
       </h3>
       {error ? <p className="chart-details-note">{error}</p> : null}
-      {reports.map(({ set, report }) => <ReportTable key={set.subset} set={set} report={report} />)}
+      <ReportBox title="All Metrics">
+        {reports.map(({ set, report }) => <ReportTable key={set.subset} set={set} report={report} />)}
+      </ReportBox>
       <UseCaseReport rows={rows} />
     </section>
   );
@@ -2091,8 +2134,8 @@ const reportHeader = (labels: string[]) => ["Page confidence", "Pages", "% of pa
 const reportShare = (n: number, all: number) => (all ? `${Math.round((1000 * n) / all) / 10}%` : "—");
 const reportLine = (b: ReportBand, all: number): (string | number)[] =>
   [b.label, b.pages.length, reportShare(b.pages.length, all), ...reportCells(b.scores)];
-const reportClusterLine = (c: ReportBand["byCluster"][number], all: number, keys: string[]): (string | number)[] =>
-  [`   ${c.cluster}`, c.pages.length, reportShare(c.pages.length, all), ...reportCells(reportScores(c.pages, keys))];
+const reportClusterLine = (c: ReportBand["byCluster"][number], all: number, keys: string[], subset: ReportSubset): (string | number)[] =>
+  [`   ${c.cluster}`, c.pages.length, reportShare(c.pages.length, all), ...reportCells(reportScores(c.pages, keys, subset))];
 
 /** One table of the report: bands top first, then Total, each opening onto its clusters. */
 function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; report: { bands: ReportBand[]; total: ReportBand } }) {
@@ -2107,7 +2150,9 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
   const header = reportHeader(labels);
   const note = set.subset === "main"
     ? "Pages the algorithm did not tag Blank / Junk, by page confidence. Overall (7): a page matches when none of the 7 metrics is a No Match."
-    : "Pages the algorithm tagged Blank / Junk, by page confidence: measured on Blank / Junk and Orientation only. Overall (2): both match.";
+    : set.subset === "bj"
+      ? "Pages the algorithm tagged Blank / Junk, by page confidence: measured on Blank / Junk and Orientation only. Overall (2): both match."
+      : "Every page, by page confidence: the two tables above together, each column weighted by its pages (a page tagged Blank / Junk counts on Blank / Junk, Orientation and Overall only).";
   return (
     <section>
       <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
@@ -2149,7 +2194,7 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
                   </tr>
                   {open ? b.byCluster.map((c, k) => (
                     <tr key={`${b.label}|${c.cluster}`} className={`confidence-report-cluster${k % 2 ? " is-odd" : ""}`}>
-                      {reportClusterLine(c, all, keys).map((v, i) => (
+                      {reportClusterLine(c, all, keys, set.subset).map((v, i) => (
                         <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(v) ?? "" : ""}` : undefined}
                             style={i ? (i >= 3 ? { background: tints[i - 3] } : undefined) : { paddingLeft: "1.6rem" }}>
                           <ReportValue value={v} />

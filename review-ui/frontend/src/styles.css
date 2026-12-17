@@ -7788,3 +7788,30 @@ tr.is-gt-focus > td.gt-shade {
 html[data-full-view] .topbar {
   display: none;
 }
+
+/* 2026-12-17 (user): the Confidence Report's four boxes -- All Metrics, RR, Coding, Abstraction. */
+.confidence-report-box {
+  border: 1px solid #d6d3d1;
+  border-radius: 10px;
+  padding: 0.6rem 0.9rem 0.8rem;
+  margin: 0.9rem 0;
+  background: #fff;
+}
+
+.confidence-report-box-title {
+  margin: 0 0 0.3rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.confidence-report-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.confidence-report-pair > section {
+  flex: 1 1 26rem;
+  min-width: 0;
+}
