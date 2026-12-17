@@ -9,6 +9,7 @@ import type { ImagingManifestDetails,
 import {
   blankJunkTruth,
   groundTruthBits,
+  gtCanonL1,
   gtCredentials,
   gtPageTypeLabel,
   gtSignature,
@@ -369,7 +370,54 @@ export type PageAccuracy = {
   tier?: string | null;
   /** A critical page (CRITICAL_PAGE_TYPES, its Final page type; 2026-11-23, user). */
   critical?: boolean;
+  /** 2026-12-17 (user): Service Year -- each side's call on a Progress Note page: in / out of the chart's service
+   * window, or no date; null when that side does not call the page a Progress Note (or the chart has no window). */
+  service?: { gt: ServiceCall | null; algo: ServiceCall | null };
 };
+
+export type ServiceCall = "in" | "out" | "none";
+
+/** A date as YYYY-MM-DD from YYYY-MM-DD or M/D/YYYY (else ""). */
+function isoDate(value: string | null | undefined): string {
+  const t = (value ?? "").trim();
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t);
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(t);
+  if (m) return `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
+  return "";
+}
+
+/** 2026-12-17 (user: "service year ... consider only progress note ... continue logic will apply"): every page's
+ * Service Year call on both sides. A Progress Note page with no date of its own takes the first date of a Progress
+ * Note page in its continuity document (the algorithm's documents, for both sides). In = the date inside the
+ * manifest's service window. */
+function serviceCalls(pages: ImagingPageResult[], from: string, to: string): Map<number, { gt: ServiceCall | null; algo: ServiceCall | null }> {
+  const isPn = (l1: string | null | undefined) => (l1 ?? "").trim().toLowerCase() === "progress note";
+  const sides = pages.map((page) => {
+    const gt = page.groundTruth;
+    const gtPn = hasGroundTruth(gt) && isPn(gtCanonL1(gt ? gtPageTypeLabel(gt) : null));
+    const algoPn = isPn(splitPageType(text(page.finalPageType) || text(page.pageType)).family);
+    const algoDate = finalNotFound(page) ? "" : isoDate(pipelineDate(page.finalDosFrom) || pipelineDate(page.dosFrom));
+    return { page, gtPn, algoPn, gtDate: gtPn ? isoDate(gt?.dosFrom) : "", algoDate: algoPn ? algoDate : "" };
+  });
+  const firstGt = new Map<number, string>();
+  const firstAlgo = new Map<number, string>();
+  for (const side of [...sides].sort((a, b) => a.page.pageNumber - b.page.pageNumber)) {
+    const doc = side.page.documentSeq;
+    if (doc == null) continue;
+    if (side.gtDate && !firstGt.has(doc)) firstGt.set(doc, side.gtDate);
+    if (side.algoDate && !firstAlgo.has(doc)) firstAlgo.set(doc, side.algoDate);
+  }
+  const call = (date: string): ServiceCall => (!date ? "none" : date >= from && date <= to ? "in" : "out");
+  const out = new Map<number, { gt: ServiceCall | null; algo: ServiceCall | null }>();
+  for (const side of sides) {
+    const doc = side.page.documentSeq;
+    const gtDate = side.gtDate || (doc != null ? firstGt.get(doc) ?? "" : "");
+    const algoDate = side.algoDate || (doc != null ? firstAlgo.get(doc) ?? "" : "");
+    out.set(side.page.pageNumber, { gt: side.gtPn ? call(gtDate) : null, algo: side.algoPn ? call(algoDate) : null });
+  }
+  return out;
+}
 
 /** The value columns of the page-level download, in order: [name, ground truth, pipeline
  * (Final), pipeline Extracted when the score also takes it]. Member is Yes / No / Not Found
@@ -1248,6 +1296,8 @@ export function scoreChart(
   const overall = emptyOverall();
   const extra = emptyExtra();
   const pages: PageAccuracy[] = [];
+  const serviceWindow = doc.manifest?.serviceFrom && doc.manifest?.serviceTo
+    ? serviceCalls(doc.pages, doc.manifest.serviceFrom, doc.manifest.serviceTo) : null;
   for (const raw of doc.pages) {
     if (!hasGroundTruth(raw.groundTruth)) continue;
     const page = asManifestMember(raw, doc.manifest);
@@ -1302,6 +1352,7 @@ export function scoreChart(
       tier: raw.classificationTier ?? null,
       critical: isCriticalPageType(raw.finalPageType),
       blankJunkCall: scored.blankJunk ?? null,
+      service: serviceWindow?.get(raw.pageNumber),
     });
     if (pageOverall) {
       add(overall, pageOverall.verdict);

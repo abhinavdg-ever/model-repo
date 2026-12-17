@@ -89,6 +89,7 @@ import {
   type Tally,
   type Verdict,
   PARTIAL_WEIGHT,
+  type ServiceCall,
 } from "./accuracy";
 
 type Props = {
@@ -1267,7 +1268,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
   const rows = useMemo(() => !tagPicks.length ? clusterRows
     : clusterRows.filter((r) => tagPicks.some((t) => reportTagOf([r], t).length)), [clusterRows, tagPicks]);
   // 2026-11-19 (user): Overview, then one tab per metric with its accuracy by confidence decile.
-  const [tab, setTab] = useState<"overview" | "sequencing" | "report" | MetricId>("overview");
+  const [tab, setTab] = useState<"overview" | "sequencing" | "report" | "serviceYear" | MetricId>("overview");
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (event: KeyboardEvent) => {
@@ -1432,16 +1433,18 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                   </div>
                 </div>
                 <div className="output-tabs confidence-tabs" role="tablist" aria-label="Confidence Analysis views">
-                  {(["overview", ...LIVE_METRICS.map((m) => m.id), "sequencing", "report"] as ("overview" | "sequencing" | "report" | MetricId)[]).map((id) => (
+                  {(["overview", ...LIVE_METRICS.map((m) => m.id), "sequencing", "serviceYear", "report"] as ("overview" | "sequencing" | "report" | "serviceYear" | MetricId)[]).map((id) => (
                     <button key={id} type="button" role="tab" aria-selected={tab === id}
                             className={tab === id ? "active" : undefined} onClick={() => setTab(id)}>
                       {id === "overview" ? "Overview" : id === "report" ? "Confidence Report" : id === "sequencing" ? "Page Sequencing"
+                        : id === "serviceYear" ? "Service Year"
                         : (LIVE_METRICS.find((m) => m.id === id)?.tableLabel ?? LIVE_METRICS.find((m) => m.id === id)?.label)}
                     </button>
                   ))}
                 </div>
                 {tab === "report" ? <ConfidenceReport rows={rows} tagRows={clusterRows} />
-                  : tab === "sequencing" ? <SequencingReport rows={rows} /> : tab !== "overview" ? (() => {
+                  : tab === "sequencing" ? <SequencingReport rows={rows} />
+                  : tab === "serviceYear" ? <ServiceYearReport rows={rows} /> : tab !== "overview" ? (() => {
                   const metric = LIVE_METRICS.find((m) => m.id === tab)!;
                   const buckets = data.deciles.get(metric.id)!;
                   const feature = METRIC_FEATURE[metric.id];
@@ -1702,7 +1705,7 @@ function reportCells(scores: LevelScore[]): string[] {
 
 /** 2026-12-17 (user): the report's two sets. ``all``: every page in every column. ``split``: Blank / Junk on the
  * pages the algorithm called Blank / Junk (how often that call is right), every other column on the pages it did
- * not -- each page in its own page-confidence band. */
+ * not (Orientation on every page) -- each page in its own page-confidence band. */
 type ReportMode = "all" | "split";
 
 function algoCalledBlankJunk(page: PageAccuracy): boolean {
@@ -1716,7 +1719,8 @@ function reportScores(pages: PageAccuracy[], mode: ReportMode = "all"): LevelSco
     const verdicts = pageVerdicts(page);
     const called = algoCalledBlankJunk(page);
     for (const key of REPORT_KEYS) {
-      if (mode === "split" && (key === "blankJunk") !== called) continue;
+      // 2026-12-17 (user): Orientation on every page in both sets.
+      if (mode === "split" && key !== "orientation" && (key === "blankJunk") !== called) continue;
       addVerdict(by.get(key)!, verdicts[key]);
     }
   }
@@ -1822,6 +1826,82 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
 
 /** 2026-12-14 (user: "a tab before Report on Page Sequencing"): the chart Page Sequencing table's measures over
  * every chart with a sequencing ground truth, then by cluster. Accuracy = 1 - breaks / Main-page joins. */
+/** 2026-12-17 (user): Service Year -- Progress Note pages in or out of the chart's service window (the manifest's
+ * service note), the ground truth's against the algorithm's, by the page's DOS confidence. A page with no date of
+ * its own takes its continuity document's first Progress Note date. Kept on its own tab for now. */
+function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
+  type Tally = { pages: number; gt: Record<ServiceCall, number>; algo: Record<ServiceCall, number>; bothIn: number; match: number };
+  const empty = (): Tally => ({ pages: 0, gt: { in: 0, out: 0, none: 0 }, algo: { in: 0, out: 0, none: 0 }, bothIn: 0, match: 0 });
+  const bands = metricBands("dos");
+  const labels = [...bands.map(([label]) => label), "No confidence"];
+  const tallies = labels.map(empty);
+  const total = empty();
+  let charts = 0;
+  let noWindow = 0;
+  for (const chart of rows) {
+    const has = chart.pages.some((p) => p.service);
+    if (has) charts += 1; else if (chart.pages.length) noWindow += 1;
+    for (const page of chart.pages) {
+      const s = page.service;
+      if (!s || (s.gt == null && s.algo == null)) continue;
+      const value = page.features?.dos;
+      for (const t of [tallies[value == null ? labels.length - 1 : bandIndex(value, bands)], total]) {
+        t.pages += 1;
+        if (s.gt) t.gt[s.gt] += 1;
+        if (s.algo) t.algo[s.algo] += 1;
+        if (s.gt === "in" && s.algo === "in") t.bothIn += 1;
+        if ((s.gt === "in") === (s.algo === "in")) t.match += 1;
+      }
+    }
+  }
+  const pct = (n: number, d: number) => (d ? `${Math.round((1000 * n) / d) / 10}%` : "—");
+  const cells = (t: Tally) => [t.pages, t.gt.in, t.gt.out, t.gt.none, t.algo.in, t.algo.out, t.algo.none, t.bothIn,
+    pct(t.bothIn, t.gt.in), pct(t.match, t.pages)];
+  return (
+    <section>
+      <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+        Service Year
+        <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
+      </h3>
+      <p className="chart-details-note">
+        Progress Note pages only (the ground truth's Page Type for its side, the algorithm's Final Page Type for its own), in
+        or out of the chart's service window from the manifest's service note. A page with no date takes the first
+        Progress Note date of its continuity document. Pages: a Progress Note on either side; by the page's DOS
+        confidence. Found = of the ground truth's in-service pages, the share the algorithm also has in service; Accuracy =
+        both sides agree on in service or not. {charts.toLocaleString()} charts{noWindow ? ` (${noWindow.toLocaleString()} more have no service window and are left out)` : ""}.
+      </p>
+      <div className="chart-details-table-wrap">
+        <table className="chart-details-table">
+          <thead>
+            <tr>
+              <th colSpan={2} />
+              <th colSpan={3} style={{ textAlign: "center", background: "#dcfce7" }}>Ground truth</th>
+              <th colSpan={3} style={{ textAlign: "center", background: "#dbeafe" }}>Algorithm</th>
+              <th colSpan={3} />
+            </tr>
+            <tr>
+              <th>DOS confidence</th><th className="num">Pages</th>
+              <th className="num">In service</th><th className="num">Out of service</th><th className="num">No date</th>
+              <th className="num">In service</th><th className="num">Out of service</th><th className="num">No date</th>
+              <th className="num">Both in service</th><th className="num">Found</th><th className="num">Accuracy</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...labels.map((label, i) => [label, tallies[i]] as const).filter(([, t]) => t.pages), ["Total", total] as const].map(([label, t]) => (
+              <tr key={label} className={label === "Total" ? "chart-details-total" : undefined}>
+                <td>{label}</td>
+                {cells(t).map((c, i) => (
+                  <td key={i} className={`num ${i >= 8 ? reportCellClass(c) ?? "" : ""}`}>{typeof c === "number" ? c.toLocaleString() : c}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 function SequencingReport({ rows }: { rows: ChartAccuracy[] }) {
   const tally = (charts: ChartAccuracy[]) => {
     const t = emptySequencing();
@@ -1949,7 +2029,7 @@ const REPORT_SETS: { mode: ReportMode; title: string; note: string; tab: string 
   { mode: "all", title: "All pages", tab: "",
     note: "Every page with ground truth, in its page-confidence band; every column on every page it is scored on." },
   { mode: "split", title: "By the algorithm's Blank / Junk call", tab: " · BJ split",
-    note: "Blank / Junk: only the pages the algorithm called Blank / Junk -- how often that call is right. Every other column: only the pages the algorithm did not call Blank / Junk. Pages: every page in the band." },
+    note: "Blank / Junk: only the pages the algorithm called Blank / Junk -- how often that call is right. Orientation: every page. Every other column: only the pages the algorithm did not call Blank / Junk. Pages: every page in the band." },
 ];
 
 /** ``rows``: the charts of the chosen tag and cluster (the screen); ``tagRows``: the cluster's charts, one Excel
@@ -2040,6 +2120,9 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SETS)[number]; repor
     <section>
       <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
         {set.title}
+        {/* 2026-12-17 (user): how many pages each column is calculated on. */}
+        <InfoTip text={[{ title: "Pages each column is calculated on (Total)", lines: REPORT_COLUMNS.map((label, i) =>
+          `${label}: ${report.total.scores[i].pages.toLocaleString()} pages`) }]} />
         <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
       </h3>
       <p className="chart-details-note">{set.note}</p>

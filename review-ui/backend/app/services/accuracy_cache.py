@@ -17,6 +17,7 @@ from pathlib import Path
 from app.store.postgres.repository import _blank_junk_ui, _fmt_date
 from app.core.config import Settings
 from app.core.schemas import (
+    with_service_window,
     AccuracyChartPayload,
     AccuracyReportResponse,
     FolderSummary,
@@ -798,10 +799,20 @@ def _build_lock(key: tuple) -> threading.Lock:
 
 # Each chart's manifest member: its first row, as the external_member_id column of _SELECT.
 _MANIFEST_MEMBERS = """
-SELECT DISTINCT ON (mm.record_id) mm.record_id, mm.member_name, mm.member_dob
+SELECT DISTINCT ON (mm.record_id) mm.record_id, mm.member_name, mm.member_dob,
+       to_jsonb(mm) ->> 'measure', to_jsonb(mm) ->> 'service_note'
   FROM manifest_member_list mm
  WHERE mm.record_id = ANY(%s)
  ORDER BY mm.record_id, mm.id
+"""
+
+# 2026-12-17 (user; Service Year): each page's continuity document, so a page with no date takes its encounter's.
+_DOCUMENTS = """
+SELECT c.chart_name, p.page_name, (to_jsonb(k) ->> 'document_seq')::int
+  FROM page_continuity_results k
+  JOIN page_list p ON p.id = k.page_id
+  JOIN chart_list c ON c.id = p.chart_id
+ WHERE c.chart_name = ANY(%s)
 """
 
 
@@ -854,7 +865,19 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
             # The manifest member of each chart: member accuracy scores a name or DOB as
             # found only when it is this member's (2026-10-27, user).
             cur.execute(_MANIFEST_MEMBERS, (names,))
-            members = {str(chart): (_text(name), _iso(dob)) for chart, name, dob in cur.fetchall()}
+            notes: dict[str, tuple[str | None, str | None]] = {}
+            members = {}
+            for chart, name, dob, measure, note in cur.fetchall():
+                members[str(chart)] = (_text(name), _iso(dob))
+                notes[str(chart)] = (_text(measure), _text(note))
+            documents: dict[tuple[str, str], int | None] = {}
+            try:
+                cur.execute("SAVEPOINT accuracy_documents")
+                cur.execute(_DOCUMENTS, (names,))
+                documents = {(str(chart), str(page)): seq for chart, page, seq in cur.fetchall()}
+                cur.execute("RELEASE SAVEPOINT accuracy_documents")
+            except Exception:  # an older database without continuity: no documents
+                cur.execute("ROLLBACK TO SAVEPOINT accuracy_documents")
             inputs = resolve_reads(extracted_mode.sql(_PAGE_CONFIDENCE_INPUTS),
                                    _table_columns.get((settings.database_url, settings.db_schema), {}))
             cur.execute(inputs, (names,))
@@ -876,6 +899,9 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
         extra = confidence_inputs.get((chart_name, str(row[19])))
         if extra:
             page = page.model_copy(update=extra)
+        seq = documents.get((chart_name, page.fileName))
+        if seq is not None:
+            page = page.model_copy(update={"documentSeq": seq})
         hit = duplicates.get((chart_name, page.fileName))
         if hit and hit[1]:
             page = page.model_copy(update={"isDuplicate": True, "duplicateOf": hit[0]})
@@ -914,11 +940,13 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
             chartCluster=folder.chart_cluster,
             document=ImagingDocumentResponse(
                 folder_id=folder.id,
-                manifest=ImagingManifestDetails(
+                manifest=with_service_window(ImagingManifestDetails(
                     member=members.get(folder.id, (None, None))[0],
                     dob=members.get(folder.id, (None, None))[1],
                     memberId=manifests.get(folder.id),
-                ),
+                    measure=notes.get(folder.id, (None, None))[0],
+                    serviceNote=notes.get(folder.id, (None, None))[1],
+                )),
                 pages=pages.get(folder.id, []),
                 sectionsProcessed=sections.get(folder.id, ImagingSectionsProcessed()),
             ),
