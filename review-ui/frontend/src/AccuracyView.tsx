@@ -1785,7 +1785,7 @@ function UseCaseTable({ whole, subset, title, rows, paired = false }: { whole: (
       </h3>
       {paired ? null : <p className="chart-details-note">{note}</p>}
       <div className="chart-details-table-wrap">
-        <table className="chart-details-table confidence-report-table">
+        <table className="chart-details-table confidence-report-table" style={reportTableStyle(header.length)}>
           <ReportColumns count={header.length} />
           <thead>
             <tr>{header.map((h, i) => (
@@ -1797,7 +1797,8 @@ function UseCaseTable({ whole, subset, title, rows, paired = false }: { whole: (
               <tr key={String(r[0])} className={r[0] === "Total" ? "chart-details-total" : undefined}>
                 {r.map((c, i) => (
                   <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(c) ?? "" : ""}` : undefined}
-                      style={i === r.length - 1 ? { fontWeight: 600 } : undefined}><ReportValue value={c} /></td>
+                      style={i >= 3 ? { background: REPORT_TINT[use.color] ?? undefined, ...(i === r.length - 1 ? { fontWeight: 600 } : {}) }
+                        : undefined}><ReportValue value={c} /></td>
                 ))}
               </tr>
             ))}
@@ -1832,15 +1833,24 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
 /** 2026-12-17 (user: "column width and the overflow ... finesse"): fixed widths for the band, Pages and % columns,
  * the metric columns sharing the rest evenly, so no column overflows and side-by-side tables match. */
 function ReportColumns({ count }: { count: number }) {
+  const width = reportTableWidth(count);
+  const pct = (rem: number) => `${(100 * rem) / width}%`;
   return (
     <colgroup>
-      <col className="confidence-report-col-band" />
-      <col className="confidence-report-col-pages" />
-      <col className="confidence-report-col-share" />
-      {Array.from({ length: Math.max(0, count - 3) }, (_, i) => <col key={i} />)}
+      <col style={{ width: pct(REPORT_COL.band) }} />
+      <col style={{ width: pct(REPORT_COL.pages) }} />
+      <col style={{ width: pct(REPORT_COL.share) }} />
+      {Array.from({ length: Math.max(0, count - 3) }, (_, i) => <col key={i} style={{ width: pct(REPORT_COL.metric) }} />)}
     </colgroup>
   );
 }
+
+/** 2026-12-17 (user: "dont stretch the columns"): each column has its natural width (rem); a table is only as wide as
+ * its columns, shrinking in proportion when its box is narrower -- never stretched, never scrolling. */
+const REPORT_COL = { band: 7.5, pages: 4.6, share: 4.8, metric: 5.6 };
+const reportTableWidth = (count: number) =>
+  REPORT_COL.band + REPORT_COL.pages + REPORT_COL.share + REPORT_COL.metric * Math.max(0, count - 3);
+const reportTableStyle = (count: number) => ({ width: `min(100%, ${reportTableWidth(count)}rem)` });
 
 /** A box of the Confidence Report (2026-12-17, user: "4 boxes"). */
 function ReportBox({ title, children }: { title: string; children: React.ReactNode }) {
@@ -2166,7 +2176,7 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
     return next;
   });
   const all = report.total.pages.length;
-  const { groups, keys, labels, colors, tints } = set.columns;
+  const { keys, labels, colors, tints } = set.columns;
   const header = reportHeader(labels);
   const note = set.subset === "main"
     ? "Pages the algorithm did not tag Blank / Junk, by page confidence. Overall (7): a page matches when none of the 7 metrics is a No Match."
@@ -2186,15 +2196,9 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
       </h3>
       <p className="chart-details-note">{note}</p>
       <div className="chart-details-table-wrap">
-        <table className="chart-details-table confidence-report-table">
+        <table className="chart-details-table confidence-report-table" style={reportTableStyle(header.length)}>
           <ReportColumns count={header.length} />
           <thead>
-            <tr>
-              <th colSpan={3} />
-              {groups.map((g) => (
-                <th key={g.title} colSpan={g.columns.length} style={{ background: g.color, textAlign: "center" }}>{g.title}</th>
-              ))}
-            </tr>
             <tr>{header.map((h, i) => (
               <th key={h} className={i ? "num" : undefined} style={i >= 3 ? { background: colors[i - 3] } : undefined}>{h}</th>
             ))}</tr>

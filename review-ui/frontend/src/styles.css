@@ -7835,9 +7835,6 @@ html[data-full-view] .topbar {
   width: 100%;
 }
 
-.confidence-report-col-band { width: 7rem; }
-.confidence-report-col-pages { width: 4rem; }
-.confidence-report-col-share { width: 4.2rem; }
 
 .confidence-report-table thead th {
   white-space: normal;
@@ -7871,16 +7868,29 @@ html[data-full-view] .topbar {
   overflow-x: visible;
 }
 
-.confidence-report-col-band { width: 11%; }
-.confidence-report-col-pages { width: 7%; }
-.confidence-report-col-share { width: 7%; }
-
-.confidence-report-pair .confidence-report-col-band { width: 18%; }
-.confidence-report-pair .confidence-report-col-pages { width: 11%; }
-.confidence-report-pair .confidence-report-col-share { width: 11%; }
 
 .confidence-report-table td { font-size: clamp(0.7rem, 0.75vw, 0.85rem); }
 .confidence-report-table thead th { font-size: clamp(0.58rem, 0.6vw, 0.68rem); padding-left: 0.2rem; padding-right: 0.2rem; }
 
 /* 2026-12-17 (user: "going full screen now"): the report keeps the modal's own width; its tables fit by percentage. */
 .confidence-report-box { padding: 0.5rem 0.7rem 0.7rem; }
+
+/* 2026-12-17 (user: "proper border ... middle align"): every report table boxed and ruled, headers centred both ways. */
+.confidence-report-table {
+  border-collapse: collapse;
+  border: 1px solid #cbd5e1;
+}
+
+.confidence-report-table th,
+.confidence-report-table td {
+  border: 1px solid #e2e8f0;
+}
+
+.confidence-report-table thead th {
+  vertical-align: middle;
+  text-align: center;
+  border-bottom: 1px solid #cbd5e1;
+}
+
+.confidence-report-table thead th:first-child { text-align: left; }
+.confidence-report-table .chart-details-total td { border-top: 1px solid #94a3b8; }
