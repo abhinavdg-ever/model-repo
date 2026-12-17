@@ -2519,6 +2519,35 @@ def record_duplicate_check(chart_name: str, records: dict[str, dict[str, Any]]) 
     return write_json(path, with_summary(body, BLANK_JUNK_ABOUT, summary))
 
 
+def record_unjunked(chart_name: str, made: dict[str, str]) -> Optional[Path]:
+    """2026-12-17 (user: "some contradiction here"; 56203266_49089246 p15): a page made Main after the stage (the
+    Progress Note signature unjunk) gets its ``final`` in ``staging/blank_junk.json`` -- Main, with the reason --
+    so the record says what the database says. ``made``: page name -> the reason. Other pages untouched."""
+    path = votes_path(chart_name)
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (OSError, ValueError):
+        return None
+    pages: dict[str, Any] = existing.get("pages") or {}
+    if existing.get("version") != VOTES_VERSION or not pages:
+        return None
+    for name, why in made.items():
+        page = pages.get(name)
+        if not isinstance(page, dict):
+            continue
+        before = page.get("final") or {}
+        page["final"] = {"decision": "Main", "rule": "PN-SIG", "why": f"{why} (was {before.get('rule') or '-'}: "
+                         f"{before.get('why') or before.get('decision') or '-'})", "pass": "page type",
+                         "confidence": before.get("confidence"), "decision_confidence": before.get("decision_confidence")}
+    try:
+        summary = _summary_rows(pages)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("blank_junk.json summary skipped: %s", exc)
+        summary = []
+    body = {k: v for k, v in existing.items() if k not in ("summary", "about")}
+    return write_json(path, with_summary(body, BLANK_JUNK_ABOUT, summary))
+
+
 def _run_pass(
     chart_id: int,
     pass_no: int,

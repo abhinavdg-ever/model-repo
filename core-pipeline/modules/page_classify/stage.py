@@ -40,6 +40,7 @@ from common.db import (
     get_blank_junk_final,
     get_ocr_texts,
     get_quality_map,
+    list_pages,
     upsert_page_classification,
 )
 from common.config import staging_dir
@@ -429,6 +430,27 @@ def may_unjunk(bj: dict[str, Any]) -> bool:
     return str(bj.get("junk_subtype") or "") != "Cards" and not any(w.casefold() in reason.casefold() for w in _KEEP_JUNK_WORDS)
 
 
+def staged_stats(chart_name: str, names: dict[int, str]) -> dict[int, dict[str, Any]]:
+    """Each page's blank / junk measurements (staging/blank_junk.json pages[name].stats), by page id; {} unread."""
+    import json
+
+    from modules.blank_junk.stage import votes_path
+
+    try:
+        pages = json.loads(votes_path(chart_name).read_text(encoding="utf-8")).get("pages") or {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {pid: (pages.get(name) or {}).get("stats") or {} for pid, name in names.items()}
+
+
+def signed_page(text: str, stats: Optional[dict[str, Any]]) -> bool:
+    """The page carries a provider's signature (blank / junk's own test: kv_extract's Electronic Signature, an
+    e-signature line or 'Signature: <name>'), and is not a placeholder for a note not in the chart."""
+    from modules.blank_junk.llm_cases import provider_signed
+
+    return provider_signed(text, stats)
+
+
 def is_pn_signature(page_axes: Any) -> bool:
     """The page model reads the page as Progress Note / Signature."""
     from modules.page_classify.arbitration import path_of
@@ -458,11 +480,16 @@ def unjunk_pn_signature_pages(chart_id: int, chart_name: str) -> int:
             final1 = get_ocr_texts(conn, chart_id, "docling")
             final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
             quality = get_quality_map(conn, chart_id)
+            names = {int(p["id"]): str(p["page_name"]) for p in list_pages(conn, chart_id)}
+        stats = staged_stats(chart_name, names)
         made: dict[int, str] = {}
         for pid, row in junk.items():
             f2, f1, pr = final2.get(pid), final1.get(pid), prelim.get(pid)
             text = best_page_text(final2=f2, final1=f1, prelim=pr, quality_row=quality.get(pid))
-            if text.strip() and is_pn_signature(leaf.predict(text, tuple(_headings(f2, f1)))):
+            # 2026-12-17 (user: "some contradiction here"; 56203266_49089246 p15, 4 words, no signature): the page
+            # must carry a provider's signature (kv_extract's, an e-signature line or "Signature: <name>") as well.
+            if (text.strip() and signed_page(text, stats.get(pid))
+                    and is_pn_signature(leaf.predict(text, tuple(_headings(f2, f1))))):
                 made[pid] = str(row.get("junk_subtype") or "Others")
         if not made:
             return 0
@@ -473,6 +500,10 @@ def unjunk_pn_signature_pages(chart_id: int, chart_name: str) -> int:
             from modules.blank_junk.stage import _rewrite_csv
 
             _rewrite_csv(conn, chart_id, chart_name)
+        from modules.blank_junk.stage import record_unjunked
+
+        record_unjunked(chart_name, {names[pid]: f"{PN_SIGNATURE_MARK}{subtype} (Progress Note signature page -> Main)"
+                                     for pid, subtype in made.items() if pid in names})
         logger.info("blank_junk chart=%s: %d junk Progress Note signature page(s) -> Main", chart_name, len(made))
         return len(made)
     except Exception as exc:  # noqa: BLE001 - the check never sinks the stage: the verdicts stand
