@@ -1120,16 +1120,14 @@ function overallVerdict(
   return { verdict, matches };
 }
 
-/** 2026-12-17 (user: "why no match for the blank junk detected correctly"): a page both sides call Blank / Junk is
- * judged on Blank / Junk and Orientation only -- both match = 7/7 Match; the other streams are not held against it. */
+/** 2026-12-17 (user: "why no match for the blank junk detected correctly"; "the others should be skipped / not
+ * scored"): a page both sides call Blank / Junk is scored on Blank / Junk and Orientation only; the other streams
+ * are not scored, so its Overall is 7/7 when those two match. */
 function bothBlankJunk(call: { expected: boolean; predicted: boolean } | null | undefined): boolean {
   return !!call && call.expected && call.predicted;
 }
 
-function blankJunkOverall(scores: Record<MetricId, Verdict | null>): { verdict: Verdict; matches: number } {
-  const misses = (["blankJunk", "orientation"] as MetricId[]).filter((id) => scores[id] === "no").length;
-  return { verdict: misses === 0 ? "yes" : "no", matches: OVERALL_STREAMS - misses };
-}
+const BLANK_JUNK_SCORED: ReadonlySet<MetricId> = new Set<MetricId>(["blankJunk", "orientation"]);
 
 function emptyOverall(): Tally {
   return { ...emptyTally(), matched: [], fullOnly: true };
@@ -1340,6 +1338,19 @@ export function scoreChart(
       });
       continue;
     }
+    // 2026-12-17 (user: "the others should be skipped/not scored and only the orientation and blank junk should be
+    // compared on pages that agree"): a page both sides call Blank / Junk is scored on Blank / Junk and Orientation
+    // only -- every other metric, its matrix and its precision / recall leave it out.
+    const agreedBlankJunk = bothBlankJunk(scored.blankJunk);
+    if (agreedBlankJunk) {
+      for (const metric of METRICS) if (!BLANK_JUNK_SCORED.has(metric.id)) scored.scores[metric.id] = null;
+      scored.codableCell = null;
+      scored.dosCells = [];
+      scored.signature = null;
+      scored.dos = null;
+      scored.invoiceCall = null;
+      scored.member = { ...scored.member, verdict: null };
+    }
     for (const metric of METRICS) add(metrics[metric.id], scored.scores[metric.id]);
     if (scored.signature) {
       addRates(signatureRates, scored.signature.expected, scored.signature.predicted);
@@ -1353,9 +1364,7 @@ export function scoreChart(
     if (scored.dupCall) addRates(duplicateRates, scored.dupCall.expected, scored.dupCall.predicted);
     if (scored.dupCell) dupMatrix.cells[scored.dupCell] = (dupMatrix.cells[scored.dupCell] ?? 0) + 1;
 
-    const pageOverall = bothBlankJunk(scored.blankJunk)
-      ? blankJunkOverall(scored.scores)
-      : overallVerdict(scored.scores, scored.applicable);
+    const pageOverall = overallVerdict(scored.scores, scored.applicable);
     pages.push({
       pageNumber: raw.pageNumber,
       fileName: raw.fileName,
