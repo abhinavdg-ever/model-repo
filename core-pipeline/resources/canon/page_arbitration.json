@@ -33,13 +33,13 @@
     }
   },
   "demographics_summary": {
-    "comment": "2026-11-01 (user): a document that opens on one of these L1s and runs on over pages of other L1s (a patient-summary print: demographics, then problem list, medications, history pages joined by '(continued)') is a 'becomes' document; every page of another family takes final_placement there (Clinical Summary: Summary).",
-    "opens": ["Demographics"],
+    "comment": "2026-11-01 (user): a document that opens on one of these L1s and runs on over pages of other L1s (a patient-summary print: demographics, then problem list, medications, history pages joined by '(continued)') is a 'becomes' document; every page of another family takes final_placement there (Clinical Summary: Summary). 2026-12-17 (user: 'demographics being made Clinical Summary ... Please undo!'): off -- no L1 opens it, a Demographics document stays Demographics.",
+    "opens": [],
     "becomes": "Clinical Summary"
   },
   "long_summary": {
-    "comment": "2026-11-02 (user): a document that opens on one of these record L1s and runs to min_pages pages or more over pages of more than one L1 is a 'becomes' document: every page takes final_placement there (Clinical Summary: Summary). Checked after visit_document and demographics_summary.",
-    "opens": ["Demographics", "Problem List", "Medication Record", "Immunization"],
+    "comment": "2026-11-02 (user): a document that opens on one of these record L1s and runs to min_pages pages or more over pages of more than one L1 is a 'becomes' document: every page takes final_placement there (Clinical Summary: Summary). Checked after visit_document and demographics_summary. 2026-12-17 (user): Demographics taken out -- a Demographics document never becomes Clinical Summary.",
+    "opens": ["Problem List", "Medication Record", "Immunization"],
     "min_pages": 5,
     "becomes": "Clinical Summary"
   },

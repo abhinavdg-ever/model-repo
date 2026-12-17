@@ -234,15 +234,18 @@ class TestAgreedPageType:
         assert [f.page_type for f in finals] == [PN, "Operative Note"]
         assert finals[0].page_subtype == "Signature" and finals[1].page_subtype == "Surgery Report"
 
-    def test_a_demographics_page_running_on_makes_a_clinical_summary(self):
+    def test_a_demographics_document_never_becomes_a_clinical_summary(self):
+        """2026-12-17 (user: "demographics being made Clinical Summary ... Please undo!"): the
+        demographics_summary rule is off and Demographics no longer opens long_summary."""
         doc = [fp(1, "Demographics", "Patient Information", family="Demographics", l2="Patient Information", seq=1),
                fp(2, PN, "Assessment and Plan", family=PN, l2="Assessment and Plan", seq=2, link="strong"),
                fp(3, "Medication Record", "Medication List", family="Medication Record", l2="Medication List",
                   seq=3, link="strong")]
-        finals = [decide_final(p, doc) for p in doc]
-        # The Progress Note page keeps its own type (2026-12-06, user: progress_note_kept).
-        assert [(f.page_type, f.page_subtype) for f in finals] == [
-            ("Clinical Summary", "Summary"), (PN, "Assessment and Plan"), ("Clinical Summary", "Summary")]
+        assert agree_document_type(doc) == ("Demographics", "first_page")
+        assert decide_final(doc[0], doc).page_type == "Demographics"
+        long_doc = [*doc, *(fp(n, "Medication Record", "Medication List", family="Medication Record",
+                                l2="Medication List", seq=n, link="strong") for n in (4, 5, 6))]
+        assert agree_document_type(long_doc) == ("Demographics", "first_page")
         alone = [fp(1, "Demographics", "Patient Information", family="Demographics", seq=1),
                  fp(2, "Demographics", "Insurance", family="Demographics", seq=2, link="strong")]
         assert decide_final(alone[1], alone).page_type == "Demographics"
