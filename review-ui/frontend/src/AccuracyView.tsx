@@ -1721,7 +1721,8 @@ function useCaseOn(use: (typeof USE_CASES)[number], subset: ReportSubset): (type
     confidence: use.confidence.filter((k) => k === "blank_junk" || k === "orientation") };
 }
 
-function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number], subset: ReportSubset): (string | number)[][] {
+function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number], subset: ReportSubset,
+  everyBand = false): (string | number)[][] {
   const use = useCaseOn(whole, subset);
   // 2026-12-17 (user: "No confidence ... club with <60%"): a page with no confidence is in the lowest band.
   const labels = REPORT_BANDS.map(([label]) => label);
@@ -1755,7 +1756,8 @@ function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number],
   const row = (label: string, b: typeof total) => [label, b.pages, share(b.pages),
     ...b.metrics.map((score) => scorePct(score)),
     scorePct(b.all)];
-  return [...bands.map((b, i) => (b.pages ? row(labels[i], b) : null)).filter((r): r is (string | number)[] => r != null),
+  // ``everyBand`` (2026-12-17, user: "align them properly"): the side-by-side tables show every band, so their rows line up.
+  return [...bands.map((b, i) => (b.pages || everyBand ? row(labels[i], b) : null)).filter((r): r is (string | number)[] => r != null),
     row("Total", total)];
 }
 
@@ -1765,22 +1767,23 @@ function useCaseHeader(whole: (typeof USE_CASES)[number], subset: ReportSubset):
 }
 
 /** One use-case table (one subset of one use case). */
-function UseCaseTable({ whole, subset, title, rows }: { whole: (typeof USE_CASES)[number]; subset: ReportSubset; title: string;
-  rows: ChartAccuracy[] }) {
+function UseCaseTable({ whole, subset, title, rows, paired = false }: { whole: (typeof USE_CASES)[number]; subset: ReportSubset;
+  title: string; rows: ChartAccuracy[]; paired?: boolean }) {
   const use = useCaseOn(whole, subset);
   const header = useCaseHeader(whole, subset);
-  const body = useMemo(() => useCaseRows(rows, whole, subset), [rows, whole, subset]);
+  const body = useMemo(() => useCaseRows(rows, whole, subset, paired), [rows, whole, subset, paired]);
+  const note = `Banded by the score of ${use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}${subset === "total"
+    ? " (Blank / Junk and Orientation on a page the algorithm tagged Blank / Junk)" : ""}: each confidence to its 1–5 score, `
+    + "the points over the maximum, scaled to 100. Accuracy: every scored metric of the set matches.";
   return (
     <section>
       <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
         {title}
+        {/* Side by side, the note sits in the i so both tables start on the same line. */}
+        {paired ? <InfoTip text={note} /> : null}
         <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
       </h3>
-      <p className="chart-details-note">
-        Banded by the score of {use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}
-        {subset === "total" ? " (Blank / Junk and Orientation on a page the algorithm tagged Blank / Junk)" : ""}: each
-        confidence to its 1–5 score, the points over the maximum, scaled to 100. Accuracy: every scored metric of the set matches.
-      </p>
+      {paired ? null : <p className="chart-details-note">{note}</p>}
       <div className="chart-details-table-wrap">
         <table className="chart-details-table">
           <thead>
@@ -1813,7 +1816,7 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
           {/* 2026-12-17 (user): the two tagged tables side by side, the Total under them. */}
           <div className="confidence-report-pair">
             {REPORT_SUBSETS.filter((x) => x.subset !== "total").map(({ subset, title }) => (
-              <UseCaseTable key={subset} whole={whole} subset={subset} title={title} rows={rows} />
+              <UseCaseTable key={subset} whole={whole} subset={subset} title={title} rows={rows} paired />
             ))}
           </div>
           {REPORT_SUBSETS.filter((x) => x.subset === "total").map(({ subset, title }) => (

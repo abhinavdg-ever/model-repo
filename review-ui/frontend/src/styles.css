@@ -7805,13 +7805,29 @@ html[data-full-view] .topbar {
 }
 
 .confidence-report-pair {
-  display: flex;
-  flex-wrap: wrap;
+  /* 2026-12-17 (user: "align them properly"): two equal columns, tops level, rows the same height. */
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
-  align-items: flex-start;
+  align-items: start;
 }
 
-.confidence-report-pair > section {
-  flex: 1 1 26rem;
-  min-width: 0;
+.confidence-report-pair > section h3 {
+  min-height: 1.8rem;
+}
+
+.confidence-report-pair .chart-details-table {
+  width: 100%;
+}
+
+.confidence-report-pair .chart-details-table th,
+.confidence-report-pair .chart-details-table td {
+  white-space: nowrap;
+  height: 2rem;
+}
+
+@media (max-width: 1100px) {
+  .confidence-report-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
