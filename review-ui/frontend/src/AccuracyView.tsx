@@ -1990,9 +1990,9 @@ function reportTagOf(rows: ChartAccuracy[], tag: string): ChartAccuracy[] {
 /** ``rows``: the charts of the chosen tag and cluster (the screen); ``tagRows``: the cluster's charts, one Excel
  * tab per tag. */
 const REPORT_SETS: { mode: ReportMode; title: string; note: string; tab: string }[] = [
-  { mode: "all", title: "All pages", tab: "",
+  { mode: "all", title: "All Pages", tab: "",
     note: "Every page with ground truth, in its page-confidence band; every column on every page it is scored on." },
-  { mode: "split", title: "By the algorithm's Blank / Junk call", tab: " · BJ split",
+  { mode: "split", title: "Blank Junk Bifurcated", tab: " · BJ split",
     note: "Blank / Junk: only the pages the algorithm called Blank / Junk -- how often that call is right. Orientation: every page. Every other column: only the pages the algorithm did not call Blank / Junk. Pages: every page in the band." },
 ];
 
@@ -2097,8 +2097,11 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SETS)[number]; repor
       <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
         {set.title}
         {/* 2026-12-17 (user): how many pages each column is calculated on. */}
-        <InfoTip text={[{ title: "Pages each column is calculated on (Total)", lines: REPORT_COLUMNS.map((label, i) =>
-          `${label}: ${report.total.scores[i].pages.toLocaleString()} pages`) }]} />
+        <InfoTip text={[{ title: `Pages each column is calculated on (Total: ${report.total.pages.length.toLocaleString()} pages)`,
+          lines: [...REPORT_COLUMNS.map((label, i) => `${label}: ${report.total.scores[i].pages.toLocaleString()} pages`),
+            "Overall (7): a page counts as a match when none of its scored metrics is a No Match. A page both sides call "
+            + "Blank / Junk is not scored for Member, DOS or Provider Signature, so it can match Overall while those "
+            + "columns leave it out -- Overall can read higher than one of its metrics."] }]} />
         <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
       </h3>
       <p className="chart-details-note">{set.note}</p>

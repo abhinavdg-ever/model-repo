@@ -3407,7 +3407,8 @@ input {
 .accuracy-info-pop {
   /* Fixed to the window (InfoTip places it): never cut off at the screen edges. */
   position: fixed;
-  z-index: 60;
+  /* 2026-12-17: above the modals (80), so an i inside Confidence Analysis opens. */
+  z-index: 1000;
   box-sizing: border-box;
   overflow-y: auto;
   overflow-x: hidden;
