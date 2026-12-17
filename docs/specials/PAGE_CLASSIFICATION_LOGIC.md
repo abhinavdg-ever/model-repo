@@ -261,8 +261,8 @@ Requisition page headed by a Progress Note title becomes Progress Note / its pla
 | 1 | `last_page` | ≤ 4 pages, last page Consent and Authorization, every other page a consent-packet kind (or with no sure family) → Consent and Authorization |
 | 2 | `visit_majority` | the document does not open on a visit note, but one visit family (Progress / Operative / Procedure Note) has ≥ 4 pages and more than half → that family |
 | 3 | `note_sections` | same condition on the opening page; the pages together head every note group (complaint / history, exam, assessment, plan) and the last page is signed → Progress Note |
-| 4 | `demographics_summary` | opens on Demographics and runs over pages of other families → Clinical Summary |
-| 5 | `long_summary` | opens on Demographics, Problem List, Medication Record or Immunization, ≥ 5 pages, more than one family → Clinical Summary |
+| 4 | `demographics_summary` | **off since 2026-12-17** (user): no L1 opens it; a Demographics document stays Demographics |
+| 5 | `long_summary` | opens on Problem List, Medication Record or Immunization (Demographics taken out 2026-12-17), ≥ 5 pages, more than one family → Clinical Summary |
 | 6 | `first_page` | the first page's family, when it is not Unknown, Others or Invoice (a signature-only first page is skipped) |
 | 7 | `vote` | the pages' families weighted by their strength (0.5 when missing); the winner needs **≥ 60%** of the weight; a tie goes to the first page's / the earliest. Below 60%: `no_agreement`, every page keeps its own and is flagged |
 
