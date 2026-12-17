@@ -1655,8 +1655,16 @@ function reportScores(pages: PageAccuracy[], mode: ReportMode = "all"): LevelSco
     const verdicts = pageVerdicts(page);
     const called = algoCalledBlankJunk(page);
     for (const key of REPORT_KEYS) {
+      if (mode === "split" && key === "overall7" && called) {
+        // 2026-12-17 (user: "For Blank/Junk agree and that page orientation - all 7/7 should show match"): a page the
+        // algorithm called Blank / Junk matches Overall when Blank / Junk and Orientation both match.
+        const bj = verdicts.blankJunk;
+        const turn = verdicts.orientation;
+        addVerdict(by.get(key)!, bj == null ? null : bj !== "no" && turn !== "no" ? "yes" : "no");
+        continue;
+      }
       // 2026-12-17 (user): Orientation on every page in both sets.
-      if (mode === "split" && key !== "orientation" && (key === "blankJunk") !== called) continue;
+      if (mode === "split" && key !== "orientation" && key !== "overall7" && (key === "blankJunk") !== called) continue;
       addVerdict(by.get(key)!, verdicts[key]);
     }
   }
@@ -1993,7 +2001,7 @@ const REPORT_SETS: { mode: ReportMode; title: string; note: string; tab: string 
   { mode: "all", title: "All Pages", tab: "",
     note: "Every page with ground truth, in its page-confidence band; every column on every page it is scored on." },
   { mode: "split", title: "Blank Junk Bifurcated", tab: " · BJ split",
-    note: "Blank / Junk: only the pages the algorithm called Blank / Junk -- how often that call is right. Orientation: every page. Every other column: only the pages the algorithm did not call Blank / Junk. Pages: every page in the band." },
+    note: "Blank / Junk: only the pages the algorithm called Blank / Junk -- how often that call is right. Orientation: every page. Overall (7): every page -- one the algorithm called Blank / Junk matches when Blank / Junk and Orientation match, any other when all 7 match. Every other column: only the pages the algorithm did not call Blank / Junk. Pages: every page in the band." },
 ];
 
 /** ``rows``: the charts of the chosen tag and cluster (the screen); ``tagRows``: the cluster's charts, one Excel
