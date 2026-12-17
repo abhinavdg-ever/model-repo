@@ -54,7 +54,7 @@ export function finalSourceHeader(): Record<string, string> {
 }
 
 /** 2026-12-16 (user): a chart opened from the Accuracy page's Client view (?view=client): its Page Details show
- * Client -- Final with only the LLM's DOS and Blank / Junk -- in place of Final (LLM). */
+ * Client -- Final with the LLM's DOS, Blank / Junk, page type and codability -- in place of Final (LLM). */
 export function chartViewIsClient(): boolean {
   try {
     return new URLSearchParams(window.location.search).get("view") === "client";

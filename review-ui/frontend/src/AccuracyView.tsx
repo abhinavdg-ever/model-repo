@@ -2709,7 +2709,7 @@ function writeViewParam(basis: AccuracyBasis): void {
 function BasisToggle({ value, onChange }: { value: AccuracyBasis; onChange: (next: AccuracyBasis) => void }) {
   return (
     <span className="accuracy-truth-toggle" role="group" aria-label="Score on Extracted, Final, Final (LLM) or Client"
-          title="Extracted: the stages' own values. Final: the final stage, without the LLM. Final (LLM): Final with every LLM answer. Client: Final with only the LLM's DOS and Blank / Junk (what the client sees). The choice is in the URL (?view=).">
+          title="Extracted: the stages' own values. Final: the final stage, without the LLM. Final (LLM): Final with every LLM answer. Client: Final with the LLM's DOS, Blank / Junk, page type and codability (what the client sees). The choice is in the URL (?view=).">
       <span className="include-extracted">
         {(isClientCopy() ? BASIS_CHOICES.filter((c) => c.basis === "client") : BASIS_CHOICES).map(({ basis, label }) => (
           <button key={basis} type="button" aria-pressed={value === basis}

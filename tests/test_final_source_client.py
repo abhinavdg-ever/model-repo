@@ -24,11 +24,12 @@ class Cur:
                 ("dos_from", "date", True), ("provider_name", "text", True), ("confidences", "jsonb", True)]
 
 
-def test_the_client_takes_only_dos_and_blank_junk_from_the_llm(monkeypatch):
+def test_the_client_takes_dos_blank_junk_and_page_type_from_the_llm(monkeypatch):
+    # 2026-12-17 (user): page type and codability from the LLM too.
     sql = final_source._source(Cur(), client=True)
     assert 'l."dos_from"' in sql and 'l."blank_junk_flag"' in sql and 'x."provider_name"' in sql
     assert 'l."provider_name"' not in sql
-    assert "IS DISTINCT FROM x.blank_junk_flag THEN l.\"page_type\"" in sql
+    assert 'l."page_type"' in sql and "THEN l.\"page_type\"" not in sql
     assert 'l."provider_name"' in final_source._source(Cur())
 
 

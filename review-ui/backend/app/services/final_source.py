@@ -3,7 +3,8 @@ imaging_final, Final_LLM -> imaging_final_llm"; "Now the Final will show the Fin
 
 * ``final``: imaging_final (rules only). The admin's Page Details Final and the Accuracy page's Final.
 * ``final_llm``: imaging_final_llm (Final with the LLM's answers). The Accuracy page's Final (LLM).
-* ``client``: Final with only the LLM's DOS and Blank / Junk (2026-12-16, user; ``_client_column``). The
+* ``client``: Final with the LLM's DOS, Blank / Junk, page type and codability (2026-12-16, user; page type and
+  codability since 2026-12-17; ``_client_column``). The
   Accuracy page's Client, and the client's copy (CLIENT_VIEW=true) always.
 
 The browser sends ``X-Final: final | final_llm | client``; with no header the client's copy reads client and
@@ -49,7 +50,7 @@ def llm() -> bool:
 
 
 def client() -> bool:
-    """2026-12-16 (user: "one more Client in the toggle"): Final with only the LLM's DOS and Blank / Junk."""
+    """2026-12-16 (user: "one more Client in the toggle"): Final with the LLM's DOS, Blank / Junk, page type and codability."""
     return mode() == "client"
 
 
@@ -120,12 +121,14 @@ def _source(cur: Any, client: bool = False) -> str:
             "WHERE __X__ AND NOT EXISTS (SELECT 1 FROM imaging_final_llm y WHERE y.page_id = x.page_id))")
 
 
-# Client (2026-12-16, user): these from Final (LLM) ...
-CLIENT_LLM_COLUMNS = ("blank_junk_flag", "dos_from", "dos_to", "dos_source")
+# Client (2026-12-16, user): these from Final (LLM) -- page type and codability too since 2026-12-17 (user: "In client
+# view - cut over to LLM for Page Classification and Codability") ...
+CLIENT_LLM_COLUMNS = ("blank_junk_flag", "dos_from", "dos_to", "dos_source",
+                      "page_type", "page_subtype", "codability", "classification_category")
 # ... these too on a page whose Blank / Junk the LLM changed (Final (LLM) clears or carries them with the verdict) ...
-CLIENT_WITH_VERDICT = ("page_type", "page_subtype", "codability", "classification_category", "encounter_type", "specialty")
+CLIENT_WITH_VERDICT = ("encounter_type", "specialty")
 # ... and these keys of ``confidences``; every other value is Final's.
-CLIENT_LLM_CONFIDENCES = ("blank_junk", "dos")
+CLIENT_LLM_CONFIDENCES = ("blank_junk", "dos", "page_type", "codability")
 
 
 def _client_column(name: str, has: bool) -> str:
