@@ -65,3 +65,32 @@ def test_the_check_writes_each_charts_language_to_chart_list():
                                  {"chart": "C", "language": "not found"}])
     assert conn.rows == [("spanish", "A"), ("english", "B")]
     assert any("DISABLE TRIGGER" in s for s in conn.sql) and any("ENABLE TRIGGER" in s for s in conn.sql)
+
+
+def test_the_check_writes_each_pages_language_to_page_list():
+    """2026-12-17 (user: "--pages write page_list"): a page marked Spanish is written spanish, else its own call."""
+    import contextlib
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "spanish_check", Path(__file__).resolve().parents[1] / "utilities" / "spanish_check.py")
+    check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check)
+    written = []
+
+    class Conn:
+        @contextlib.contextmanager
+        def transaction(self):
+            yield
+
+        @contextlib.contextmanager
+        def cursor(self):
+            class Cur:
+                def executemany(self, sql, rows):
+                    assert "UPDATE page_list" in sql
+                    written.extend(rows)
+            yield Cur()
+
+    pages = [("page 1 (1.jpg)", "Fax"), ("page 2 (2.jpg)", SPANISH), ("page 3 (3.jpg)", ENGLISH)]
+    check.write_page_languages(Conn(), check.page_rows("A", pages, "spanish"))
+    assert written == [("spanish", "A", "1.jpg"), ("spanish", "A", "2.jpg"), ("english", "A", "3.jpg")]

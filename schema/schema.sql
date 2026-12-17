@@ -268,7 +268,8 @@ CREATE TABLE chart_list (
     -- chart's Last Run At) alone.
     tags                JSONB NOT NULL DEFAULT '[]'::jsonb,
     -- 2026-12-17 (user): the chart's language -- spanish / mixed / english / unknown -- written by
-    -- utilities/spanish_check.py (NULL: not checked). review-ui's Accuracy leaves Spanish charts out.
+    -- utilities/spanish_check.py (NULL: not checked); used only to filter -- review-ui's Accuracy leaves
+    -- Spanish charts out. Each page's own language is page_list.language.
     language            VARCHAR(20),
     -- 2026-11-15: the chart's segment from chart-clustering (C01, C02 ... or Others);
     -- written by `python -m chart_clustering ... --write-db`, filtered on in review-ui.
@@ -312,6 +313,10 @@ CREATE TABLE page_list (
     -- set use_corrected without a geometric rotation having been applied.
     use_corrected    BOOLEAN NOT NULL DEFAULT FALSE,
     image_path       TEXT,
+    -- 2026-12-17 (user): the page's language -- spanish / mixed / english / unknown -- written by
+    -- utilities/spanish_check.py (NULL: not checked). spanish: Spanish on its own, or Mixed / Unknown in a
+    -- Spanish chart.
+    language         VARCHAR(20),
 
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
