@@ -1631,6 +1631,11 @@ function pageVerdicts(page: PageAccuracy): Record<string, Verdict | null> {
     out.memberDob = side(v["GT_Member DOB"]) === side(v["Algo_Member DOB"]) ? "yes" : "no";
   }
   out.overall7 = fullOverall(page.overall);
+  // 2026-12-17 (user: "Not scored should count as match"): on a page both sides call Blank / Junk, a field the
+  // accuracy leaves unscored (Member, DOS, Provider Signature ...) is a Match -- every column on the same pages.
+  if (page.blankJunkCall?.expected && page.blankJunkCall.predicted && page.overall) {
+    for (const key of [...REPORT_KEYS, "dosDetail"]) if (key !== "overall7" && out[key] == null) out[key] = "yes";
+  }
   return out;
 }
 
@@ -2107,9 +2112,8 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SETS)[number]; repor
         {/* 2026-12-17 (user): how many pages each column is calculated on. */}
         <InfoTip text={[{ title: `Pages each column is calculated on (Total: ${report.total.pages.length.toLocaleString()} pages)`,
           lines: [...REPORT_COLUMNS.map((label, i) => `${label}: ${report.total.scores[i].pages.toLocaleString()} pages`),
-            "Overall (7): a page counts as a match when none of its scored metrics is a No Match. A page both sides call "
-            + "Blank / Junk is not scored for Member, DOS or Provider Signature, so it can match Overall while those "
-            + "columns leave it out -- Overall can read higher than one of its metrics."] }]} />
+            "Each page is Match or No Match. A page both sides call Blank / Junk counts as a Match on the fields the "
+            + "accuracy does not score there (Member, DOS, Provider Signature), so every column is on the same pages."] }]} />
         <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
       </h3>
       <p className="chart-details-note">{set.note}</p>
