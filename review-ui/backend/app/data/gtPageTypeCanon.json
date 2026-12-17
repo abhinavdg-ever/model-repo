@@ -4920,6 +4920,45 @@
         "Administrative"
       ],
       "note": "2026-12-01 (user): Billing Page on the ground truth and Superbill on the algo are a full match."
+    },
+    "bill": {
+      "label": "Bill",
+      "standard": "Billing / Invoice",
+      "status": "mapped",
+      "full": [
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
+      ],
+      "partial": [
+        "Administrative"
+      ],
+      "note": "2026-12-17 (user): GT 'Bill' is a full match for Billing & Invoices / Superbill, a Partial on Administrative."
+    },
+    "bills": {
+      "label": "Bills",
+      "standard": "Billing / Invoice",
+      "status": "mapped",
+      "full": [
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
+      ],
+      "partial": [
+        "Administrative"
+      ],
+      "note": "2026-12-17 (user): GT 'Bill' is a full match for Billing & Invoices / Superbill, a Partial on Administrative."
+    },
+    "invoices": {
+      "label": "Invoices",
+      "standard": "Billing / Invoice",
+      "status": "mapped",
+      "full": [
+        "Administrative > Billing & Invoices",
+        "Administrative > Superbill"
+      ],
+      "partial": [
+        "Administrative"
+      ],
+      "note": "2026-12-17 (user): GT 'Bill' is a full match for Billing & Invoices / Superbill, a Partial on Administrative."
     }
   }
 }
