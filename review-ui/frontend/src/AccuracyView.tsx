@@ -1840,9 +1840,10 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
   const tallies = labels.map(empty);
   const total = empty();
   let charts = 0;
-  let noWindow = 0;
+  let pnCharts = 0;
   for (const chart of rows) {
-    if (chart.pages.some((p) => p.service)) charts += 1; else if (chart.pages.length) noWindow += 1;
+    if (chart.pages.some((p) => p.service)) charts += 1;
+    if (chart.pages.some((p) => p.service?.algo)) pnCharts += 1;
     for (const page of chart.pages) {
       const s = page.service;
       if (!s?.algo || !s.gt) continue;
@@ -1867,10 +1868,24 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
         <p className="chart-details-note">
           The algorithm's Progress Note pages (Final Page Type) with ground truth, in or out of the chart's service window
           from the manifest's service note: by the algorithm's DOS (rows) and the ground truth's DOS (columns). A page with no
-          date takes the first Progress Note date of its continuity document. {charts.toLocaleString()} charts
-          {noWindow ? ` (${noWindow.toLocaleString()} more have no service window and are left out)` : ""}.
-          Accuracy: both agree on in service or not -- {pct(total.match, total.pages)}.
+          date takes the first Progress Note date of its continuity document. Accuracy: both agree on in service or not.
         </p>
+        {/* 2026-12-17 (user): "number of charts, charts with service window and all stats". */}
+        <table className="chart-details-table" style={{ marginBottom: "0.8rem" }}>
+          <tbody>
+            <tr><td>Charts</td><td className="num">{rows.length.toLocaleString()}</td></tr>
+            <tr><td>Charts with a service window</td><td className="num">{charts.toLocaleString()} ({pct(charts, rows.length)})</td></tr>
+            <tr><td>Charts with no service window (left out)</td><td className="num">{(rows.length - charts).toLocaleString()}</td></tr>
+            <tr><td>Charts with an algorithm Progress Note page</td><td className="num">{pnCharts.toLocaleString()}</td></tr>
+            <tr><td>Progress Note pages (algorithm, with ground truth)</td><td className="num">{total.pages.toLocaleString()}</td></tr>
+            <tr><td>Algorithm in service</td><td className="num">{n(total, "in", null).toLocaleString()} ({pct(n(total, "in", null), total.pages)})</td></tr>
+            <tr><td>Ground truth in service</td><td className="num">{n(total, null, "in").toLocaleString()} ({pct(n(total, null, "in"), total.pages)})</td></tr>
+            <tr><td>Both in service</td><td className="num">{n(total, "in", "in").toLocaleString()}</td></tr>
+            <tr><td>Ground truth in service the algorithm also has (Found)</td><td className="num">{pct(n(total, "in", "in"), n(total, null, "in"))}</td></tr>
+            <tr><td>Algorithm in service the ground truth agrees (Precision)</td><td className="num">{pct(n(total, "in", "in"), n(total, "in", null))}</td></tr>
+            <tr className="chart-details-total"><td>Accuracy (in service or not agrees)</td><td className="num">{pct(total.match, total.pages)}</td></tr>
+          </tbody>
+        </table>
         <table className="chart-details-table">
           <thead>
             <tr>
