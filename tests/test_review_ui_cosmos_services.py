@@ -333,8 +333,10 @@ def test_page_sequences_are_saved_alone(cosmos, containers):
                                             PageSequenceLabel(pageNumber=2, pageSequence="1")], user_id=3)
     assert out[1].pageSequence == "J1" and out[1].memberName == "Yes" and out[2].pageSequence == "1"
     assert containers["ground_truth"].items[("C1", "page-2")]["entries"][-1]["labels"] == {"page_sequence": "1"}
+    # 2026-12-18 (user: "no hard stopping user in any case"): any value is saved; only a page number below 1 fails.
+    assert gt.save_page_sequences("", "C1", [PageSequenceLabel(pageNumber=1, pageSequence="x")])[1].pageSequence == "x"
     with pytest.raises(ValueError):
-        gt.save_page_sequences("", "C1", [PageSequenceLabel(pageNumber=1, pageSequence="x")])
+        gt.save_page_sequences("", "C1", [PageSequenceLabel(pageNumber=0, pageSequence="1")])
 
 
 def test_both_writes_postgres_then_cosmos(both, containers, monkeypatch):

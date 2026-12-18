@@ -4648,7 +4648,7 @@ function SequencingTable({
   };
   // Main pages must run 1, 2, 3 … and blank / junk pages J1, J2, J3 …, no gap or repeat.
   const continuity = (() => {
-    if (!editing || invalid) return null;
+    if (!editing) return null;
     const values = pages.map(drafted).filter(Boolean);
     return seriesProblem(values, "") ?? seriesProblem(values, "J");
   })();
@@ -4673,7 +4673,7 @@ function SequencingTable({
   const breakRate = compared > 1 ? Math.min(1, breaks.size / (compared - 1)) : breaks.size ? 1 : 0;
 
   async function save() {
-    if (invalid || continuity || changed.length === 0) return;
+    if (changed.length === 0) return;
     setSaving(true);
     setError(null);
     try {
@@ -4719,7 +4719,8 @@ function SequencingTable({
                 type="button"
                 className="imaging-gt-save"
                 onClick={() => void save()}
-                disabled={saving || changed.length === 0 || Boolean(invalid) || Boolean(continuity)}
+                // 2026-12-18 (user: "no hard stopping user in any case"): a gap, repeat or odd value is a warning only.
+                disabled={saving || changed.length === 0}
               >
                 <Save size={15} aria-hidden="true" />
                 {saving ? "Saving…" : `Save${changed.length ? ` (${changed.length})` : ""}`}
