@@ -7970,17 +7970,17 @@ html[data-full-view] .topbar {
 /* 2026-12-18 (user: "consistent view ... across all basis screen size ... and zoom"): the report's text and cell
    padding are sized by the box's own width (container units), never by the screen: the tables keep one look and one
    line per header at any screen width or browser zoom, shrinking in proportion on a narrow box. In the 76rem modal
-   they are 0.72rem / 0.58rem, where the 16-column All Metrics table fits with room to spare. */
+   they are 0.8rem / 0.64rem (2026-12-18, user: "you decreased the font" -- back near the old size, the modal 84rem), where the 16-column All Metrics table fits with room to spare. */
 .confidence-report-box { container-type: inline-size; }
 .confidence-report-table td,
 .confidence-report-table td.num {
-  font-size: clamp(0.38rem, 0.99cqi, 0.72rem);
+  font-size: clamp(0.38rem, 0.99cqi, 0.8rem);
   padding-left: clamp(0.1rem, 0.41cqi, 0.3rem);
   padding-right: clamp(0.1rem, 0.41cqi, 0.3rem);
 }
 .confidence-report-table thead th,
 .confidence-report-pair .confidence-report-table thead th {
-  font-size: clamp(0.32rem, 0.8cqi, 0.58rem);
+  font-size: clamp(0.32rem, 0.8cqi, 0.64rem);
   padding-left: clamp(0.1rem, 0.41cqi, 0.3rem);
   padding-right: clamp(0.1rem, 0.41cqi, 0.3rem);
 }
@@ -8002,4 +8002,6 @@ html[data-full-view] .topbar {
 .confidence-report-box:first-of-type {
   margin-top: 1.6rem;
 }
-.confidence-report-box .confidence-report-cluster td { font-size: clamp(0.36rem, 0.95cqi, 0.7rem); }
+.confidence-report-box .confidence-report-cluster td { font-size: clamp(0.36rem, 0.95cqi, 0.78rem); }
+/* 2026-12-18 (user chose "Old font, wider modal"): the Confidence Analysis modal is 84rem (was 76rem), not full screen. */
+.confidence-metrics-card { width: min(84rem, calc(100vw - 2rem)); }
