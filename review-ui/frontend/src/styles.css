@@ -7945,3 +7945,61 @@ html[data-full-view] .topbar {
 }
 .report-switch[aria-checked="true"] .report-switch-track { background: linear-gradient(#22c55e, #16a34a); }
 .report-switch[aria-checked="true"] .report-switch-knob { transform: translateX(0.95rem); }
+
+/* 2026-12-18 (user: "ensure everything is single row ... there is also space for everything in single row"): the
+   report's tables take their natural width -- every header and value on one line, no fixed column shares; a pair of
+   tables sits side by side when both fit, else one under the other (never squeezed into two-line headers). */
+.confidence-report-table {
+  table-layout: auto;
+  width: auto;
+  max-width: none;
+}
+.confidence-report-table thead th,
+.confidence-report-pair .confidence-report-table thead th {
+  white-space: nowrap;
+  height: auto;
+  letter-spacing: 0;
+  padding: 0.35rem 0.3rem;
+}
+.confidence-report-table td,
+.confidence-report-table td.num {
+  overflow: visible;
+  padding-left: 0.3rem;
+  padding-right: 0.3rem;
+}
+/* 2026-12-18 (user: "consistent view ... across all basis screen size ... and zoom"): the report's text and cell
+   padding are sized by the box's own width (container units), never by the screen: the tables keep one look and one
+   line per header at any screen width or browser zoom, shrinking in proportion on a narrow box. In the 76rem modal
+   they are 0.72rem / 0.58rem, where the 16-column All Metrics table fits with room to spare. */
+.confidence-report-box { container-type: inline-size; }
+.confidence-report-table td,
+.confidence-report-table td.num {
+  font-size: clamp(0.38rem, 0.99cqi, 0.72rem);
+  padding-left: clamp(0.1rem, 0.41cqi, 0.3rem);
+  padding-right: clamp(0.1rem, 0.41cqi, 0.3rem);
+}
+.confidence-report-table thead th,
+.confidence-report-pair .confidence-report-table thead th {
+  font-size: clamp(0.32rem, 0.8cqi, 0.58rem);
+  padding-left: clamp(0.1rem, 0.41cqi, 0.3rem);
+  padding-right: clamp(0.1rem, 0.41cqi, 0.3rem);
+}
+.confidence-report-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.5rem;
+  align-items: flex-start;
+}
+.confidence-report-pair > section {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+/* Only if a screen is too narrow for a table's one-line headers does that table scroll sideways. */
+.confidence-report-box .chart-details-table-wrap {
+  overflow-x: auto;
+}
+/* 2026-12-18 (user: "at top some more gap between filters and the boxes"). */
+.confidence-report-box:first-of-type {
+  margin-top: 1.6rem;
+}
+.confidence-report-box .confidence-report-cluster td { font-size: clamp(0.36rem, 0.95cqi, 0.7rem); }

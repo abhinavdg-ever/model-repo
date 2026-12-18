@@ -1793,8 +1793,7 @@ function UseCaseTable({ whole, subset, title, rows, paired = false }: { whole: (
       </h3>
       {paired ? null : <p className="chart-details-note">{note}</p>}
       <div className="chart-details-table-wrap">
-        <table className="chart-details-table confidence-report-table" style={reportTableStyle(header.length)}>
-          <ReportColumns count={header.length} />
+        <table className="chart-details-table confidence-report-table">
           <thead>
             <tr>{header.map((h, i) => (
               <th key={h} className={i ? "num" : undefined} style={i >= 3 ? { background: use.color } : undefined}>{h}</th>
@@ -1840,27 +1839,6 @@ function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
 
 /** 2026-12-17 (user: "column width and the overflow ... finesse"): fixed widths for the band, Pages and % columns,
  * the metric columns sharing the rest evenly, so no column overflows and side-by-side tables match. */
-function ReportColumns({ count }: { count: number }) {
-  const width = reportTableWidth(count);
-  const pct = (rem: number) => `${(100 * rem) / width}%`;
-  return (
-    <colgroup>
-      <col style={{ width: pct(REPORT_COL.band) }} />
-      <col style={{ width: pct(REPORT_COL.pages) }} />
-      <col style={{ width: pct(REPORT_COL.share) }} />
-      {Array.from({ length: Math.max(0, count - 3) }, (_, i) => <col key={i} style={{ width: pct(REPORT_COL.metric) }} />)}
-    </colgroup>
-  );
-}
-
-/** 2026-12-17 (user: "dont stretch the columns"): each column has its natural width (rem); a table is only as wide as
- * its columns, shrinking in proportion when its box is narrower -- never stretched, never scrolling. */
-// 2026-12-17 (user's screenshot: Total "246..." clipped): Pages / % weigh more, so a shrunk table keeps room for
-// a five-digit count.
-const REPORT_COL = { band: 7, pages: 5.4, share: 5, metric: 4.8 };
-const reportTableWidth = (count: number) =>
-  REPORT_COL.band + REPORT_COL.pages + REPORT_COL.share + REPORT_COL.metric * Math.max(0, count - 3);
-const reportTableStyle = (count: number) => ({ width: `min(100%, ${reportTableWidth(count)}rem)` });
 
 /** A box of the Confidence Report (2026-12-17, user: "4 boxes"). */
 function ReportBox({ title, children }: { title: string; children: React.ReactNode }) {
@@ -2266,8 +2244,7 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
       </h3>
       <p className="chart-details-note">{note}</p>
       <div className="chart-details-table-wrap">
-        <table className="chart-details-table confidence-report-table" style={reportTableStyle(header.length)}>
-          <ReportColumns count={header.length} />
+        <table className="chart-details-table confidence-report-table">
           <thead>
             <tr>{header.map((h, i) => (
               <th key={h} className={i ? "num" : undefined} style={i >= 3 ? { background: colors[i - 3] } : undefined}>{h}</th>
