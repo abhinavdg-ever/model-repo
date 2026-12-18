@@ -144,6 +144,8 @@ export type ChartAccuracy = {
   rrMethod?: string | null;
   tags?: string[];
   chartCluster?: string | null;
+  /** chart_list.language: spanish / mixed / english / unknown (2026-12-18, user). */
+  language?: string | null;
   metrics: Record<MetricId, Tally>;
   /** Page sequencing against its ground truth (2026-12-14, user: Confidence Analysis' Page Sequencing tab). */
   sequencing?: SequencingTally;

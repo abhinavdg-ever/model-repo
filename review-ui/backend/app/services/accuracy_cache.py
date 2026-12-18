@@ -28,7 +28,7 @@ from app.core.schemas import (
     PageGroundTruth,
 )
 from app.services.chart_run_batch import database_url_usable
-from app.services.chart_tags import spanish_charts
+from app.services.chart_tags import chart_languages
 from app.services.db import connection
 from app.services.folder_list import FolderListParams, build_folder_list
 from app.services import semantic
@@ -567,19 +567,24 @@ def _eligible(settings: Settings) -> list[FolderSummary]:
         params=FolderListParams(sort="filename", sort_dir="asc"),
         metadata_dir=None if production else settings.resolved_metadata_root,
     )
-    # 2026-12-17 (user): Spanish charts (chart_list.language, utilities/spanish_check.py) are left out.
-    try:
-        spanish = spanish_charts(settings.database_url, settings.db_schema)
-    except Exception:  # noqa: BLE001 -- the language is a filter, never a reason to fail the report
-        spanish = frozenset()
+    # 2026-12-17 (user): Spanish charts were left out here; since 2026-12-18 (user: "an Option for language in the
+    # Chart column") every chart comes with its language and the Accuracy View filters (Spanish off by default).
     return [
         folder
         for folder in listed.items
         if folder.ground_truth_available
         and (production or folder.on_disk)
         and folder.ocr_status not in _RUNNING
-        and folder.name not in spanish
     ]
+
+
+def _languages(settings: Settings) -> dict[str, str]:
+    """Each chart's chart_list.language (2026-12-18, user); none when it cannot be read -- a filter, never a reason
+    to fail the report."""
+    try:
+        return chart_languages(settings.database_url, settings.db_schema)
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def _text(value: object) -> str | None:
@@ -838,6 +843,7 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
     if not database_url_usable(settings.database_url):
         raise RuntimeError("database is not configured")
     eligible = _eligible(settings)
+    languages = _languages(settings)
     if not eligible:
         return AccuracyReportResponse(charts=[])
     names = [folder.id for folder in eligible]
@@ -945,6 +951,7 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
             rrMethod=folder.rr_method,
             tags=list(folder.tags),
             chartCluster=folder.chart_cluster,
+            language=languages.get(folder.name),
             document=ImagingDocumentResponse(
                 folder_id=folder.id,
                 manifest=with_service_window(ImagingManifestDetails(
@@ -981,6 +988,7 @@ def _build_report_cosmos(settings: Settings, source: GroundTruthSource) -> Accur
 
     review = backend.cosmos()
     eligible = _eligible(settings)
+    languages = _languages(settings)
     found = summaries.current(review, [folder.id for folder in eligible])
     charts = []
     for folder in eligible:
@@ -1009,6 +1017,7 @@ def _build_report_cosmos(settings: Settings, source: GroundTruthSource) -> Accur
             rrMethod=folder.rr_method,
             tags=list(folder.tags),
             chartCluster=folder.chart_cluster,
+            language=languages.get(folder.name),
             document=document,
         ))
     return AccuracyReportResponse(charts=charts)

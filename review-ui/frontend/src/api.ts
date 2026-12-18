@@ -898,6 +898,8 @@ export type AccuracyChartPayload = {
   rrMethod?: string | null;
   tags?: string[];
   chartCluster?: string | null;
+  /** chart_list.language: spanish / mixed / english / unknown (2026-12-18, user). */
+  language?: string | null;
   metrics?: Record<string, { correct: number; wrong: number; scored: number }> | null;
   overall?: { correct: number; wrong: number; scored: number } | null;
   document?: ImagingDocumentResponse | null;

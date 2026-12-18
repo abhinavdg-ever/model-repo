@@ -613,6 +613,8 @@ class AccuracyChartPayload(BaseModel):
     rrMethod: str | None = None
     tags: list[str] = Field(default_factory=list)
     chartCluster: str | None = None
+    # 2026-12-18 (user): chart_list.language (spanish / mixed / english / unknown), for the Chart column's filter.
+    language: str | None = None
     metrics: dict[str, AccuracyTally] | None = None
     overall: AccuracyTally | None = None
     document: ImagingDocumentResponse | None = None

@@ -8005,3 +8005,22 @@ html[data-full-view] .topbar {
 .confidence-report-box .confidence-report-cluster td { font-size: clamp(0.36rem, 0.95cqi, 0.78rem); }
 /* 2026-12-18 (user chose "Old font, wider modal"): the Confidence Analysis modal is 84rem (was 76rem), not full screen. */
 .confidence-metrics-card { width: min(84rem, calc(100vw - 2rem)); }
+
+/* 2026-12-18 (user: "a rounded S logo along with the chart"): a Spanish chart's badge beside its name. */
+.chart-lang-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-left: 0.35rem;
+  border-radius: 50%;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: default;
+}
