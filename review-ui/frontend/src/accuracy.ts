@@ -369,9 +369,10 @@ export type PageAccuracy = {
   tier?: string | null;
   /** A critical page (CRITICAL_PAGE_TYPES, its Final page type; 2026-11-23, user). */
   critical?: boolean;
-  /** 2026-12-17 (user): Service Window -- each side's call on a Progress Note page: in / out of the chart's service
-   * window, or no date; null when that side does not call the page a Progress Note (or the chart has no window). */
-  service?: { gt: ServiceCall | null; algo: ServiceCall | null };
+  /** 2026-12-17 (user): Service Window -- each side's call on a note / lab page: in / out of the chart's service
+   * window, or no date; null when that side does not call the page one (or the chart has no window). 2026-12-18:
+   * ``family`` = the algorithm's page type, ``gtDated`` / ``algoDated`` = the page carries a date of its own. */
+  service?: ServiceWindowCall;
 };
 
 export type ServiceCall = "in" | "out" | "none";
@@ -386,39 +387,57 @@ function isoDate(value: string | null | undefined): string {
   return "";
 }
 
-const SERVICE_NOTE_FAMILIES = new Set(["progress note", "operative note", "procedure note", "discharge summary"]);
+export type ServiceWindowCall = { gt: ServiceCall | null; algo: ServiceCall | null; family: string; gtDated: boolean; algoDated: boolean };
+
+/** 2026-12-18 (user): the page types the Service Window reads, in the report's order. */
+export const SERVICE_FAMILIES = ["Progress Note", "Operative Note", "Procedure Note", "Discharge Summary", "Clinical Summary", "Lab Report"];
+const SERVICE_FAMILY_KEYS = new Map(SERVICE_FAMILIES.map((f) => [f.toLowerCase(), f]));
+const LAB_FAMILY = "Lab Report";
 
 /** 2026-12-17 (user: "service year ... consider only progress note ... continue logic will apply"): on the
- * algorithm's Progress Note pages, each side's Service Window call -- the algorithm's DOS and the ground truth's DOS. A
- * page with no date of its own takes the first date on a Progress Note page of its continuity document (the
- * algorithm's documents, for both sides). In = the date inside the manifest's service window. */
-function serviceCalls(pages: ImagingPageResult[], from: string, to: string): Map<number, { gt: ServiceCall | null; algo: ServiceCall | null }> {
-  // 2026-12-17 (user: "Expand from progress note to Operative note, Procedure Note, Discharge related also").
-  const isPn = (l1: string | null | undefined) => SERVICE_NOTE_FAMILIES.has((l1 ?? "").trim().toLowerCase());
+ * algorithm's note pages, each side's Service Window call -- the algorithm's DOS and the ground truth's DOS.
+ * 2026-12-18 (user: "For ones with Encounter those dates - use entire encounter date and check across both. For
+ * stand alone lab reports - match on lab reports"): a page of an encounter (a continuity document holding a
+ * non-lab note page) takes the encounter's date -- the first date on its note pages -- on both sides; a lab page
+ * in no such encounter takes its own date, else the first date of its lab document. In = inside the manifest's
+ * service window. */
+function serviceCalls(pages: ImagingPageResult[], from: string, to: string): Map<number, ServiceWindowCall> {
   const sides = pages.map((page) => {
     const gt = page.groundTruth;
-    // 2026-12-17 (user: "Take algos progress Notes and then compare"): the algorithm's Progress Note pages, the
-    // ground truth's date on the same pages.
-    const algoPn = isPn(splitPageType(text(page.finalPageType) || text(page.pageType)).family);
-    const gtPn = algoPn && hasGroundTruth(gt);
+    // 2026-12-17 (user: "Take algos progress Notes and then compare"): the algorithm's pages, the ground truth's date on them.
+    const family = SERVICE_FAMILY_KEYS.get(splitPageType(text(page.finalPageType) || text(page.pageType)).family?.trim().toLowerCase() ?? "") ?? "";
+    const gtOn = !!family && hasGroundTruth(gt);
     const algoDate = finalNotFound(page) ? "" : isoDate(pipelineDate(page.finalDosFrom) || pipelineDate(page.dosFrom));
-    return { page, gtPn, algoPn, gtDate: gtPn ? isoDate(gt?.dosFrom) : "", algoDate: algoPn ? algoDate : "" };
+    return { page, family, gtOn, gtDate: gtOn ? isoDate(gt?.dosFrom) : "", algoDate: family ? algoDate : "" };
   });
-  const firstGt = new Map<number, string>();
-  const firstAlgo = new Map<number, string>();
+  type DocDates = { note: boolean; gtNote: string; algoNote: string; gtLab: string; algoLab: string };
+  const docs = new Map<number, DocDates>();
   for (const side of [...sides].sort((a, b) => a.page.pageNumber - b.page.pageNumber)) {
     const doc = side.page.documentSeq;
-    if (doc == null) continue;
-    if (side.gtDate && !firstGt.has(doc)) firstGt.set(doc, side.gtDate);
-    if (side.algoDate && !firstAlgo.has(doc)) firstAlgo.set(doc, side.algoDate);
+    if (doc == null || !side.family) continue;
+    const d = docs.get(doc) ?? { note: false, gtNote: "", algoNote: "", gtLab: "", algoLab: "" };
+    if (side.family === LAB_FAMILY) {
+      d.gtLab ||= side.gtDate;
+      d.algoLab ||= side.algoDate;
+    } else {
+      d.note = true;
+      d.gtNote ||= side.gtDate;
+      d.algoNote ||= side.algoDate;
+    }
+    docs.set(doc, d);
   }
   const call = (date: string): ServiceCall => (!date ? "none" : date >= from && date <= to ? "in" : "out");
-  const out = new Map<number, { gt: ServiceCall | null; algo: ServiceCall | null }>();
+  const out = new Map<number, ServiceWindowCall>();
   for (const side of sides) {
-    const doc = side.page.documentSeq;
-    const gtDate = side.gtDate || (doc != null ? firstGt.get(doc) ?? "" : "");
-    const algoDate = side.algoDate || (doc != null ? firstAlgo.get(doc) ?? "" : "");
-    out.set(side.page.pageNumber, { gt: side.gtPn ? call(gtDate) : null, algo: side.algoPn ? call(algoDate) : null });
+    if (!side.family) continue;
+    const d = side.page.documentSeq != null ? docs.get(side.page.documentSeq) : undefined;
+    const inEncounter = !!d?.note;
+    const gtDate = inEncounter ? d!.gtNote || side.gtDate : side.gtDate || d?.gtLab || "";
+    const algoDate = inEncounter ? d!.algoNote || side.algoDate : side.algoDate || d?.algoLab || "";
+    out.set(side.page.pageNumber, {
+      gt: side.gtOn ? call(gtDate) : null, algo: call(algoDate), family: side.family,
+      gtDated: !!side.gtDate, algoDated: !!side.algoDate,
+    });
   }
   return out;
 }

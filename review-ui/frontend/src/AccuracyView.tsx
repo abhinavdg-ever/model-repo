@@ -90,6 +90,7 @@ import {
   type Verdict,
   PARTIAL_WEIGHT,
   type ServiceCall,
+  SERVICE_FAMILIES,
 } from "./accuracy";
 
 type Props = {
@@ -1878,13 +1879,15 @@ function ReportBox({ title, children }: { title: string; children: React.ReactNo
 function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
   const CALLS: ServiceCall[] = ["in", "out", "none"];
   const CALL_LABEL: Record<ServiceCall, string> = { in: "In service", out: "Out of service", none: "No date" };
-  type Tally = { pages: number; cross: Record<string, number>; match: number };
-  const empty = (): Tally => ({ pages: 0, cross: {}, match: 0 });
+  type Tally = { pages: number; cross: Record<string, number>; match: number; algoDated: number; gtDated: number };
+  const empty = (): Tally => ({ pages: 0, cross: {}, match: 0, algoDated: 0, gtDated: 0 });
   const bands = metricBands("dos");
   // 2026-12-17 (user): a page with no DOS confidence is in the lowest band.
   const labels = bands.map(([label]) => label);
   const tallies = labels.map(empty);
   const total = empty();
+  // 2026-12-18 (user: "Can we get match rate by page types also?").
+  const families = new Map(SERVICE_FAMILIES.map((f) => [f, empty()]));
   let charts = 0;
   for (const chart of rows) {
     if (chart.pages.some((p) => p.service)) charts += 1;
@@ -1892,8 +1895,10 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
       const s = page.service;
       if (!s?.algo || !s.gt) continue;
       const value = page.features?.dos;
-      for (const t of [tallies[value == null ? labels.length - 1 : bandIndex(value, bands)], total]) {
+      for (const t of [tallies[value == null ? labels.length - 1 : bandIndex(value, bands)], total, families.get(s.family)!]) {
         t.pages += 1;
+        if (s.algoDated) t.algoDated += 1;
+        if (s.gtDated) t.gtDated += 1;
         t.cross[`${s.algo}|${s.gt}`] = (t.cross[`${s.algo}|${s.gt}`] ?? 0) + 1;
         if ((s.gt === "in") === (s.algo === "in")) t.match += 1;
       }
@@ -1914,7 +1919,10 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
           <tbody>
             <tr><td>Charts</td><td className="num">{rows.length.toLocaleString()}</td></tr>
             <tr><td>Charts with a Service Window</td><td className="num">{charts.toLocaleString()} ({pct(charts, rows.length)})</td></tr>
-            <tr><td>Note pages with a Service Window (Progress / Operative / Procedure / Discharge)</td><td className="num">{total.pages.toLocaleString()}</td></tr>
+            <tr><td>Pages with a Service Window (Progress / Operative / Procedure / Discharge / Clinical Summary / Lab Report)</td><td className="num">{total.pages.toLocaleString()}</td></tr>
+            {/* 2026-12-18 (user: "Get how many have dates"): a date of the page's own, before the encounter's is taken. */}
+            <tr><td>Algorithm pages with a date</td><td className="num">{total.algoDated.toLocaleString()} ({pct(total.algoDated, total.pages)})</td></tr>
+            <tr><td>Ground truth pages with a date</td><td className="num">{total.gtDated.toLocaleString()} ({pct(total.gtDated, total.pages)})</td></tr>
             <tr><td>Algorithm in service</td><td className="num">{n(total, "in", null).toLocaleString()}</td></tr>
             <tr><td>Ground truth in service</td><td className="num">{n(total, null, "in").toLocaleString()}</td></tr>
             <tr><td>Both in service</td><td className="num">{n(total, "in", "in").toLocaleString()}</td></tr>
@@ -1922,8 +1930,10 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
               <td>
                 Match Rate
                 <InfoTip text={[{ title: "Match Rate", lines: [
-                  "The algorithm's Progress Note, Operative Note, Procedure Note and Discharge Summary pages (Final Page Type) with ground truth, in a chart with a Service Window (read from the manifest's service note).",
-                  "Each side's DOS is in service when it falls inside the window; a page with no date takes the first date of such a page in its encounter.",
+                  "The algorithm's Progress Note, Operative Note, Procedure Note, Discharge Summary, Clinical Summary and Lab Report pages (Final Page Type) with ground truth, in a chart with a Service Window (read from the manifest's service note).",
+                  "A page in an encounter (a document with a note page, labs included) takes the encounter's date: the first date on its note pages, on each side.",
+                  "A stand-alone lab report takes its own date, else the first date of its lab document.",
+                  "A date is in service when it falls inside the window.",
                   "Match Rate = pages where both sides agree (both in service, or both not) / those note pages.",
                 ] }]} />
               </td>
@@ -1954,6 +1964,38 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
             </tr>
           </tbody>
         </table>
+      </section>
+      <section>
+        <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+          By page type
+          <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
+        </h3>
+        <div className="chart-details-table-wrap">
+          <table className="chart-details-table">
+            <thead>
+              <tr>
+                <th>Page type (algorithm)</th><th className="num">Pages</th>
+                <th className="num">Algorithm with a date</th><th className="num">Ground truth with a date</th>
+                <th className="num">Algorithm in service</th><th className="num">Ground truth in service</th>
+                <th className="num">Both in service</th><th className="num">Match Rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...[...families].filter(([, t]) => t.pages), ["Total", total] as const].map(([label, t]) => (
+                <tr key={label} className={label === "Total" ? "chart-details-total" : undefined}>
+                  <td>{label}</td>
+                  <td className="num">{t.pages.toLocaleString()}</td>
+                  <td className="num">{t.algoDated.toLocaleString()} ({pct(t.algoDated, t.pages)})</td>
+                  <td className="num">{t.gtDated.toLocaleString()} ({pct(t.gtDated, t.pages)})</td>
+                  <td className="num">{n(t, "in", null).toLocaleString()}</td>
+                  <td className="num">{n(t, null, "in").toLocaleString()}</td>
+                  <td className="num">{n(t, "in", "in").toLocaleString()}</td>
+                  <td className={`num ${reportCellClass(pct(t.match, t.pages)) ?? ""}`}>{pct(t.match, t.pages)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
       <section>
         <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
@@ -2100,7 +2142,13 @@ function reportTagOf(rows: ChartAccuracy[], tag: string): ChartAccuracy[] {
 /** ``rows``: the charts of the chosen tag and cluster (the screen); ``tagRows``: the cluster's charts, one Excel
  * tab per tag and subset. 2026-12-17 (user): one view -- the Algo Tagged Non Blank / Junk table, then the Algo Tagged
  * Blank / Junk one, and the same for RR, Coding and Abstraction. */
-function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: ChartAccuracy[] }) {
+function ConfidenceReport({ rows: allRows, tagRows: allTagRows }: { rows: ChartAccuracy[]; tagRows: ChartAccuracy[] }) {
+  // 2026-12-18 (user: "Toggle by pages (Remove pages out of service) Yes/No ... the junk and all will still be
+  // considered"): Yes leaves out the pages the algorithm puts out of the Service Window; every other page stays.
+  const [dropOut, setDropOut] = useState(false);
+  const rows = useMemo(() => (dropOut ? withoutOutOfService(allRows) : allRows), [allRows, dropOut]);
+  const tagRows = useMemo(() => (dropOut ? withoutOutOfService(allTagRows) : allTagRows), [allTagRows, dropOut]);
+  const removed = useMemo(() => allRows.reduce((sum, r) => sum + r.pages.filter((p) => p.service?.algo === "out").length, 0), [allRows]);
   const tags = useMemo(() => tagChoices(tagRows), [tagRows]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -2138,7 +2186,7 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `confidence_report_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.download = `confidence_report${dropOut ? "_in_service" : ""}_${new Date().toISOString().slice(0, 10)}.xlsx`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
@@ -2153,6 +2201,14 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
       <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
         Confidence Report
         <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.8rem", fontWeight: 500 }}
+                 title={`Leave out the pages the algorithm dates outside the chart's Service Window (${removed.toLocaleString()} pages); Blank / Junk and every other page stay`}>
+            Remove pages out of service
+            <select value={dropOut ? "yes" : "no"} onChange={(e) => setDropOut(e.target.value === "yes")}>
+              <option value="no">No</option>
+              <option value="yes">Yes</option>
+            </select>
+          </label>
           <button type="button" className="action-icon-btn action-icon-only" onClick={download} disabled={busy}
                   title="Download Excel (one tab per tag and table)" aria-label="Download Excel (one tab per tag and table)">
             {busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <FileSpreadsheet size={15} aria-hidden="true" />}
@@ -2166,6 +2222,12 @@ function ConfidenceReport({ rows, tagRows }: { rows: ChartAccuracy[]; tagRows: C
       <UseCaseReport rows={rows} />
     </section>
   );
+}
+
+/** The charts with the pages the algorithm puts out of the Service Window left out (2026-12-18, user). */
+function withoutOutOfService(rows: ChartAccuracy[]): ChartAccuracy[] {
+  return rows.map((r) => (r.pages.some((p) => p.service?.algo === "out")
+    ? { ...r, pages: r.pages.filter((p) => p.service?.algo !== "out") } : r));
 }
 
 // 2026-12-14 (user): "Charts remove"; "the Distribution of pages along with the count": % of pages beside the count.
