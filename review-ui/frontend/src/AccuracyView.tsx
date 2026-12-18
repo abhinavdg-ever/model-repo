@@ -1904,7 +1904,8 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
       }
     }
   }
-  const pct = (n: number, d: number) => (d ? `${Math.round((1000 * n) / d) / 10}%` : "—");
+  // 2026-12-18 (user): "0 decimal place rounding".
+  const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)}%` : "—");
   const n = (t: Tally, algo: ServiceCall | null, gt: ServiceCall | null) => CALLS.reduce((sum, a) => sum + CALLS.reduce(
     (inner, g) => inner + ((algo == null || algo === a) && (gt == null || gt === g) ? t.cross[`${a}|${g}`] ?? 0 : 0), 0), 0);
   return (
@@ -1928,13 +1929,13 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
             <tr><td>Both in service</td><td className="num">{n(total, "in", "in").toLocaleString()}</td></tr>
             <tr className="chart-details-total">
               <td>
-                Match Rate
-                <InfoTip text={[{ title: "Match Rate", lines: [
+                Accuracy
+                <InfoTip text={[{ title: "Accuracy", lines: [
                   "The algorithm's Progress Note, Operative Note, Procedure Note, Discharge Summary, Clinical Summary and Lab Report pages (Final Page Type) with ground truth, in a chart with a Service Window (read from the manifest's service note).",
                   "A page in an encounter (a document with a note page, labs included) takes the encounter's date: the first date on its note pages, on each side.",
                   "A stand-alone lab report takes its own date, else the first date of its lab document.",
                   "A date is in service when it falls inside the window.",
-                  "Match Rate = pages where both sides agree (both in service, or both not) / those note pages.",
+                  "Accuracy = pages where both sides agree (both in service, or both not) / those note pages.",
                 ] }]} />
               </td>
               <td className="num">{pct(total.match, total.pages)}</td>
@@ -1977,7 +1978,7 @@ function ServiceYearReport({ rows }: { rows: ChartAccuracy[] }) {
                 <th>Page type (algorithm)</th><th className="num">Pages</th>
                 <th className="num">Algorithm with a date</th><th className="num">Ground truth with a date</th>
                 <th className="num">Algorithm in service</th><th className="num">Ground truth in service</th>
-                <th className="num">Both in service</th><th className="num">Match Rate</th>
+                <th className="num">Both in service</th><th className="num">Accuracy</th>
               </tr>
             </thead>
             <tbody>
@@ -2201,14 +2202,12 @@ function ConfidenceReport({ rows: allRows, tagRows: allTagRows }: { rows: ChartA
       <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
         Confidence Report
         <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
-          <label style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.8rem", fontWeight: 500 }}
-                 title={`Leave out the pages the algorithm dates outside the chart's Service Window (${removed.toLocaleString()} pages); Blank / Junk and every other page stay`}>
+          {/* 2026-12-18 (user): a switch, not a dropdown; off (No) by default. */}
+          <button type="button" role="switch" aria-checked={dropOut} className="report-switch" onClick={() => setDropOut((v) => !v)}
+                  title={`Leave out the pages the algorithm dates outside the chart's Service Window (${removed.toLocaleString()} pages); Blank / Junk and every other page stay`}>
             Remove pages out of service
-            <select value={dropOut ? "yes" : "no"} onChange={(e) => setDropOut(e.target.value === "yes")}>
-              <option value="no">No</option>
-              <option value="yes">Yes</option>
-            </select>
-          </label>
+            <span className="report-switch-track" aria-hidden="true"><span className="report-switch-knob" /></span>
+          </button>
           <button type="button" className="action-icon-btn action-icon-only" onClick={download} disabled={busy}
                   title="Download Excel (one tab per tag and table)" aria-label="Download Excel (one tab per tag and table)">
             {busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <FileSpreadsheet size={15} aria-hidden="true" />}

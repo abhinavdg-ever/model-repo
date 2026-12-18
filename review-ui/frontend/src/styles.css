@@ -7906,3 +7906,42 @@ html[data-full-view] .topbar {
 .confidence-report-pair .confidence-report-table thead th {
   height: 3.6rem;
 }
+
+/* 2026-12-18 (user): the Confidence Report's "Remove pages out of service" switch -- grey off, green on. */
+.report-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.2rem 0.3rem 0.2rem 0.55rem;
+  border: 1px solid var(--border, #d1d5db);
+  border-radius: 999px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.report-switch:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.report-switch-track {
+  position: relative;
+  width: 2.1rem;
+  height: 1.15rem;
+  border-radius: 999px;
+  background: linear-gradient(#9ca3af, #6b7280);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: background 0.15s ease;
+}
+.report-switch-knob {
+  position: absolute;
+  top: 0.1rem;
+  left: 0.1rem;
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  background: linear-gradient(#ffffff, #e5e7eb);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease;
+}
+.report-switch[aria-checked="true"] .report-switch-track { background: linear-gradient(#22c55e, #16a34a); }
+.report-switch[aria-checked="true"] .report-switch-knob { transform: translateX(0.95rem); }
