@@ -204,6 +204,8 @@
   "signature_fallback_below": 0.5,
   "note_signature": "2026-11-01 (user): when a page has no DOS, or one under signature_fallback_below, and kv_extract read an electronic signature with a date, the last signature's date (the main doctor's) is the DOS.",
   "old_dates": {
+    "floor_year": 2015,
+    "floor_note": "2026-12-18 (user: 'how are we getting dates in 1979? ... DOS can't be less than 2015' ... 'put 2020 then', 'Lets do 2015 and make it Not Found'): a date before floor_year is never a DOS (Not Found) -- not in the rules, not from the LLM, not in Final. 0 switches it off.",
     "before_year": 2020,
     "strong_at": 0.5,
     "note": "2026-11-23 (user): a DOS before before_year is deprioritised -- each page's chain (key/value, signature) runs without such dates first; an old date is taken only when nothing recent was found, or only a recent one under strong_at and the old one is stronger. 0 switches it off."

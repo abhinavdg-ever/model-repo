@@ -62,6 +62,7 @@ def vocabulary() -> dict[str, str]:
         "dos_date_not_before": _or((dos_block.get("Date") or {}).get("before")) or "print / printed",
         "dos_visit_not_before": _or((dos_block.get("Visit") or {}).get("before")),
         "dos_amended_words": _or(dos_canon.get("amended_words")) or "amended / amendment / addendum",
+        "dos_floor_year": str((dos_canon.get("old_dates") or {}).get("floor_year") or 2015),
         "member_name_keys": _keys(_json(EXTRACTION / "member_name" / "keys.json")),
         "member_dob_keys": _keys(_json(EXTRACTION / "member_dob" / "keys.json")),
         "member_name_not_before": _keys((name_block.get("Name") or {}).get("before"), 40),

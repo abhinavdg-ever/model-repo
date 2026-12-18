@@ -184,8 +184,9 @@ class TestOldDates:
         hit = _pages("x", kv_dates={"1.jpg": rows}, page_families={"1.jpg": "Progress Note"})[0]
         assert hit["dos_from_iso"] == "2025-06-10"
 
-    def test_an_old_date_alone_is_still_taken(self):
+    def test_an_old_date_alone_is_no_dos(self):
+        # 2026-12-18 (user: "DOS can't be less than 2015 ... put 2020 then"): was taken when alone; now never.
         rows = [_kv("Date of Service", "service", "2011-04-02", "Date of Service: 04/02/2011", 0.95)]
         hit = _pages("x", kv_dates={"1.jpg": rows}, page_families={"1.jpg": "Progress Note"})[0]
-        assert hit["dos_from_iso"] == "2011-04-02"
+        assert not hit.get("dos_from_iso")
 

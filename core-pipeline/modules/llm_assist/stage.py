@@ -434,7 +434,14 @@ def dos_answer(found: Optional[dict[str, Any]], own_from: Optional[str], own_to:
         because = str(found.get("wrong_because") or "").strip()[:40] or None
         return {"from": None, "to": None, "candidate": None, "agrees": False, "not_found": True,
                 "wrong_because": because, "confidence": round(min(_canon_number("changed_max", 0.95), stated(found)), 4)}
+    # 2026-12-18 (user: "how are we getting dates in 1979? Please tell LLM"): a date before the floor year is no
+    # DOS -- the answer is refused (the Extracted DOS, already floored, stays).
+    from modules.dos.dos_logic import below_floor
+    if dos_from and below_floor(dos_from):
+        return {"refused": f"{dos_from} is before the DOS floor year"}
     dos_to = (cases.iso(raw_to) if raw_to not in (None, "", "null") else None) or dos_from
+    if dos_to and below_floor(dos_to):
+        dos_to = dos_from
     if dos_from and dos_to and dos_to < dos_from:
         dos_to = dos_from
     if dos_from:

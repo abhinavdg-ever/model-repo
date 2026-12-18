@@ -77,6 +77,12 @@ def final_dos(
     """(dos_from, dos_to, confidence, rule): ``own_*`` the page's Extracted DOS (ISO or None),
     ``carried_*`` the document's date continuity carries to the page, ``kv`` selected_kv_dos,
     ``not_found`` the Not Found confidence, ``first_from`` the encounter's first page's DOS (rules 5, 6). ``rule`` names what decided it (for the log)."""
+    # 2026-12-18 (user: "DOS can't be less than 2015 atleast", then "put 2020 then", "Lets do 2015 and make it Not Found"): a date before the floor year is none (Not Found).
+    from modules.dos.dos_logic import below_floor
+    if below_floor(own_from):
+        own_from, own_to = None, None
+    if below_floor(carried_from):
+        carried_from, carried_to = None, None
     own_to = own_to or own_from
     carried_to = carried_to or carried_from
     rule = "extracted"

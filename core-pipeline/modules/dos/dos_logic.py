@@ -75,6 +75,8 @@ class DosProfile:
     signature_fallback_below: float = 0.0
     # 2026-11-23 (user): a date before this year is taken only when nothing recent is strong.
     old_before_year: int = 0
+    # 2026-12-18 (user: "DOS can't be less than 2015 atleast", then "put 2020 then", "Lets do 2015 and make it Not Found"): a date before this year is never a DOS.
+    floor_year: int = 0
     old_strong_at: float = 0.5
     # 2026-12-02 (user): a weak date under the floor still counts when KV Extract accepted and
     # selected it and the rules scored it at this or more (a footer 'Date: 2-14-25').
@@ -128,6 +130,7 @@ def _build_profile(data: dict[str, Any]) -> DosProfile:
         keyword_pass_kinds=frozenset(data.get("keyword_pass_kinds") or []),
         signature_fallback_below=float(data.get("signature_fallback_below", 0.0)),
         old_before_year=int((data.get("old_dates") or {}).get("before_year", 0) or 0),
+        floor_year=int((data.get("old_dates") or {}).get("floor_year", 0) or 0),
         old_strong_at=float((data.get("old_dates") or {}).get("strong_at", 0.5)),
         weak_edge_rule_score=float((data.get("weak_edge") or {}).get("min_rule_score", 0.0) or 0.0),
         weak_edge_max_confidence=float((data.get("weak_edge") or {}).get("max_confidence", 0.0) or 0.0),
@@ -553,6 +556,14 @@ def is_old(iso: Optional[str], prof: Optional[DosProfile] = None) -> bool:
     return bool(prof.old_before_year and match and int(match.group(1)) < prof.old_before_year)
 
 
+def below_floor(iso: Optional[str], prof: Optional[DosProfile] = None) -> bool:
+    """2026-12-18 (user: "how are we getting dates in 1979? ... DOS can't be less than 2015", "put 2020 then"): a date
+    before the profile's floor_year is never a date of service (a birth date, a history date)."""
+    prof = prof or profile()
+    match = re.match(r"(\d{4})-", str(iso or ""))
+    return bool(prof.floor_year and match and int(match.group(1)) < prof.floor_year)
+
+
 def iso_to_mdy(iso: str) -> str:
     """YYYY-MM-DD as MM-DD-YYYY; '' for anything that is not a real ISO date."""
     if not is_iso_date(iso):
@@ -726,7 +737,9 @@ def detect_dos_per_page(
         page_name = page.get("page_name") or ""
 
         # The key/value date, by the page kind's priority; a discharge page's stay first.
-        candidates = (kv_dates or {}).get(page_name) or []
+        # 2026-12-18 (user): a date before floor_year is no candidate at all.
+        candidates = [c for c in (kv_dates or {}).get(page_name) or []
+                      if not below_floor(str(c.get("iso") or ""), prof)]
         kind = page_kind((page_families or {}).get(page_name, ""), prof)
 
         def choose(cands: list[dict[str, Any]], allow_old: bool) -> Optional[PageDate]:
@@ -746,7 +759,8 @@ def detect_dos_per_page(
                 found = kv_page_date(cands, kind, prof)
             # 2026-11-01 (user): no DOS, or a weak one: the last electronic signature's date.
             if found is None or found.confidence < prof.signature_fallback_below:
-                sig = [d for d in (signature_dates or {}).get(page_name) or [] if recent(to_iso_date(d) or d)]
+                sig = [d for d in (signature_dates or {}).get(page_name) or []
+                       if recent(to_iso_date(d) or d) and not below_floor(to_iso_date(d) or d, prof)]
                 signed = signature_page_date(sig, prof)
                 if signed is not None:
                     found = signed
