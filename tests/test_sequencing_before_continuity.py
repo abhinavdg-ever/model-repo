@@ -53,3 +53,27 @@ def test_sequencing_runs_before_continuity_on_extracted_values():
     assert rows[1]["model_type"] == "Progress Note > Summary" and rows[1]["dos_to"] == "2024-03-01"
     assert rows[1]["dos_source"] == "page" and rows[2]["signature_present"] is True and rows[2]["dos_source"] is None
     assert MemoryStore  # the stage reads only through common.db
+
+
+def test_the_chart_summary_averages_the_page_confidence():
+    """2026-12-19 (user: "Chart level sequencing - add or averaged - please write to db")."""
+    from modules.sequencing.stage import chart_summary
+
+    found = {1: {"sequence_confidence": 0.9}, 2: {"sequence_confidence": 0.5}, 3: {"sequence_confidence": None}}
+    got = chart_summary(found, {"ran": True, "p_out_of_order": 0.123456, "moved_from_scan": 2})
+    assert got == {"method": "v9", "confidence": 0.7, "min_confidence": 0.5, "p_out_of_order": 0.1235,
+                   "pages_moved": 2, "main_pages": 3}
+    assert chart_summary({}, {"ran": False}) == {"method": "scan", "confidence": None, "min_confidence": None,
+                                                 "p_out_of_order": None, "pages_moved": None, "main_pages": None}
+
+
+def test_the_chart_summary_is_its_own_row():
+    from common.db import upsert_chart_sequencing
+    from common.db.memory_store import MemoryStore
+
+    store = MemoryStore()
+    store.charts[7] = {"id": 7, "chart_name": "C"}
+    upsert_chart_sequencing(store, 7, chart_name="C", method="v9", confidence=0.7, min_confidence=0.5,
+                            p_out_of_order=0.12, pages_moved=2, main_pages=10)
+    row = store.charts[7]["chart_sequencing"]
+    assert row["confidence"] == 0.7 and row["pages_moved"] == 2 and row["chart_name"] == "C"

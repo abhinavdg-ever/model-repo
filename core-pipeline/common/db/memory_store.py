@@ -383,6 +383,17 @@ class MemoryStore(StoreBackend):
                 if page and page.get("chart_id") == chart_id:
                     page["spanish_share"] = round(float(share), 4)
 
+    def upsert_chart_sequencing(self, chart_id: int, *, chart_name, method, confidence, min_confidence,
+                                p_out_of_order, pages_moved, main_pages) -> None:
+        """chart_sequencing_results: kept on the chart row here (Cosmos stores it with the chart)."""
+        with self._lock:
+            row = self.charts.get(chart_id)
+            if row:
+                row["chart_sequencing"] = {
+                    "chart_name": chart_name, "sequence_method": method, "confidence": confidence,
+                    "min_confidence": min_confidence, "p_out_of_order": p_out_of_order,
+                    "pages_moved": pages_moved, "main_pages": main_pages}
+
     def set_page_image_source(
         self, page_id: int, *, use_corrected: bool, image_path: str
     ) -> None:

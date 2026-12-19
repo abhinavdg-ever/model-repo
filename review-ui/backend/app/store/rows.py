@@ -20,6 +20,7 @@ from fastapi import HTTPException
 
 from app.core.schemas import (
     FolderDetail,
+    ChartSequence,
     ImagingDocumentResponse,
     ImagingManifestDetails,
     ImagingPageResult,
@@ -890,6 +891,7 @@ def imaging_document(
     verification: ImagingVerificationDetails | None,
     stage_flags: dict[str, bool],
     attach_truth: Callable[[list[ImagingPageResult]], list[ImagingPageResult]],
+    chart_sequence: dict[str, Any] | None = None,
 ) -> ImagingDocumentResponse:
     """The imaging panel: the page skeleton with each page's overlay fields, ground truth
     (``attach_truth``), manifest, verification and which sections have run."""
@@ -933,7 +935,28 @@ def imaging_document(
         verifications=[verification] if verification else [],
         pages=merged,
         sectionsProcessed=sections,
+        chartSequence=chart_sequence_details(chart_sequence),
     )
+
+
+def chart_sequence_details(row: dict[str, Any] | None) -> ChartSequence | None:
+    """A chart_sequencing_results row (2026-12-19, user) -> ChartSequence; None when the stage has not written it."""
+    if not row or not row.get("sequence_method"):
+        return None
+
+    def num(key: str) -> float | None:
+        try:
+            return None if row.get(key) is None else float(row[key])
+        except (TypeError, ValueError):
+            return None
+
+    def whole(key: str) -> int | None:
+        value = num(key)
+        return None if value is None else int(value)
+
+    return ChartSequence(method=str(row["sequence_method"]), confidence=num("confidence"),
+                         minConfidence=num("min_confidence"), pOutOfOrder=num("p_out_of_order"),
+                         pagesMoved=whole("pages_moved"), mainPages=whole("main_pages"))
 
 
 def empty_section_flags() -> dict[str, bool]:

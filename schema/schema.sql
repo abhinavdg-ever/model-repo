@@ -40,6 +40,7 @@
 --   page_continuity_results      document continuity
 --   encounter_type_results       encounter type
 --   page_sequencing_results      page sequencing
+--   chart_sequencing_results     page sequencing, one row per chart
 --   imaging_final                Final values, one row per page
 --   users / user_login           review-ui sign-in
 --   page_ground_truth(_entry)    ground truth and every save
@@ -915,6 +916,33 @@ CREATE INDEX idx_page_sequencing_results_page_id ON page_sequencing_results(page
 
 CREATE TRIGGER trg_page_sequencing_results_updated_at
     BEFORE UPDATE ON page_sequencing_results
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 2026-12-19 (user: "Chart level sequencing - add or averaged ... another table please"): the page_sequencing
+-- stage's chart summary, one row per chart, upserted each run. chart_name repeats chart_list's for easy reading.
+-- sequence_method v9 / scan (the model did not run: the numbers are NULL); confidence = the average of the Main
+-- pages' page_sequencing_results.confidence, min_confidence the lowest (v9's page confidence: a ranking, not
+-- calibrated); p_out_of_order = v9's estimate that the scan order is wrong (its gate); pages_moved = Main pages
+-- v9 placed away from their scan slot; main_pages = the Main pages ordered.
+CREATE TABLE chart_sequencing_results (
+    id                     BIGSERIAL PRIMARY KEY,
+    chart_id               BIGINT NOT NULL REFERENCES chart_list(id) ON DELETE CASCADE,
+    chart_name             VARCHAR(255),
+    sequence_method        VARCHAR(16),
+    confidence             NUMERIC(5,4),
+    min_confidence         NUMERIC(5,4),
+    p_out_of_order         NUMERIC(5,4),
+    pages_moved            INT,
+    main_pages             INT,
+    created_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (chart_id)
+);
+
+CREATE INDEX idx_chart_sequencing_results_chart_name ON chart_sequencing_results(chart_name);
+
+CREATE TRIGGER trg_chart_sequencing_results_updated_at
+    BEFORE UPDATE ON chart_sequencing_results
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 

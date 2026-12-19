@@ -57,6 +57,14 @@ BEGIN
     END IF;
 END $$;
 
+-- 2026-12-19: chart_sequencing_results (a database not migrated yet has none).
+DO $$
+BEGIN
+    IF to_regclass('public.chart_sequencing_results') IS NOT NULL THEN
+        EXECUTE 'TRUNCATE TABLE chart_sequencing_results RESTART IDENTITY CASCADE';
+    END IF;
+END $$;
+
 COMMIT;
 
 -- Sanity: roster + stage registry must still be present.

@@ -528,6 +528,18 @@ class StagedEncounter(BaseModel):
     matched_keyword: str | None = None
 
 
+class ChartSequence(BaseModel):
+    """chart_sequencing_results (2026-12-19, user: "Chart level sequencing - add or averaged"): the page_sequencing
+    stage's chart summary. Confidences are v9's page_confidence (a ranking, not calibrated)."""
+
+    method: str | None = None  # v9 / scan
+    confidence: float | None = None  # average of the Main pages'
+    minConfidence: float | None = None
+    pOutOfOrder: float | None = None  # v9's estimate that the scan order is wrong
+    pagesMoved: int | None = None
+    mainPages: int | None = None
+
+
 class ImagingDocumentResponse(BaseModel):
     folder_id: str
     manifest: ImagingManifestDetails = Field(default_factory=ImagingManifestDetails)
@@ -539,6 +551,7 @@ class ImagingDocumentResponse(BaseModel):
     )
     # Staged encounter grouping; empty = derive it from the pages' document_seq.
     encounters: list[StagedEncounter] = Field(default_factory=list)
+    chartSequence: ChartSequence | None = None
 
 
 class ExtractionFieldRow(BaseModel):

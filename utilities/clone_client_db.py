@@ -66,6 +66,7 @@ CHART_TABLES = (
     "page_classification",
     "encounter_type_results",
     "page_sequencing_results",
+    "chart_sequencing_results",  # 2026-12-19: skipped when either database has not migrated (_has_table)
     "provider_signature_results",
     "additional_page_details",
     "page_continuity_results",
@@ -99,9 +100,16 @@ def _columns(conn, table: str) -> list[str]:
     return [row["column_name"] for row in rows]
 
 
+def _has_table(conn, table: str) -> bool:
+    return bool(conn.execute("SELECT to_regclass(%s) IS NOT NULL AS ok", (table,)).fetchone()["ok"])
+
+
 def _copy(src, dst, table: str, where: str, params: tuple) -> int:
-    """COPY the matching rows across, on the columns both databases have."""
+    """COPY the matching rows across, on the columns both databases have; a table either lacks: none."""
     from psycopg import sql
+
+    if not (_has_table(src, table) and _has_table(dst, table)):
+        return 0
 
     target = set(_columns(dst, table))
     columns = [c for c in _columns(src, table) if c in target]
@@ -120,6 +128,8 @@ def _copy(src, dst, table: str, where: str, params: tuple) -> int:
 
 
 def _reset_sequence(dst, table: str) -> None:
+    if not _has_table(dst, table):
+        return
     dst.execute(
         f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
         f"GREATEST((SELECT COALESCE(max(id), 0) FROM {table}), 1))"
@@ -290,7 +300,8 @@ def main() -> int:
             return 1
         if args.replace:
             for table in reversed(CHART_TABLES):
-                dst.execute(f"DELETE FROM {table}")
+                if _has_table(dst, table):
+                    dst.execute(f"DELETE FROM {table}")
             dst.execute("DELETE FROM chart_list")
             dst.execute("DELETE FROM manifest_member_list")
         # A page delete checks every column pointing at page_list; these two had no index
@@ -301,7 +312,8 @@ def main() -> int:
             # Just these charts: their old rows go, the latest are copied below.
             stale = list(target_ids.values())
             for table in reversed(CHART_TABLES):
-                dst.execute(f"DELETE FROM {table} WHERE chart_id = ANY(%s)", (stale,))
+                if _has_table(dst, table):
+                    dst.execute(f"DELETE FROM {table} WHERE chart_id = ANY(%s)", (stale,))
             dst.execute("DELETE FROM chart_list WHERE id = ANY(%s)", (stale,))
             print(f"updating {len(stale)} charts already in the target")
 

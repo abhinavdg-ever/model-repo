@@ -450,6 +450,17 @@ export type ImagingDocumentResponse = {
   sectionsProcessed?: ImagingSectionsProcessed;
   /** Staged encounter grouping; empty or absent = derive it from documentSeq. */
   encounters?: StagedEncounter[];
+  /** chart_sequencing_results (2026-12-19): the page_sequencing stage's chart summary. */
+  chartSequence?: ChartSequence | null;
+};
+
+export type ChartSequence = {
+  method: string | null;
+  confidence: number | null;
+  minConfidence: number | null;
+  pOutOfOrder: number | null;
+  pagesMoved: number | null;
+  mainPages?: number | null;
 };
 
 export type BlobAuthMode = "entra" | "sas";

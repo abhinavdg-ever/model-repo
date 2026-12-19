@@ -16,6 +16,7 @@ import {
   type ImagingManifestDetails,
   type ImagingPageResult,
   type ImagingSectionsProcessed,
+  type ChartSequence,
   type ImagingVerificationDetails,
   type OcrSectionHeader,
   type PageGroundTruth,
@@ -4404,6 +4405,7 @@ export default function ImagingPanel({
           folderId={document.folder_id}
           pages={seqRows}
           sections={sections}
+          chartSequence={document.chartSequence ?? null}
           onSaved={(page, groundTruth) =>
             onGroundTruthSaved?.(page.pageNumber, page.fileName, groundTruth)
           }
@@ -4514,6 +4516,32 @@ const SECTION_SKIP_MESSAGE = "Skipped for Junk/Blank";
 
 
 
+/** The chart's sequencing (chart_sequencing_results, 2026-12-19, user: "Chart level sequencing - add or averaged"):
+ * v9's average and lowest page confidence, its out-of-order estimate and the pages it moved. */
+function ChartSequenceLine({ summary }: { summary: ChartSequence | null }) {
+  if (!summary?.method) return null;
+  const pct = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+  if (summary.method !== "v9") {
+    return (
+      <p className="chart-sequence-line" title="The v9 sequencing model did not run: the Main pages keep their scan order">
+        Chart sequencing: <strong>scan order</strong> (no model)
+      </p>
+    );
+  }
+  return (
+    <p
+      className="chart-sequence-line"
+      title="v9 page confidence: how well each Main page fits where it was placed (weaker of its links). A ranking, not calibrated."
+    >
+      Chart sequencing (v9): avg confidence <strong>{pct(summary.confidence)}</strong> · lowest{" "}
+      <strong>{pct(summary.minConfidence)}</strong> · out-of-order chance <strong>{pct(summary.pOutOfOrder)}</strong> ·{" "}
+      <strong>{summary.pagesMoved ?? 0}</strong>
+      {summary.mainPages ? ` of ${summary.mainPages}` : ""} Main {summary.pagesMoved === 1 && !summary.mainPages ? "page" : "pages"} moved
+      from scan order
+    </p>
+  );
+}
+
 /** The Algo. Sequence of every page, in page order: Main pages (partial duplicates
  * included) keep the sequencing stage's number; blank / junk pages and complete
  * duplicates are J1, J2 … in page order. */
@@ -4607,11 +4635,13 @@ function SequencingTable({
   folderId,
   pages,
   sections,
+  chartSequence,
   onSaved,
 }: {
   folderId: string;
   pages: ImagingPageResult[];
   sections: ImagingSectionsProcessed;
+  chartSequence: ChartSequence | null;
   onSaved: (page: ImagingPageResult, groundTruth: PageGroundTruth) => void;
 }) {
   const sequencingProcessed = Boolean(sections.sequencing);
@@ -4740,6 +4770,7 @@ function SequencingTable({
           )}
         </span>
       </div>
+      <ChartSequenceLine summary={chartSequence} />
       {!sequencingProcessed ? (
         <p className="section-coords-empty">
           Sequencing has not run for this chart yet — Algo. Sequence stays Yet

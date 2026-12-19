@@ -435,6 +435,32 @@ def set_languages(conn: Any, chart_id: int, *, chart_language: str, page_languag
 
 
 @_dispatch
+def upsert_chart_sequencing(conn: Any, chart_id: int, *, chart_name: Optional[str], method: Optional[str],
+                            confidence: Optional[float], min_confidence: Optional[float],
+                            p_out_of_order: Optional[float], pages_moved: Optional[int],
+                            main_pages: Optional[int]) -> None:
+    """chart_sequencing_results (2026-12-19, user: "Chart level sequencing ... another table please"): the
+    page_sequencing stage's chart summary, one row per chart. A database not migrated yet
+    (migrations/2026-12-19.sql) is left alone."""
+    if not conn.execute("SELECT to_regclass('chart_sequencing_results') IS NOT NULL").fetchone()[0]:
+        return
+    conn.execute(
+        """
+        INSERT INTO chart_sequencing_results
+            (chart_id, chart_name, sequence_method, confidence, min_confidence, p_out_of_order, pages_moved,
+             main_pages)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (chart_id) DO UPDATE SET
+            chart_name = EXCLUDED.chart_name, sequence_method = EXCLUDED.sequence_method,
+            confidence = EXCLUDED.confidence, min_confidence = EXCLUDED.min_confidence,
+            p_out_of_order = EXCLUDED.p_out_of_order, pages_moved = EXCLUDED.pages_moved,
+            main_pages = EXCLUDED.main_pages
+        """,
+        (chart_id, chart_name, method, confidence, min_confidence, p_out_of_order, pages_moved, main_pages),
+    )
+
+
+@_dispatch
 def set_page_image_source(
     conn: Any,
     page_id: int,

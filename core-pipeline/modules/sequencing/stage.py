@@ -32,6 +32,7 @@ from common.db import (
     get_provider_signature_map,
     get_ocr_texts,
     get_quality_map,
+    upsert_chart_sequencing,
     set_final_seq,
     upsert_sequencing,
 )
@@ -193,6 +194,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         path = write_csv(
             imaging_csv(ctx.chart_name, "sequencing"), SEQ_COLS, csv_rows
         )
+        summary = chart_summary(found, v9_summary)
+        with connect() as conn:
+            upsert_chart_sequencing(conn, chart_id, chart_name=ctx.chart_name, **summary)
         logger.info(
             "page_sequencing chart=%s pages=%d → %s",
             ctx.chart_name,
@@ -202,11 +206,31 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         return {
             "chart_id": chart_id,
             "sequencing_v9": v9_summary,
+            "chart_sequence": summary,
             "sequencing_csv": str(path),
             "pages_done": ctx.done,
             "skipped": ctx.skipped,
         }
 
+
+
+def chart_summary(found: Optional[dict[Any, dict[str, Any]]], v9_summary: dict[str, Any]) -> dict[str, Any]:
+    """The chart's sequencing in five numbers (2026-12-19, user: "Chart level sequencing - add or averaged"; chart_sequencing_results):
+    method v9 / scan; the average and the lowest of the Main pages' confidence (v9's page_confidence, a ranking,
+    not calibrated); v9's out-of-order estimate; how many Main pages it moved. Scan order: method only."""
+    if not found or not v9_summary.get("ran"):
+        return {"method": "scan", "confidence": None, "min_confidence": None, "p_out_of_order": None,
+                "pages_moved": None, "main_pages": len(found or {}) or None}
+    confs = [float(a["sequence_confidence"]) for a in found.values() if a.get("sequence_confidence") is not None]
+    p_out = v9_summary.get("p_out_of_order")
+    return {
+        "method": "v9",
+        "confidence": round(sum(confs) / len(confs), 4) if confs else None,
+        "min_confidence": round(min(confs), 4) if confs else None,
+        "p_out_of_order": round(float(p_out), 4) if p_out is not None else None,
+        "pages_moved": int(v9_summary.get("moved_from_scan") or 0),
+        "main_pages": len(found),
+    }
 
 
 def scan_order(pages: list[dict[str, Any]], junk_seq: dict[int, int]) -> dict[int, dict[str, Any]]:

@@ -66,6 +66,6 @@ SET client_min_messages TO WARNING;
 \ir migrations/2026-12-16.sql
 \echo '2026-12-17  chart_list.language + page_list.language: the Spanish check writes them; Accuracy leaves Spanish charts out'
 \ir migrations/2026-12-17.sql
-\echo '2026-12-19  page_list.spanish_share; page sequencing before continuity (seq 86)'
+\echo '2026-12-19  page_list.spanish_share; page sequencing before continuity (seq 86); chart_sequencing_results'
 \ir migrations/2026-12-19.sql
 \echo 'Done: the database matches schema/schema.sql.'

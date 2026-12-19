@@ -662,6 +662,7 @@ class PostgresFolderRepository(BlobPageImages, FolderRepository):
             manifest_job = submit(self._manifest_from_db, folder_id)
             verification_job = submit(self._verification_from_db, folder_id)
             flags_job = submit(self._sections_from_db, folder_id)
+            sequence_job = submit(self._chart_sequence_from_db, folder_id)
         return _rows.imaging_document(
             folder_id,
             pages_job.result(),
@@ -670,7 +671,33 @@ class PostgresFolderRepository(BlobPageImages, FolderRepository):
             verification_job.result(),
             flags_job.result(),
             lambda pages: attach_ground_truth(pages, folder_id, self.database_url, self.db_schema),
+            chart_sequence=sequence_job.result(),
         )
+
+    def _chart_sequence_from_db(self, folder_id: str) -> dict[str, Any] | None:
+        """chart_sequencing_results (2026-12-19, user); none on a database not migrated yet. Never fails the
+        imaging panel."""
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT to_regclass('chart_sequencing_results') IS NOT NULL")
+                    if not cur.fetchone()[0]:
+                        return None
+                    cur.execute(
+                        """
+                        SELECT s.sequence_method, s.confidence, s.min_confidence, s.p_out_of_order,
+                               s.pages_moved, s.main_pages
+                        FROM chart_sequencing_results s JOIN chart_list c ON c.id = s.chart_id
+                        WHERE c.chart_name = %s ORDER BY c.id DESC LIMIT 1
+                        """,
+                        (folder_id,),
+                    )
+                    row = cur.fetchone()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("chart sequence lookup failed for %s: %s", folder_id, exc)
+            return None
+        keys = ("sequence_method", "confidence", "min_confidence", "p_out_of_order", "pages_moved", "main_pages")
+        return dict(zip(keys, row)) if row else None
 
     def _sections_from_db(self, folder_id: str) -> dict[str, bool]:
         """Which imaging sections have any result rows for this chart.

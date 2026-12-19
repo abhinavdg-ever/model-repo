@@ -8024,3 +8024,13 @@ html[data-full-view] .topbar {
   vertical-align: middle;
   cursor: default;
 }
+
+/* 2026-12-19 (user): chart-level sequencing under Page Sequencing. */
+.chart-sequence-line {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.8rem;
+  color: #475569;
+}
+.chart-sequence-line strong {
+  color: #0f172a;
+}

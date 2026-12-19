@@ -422,6 +422,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
             self._verification(chart, folder_id, manifest_rows),
             self._section_flags(chart),
             self._truth_attacher(folder_id),
+            chart_sequence=(chart.row or {}).get("chart_sequencing") if chart.chart_doc else None,
         )
 
     def _verification(
