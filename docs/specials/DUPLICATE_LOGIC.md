@@ -58,8 +58,8 @@ pointer only.
    - score 0.95–0.99, no block: **LLM DU3**; containment 0.95–0.99, or 0.99+ with one date / number of the shorter
      missing on the longer: **LLM DU4** (R7).
 9. **Units and groups.** Encounter pairs (E1, E2, E3); page-level matches form a graph: two pages pair one-to-one;
-   a group of 3 or more goes to **LLM DU5** (up to 4 pages, earliest first). An encounter in pairs with 2+ other
-   encounters is left for review ("repeated content"), not sent.
+   a group of 3 or more goes to **LLM DU5** (up to 4 pages, earliest first). An encounter that matches 2+ other
+   encounters is not a duplicate (no review flag, no LLM; user, 2026-12-19).
 10. **LLM (call group 9).** Its yes / no at 0.90 or more decides the pair; under 0.90 (or the LLM off) the pair is **No**.
 11. **Decide encounters.** All or nothing for E1 / E2; E3 pair by pair (only the LLM's yes takes a page out);
     inside one encounter the duplicate page leaves.
@@ -153,7 +153,6 @@ LLM off or not configured: no call, the dicey pairs end No, and the summary says
 
 ## 8. Not built yet
 
-- An encounter matching 2+ other encounters is left for review; it is not sent to DU5 (DU5 groups pages).
 - "Undoing a duplicate" by a reviewer is not wired; the LLM's no is.
 - Re-running only the `duplicates` stage does not give a seq back to a page that stopped being a duplicate; re-run
   sequencing.

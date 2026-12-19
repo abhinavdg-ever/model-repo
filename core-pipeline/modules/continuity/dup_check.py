@@ -462,21 +462,13 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
             edge = _encounter_edge(judge, v, u, c)
             if edge is not None:
                 edges.append(edge)
-    # One-to-one for encounters: an encounter in edges with 2+ others is left for review (not settled in code).
+    # One-to-one for encounters: 2026-12-19 (user: "Encounter matching 2 or more encounters -> not a duplicate. No
+    # need of reviewer"): an encounter in edges with 2+ others is not a duplicate, and no review flag.
     count: dict[Any, int] = {}
     for e in edges:
         count[e.original] = count.get(e.original, 0) + 1
         count[e.duplicate] = count.get(e.duplicate, 0) + 1
-    kept_edges = []
-    for e in edges:
-        if count[e.original] > 1 or count[e.duplicate] > 1:
-            n = len(units[e.original].pages) + len(units[e.duplicate].pages)
-            for d in (e.original, e.duplicate):
-                for pid in units[d].pages:
-                    review.setdefault(pid, f"{REPEATED}, {n} pages")
-        else:
-            kept_edges.append(e)
-    edges = kept_edges
+    edges = [e for e in edges if count[e.original] == 1 and count[e.duplicate] == 1]
     for e in edges:  # E3 until the LLM settles it pair by pair
         if e.rule == PARTIAL_ENCOUNTER:
             for pid in units[e.duplicate].pages:

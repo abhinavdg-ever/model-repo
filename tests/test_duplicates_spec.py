@@ -245,3 +245,11 @@ def test_llm_items_send_both_images_and_facts_without_text():
 
     block = batch.item_block(items[0], {(items[0].key, "a"): 1, (items[0].key, "b"): 2})
     assert re.search(r"IMAGE: 1, 2\s*$", block)
+
+
+def test_an_encounter_matching_two_others_is_not_a_duplicate_and_not_flagged():
+    pages = []
+    for k in range(3):
+        pages += [page(10 * k + 1, 2 * k, k, body(0)), page(10 * k + 2, 2 * k + 1, k, body(100))]
+    out = run(pages)
+    assert not any(o.is_duplicate or o.review for o in out.values())
