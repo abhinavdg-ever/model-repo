@@ -138,6 +138,25 @@ export function emptySequencing(): SequencingTally {
   return { joins: 0, breaks: 0, inOrder: null, pages: 0, same: 0, main: 0, mainSame: 0, junk: 0, junkSame: 0 };
 }
 
+/** Each page with a ground-truth sequence: is it J in the ground truth / the Algo., and does it match (a Main page:
+ * the same number, null when the Algo. has none; a J page: J in the Algo. too). The chart table's rules
+ * (chartSequencing), page by page, for the Confidence Analysis (2026-12-19, user: "sequencing accuracy by
+ * confidence"). */
+export function pageSequenceMarks(pages: ImagingPageResult[]): Map<number, { gtJunk: boolean; algoJunk: boolean; match: boolean | null }> {
+  const out = new Map<number, { gtJunk: boolean; algoJunk: boolean; match: boolean | null }>();
+  const truth = groundTruthSequences(pages);
+  for (const page of pages) {
+    const value = truth.get(page.pageNumber) ?? "";
+    if (!SEQUENCE_VALUE.test(value)) continue;
+    const gtJunk = value.startsWith("J");
+    const algoJunk = isJunkSequencePage(page);
+    const own = sequenceNumber(page.actualSequence);
+    const match = gtJunk ? algoJunk : algoJunk ? false : own == null ? null : own === sequenceNumber(value);
+    out.set(page.pageNumber, { gtJunk, algoJunk, match });
+  }
+  return out;
+}
+
 export function chartSequencing(pages: ImagingPageResult[]): SequencingTally {
   const out = emptySequencing();
   const truth = groundTruthSequences(pages);

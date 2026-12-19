@@ -75,17 +75,15 @@ import {
   type Table,
   chartAccuracyTable,
   scoreChart,
-  duplicateScores,
-  sumExtras,
   sumMemberMatrix,
   sumRates,
   type MemberMatrix,
   sumTallies,
   type ChartAccuracy,
   type ClassRates,
-  type ExtraCounts,
   type MetricId,
   type PageAccuracy,
+  type PageCall,
   type Tally,
   type Verdict,
   PARTIAL_WEIGHT,
@@ -604,9 +602,10 @@ function PrecisionRecallTable({ tp, fp, fn }: { tp: number; fp: number; fn: numb
   );
 }
 
-/** "Additional Metrics": a link at the top right of By metric (above Orientation) opening Invoice,
- * Readability (2026-11-30, user) and Duplicate for the charts shown. Not part of the seven streams. */
-function AdditionalMetrics({ extra, readability }: { extra: ExtraCounts; readability: ClassRates }) {
+/** "Additional Metrics": a link at the top right of By metric (above Orientation) opening Readability
+ * (2026-11-30, user) for the charts shown. Not part of the seven streams. Invoice and Duplicate moved to the
+ * Confidence Analysis, by confidence (2026-12-19, user: "I dont need it in the other button"). */
+function AdditionalMetrics({ readability }: { readability: ClassRates }) {
   const [place, setPlace] = useState<{ top: number; right: number } | null>(null);
   const linkRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -643,8 +642,6 @@ function AdditionalMetrics({ extra, readability }: { extra: ExtraCounts; readabi
     setPlace({ top: rect.bottom + 6, right: Math.max(POP_MARGIN, window.innerWidth - rect.right) });
   }
 
-  const { invoice } = extra;
-  const dup = duplicateScores(extra.duplicate);
   return (
     <>
       <button
@@ -666,14 +663,6 @@ function AdditionalMetrics({ extra, readability }: { extra: ExtraCounts; readabi
               style={{ top: place.top, right: place.right, width: Math.min(EXTRA_POP_WIDTH, window.innerWidth - 2 * POP_MARGIN) }}
             >
               <section className="accuracy-info-section">
-                <h4>Invoice</h4>
-                <PrecisionRecallTable tp={invoice.both} fn={invoice.gtOnly} fp={invoice.algoOnly} />
-                <p className="accuracy-extra-rule">
-                  Pages where the ground truth or the pipeline says Invoice. Ground truth: Is Invoice = Yes or 1, or
-                  Invoice as its Page Type (an invoice is a Main page, not Junk). Pipeline: its Final Page Type is Invoice (Invoice Page).
-                </p>
-              </section>
-              <section className="accuracy-info-section">
                 <h4>Readability</h4>
                 <PrecisionRecallTable tp={readability.tp} fn={readability.fn} fp={readability.fp} />
                 <p className="accuracy-extra-rule">
@@ -682,14 +671,6 @@ function AdditionalMetrics({ extra, readability }: { extra: ExtraCounts; readabi
                   {readability.tp + readability.tn + readability.fp + readability.fn
                     ? ` (${Math.round((100 * (readability.tp + readability.tn)) / (readability.tp + readability.tn + readability.fp + readability.fn))}%)`
                     : ""}. A blank page, Not Applicable or an unlabelled page is not scored.
-                </p>
-              </section>
-              <section className="accuracy-info-section">
-                <h4>Duplicate</h4>
-                <PrecisionRecallTable tp={dup.tp} fn={dup.fn} fp={dup.fp} />
-                <p className="accuracy-extra-rule">
-                  Pages where the ground truth or the pipeline says Duplicate = Yes, on pages with a
-                  ground-truth Is Duplicate. Partial counts as No on both sides.
                 </p>
               </section>
             </div>,
@@ -1196,6 +1177,114 @@ export async function runCalibration(clear: boolean): Promise<string | null> {
   }
 }
 
+type ConfidenceTab = "overview" | "invoice" | "duplicate" | "sequencing" | "report" | "serviceYear" | MetricId;
+
+/** 2026-12-19 (user: "Can the Invoice and Duplicate by confidence be part of the confidence analysis?"): one
+ * yes / no call by the pipeline's confidence band (a page with none is in the lowest band). Yes accuracy = both Yes /
+ * Yes on either side (as the Accuracy view's Invoice / Duplicate Match); accuracy = every page. */
+function CallsByConfidence({ rows, title, pick, rule }: {
+  rows: ChartAccuracy[]; title: string; rule: string; pick: (page: PageAccuracy) => PageCall | null | undefined;
+}) {
+  type Cell = { tp: number; fp: number; fn: number; tn: number };
+  const empty = (): Cell => ({ tp: 0, fp: 0, fn: 0, tn: 0 });
+  const bands = BANDS.map(empty);
+  const total = empty();
+  for (const chart of rows) {
+    for (const page of chart.pages) {
+      const call = pick(page);
+      if (!call) continue;
+      const key = call.expected ? (call.predicted ? "tp" : "fn") : call.predicted ? "fp" : "tn";
+      bands[call.confidence == null ? BANDS.length - 1 : bandIndex(call.confidence)][key] += 1;
+      total[key] += 1;
+    }
+  }
+  const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)}%` : "—");
+  const line = (label: string, c: Cell, className?: string) => {
+    const pages = c.tp + c.fp + c.fn + c.tn;
+    return (
+      <tr key={label} className={className}>
+        <td>{label}</td>
+        <td className="num">{pages.toLocaleString()}</td>
+        <td className="num">{c.tp}</td><td className="num">{c.fp}</td><td className="num">{c.fn}</td>
+        <td className="num">{c.tn.toLocaleString()}</td>
+        <td className="num">{pct(c.tp, c.tp + c.fp + c.fn)}</td>
+        <td className="num">{pct(c.tp, c.tp + c.fp)}</td><td className="num">{pct(c.tp, c.tp + c.fn)}</td>
+        <td className="num">{pct(c.tp + c.tn, pages)}</td>
+      </tr>
+    );
+  };
+  return (
+    <section>
+      <h3>
+        {title}: accuracy by confidence band
+        <CopySectionTable />
+      </h3>
+      <p className="chart-details-note">{rule}</p>
+      <table className="chart-details-table">
+        <thead>
+          <tr>
+            <th>Confidence</th><th className="num">Pages</th><th className="num">Both Yes</th>
+            <th className="num">Pipeline only</th><th className="num">GT only</th><th className="num">Both No</th>
+            <th className="num">Yes accuracy</th><th className="num">Precision</th><th className="num">Recall</th>
+            <th className="num">Accuracy</th>
+          </tr>
+        </thead>
+        <tbody>
+          {BANDS.map(([label], i) => (bands[i].tp + bands[i].fp + bands[i].fn + bands[i].tn ? line(label, bands[i]) : null))}
+          {line("Total", total, "chart-details-total")}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/** 2026-12-19 (user: "sequencing accuracy by confidence too"): pages with a ground-truth sequence, the Algo.'s Main
+ * pages by v9's page confidence (none: the lowest band), then its B/J pages (no confidence). Match = the same number,
+ * J for J. A Main page with no Algo. number is left out. */
+function SequencingByConfidence({ rows }: { rows: ChartAccuracy[] }) {
+  const bands = BANDS.map(emptyScore);
+  const junk = emptyScore();
+  const total = emptyScore();
+  for (const chart of rows) {
+    for (const page of chart.pages) {
+      const call = page.sequenceCall;
+      if (!call || call.match == null) continue;
+      const verdict = call.match ? "yes" : "no";
+      addVerdict(call.algoJunk ? junk : bands[call.confidence == null ? BANDS.length - 1 : bandIndex(call.confidence)], verdict);
+      addVerdict(total, verdict);
+    }
+  }
+  const line = (label: string, c: LevelScore, className?: string) => (
+    <tr key={label} className={className}>
+      <td>{label}</td><td className="num">{c.pages.toLocaleString()}</td><td className="num">{c.yes.toLocaleString()}</td>
+      <td className="num">{c.no.toLocaleString()}</td>
+      <td className="num">{c.pages ? `${Math.round((100 * c.yes) / c.pages)}%` : "—"}</td>
+    </tr>
+  );
+  return (
+    <section>
+      <h3>
+        Page Sequencing: accuracy by confidence band
+        <CopySectionTable />
+      </h3>
+      <p className="chart-details-note">
+        Pages with a ground-truth sequence. Main pages by the sequencing model's page confidence (a ranking, not
+        calibrated; scan order has none); Blank / Junk / Duplicate pages (J) have none. Match = the same sequence.
+      </p>
+      <table className="chart-details-table">
+        <thead>
+          <tr><th>Confidence</th><th className="num">Pages</th><th className="num">Match</th><th className="num">No Match</th><th className="num">Accuracy</th></tr>
+        </thead>
+        <tbody>
+          {BANDS.map(([label], i) => (bands[i].pages ? line(`Main ${label}`, bands[i]) : null))}
+          {junk.pages ? line("B/J (J series)", junk) : null}
+          {line("Total", total, "chart-details-total")}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
   const [open, setOpen] = useState(false);
   // 2026-12-14 (user: "Overall Confidence analysis give filter by Tag and Cluster or both"): every tab reads the
@@ -1213,7 +1302,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
   const rows = useMemo(() => !tagPicks.length ? clusterRows
     : clusterRows.filter((r) => tagPicks.some((t) => reportTagOf([r], t).length)), [clusterRows, tagPicks]);
   // 2026-11-19 (user): Overview, then one tab per metric with its accuracy by confidence decile.
-  const [tab, setTab] = useState<"overview" | "sequencing" | "report" | "serviceYear" | MetricId>("overview");
+  const [tab, setTab] = useState<ConfidenceTab>("overview");
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (event: KeyboardEvent) => {
@@ -1378,10 +1467,11 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                   </div>
                 </div>
                 <div className="output-tabs confidence-tabs" role="tablist" aria-label="Confidence Analysis views">
-                  {(["overview", ...LIVE_METRICS.map((m) => m.id), "sequencing", "serviceYear", "report"] as ("overview" | "sequencing" | "report" | "serviceYear" | MetricId)[]).map((id) => (
+                  {(["overview", ...LIVE_METRICS.map((m) => m.id), "invoice", "duplicate", "sequencing", "serviceYear", "report"] as ConfidenceTab[]).map((id) => (
                     <button key={id} type="button" role="tab" aria-selected={tab === id}
                             className={tab === id ? "active" : undefined} onClick={() => setTab(id)}>
                       {id === "overview" ? "Overview" : id === "report" ? "Confidence Report" : id === "sequencing" ? "Page Sequencing"
+                        : id === "invoice" ? "Invoice" : id === "duplicate" ? "Duplicate"
                         : id === "serviceYear" ? "Service Window"
                         : (LIVE_METRICS.find((m) => m.id === id)?.tableLabel ?? LIVE_METRICS.find((m) => m.id === id)?.label)}
                     </button>
@@ -1389,6 +1479,10 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                 </div>
                 {tab === "report" ? <ConfidenceReport rows={rows} tagRows={clusterRows} />
                   : tab === "sequencing" ? <SequencingReport rows={rows} />
+                  : tab === "invoice" ? <CallsByConfidence rows={rows} title="Invoice" pick={(p) => p.invoiceCall}
+                      rule="Every scored page. Yes = Invoice: ground truth Is Invoice = Yes or an Invoice page type; pipeline: its Final page type is Invoice. Confidence: the page type's." />
+                  : tab === "duplicate" ? <CallsByConfidence rows={rows} title="Duplicate" pick={(p) => p.duplicateCall}
+                      rule="Pages with a ground-truth Is Duplicate. Yes = Duplicate (Partial counts as No on both sides). Confidence: the duplicate check's own (duplicate_confidence)." />
                   : tab === "serviceYear" ? <ServiceYearReport rows={rows} /> : tab !== "overview" ? (() => {
                   const metric = LIVE_METRICS.find((m) => m.id === tab)!;
                   const buckets = data.deciles.get(metric.id)!;
@@ -2067,6 +2161,7 @@ function SequencingReport({ rows }: { rows: ChartAccuracy[] }) {
           </tr>
         </tbody>
       </table>
+      <SequencingByConfidence rows={rows} />
     </section>
   );
 }
@@ -3343,7 +3438,6 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
     () => sumRates(filtered.flatMap((row) => (row.readabilityRates ? [row.readabilityRates] : []))),
     [filtered],
   );
-  const extra = useMemo(() => sumExtras(filtered.map((row) => row.extra)), [filtered]);
   /** Class 1 counts across all files. */
   const ratesFor = (id: MetricId) =>
     id === "blankJunk"
@@ -3496,7 +3590,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
               <span className="accuracy-extra-links">
                 <TruthToggle value={truth} onChange={changeTruth} />
                 <ConfidenceMetrics rows={filtered} />
-                <AdditionalMetrics extra={extra} readability={readabilityRates} />
+                <AdditionalMetrics readability={readabilityRates} />
               </span>
             </div>
             <p className="accuracy-compared">
