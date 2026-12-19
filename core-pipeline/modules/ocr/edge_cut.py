@@ -15,11 +15,17 @@ so the engines agree and most words are still real words. The check therefore re
 4. The image confirms it (when readable): ink in the outer strip of that side on the rows of the
    touching lines.
 
+2026-12-19 overhaul (user; LLM design "read.edge_cut": "2 or more lines run into that edge with a word broken
+there"): a **cut line** is a touching line whose edge word is broken; a word ending in a hyphen on the right is
+hyphenation, never a cut. Any cut (weak or strong) sends the page to the readability LLM (case Q2) and records the
+cut lines' heights (``cut_rows``) and where they sit (``zone``: top / middle / bottom / spread). The image now
+confirms a weak cut too: without ink at the edge on ``image_confirm_share`` of the cut lines it is no cut.
+
 Strong (E1, Not readable): ``min_body_lines`` or more lines on the page and, on one side,
 ``strong.min_lines`` touching lines, ``strong.min_share`` of the lines touching, and
 ``strong.min_broken`` broken edge words that are ``strong.min_broken_share`` of the touching lines,
 and, when the image was measured, ``image_confirm_share`` of the touching lines confirmed by ink.
-Weak (review only): ``weak.min_lines`` touching lines with ``weak.min_broken`` broken edge words.
+Weak (review, and the LLM): ``weak.min_broken`` (2) cut lines on one side.
 Thresholds in resources/canon/readability_canon.json "edge_cut". No page text is stored.
 """
 from __future__ import annotations
@@ -32,9 +38,9 @@ DEFAULTS: dict[str, Any] = {
     "enabled": True,
     "band_frac": 0.012,
     "min_line_words": 3,
-    "min_body_lines": 8,
+    "min_body_lines": 4,
     "strong": {"min_lines": 4, "min_share": 0.15, "min_broken": 2, "min_broken_share": 0.30},
-    "weak": {"min_lines": 2, "min_broken": 1},
+    "weak": {"min_lines": 2, "min_broken": 2},
     "image_confirm_share": 0.50,
     "image_strip_frac": 0.006,
     "image_height_px": 1600,
@@ -167,6 +173,8 @@ def broken_word(token: str, side: str) -> bool:
         return False
     if side == "right" and token.endswith(_CLOSING):
         return False
+    if side == "right" and token.endswith("-") and len(token) > 2:
+        return False  # hyphenation: the word goes on on the next line
     core = token.strip(".,;:!?()[]{}'\"|_*#")
     if not core or _NUMBERISH.fullmatch(core):
         return False
@@ -220,9 +228,9 @@ def measure(layout: Optional[dict[str, Any]], image_path: Any = None,
     best: Optional[dict[str, Any]] = None
     for side in SIDES:
         touching = [ln for ln in body if (width - ln[3] <= band if side == "right" else ln[1] <= band)]
-        broken = sum(1 for ln in touching if broken_word(_edge_word(ln[0], side), side))
-        found = {"side": side, "touching": len(touching), "broken": broken,
-                 "share": round(len(touching) / len(body), 4), "_rows": [(ln[2], ln[4]) for ln in touching]}
+        cut = [ln for ln in touching if broken_word(_edge_word(ln[0], side), side)]
+        found = {"side": side, "touching": len(touching), "broken": len(cut),
+                 "share": round(len(touching) / len(body), 4), "_rows": [(ln[2], ln[4]) for ln in cut]}
         if best is None or (found["broken"], found["touching"]) > (best["broken"], best["touching"]):
             best = found
     assert best is not None
@@ -236,18 +244,30 @@ def measure(layout: Optional[dict[str, Any]], image_path: Any = None,
     elif best["touching"] >= int(weak["min_lines"]) and best["broken"] >= int(weak["min_broken"]):
         strength = "weak"
     confirmed = None
-    if strength != "none" and image_path is not None:
+    if strength != "none" and image_path is not None and rows:
         inked = _ink_at_edge(image_path, best["side"], rows, height, cfg)
         if inked:
             confirmed = round(sum(inked) / len(inked), 4)
-            if strength == "strong" and confirmed < float(cfg["image_confirm_share"]):
-                strength = "weak"  # the OCR boxes say cut, the image shows a margin: review only
-    return {"measured": True, "strength": strength, "side": best["side"], "lines": len(body),
-            "touching": best["touching"], "broken": best["broken"], "share": best["share"],
+            if confirmed < float(cfg["image_confirm_share"]):
+                # The OCR boxes say cut, the image shows a margin: a strong cut is only reviewed, a weak one is none.
+                strength = "weak" if strength == "strong" else "none"
+    cut_rows = sorted(round(((top + bottom) / 2) / height, 3) for top, bottom in rows) if height else []
+    return {"measured": True, "strength": strength, "e1": strength != "none", "side": best["side"],
+            "lines": len(body), "touching": best["touching"], "broken": best["broken"], "share": best["share"],
+            "cut_rows": cut_rows, "zone": zone_of(cut_rows),
             "image_confirmed": confirmed, "source": layout.get("source"),
             "reason": (f"{best['touching']} of {len(body)} lines run into the {best['side']} edge, "
                        f"{best['broken']} end in a broken word"
+                       + (f" ({zone_of(cut_rows)} of the page)" if cut_rows else "")
                        + ("" if confirmed is None else f", ink at the edge on {confirmed:.0%} of them"))}
+
+
+def zone_of(cut_rows: list[float]) -> Optional[str]:
+    """Where the cut lines sit: top / middle / bottom third of the page, or spread over more than one."""
+    if not cut_rows:
+        return None
+    zones = {"top" if y < 1 / 3 else "middle" if y < 2 / 3 else "bottom" for y in cut_rows}
+    return zones.pop() if len(zones) == 1 else "spread"
 
 
 def measure_page(*, azure_raw: Any, docling_raw: Any, image_path: Any = None) -> dict[str, Any]:

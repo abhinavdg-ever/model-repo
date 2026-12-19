@@ -65,6 +65,7 @@ A switched-off check keeps the stage's own value. `curl localhost:8001/health` n
 ### 2.2 Readability (stage `ocr_final2`, after Doc Intel), task `readability`
 
 * **Code:** `modules/ocr/readability_llm.py`. **Switch:** `LLM_READABILITY`. **Budget:** none.
+* **When (flag Q2, first; 2026-12-19 edge overhaul):** text cut at the left or right page edge -- `modules/ocr/edge_cut.py` finds 2+ lines touching one side that end in a broken word (a right-side hyphen is hyphenation; the image must show ink at the edge), at any match over the Sure No line; the side, cut lines and their zone (top / middle / bottom) go in `{edge_note}`.
 * **When (flag Q1):** text match across OCR engines 20-50% (`flags.Q1.match_min` / `match_max`), or a broken edge (first or last line missing in one engine) on a page whose match is under 70% (`edge_match_below`). Under 20% is Sure No without asking; 50%+ with no broken edge is rules only.
 * **Sends:** the page image (no OCR text), the match rate, gibberish rate and which edge is missing.
 * **Answer:** `readable`, `unreadable_part`, `cut_at_edge`, `cut_matters`, confidence, reason.

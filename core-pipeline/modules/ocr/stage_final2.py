@@ -614,7 +614,8 @@ def _write_readability(conn: Any, chart_id: int, by_id: dict[int, dict[str, Any]
             if isinstance(old, dict) and old.get("method"):
                 set_readability_llm(conn, chart_id=chart_id, page_id=pid, value={})
             if pid in cases:
-                rows.append(llm_checks.row("ocr_final2", page, "readability", case=readability_llm.CODE, sent=False,
+                rows.append(llm_checks.row("ocr_final2", page, "readability",
+                                           case=cases[pid].get("code") or readability_llm.CODE, sent=False,
                                            not_sent_why="LLM_READABILITY off or not configured",
                                            extracted={"readable": v2.get("is_readable"), "rule": v2.get("rule")}))
             continue
@@ -630,7 +631,8 @@ def _write_readability(conn: Any, chart_id: int, by_id: dict[int, dict[str, Any]
                 "method": "rejected", "error": str(got.get("error") or "answer not usable")[:200],
                 "model": got.get("model"), "prompt_version": got.get("prompt_version")})
         rows.append(llm_checks.row(
-            "ocr_final2", page, "readability", case=readability_llm.CODE, sent=True, answer=got,
+            "ocr_final2", page, "readability", case=cases[pid].get("code") or readability_llm.CODE, sent=True,
+            answer=got,
             extracted={"readable": v2.get("is_readable"), "rule": v2.get("rule"),
                        "match": cases[pid].get("match"), "edge": cases[pid].get("edge")},
             kept=None if value is None else {"readable": value["is_readable"], "cause": value["cause"]},

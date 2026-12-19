@@ -124,3 +124,46 @@ def test_staging_feature_names_the_cut():
     assert r._edge_words({"measured": True, "strength": "strong", "reason": "x"}) == "Yes (x)"
     assert r._edge_words({"measured": True, "strength": "none"}) == "No"
     assert r._edge_words({"measured": False}) is None
+
+
+# 2026-12-19 edge detector overhaul (user; LLM design read.edge_cut)
+
+def test_one_broken_word_is_no_cut_two_are():
+    one = _layout(FULL + [CUT[0], CUT[5]] + FULL, lambda i, t: W - 4 if t in CUT else 1300.0)
+    assert ec.measure(one, cfg=ec.DEFAULTS)["strength"] == "none"  # "lo" broken, "well" whole: 1 cut line
+    two = _layout(FULL + CUT[:2] + FULL, lambda i, t: W - 4 if t in CUT else 1300.0)
+    out = ec.measure(two, cfg=ec.DEFAULTS)
+    assert out["strength"] == "weak" and out["e1"] and out["broken"] == 2
+
+
+def test_a_hyphen_at_the_right_edge_is_hyphenation():
+    assert not ec.broken_word("medi-", "right") and not ec.broken_word("hyperten-", "right")
+    assert ec.broken_word("hyperten", "right")
+
+
+def test_a_short_page_of_four_lines_is_judged_and_the_zone_is_named():
+    lay = _layout(CUT[:4], lambda i, t: W - 3)
+    out = ec.measure(lay, cfg=ec.DEFAULTS)
+    assert out["measured"] and out["e1"] and out["zone"] == "top" and len(out["cut_rows"]) == out["broken"]
+    assert ec.zone_of([0.1, 0.9]) == "spread" and ec.zone_of([0.8]) == "bottom" and ec.zone_of([]) is None
+
+
+def test_a_weak_cut_with_no_ink_at_the_edge_is_no_cut(tmp_path):
+    from PIL import Image
+
+    path = tmp_path / "p.png"
+    Image.new("L", (850, 1100), 255).save(path)
+    two = _layout(FULL + CUT[:2] + FULL, lambda i, t: W - 4 if t in CUT else 1300.0)
+    assert ec.measure(two, path, cfg=ec.DEFAULTS)["strength"] == "none"
+
+
+def test_any_cut_sends_the_page_to_the_readability_llm_as_q2():
+    from modules.ocr import readability_llm as rl
+
+    cut = {"measured": True, "strength": "weak", "side": "right", "touching": 3, "broken": 2, "zone": "bottom"}
+    prof = {"ocr_agreement": 0.92, "gibberish_rate": 0.02, "tokens": 300, "edge_cut": cut}
+    found = rl.needs_llm(prof, {"rule": "R2", "confidence": 0.9})
+    assert found["code"] == "Q2" and found["side"] == "right" and found["zone"] == "bottom"
+    assert "side-cut rule E1 says weak on the right" in rl.edge_note(prof, None)
+    assert rl.needs_llm({**prof, "edge_cut": {"measured": True, "strength": "none"}}, {"rule": "R2"}) is None
+    assert rl.needs_llm({**prof, "ocr_agreement": 0.05}, {"rule": "R1"}) is None  # Sure No: never asked

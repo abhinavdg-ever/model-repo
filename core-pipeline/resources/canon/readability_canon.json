@@ -13,13 +13,13 @@
   "use_azure_word_conf": true,
   "best_engine_order": ["azuredocintel", "docling", "tesseract"],
   "edge_cut": {
-    "comment": "2026-12-05 (user): text cut at the left / right page edge (modules/ocr/edge_cut.py), checked beside R1-R6. A line touches a side when its box ends within band_frac of the page width of it; its edge word is broken when it has no closing punctuation and is not a real word or is 1-2 letters. Strong (all of strong.*, and image_confirm_share of the touching lines with ink at the edge when the image is read) -> E1 Not readable; weak -> review only. Pages with under min_body_lines lines of min_line_words+ words are not judged.",
+    "comment": "2026-12-05 (user): text cut at the left / right page edge (modules/ocr/edge_cut.py), checked beside R1-R6. A line touches a side when its box ends within band_frac of the page width of it; its edge word is broken when it has no closing punctuation and is not a real word or is 1-2 letters. Strong (all of strong.*, and image_confirm_share of the touching lines with ink at the edge when the image is read) -> E1 Not readable; weak -> review only. Pages with under min_body_lines lines of min_line_words+ words are not judged. 2026-12-19 overhaul (user; LLM design read.edge_cut): a cut line = a touching line ending in a broken word (a right-side hyphen is hyphenation); weak = weak.min_broken (2) cut lines on one side, confirmed by ink when the image is read (else none); any cut sends the page to the readability LLM (Q2); pages of min_body_lines (4, was 8) lines and more are judged.",
     "enabled": true,
     "band_frac": 0.012,
     "min_line_words": 3,
-    "min_body_lines": 8,
+    "min_body_lines": 4,
     "strong": {"min_lines": 4, "min_share": 0.15, "min_broken": 2, "min_broken_share": 0.30},
-    "weak": {"min_lines": 2, "min_broken": 1},
+    "weak": {"min_lines": 2, "min_broken": 2},
     "image_confirm_share": 0.50,
     "image_strip_frac": 0.006,
     "image_height_px": 1600
