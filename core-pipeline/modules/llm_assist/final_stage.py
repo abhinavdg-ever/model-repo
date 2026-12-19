@@ -728,6 +728,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # budget (caps), one batched call per group. ``asked`` keeps the old blocks for _apply / llm_detail.
         from modules.llm_assist import caps
 
+        spanish = {p["id"]: float(p["spanish_share"]) for p in ctx.pages if p.get("spanish_share") is not None}
+
         reasons: dict[int, dict[str, list[str]]] = {}
         for pid in sendable:
             doc = doc_of.get(pid) or [pid]
@@ -747,7 +749,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                      for pid, r in reasons.items() for sid in r.get(metric) or ()]
             if not cands:
                 continue
-            sent, held = caps.choose(metric, cands, eligible=len(sendable))
+            # 2026-12-19 (user; LLM design "Spanish pages: budget 100%"): page_list.spanish_share over 0.80 always goes.
+            sent, held = caps.choose(metric, cands, eligible=len(sendable), spanish=spanish)
             chosen[metric] = sent
             for c, why in held:
                 over.append(c.page_id)

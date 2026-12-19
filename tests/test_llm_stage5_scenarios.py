@@ -129,3 +129,11 @@ def test_the_new_dos_reasons_reach_scenario_reasons():
     got = final_stage.scenario_reasons(1, final(), {}, encounter_first=False, closes_document=False,
                                        dos_rows=[_dos_row("2024-03-01", region="footer", selected=True)])
     assert got == {"dos": ["dos.sticky_header"]}
+
+
+def test_a_spanish_page_always_goes():
+    cands = [caps.Candidate(1, "sig.low_conf", 0.1), caps.Candidate(2, "sig.low_conf", 0.9)]
+    sent, _ = caps.choose("signature", cands, eligible=2)  # 40% of 2 -> 1
+    assert [c.page_id for c in sent] == [1]
+    sent, _ = caps.choose("signature", cands, eligible=2, spanish={2: 0.95})
+    assert 2 in {c.page_id for c in sent}  # goes whatever its confidence (and, like Always, uses the slot)
