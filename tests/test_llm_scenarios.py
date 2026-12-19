@@ -18,12 +18,13 @@ from modules.llm_assist import scenarios as sc  # noqa: E402
 def test_the_registry_is_whole():
     assert sc.problems() == []
     send = sc.scenarios()
-    assert len(send) == 44 and len(sc.scenarios(only_send=False)) == 47
+    assert len(send) == 46 and len(sc.scenarios(only_send=False)) == 47  # 2026-12-19: P3, S3 Send; S7 Skip
     assert {s["metric"] for s in send} == {"rotation", "readability", "blank_junk", "page_type", "member",
                                            "signature", "dos", "chart"}
     orders = [s["order"] for s in sc.all_scenarios()]
     assert orders == sorted(orders) and len(set(orders)) == len(orders)
-    assert all(not sc.sendable(sc.scenario(s)) for s in ("pt.table_in_note", "sig.mid_note", "sig.non_codable"))
+    assert sc.sendable(sc.scenario("pt.table_in_note")) and sc.sendable(sc.scenario("sig.mid_note"))
+    assert not sc.sendable(sc.scenario("sig.non_codable"))
 
 
 def test_packs_expand_and_the_version_follows_the_text(monkeypatch):
