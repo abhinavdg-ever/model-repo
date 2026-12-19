@@ -340,6 +340,8 @@ class ImagingPageResult(BaseModel):
     pageQualityTag: str | None = None
     # The OCR match rate the routing ended on, 0-1 (2026-11-19, user): Rejection Rules.
     ocrMatchRate: float | None = None
+    # 2026-12-19 (user): page_list.language (spanish / mixed / english / unknown), for the viewer's S badge.
+    language: str | None = None
     # Readability (2026-11-28, user; was Visibility): is_readable from the routing (core-pipeline
     # modules/ocr/readability.py), and why not. None on pages routed before it existed.
     isReadable: bool | None = None

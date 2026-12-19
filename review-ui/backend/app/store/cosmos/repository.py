@@ -449,6 +449,9 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
 
         jt = R.json_text
         out: dict[str, list[tuple]] = {name: [] for name in R.OVERLAY_SECTIONS}
+        # 2026-12-19 (user): the page's language, when the page document carries one.
+        languages = {chart.names.get(int(d["page_id"])): d.get("language") for d in chart.pages
+                     if d.get("page_id") is not None}
         for name, q in chart.each("quality"):
             detail = q.get("quality_detail")
             out["quality"].append((
@@ -461,6 +464,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                 {**{k: q.get(k) for k in ("readability_rule", "readability_score", "readability_confidence",
                                           "readability_review_required")},
                  "readability_llm": detail.get("readability_llm") if isinstance(detail, dict) else None},
+                languages.get(name),
             ))
         for d in chart.pages:
             name = chart.names[int(d["page_id"])]

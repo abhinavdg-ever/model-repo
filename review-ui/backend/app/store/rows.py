@@ -472,6 +472,10 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     column = {"true": True, "false": False}.get(column.strip().lower())
                 if isinstance(column, bool):
                     fields["isReadable"] = column
+                # 2026-12-19 (user: "For Spanish show a small S on the page"): page_list.language.
+                language = more[3] if len(more) > 3 else None
+                if isinstance(language, str) and language.strip():
+                    fields["language"] = language.strip().lower()
                 # Readability v2 (2026-11-28): score, confidence, rule (R0 = Not Applicable), review.
                 v2 = more[2] if len(more) > 2 else None
                 if isinstance(v2, str):

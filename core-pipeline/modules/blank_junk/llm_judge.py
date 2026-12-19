@@ -19,6 +19,7 @@ answers Main / Junk / Blank with a confidence and a reason.
 from __future__ import annotations
 
 import json
+import re
 import logging
 import time
 import urllib.error
@@ -67,10 +68,12 @@ def settings() -> dict[str, Any]:
 
 
 def reasoning_model(deployment: str) -> bool:
-    """GPT-5 / o-series (2026-11-23, user: gpt-5-mini): no temperature, max_completion_tokens with the
-    reasoning tokens in it, and a reasoning effort. Told by the deployment name."""
+    """GPT-5 and later / o-series (2026-11-23, user: gpt-5-mini; 2026-12-19, user: gpt-6-luna): no
+    temperature, max_completion_tokens with the reasoning tokens in it, and a reasoning effort. Told by the
+    deployment name: gpt-N (or gptN) with N >= 5."""
     name = (deployment or "").lower()
-    return "gpt-5" in name or "gpt5" in name or name.startswith(("o1", "o3", "o4"))
+    found = re.search(r"gpt-?(\d+)", name)
+    return bool(found and int(found.group(1)) >= 5) or name.startswith(("o1", "o3", "o4"))
 
 
 def request_body(messages: list[dict[str, str]], deployment: str, reasoning_effort: str = "minimal") -> dict[str, Any]:

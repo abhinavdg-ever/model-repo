@@ -1509,7 +1509,13 @@ export default function FolderViewer({
               </div>
             ) : null}
             <div className="pane-header">
-              <h2>Page{page ? ` · ${page.filename}` : ""}</h2>
+              <h2>
+                Page{page ? ` · ${page.filename}` : ""}
+                {/* 2026-12-19 (user: "For Spanish show a small S on the page"): page_list.language. */}
+                {imagingPage?.language?.toLowerCase() === "spanish" ? (
+                  <span className="chart-lang-badge" title="Spanish page (page_list.language)" aria-label="Spanish page">S</span>
+                ) : null}
+              </h2>
               <div className="page-toolbar">
                 <div className="zoom-controls" role="group" aria-label="Zoom">
                   <button

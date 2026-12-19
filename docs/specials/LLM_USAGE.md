@@ -8,7 +8,7 @@ Last checked against the code on 2026-12-18. The prompts in Part 3 are copied fr
 | Item | Value |
 |---|---|
 | Provider | Azure OpenAI only (the client's tenant): `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_KEY`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_API_VERSION` (default `2025-04-01-preview`) |
-| Model | The deployment named in `AZURE_OPENAI_DEPLOYMENT` (priced as `gpt-5-mini`); `AZURE_OPENAI_REASONING_EFFORT` default `minimal` |
+| Model | The deployment named in `AZURE_OPENAI_DEPLOYMENT`: `gpt-6-luna` since 2026-12-19 (was `gpt-5-mini`; any gpt-5 or later deployment gets the reasoning parameters); `AZURE_OPENAI_REASONING_EFFORT` default `minimal` |
 | One caller | `core-pipeline/modules/llm_assist/caller.py` `ask()`: every stage goes through it |
 | System message | `shared` in `llm_prompts.json`: the same text on every call, so the provider caches it |
 | User message | The task block(s) `tasks.<name>` with their `{placeholders}` filled by the stage, then the page text **or** the page image(s), never both for one page |
@@ -18,7 +18,7 @@ Last checked against the code on 2026-12-18. The prompts in Part 3 are copied fr
 | Attempts | 1 (`attempts`); a failed call keeps the stage's own value. No answer cache: every call is asked |
 | Parallel calls | 2 (`workers`) |
 | Prompt version | First 12 hex of SHA-256 of `shared` + the task blocks used, kept with each answer |
-| Usage | Tokens and cost to `run_usage` and `page_usage` (DB), `staging/llm_usage.csv`; prices in `resources/canon/price_canon.json` (gpt-5-mini $0.25 input / $0.025 cached input / $2.00 output per 1M tokens) |
+| Usage | Tokens and cost to `run_usage` and `page_usage` (DB), `staging/llm_usage.csv`; prices in `resources/canon/price_canon.json` (gpt-6-luna $0.10 input / $0.01 cached input / $0.50 output per 1M tokens; gpt-5-mini kept for older runs) |
 | Audit | `staging/llm_checks.csv`: one row per page and check (sent or why not, the stage's value, the LLM's answer and reason, value kept, method, confidence, model, prompt version, tokens). No page text, names, DOB or member IDs are logged |
 | Thresholds | `resources/canon/llm_canon.json` |
 

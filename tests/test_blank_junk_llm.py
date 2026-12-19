@@ -86,6 +86,16 @@ def test_a_gpt5_deployment_gets_the_reasoning_parameters():
     assert old["temperature"] == 0 and old["max_tokens"] == 200 and "reasoning_effort" not in old
 
 
+
+def test_gpt6_luna_is_a_reasoning_model():
+    """2026-12-19 (user: 'change my llm to gpt-6-luna'): gpt-6 deployments get the reasoning parameters too."""
+    for name in ("gpt-6-luna", "GPT-6-Luna", "gpt6-luna", "gpt-5.4-mini", "o3-mini"):
+        assert llm_judge.reasoning_model(name), name
+    for name in ("gpt-4o-mini", "gpt-4.1", "my-deployment", ""):
+        assert not llm_judge.reasoning_model(name), name
+    body = llm_judge.request_body([], "gpt-6-luna", "low")
+    assert "temperature" not in body and body["reasoning_effort"] == "low"
+
 CARD = ("Benefit Award Card # 8101 3360 3004 6207 Name: Jane Q Sample For Pharmacist: 1-877-889-6510 "
         "Rx Claims: OptumRx UnitedHealthcare UCard Member ID 903710875-00 "
         "RxBIN 610097 RxPCN 9999 RxGRP COS Optum Health Networks")
