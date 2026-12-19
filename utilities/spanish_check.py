@@ -22,22 +22,22 @@ chart's. Every page is also called on its own, and the counts of Spanish / Mixed
 --chart-list: a text or CSV file, one chart name per line (the first column; a header line "chart..." is skipped).
 --tags: every chart carrying any of these tags (chart_list.tags; the SQL in utilities/sql/charts_by_tag.sql).
 --pages: those pages only (with one chart, each page is printed). --csv writes one row per chart; --pages-csv one
-row per page with is_spanish (Yes / No) -- a page is Spanish when it reads Spanish on its own, or Mixed / Unknown
-in a chart that reads Spanish. The chart table lists each chart's Spanish page numbers.
+row per page with is_spanish (Yes / No) -- a page is Spanish only when it reads Spanish on its own (2026-12-19,
+user: "only very strong evidence"; Mixed / Unknown pages of a Spanish chart were counted Spanish before). The chart table lists each chart's Spanish page numbers.
 
 Since 2026-12-19 the pipeline writes the same columns itself (the section_headers stage, every run); this utility
 re-checks charts already run, or a list.
 
 Writes to the database (2026-12-17, user: "writes directly to the chart_list"; "--pages write page_list and chart
 will anyway be written"), unless --no-write: spanish / mixed / english / unknown --
-  * page_list.language for every page read (spanish: Spanish on its own, or Mixed / Unknown in a Spanish chart);
+  * page_list.language for every page read (its own call) and page_list.spanish_share;
   * chart_list.language, the chart's call (with --pages too, from those pages), used only to filter: review-ui's
     Accuracy View leaves Spanish charts out.
 A chart not in the database is skipped. The chart's Last Run At (updated_at) is kept when the database lets the
 trigger pause (the table owner), as utilities/tag_chart.py does. Needs schema/migrations/2026-12-17.sql.
 
-The rule (core-pipeline/modules/ocr/language.py): Spanish when at least 60% of the common function words found are
-Spanish and there are at least 12 of them; Mixed from 25%; English below; Unknown when too few words to tell.
+The rule (core-pipeline/modules/ocr/language.py): Spanish only on very strong evidence -- more than 80% of the
+common function words found are Spanish and there are at least 20 Spanish words (2026-12-19; was 60% / 12); Mixed from 25%; English below; Unknown when too few words to tell.
 """
 from __future__ import annotations
 
@@ -89,12 +89,11 @@ def page_name_of(label: str) -> str:
 
 
 def page_rows(chart_name: str, pages: list[tuple[str, str]], chart_language: str) -> list[dict[str, object]]:
-    """One row per page, marked Spanish: Spanish on its own, or Mixed / Unknown in a Spanish chart."""
+    """One row per page, marked Spanish when it reads Spanish on its own (``chart_language`` kept for callers)."""
     rows = []
     for label, text in pages:
         call = detect(text)
-        spanish = call.language == "spanish" or (chart_language == "spanish" and call.language in ("mixed", "unknown")
-                                                 and text.strip() != "")
+        spanish = call.language == "spanish"
         rows.append({"chart": chart_name, "page_number": page_number_of(label), "page_name": page_name_of(label),
                      "is_spanish": "Yes" if spanish else "No", "language": call.language,
                      "spanish_share": f"{call.spanish_share:.0%}", "spanish_words": call.spanish_words,
@@ -164,12 +163,12 @@ def write_languages(conn, rows: list[dict[str, object]]) -> None:
 
 
 def write_page_languages(conn, pages: list[dict[str, object]]) -> None:
-    """page_list.language for every page read: spanish when the page is marked Spanish, else its own call."""
+    """page_list.language (each page's own call) and page_list.spanish_share for every page read."""
     import psycopg
 
     if not pages or not hasattr(conn, "transaction"):
         return
-    calls = [("spanish" if p["is_spanish"] == "Yes" else str(p["language"]), str(p["chart"]), str(p["page_name"]))
+    calls = [(str(p["language"]), str(p["chart"]), str(p["page_name"]))
              for p in pages]
     try:
         with conn.transaction():
@@ -182,6 +181,19 @@ def write_page_languages(conn, pages: list[dict[str, object]]) -> None:
                 )
     except psycopg.errors.UndefinedColumn:
         raise SystemExit("page_list has no language column: run schema/migrations/2026-12-17.sql (or migrate.sql)")
+    shares = [(float(str(p["spanish_share"]).rstrip("%")) / 100, str(p["chart"]), str(p["page_name"]))
+              for p in pages if str(p.get("spanish_share") or "").rstrip("%").replace(".", "", 1).isdigit()]
+    try:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.executemany(
+                    """UPDATE page_list p SET spanish_share = %s
+                         FROM chart_list c
+                        WHERE c.id = p.chart_id AND c.chart_name = %s AND p.page_name = %s""",
+                    shares,
+                )
+    except psycopg.errors.UndefinedColumn:
+        print("page_list.spanish_share not written: run schema/migrations/2026-12-19.sql (or migrate.sql)")
     print(f"page_list.language written for {len(calls)} page(s), "
           f"{sum(1 for c in calls if c[0] == 'spanish')} Spanish")
 

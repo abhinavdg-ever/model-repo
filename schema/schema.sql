@@ -314,9 +314,12 @@ CREATE TABLE page_list (
     use_corrected    BOOLEAN NOT NULL DEFAULT FALSE,
     image_path       TEXT,
     -- 2026-12-17 (user): the page's language -- spanish / mixed / english / unknown -- written by
-    -- utilities/spanish_check.py (NULL: not checked). spanish: Spanish on its own, or Mixed / Unknown in a
-    -- Spanish chart.
+    -- the section_headers stage (2026-12-19) and utilities/spanish_check.py (NULL: not checked). spanish only
+    -- on very strong evidence (2026-12-19: over 80% of the function words Spanish, 20+ Spanish words).
     language         VARCHAR(20),
+    -- 2026-12-19 (user): Spanish words / (Spanish + English function words), 0-1; over 0.80 lifts the page's
+    -- LLM budget to 100%.
+    spanish_share    NUMERIC(5,4),
 
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),

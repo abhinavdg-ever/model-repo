@@ -68,7 +68,8 @@ def test_the_check_writes_each_charts_language_to_chart_list():
 
 
 def test_the_check_writes_each_pages_language_to_page_list():
-    """2026-12-17 (user: "--pages write page_list"): a page marked Spanish is written spanish, else its own call."""
+    """2026-12-17 (user: "--pages write page_list"); 2026-12-19: each page's own call (strong evidence only) and its
+    Spanish share."""
     import contextlib
     import importlib.util
 
@@ -93,7 +94,8 @@ def test_the_check_writes_each_pages_language_to_page_list():
 
     pages = [("page 1 (1.jpg)", "Fax"), ("page 2 (2.jpg)", SPANISH), ("page 3 (3.jpg)", ENGLISH)]
     check.write_page_languages(Conn(), check.page_rows("A", pages, "spanish"))
-    assert written == [("spanish", "A", "1.jpg"), ("spanish", "A", "2.jpg"), ("english", "A", "3.jpg")]
+    assert written[:3] == [("unknown", "A", "1.jpg"), ("spanish", "A", "2.jpg"), ("english", "A", "3.jpg")]
+    assert written[3:] == [(0.0, "A", "1.jpg"), (1.0, "A", "2.jpg"), (0.0, "A", "3.jpg")]
 
 
 # 2026-12-19 (user: "can spanish check be run during the pipeline and updates?")
@@ -101,12 +103,28 @@ def test_the_check_writes_each_pages_language_to_page_list():
 def test_chart_call_marks_pages_like_the_utility():
     from modules.ocr.language import chart_call
 
-    short = "Firma"  # too few words: unknown on its own, Spanish in a Spanish chart
-    chart, pages = chart_call([(1, SPANISH), (2, SPANISH), (3, short), (4, ""), (5, ENGLISH)])
-    assert chart == "spanish"
-    assert pages == {1: "spanish", 2: "spanish", 3: "spanish", 4: "unknown", 5: "english"}
+    short = "Firma"  # too few words: unknown on its own, and stays unknown in a Spanish chart (strong evidence only)
+    chart, pages = chart_call([(1, SPANISH), (2, SPANISH), (3, short), (4, ""), (5, SPANISH), (6, ENGLISH)])
+    assert chart == "spanish"  # the first 3 readable pages (1, 2, 5), read together, are over 80% Spanish
+    assert pages == {1: "spanish", 2: "spanish", 3: "unknown", 4: "unknown", 5: "spanish", 6: "english"}
+    assert chart_call([(1, SPANISH), (2, SPANISH), (3, ENGLISH)])[0] == "mixed"  # 69% Spanish: not strong
     assert chart_call([(1, ENGLISH), (2, short)]) == ("english", {1: "english", 2: "unknown"})
     assert chart_call([(1, ""), (2, "  ")]) == ("unknown", {1: "unknown", 2: "unknown"})
+
+
+def test_spanish_needs_very_strong_evidence():
+    """2026-12-19 (user: "only very strong evidence"): over 80% Spanish and 20+ Spanish words."""
+    from modules.ocr.language import detect
+
+    few = "El paciente de la clinica con dolor en el pecho y la cabeza para su cita"  # Spanish, under 20 words
+    assert detect(few).language != "spanish"
+    two_thirds = SPANISH + " " + ENGLISH[: len(ENGLISH) // 2]
+    call = detect(two_thirds)
+    assert 0.25 <= call.spanish_share <= 0.80 and call.language == "mixed"
+    assert detect(SPANISH).language == "spanish" and detect(SPANISH).spanish_share > 0.8
+
+
+
 
 
 def test_the_section_headers_stage_writes_the_languages(monkeypatch):
@@ -127,6 +145,7 @@ def test_the_section_headers_stage_writes_the_languages(monkeypatch):
 
     assert stage.tag_language(7) == {"language": "spanish", "spanish_pages": 2}
     assert store.charts[7]["language"] == "spanish"
+    assert store.pages[1]["spanish_share"] == 1.0
     assert store.pages[1]["language"] == "spanish" and store.pages[2]["language"] == "spanish"
 
 

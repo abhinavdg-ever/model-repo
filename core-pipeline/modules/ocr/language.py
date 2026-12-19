@@ -5,8 +5,9 @@ No model and no extra package: common function words of each language are counte
 ("a", "no", "o", "me" ...) left out, plus Spanish-only letters (ñ, ¿, ¡, accented vowels). Medical charts carry
 English and Spanish headers side by side, so the call is by share, not by any single word:
 
-* ``spanish``: Spanish words are at least ``SPANISH_SHARE`` of the function words found, and there are at least
-  ``MIN_WORDS`` of them;
+* ``spanish``: only on very strong evidence (2026-12-19, user; LLM design "Spanish pages: budget 100%"): Spanish
+  words are more than ``SPANISH_SHARE`` (80%) of the function words found, and there are at least
+  ``MIN_SPANISH_WORDS`` Spanish words (was 60% and 12 words, 2026-12-17);
 * ``mixed``: Spanish at least ``MIXED_SHARE`` (a bilingual form, or English with Spanish sections);
 * ``english``: otherwise;
 * ``unknown``: too few function words to tell (a short or unreadable page).
@@ -17,7 +18,8 @@ import re
 from dataclasses import dataclass
 from typing import Iterable
 
-SPANISH_SHARE = 0.60
+SPANISH_SHARE = 0.80
+MIN_SPANISH_WORDS = 20
 MIXED_SHARE = 0.25
 MIN_WORDS = 12
 
@@ -76,7 +78,7 @@ def detect(text: str) -> LanguageCall:
     share = es_weight / found if found else 0.0
     if es + en < MIN_WORDS:
         language = "unknown"
-    elif share >= SPANISH_SHARE:
+    elif share > SPANISH_SHARE and es >= MIN_SPANISH_WORDS:
         language = "spanish"
     elif share >= MIXED_SHARE:
         language = "mixed"
@@ -94,18 +96,19 @@ SAMPLE_PAGES = 3
 
 
 def chart_call(pages: list[tuple[int, str]], sample: int = SAMPLE_PAGES) -> tuple[str, dict[int, str]]:
-    """A chart's language and each page's (2026-12-19, user: "can spanish check be run during the pipeline"), the
-    rule utilities/spanish_check.py writes: the chart's call is its first ``sample`` pages with enough words, read
-    together; a page is spanish when it reads Spanish on its own, or Mixed / Unknown (with text) in a Spanish chart,
-    else its own call. ``pages``: [(page id, best OCR text)] in page order. No text anywhere: unknown."""
+    """A chart's language and each page's (2026-12-19, user: "can spanish check be run during the pipeline"): the
+    chart's call is its first ``sample`` pages with enough words, read together; each page is its own call. ``pages``: [(page id, best OCR text)] in page order. No text anywhere: unknown."""
     calls = [(page_id, text or "", detect(text or "")) for page_id, text in pages]
     if not any(text.strip() for _, text, _ in calls):
         return "unknown", {page_id: "unknown" for page_id, _, _ in calls}
     readable = [text for _, text, call in calls if call.language != "unknown"][:sample]
     chart = detect_note(readable or [text for _, text, _ in calls][:sample]).language
     out = {}
-    for page_id, text, call in calls:
-        spanish = call.language == "spanish" or (chart == "spanish" and call.language in ("mixed", "unknown")
-                                                 and text.strip() != "")
-        out[page_id] = "spanish" if spanish else call.language
-    return chart, out
+    # 2026-12-19 (user: "only very strong evidence"): a page is Spanish on its own text only; a short or mixed page
+    # in a Spanish chart keeps its own call (it was marked Spanish with the chart).
+    return chart, {page_id: call.language for page_id, _, call in calls}
+
+
+def page_calls(pages: list[tuple[int, str]]) -> dict[int, LanguageCall]:
+    """Each page's own call, with its Spanish share (stored as page_list.spanish_share)."""
+    return {page_id: detect(text or "") for page_id, text in pages}
