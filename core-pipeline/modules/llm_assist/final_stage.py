@@ -179,6 +179,12 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
                           readability_rule="LLM")
             detail["readability"] = {"method": "llm", **readable}
         bj = blank_junk.get(pid)
+        # 2026-12-19 (user; LLM design: "readability's blank sets the blank / junk verdict to Blank"): a readability
+        # answer that the page is blank, at confidence 0.90 or more, when the blank / junk LLM said nothing.
+        if (not bj and isinstance(raw_readable, dict) and raw_readable.get("blank") is True
+                and float(raw_readable.get("confidence") or 0) >= 0.90 and flag not in ("blank", "duplicate")):
+            bj = {"flag": "blank", "task": "readability_blank", "method": "llm",
+                  "confidence": raw_readable.get("confidence"), "reason": raw_readable.get("reason")}
         if bj and bj.get("method") == "rejected":
             detail["blank_junk"] = {"method": "rejected", "task": bj.get("task"), "error": bj.get("error")}
             bj = None

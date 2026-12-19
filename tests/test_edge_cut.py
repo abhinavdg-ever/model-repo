@@ -167,3 +167,20 @@ def test_any_cut_sends_the_page_to_the_readability_llm_as_q2():
     assert "side-cut rule E1 says weak on the right" in rl.edge_note(prof, None)
     assert rl.needs_llm({**prof, "edge_cut": {"measured": True, "strength": "none"}}, {"rule": "R2"}) is None
     assert rl.needs_llm({**prof, "ocr_agreement": 0.05}, {"rule": "R1"}) is None  # Sure No: never asked
+
+
+def test_readability_scenarios_one_reason_per_page():
+    """2026-12-19 (user; LLM design stage 4): Q2 side cut first, then a Handwritten page (Q3, any match), then Q1."""
+    from modules.ocr import readability_llm as rl
+
+    decided = {"rule": "R2", "confidence": 0.5}
+    cut = {"edge_cut": {"measured": True, "strength": "weak", "side": "left", "touching": 3, "broken": 2}}
+    assert rl.needs_llm({"ocr_agreement": 0.6, **cut}, decided, None, 40)["code"] == "Q2"
+    assert rl.needs_llm({"ocr_agreement": 0.05}, decided, None, 40)["code"] == "Q3"  # handwritten: any match
+    assert rl.needs_llm({"ocr_agreement": 0.05}, decided, None, 10) is None  # printed under the Sure No line
+    assert rl.needs_llm({"ocr_agreement": 0.3}, decided, None, 10)["code"] == "Q1"
+    sid, facts = rl.scenario_facts({"code": "Q3", "hw_pct": 40, "match": 0.3}, {})
+    assert sid == "read.handwritten_low" and facts == {"hw_pct": 40, "match_rate": 30}
+    got = rl.checked({"readable": True, "blank": False, "what_is_cut": "frame", "cut_at_edge": True,
+                      "confidence": 0.8, "reason": "x"})
+    assert got["cut_matters"] is False and got["blank"] is False

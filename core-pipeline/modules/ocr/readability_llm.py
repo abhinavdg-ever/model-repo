@@ -15,6 +15,12 @@ The page image is sent (no OCR text) with the match rate per engine, the gibberi
 missing. The answer's confidence is the LLM's, at most 0.90 (``confidence.after_llm_capped``). It is kept
 as ``quality_detail.readability_llm`` (method llm); Final reads it in place of the rules' answer.
 Switch: LLM_READABILITY (under LLM_ENABLED); no budget.
+
+2026-12-19 (user; LLM design stage 4): asked as scenarios (resources/canon/llm_scenarios.json, call group 2): Q2
+``read.edge_cut``, Q1 ``read.low_match``, Q3 ``read.handwritten_low`` (new: every page whose handwriting is over 25%,
+whatever the match), one reason per page in that order; the chart's pages batched (full image, 2 a call). The answer
+may also say the page is blank (``blank``): Final (LLM) then calls it Blank at confidence 0.90 or more. Readability
+answers go to Final (LLM) only (Extracted and Final keep the rules').
 """
 from __future__ import annotations
 
@@ -22,6 +28,10 @@ from typing import Any, Optional
 
 CODE = "Q1"
 EDGE_CODE = "Q2"
+HW_CODE = "Q3"
+GROUP = 2
+SCENARIOS = {"Q2": "read.edge_cut", "Q1": "read.low_match", "Q3": "read.handwritten_low"}
+HANDWRITTEN_OVER = 25.0  # handwriting share (%) over which a page is Handwritten (Q3)
 MODULE = "readability"
 TASK = "readability"
 PARTS = ("none", "top", "bottom", "left", "right", "most", "all")
@@ -47,9 +57,11 @@ def edge_note(profile: dict[str, Any], edges: Optional[dict[str, Any]]) -> Optio
     return "; ".join(notes) or None
 
 
-def needs_llm(profile: dict[str, Any], decided: dict[str, Any], edges: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
-    """The page's case for the readability LLM, or None. Never a blank page (R0) or a page under the
-    Sure No match line; no page text."""
+def needs_llm(profile: dict[str, Any], decided: dict[str, Any], edges: Optional[dict[str, Any]] = None,
+              hw_pct: Optional[float] = None) -> Optional[dict[str, Any]]:
+    """The page's case for the readability LLM, or None. Never a blank page (R0); a printed page under the Sure No
+    match line is never asked; no page text. Order (one reason): Q2 side cut, then a Handwritten page (Q3, over 25%
+    handwriting, any match), then Q1."""
     from common.llm_flags import flag, threshold
 
     if not decided or decided.get("rule") in (None, "R0"):
@@ -60,12 +72,15 @@ def needs_llm(profile: dict[str, Any], decided: dict[str, Any], edges: Optional[
                "gibberish": None if gibberish is None else float(gibberish),
                "tokens": int(profile.get("tokens") or 0), "rule": decided.get("rule")}
     lo, hi = float(threshold(CODE, "match_min", 0.20)), float(threshold(CODE, "match_max", 0.50))
-    if match is not None and float(match) < lo:
+    handwritten = hw_pct is not None and float(hw_pct) > HANDWRITTEN_OVER
+    if match is not None and float(match) < lo and not handwritten:
         return None  # Sure No (R1): sure, never asked
     cut = side_cut(profile)
     if cut:
         return flag(EDGE_CODE, decided.get("confidence"), **numbers, side=cut.get("side"), strength=cut.get("strength"),
                     touching=cut.get("touching"), broken=cut.get("broken"), zone=cut.get("zone"))
+    if handwritten:
+        return flag(HW_CODE, decided.get("confidence"), **numbers, hw_pct=round(float(hw_pct)))
     if match is not None and lo <= float(match) < hi:
         return flag(CODE, decided.get("confidence"), **numbers)
     # 2026-12-12 (user: "I dont want something that sends every page to LLM"): a broken edge sends the
@@ -104,25 +119,59 @@ def checked(found: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     cut, matters = found.get("cut_at_edge"), found.get("cut_matters")
     readable = found["readable"]
     cause = None if readable else (part if part not in (None, "none") else ("cut" if cut is True else None))
+    what = str(found.get("what_is_cut") or "").strip().lower() or None
+    share = str(found.get("readable_share") or "").strip().lower() or None
+    if matters is None and what is not None:
+        matters = what in ("clinical", "dos", "signature")  # read.edge_cut: a cut frame line does not matter
     return {"is_readable": readable, "cause": cause, "unreadable_part": part,
             "cut_at_edge": cut if isinstance(cut, bool) else None,
             "cut_matters": matters if isinstance(matters, bool) else None,
+            "what_is_cut": what, "readable_share": share,
+            "blank": found.get("blank") if isinstance(found.get("blank"), bool) else None,
             "confidence": conf.after_llm_capped(found.get("confidence")), "method": "llm",
             "reason": str(found.get("reason") or "")[:200] or None,
             "review": (not readable) or matters is True}
 
 
-def ask(chart_id: int, chart_name: str, page: dict[str, Any], profile: dict[str, Any],
-        edges: Optional[dict[str, Any]]) -> dict[str, Any]:
-    """One page's call (caller.ask's answer)."""
-    from modules.llm_assist import caller
+def scenario_facts(case: dict[str, Any], profile: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """(scenario id, its template's FACTS) for a page's case."""
+    code = str(case.get("code") or CODE)
+    sid = SCENARIOS.get(code, SCENARIOS[CODE])
+    pct = lambda v: "unknown" if v is None else round(float(v) * 100)  # noqa: E731
+    if code == EDGE_CODE:
+        cut = side_cut(profile) or {}
+        return sid, {"e1_strength": cut.get("strength") or case.get("strength") or "weak",
+                     "side": cut.get("side") or case.get("side") or "unknown",
+                     "touching": cut.get("touching", case.get("touching", "unknown")),
+                     "broken": cut.get("broken", case.get("broken", "unknown")),
+                     "position": f"cut in the {cut['zone']} of the page" if cut.get("zone") else "position unknown"}
+    if code == HW_CODE:
+        return sid, {"hw_pct": case.get("hw_pct", "unknown"), "match_rate": pct(case.get("match"))}
+    return sid, {"match_rate": pct(case.get("match")), "gibberish_rate": pct(case.get("gibberish"))}
 
-    image = caller.page_image(chart_name, page.get("page_name"))
-    if image is None:
-        return {"error": "page image not read"}
-    code = EDGE_CODE if side_cut(profile) else CODE
-    return caller.ask(TASK, values(profile, edges), module=MODULE, images=[("this page", image)],
-                      chart_id=chart_id, page_id=page["id"], codes=(code,))
+
+def ask_all(chart_id: int, chart_name: str, pages: dict[int, dict[str, Any]], cases: dict[int, dict[str, Any]],
+            profiles: dict[int, dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """Every case of the chart in batches (call group 2): page id -> {json, model, prompt_version} or {error}."""
+    from common.config import page_image_path
+    from modules.llm_assist import batch
+
+    items = []
+    for pid, case in cases.items():
+        sid, facts = scenario_facts(case, profiles.get(pid) or {})
+        path = page_image_path(chart_name, pages[pid].get("page_name"))
+        if path is None or not path.is_file():
+            continue
+        items.append(batch.Item(page_id=pid, asked=[sid], facts={sid: facts}, images={"this": path}, as_image=True,
+                                page_name=pages[pid].get("page_name")))
+    found = batch.ask_items(GROUP, items, chart_id=chart_id, chart_name=chart_name) if items else {}
+    out: dict[int, dict[str, Any]] = {pid: {"error": "page image not read"} for pid in cases}
+    for item in items:
+        got = (found.get(item.page_id) or {}).get(item.asked[0]) or {"error": "no answer"}
+        base = {"model": got.get("model"), "prompt_version": got.get("version"), "scenario": item.asked[0]}
+        out[item.page_id] = ({**base, "json": got["json"]} if "error" not in got and isinstance(got.get("json"), dict)
+                             else {**base, "error": str(got.get("error") or "no answer")})
+    return out
 
 
 def ready() -> bool:

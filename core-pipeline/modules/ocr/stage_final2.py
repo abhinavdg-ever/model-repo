@@ -656,19 +656,16 @@ def _ask_readability(chart_id: int, chart_name: str, pages: list[dict[str, Any]]
     for page_id, decision in decisions.items():
         v2 = decision.get("readability") or {}
         if page_id in by_id and "rule" in v2:
-            found = readability_llm.needs_llm(v2.get("profile") or {}, v2, decision.get("edges"))
+            found = readability_llm.needs_llm(v2.get("profile") or {}, v2, decision.get("edges"), decision.get("hw_pct"))
             if found:
                 cases[page_id] = found
     on = readability_llm.ready()
     answers: dict[int, dict[str, Any]] = {}
     if on and cases:
-        from modules.llm_assist.stage import _canon_value
-
-        with ThreadPoolExecutor(max_workers=max(1, int(_canon_value("workers", 2)))) as pool:
-            futures = {pid: pool.submit(readability_llm.ask, chart_id, chart_name, by_id[pid],
-                                        (decisions[pid].get("readability") or {}).get("profile") or {},
-                                        decisions[pid].get("edges")) for pid in cases}
-        answers = {pid: f.result() for pid, f in futures.items()}
+        # 2026-12-19 (user; LLM design stage 4): the scenario registry's prompts, the chart's pages batched.
+        answers = readability_llm.ask_all(chart_id, chart_name, by_id, cases,
+                                          {pid: (decisions[pid].get("readability") or {}).get("profile") or {}
+                                           for pid in cases})
     rows, changed = [], 0
     with connect() as conn:
         changed = _write_readability(conn, chart_id, by_id, cases, answers, decisions, quality, rows)
