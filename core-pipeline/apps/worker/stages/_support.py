@@ -28,6 +28,10 @@ logger = logging.getLogger(__name__)
 
 # A page classified blank, junk or duplicate is excluded from downstream work.
 BJ_EXCLUDE = frozenset({"blank", "junk", "duplicate"})
+# 2026-12-19 (user: "Irrespective of Blank Junk - Show the Member or whatever ... Dont skip anything except for
+# Blank"): the extraction stages (member, DOS) skip only these; a junk page is read as any page. Grouping
+# (continuity, sequencing, the document rules in Final) still sets junk aside (BJ_EXCLUDE).
+EXTRACT_SKIP = frozenset({"blank", "duplicate"})
 
 # Starts the reason of a pass-1 junk verdict DistilBERT was sure of (p(junk) above
 # ``pass1_final_junk_above``, 2026-10-22): final, so pass 2 does not judge it again.

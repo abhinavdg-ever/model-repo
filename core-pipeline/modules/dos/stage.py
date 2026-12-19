@@ -24,7 +24,7 @@ from common.db import (
 )
 from common.db.paths import imaging_csv, write_csv
 from apps.worker.stages._support import (
-    BJ_EXCLUDE,
+    EXTRACT_SKIP,
     INVOICE_DECIDED_BY,
     best_page_text,
     mark_completed,
@@ -244,9 +244,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             invoices = {pid for pid, row in get_blank_junk_final(conn, chart_id).items()
                         if row.get("blank_junk_flag") == "junk" and str(row.get("junk_subtype") or "") == "Invoice"
                         } if "junk" in bj.values() else set()
+            # 2026-12-19 (user: "Dont skip anything except for Blank"): junk pages are read too.
             drop = [
                 pid for pid in ctx.todo
-                if bj.get(pid, "not_blank_junk") in BJ_EXCLUDE and pid not in invoices
+                if bj.get(pid, "not_blank_junk") in EXTRACT_SKIP and pid not in invoices
             ]
             mark_skipped(conn, ctx, drop, "blank_junk")
             eligible = set(ctx.todo)

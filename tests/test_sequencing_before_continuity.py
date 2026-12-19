@@ -77,3 +77,20 @@ def test_the_chart_summary_is_its_own_row():
                             p_out_of_order=0.12, pages_moved=2, main_pages=10)
     row = store.charts[7]["chart_sequencing"]
     assert row["confidence"] == 0.7 and row["pages_moved"] == 2 and row["chart_name"] == "C"
+
+
+def test_duplicates_leave_the_page_sequence():
+    """2026-12-19 (user: "Duplicate Pages - Skipped out of Page Sequence")."""
+    from common.db import get_sequencing_map, upsert_sequencing
+    from common.db.memory_store import MemoryStore
+    from modules.sequencing.stage import drop_duplicates
+
+    store = MemoryStore()
+    for pid, seq in ((1, 1), (2, 2), (3, 3), (4, None)):
+        upsert_sequencing(store, chart_id=9, page_id=pid, original_page_number=pid, seq=seq, confidence=0.8,
+                          sequence_method="v9" if seq else "blank_junk", review_flag=False)
+    assert drop_duplicates(store, 9, {2}) == 2
+    rows = get_sequencing_map(store, 9)
+    assert (rows[1]["seq"], rows[2]["seq"], rows[3]["seq"], rows[4]["seq"]) == (1, None, 2, None)
+    assert rows[2]["sequence_method"] == "duplicate" and rows[4]["sequence_method"] == "blank_junk"
+    assert drop_duplicates(store, 9, {2}) == 0

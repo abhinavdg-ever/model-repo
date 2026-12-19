@@ -59,7 +59,7 @@ import { memberDisplayName, properName } from "./properName";
 import { chartViewIsClient, ClientViewContext, isScoringAdmin, scoreExtractedOnly, scoreFinalOnly } from "./clientView";
 import { QaTruthContext, isQaUser, qaKey, type QaPage } from "./qaColumn";
 import { dobMatchesManifest, nameMatchesManifest } from "./memberMatch";
-import { SEQUENCE_VALUE, groundTruthSequences, isBlankJunkPage, isJunkSequencePage, normalizeSequence, sequenceBreaks, sequenceNumber } from "./sequencing";
+import { SEQUENCE_VALUE, chartSequencing, groundTruthSequences, isBlankJunkPage, isSkippedBlankPage, isJunkSequencePage, normalizeSequence, sequenceBreaks, sequenceNumber } from "./sequencing";
 
 const DEFAULT_SECTIONS: ImagingSectionsProcessed = {
   member: false,
@@ -243,7 +243,7 @@ function notFoundValue(value: string): boolean {
 /** Member fields on a blank / junk page: the values read are shown (2026-11-04, user); Skipped
  * only when nothing was read. Scored the same way (accuracy.ts). */
 function memberSkip(page: ImagingPageResult): { skipped: true } | undefined {
-  if (!isBlankJunkPage(page)) return undefined;
+  if (!isSkippedBlankPage(page)) return undefined;
   const read = [page.memberName, page.memberDob, page.memberId].some((v) => (v ?? "").toString().trim() !== "");
   return read ? undefined : { skipped: true };
 }
@@ -2576,7 +2576,8 @@ function pageCompareRows(
   manifest: ImagingManifestDetails | null | undefined,
   extraction: ExtractionReviewResponse | null,
 ): Record<"member" | "quality" | "encounter" | "classification" | "provider", CompareRow[]> {
-  const skipped = isBlankJunkPage(page);
+  // 2026-12-19 (user: "Dont skip anything except for Blank"): a junk page shows its values.
+  const skipped = isSkippedBlankPage(page);
   const skip = skipped ? { skipped: true } : undefined;
   const memberShownSkip = memberSkip(page);
   // 2026-11-14 (user): name, DOB and member ID each carry their own confidence (Final);
@@ -4174,7 +4175,7 @@ function DocSummary({
         </thead>
         <tbody>
           {rows.map((p) => {
-            const skip = isBlankJunkPage(p) ? { skipped: true } : undefined;
+            const skip = isSkippedBlankPage(p) ? { skipped: true } : undefined;
             const mskip = memberSkip(p);
             const bits = pageBits(p, sections);
             const pageParts = splitPageType(p.pageType);
@@ -4516,6 +4517,15 @@ const SECTION_SKIP_MESSAGE = "Skipped for Junk/Blank";
 
 
 
+function PageShare({ same, of }: { same: number; of: number }) {
+  if (!of) return <span>—</span>;
+  return (
+    <span className={same === of ? "cmp-match" : "cmp-mismatch"}>
+      {Math.round((100 * same) / of)}% ({same}/{of})
+    </span>
+  );
+}
+
 /** The chart's sequencing (chart_sequencing_results, 2026-12-19, user: "Chart level sequencing - add or averaged"):
  * v9's average and lowest page confidence, its out-of-order estimate and the pages it moved. */
 function ChartSequenceLine({ summary }: { summary: ChartSequence | null }) {
@@ -4653,6 +4663,7 @@ function SequencingTable({
   const [error, setError] = useState<string | null>(null);
   const algo = useMemo(() => algoSequences(pages, sequencingProcessed), [pages, sequencingProcessed]);
   const truth = useMemo(() => groundTruthSequences(pages), [pages]);
+  const tally = useMemo(() => chartSequencing(pages), [pages]);
   const shown = (p: ImagingPageResult) => truth.get(p.pageNumber) ?? "";
 
   const startEdit = () => {
@@ -4791,6 +4802,11 @@ function SequencingTable({
           <p>
             Accuracy ={" "}
             <span className={breaks.size ? "cmp-mismatch" : "cmp-match"}>{(100 * (1 - breakRate)).toFixed(1)}%</span>
+          </p>
+          {/* 2026-12-19 (user): page accuracy -- the same sequence, J for J -- for every page, B/J and Main. */}
+          <p>
+            Page accuracy: Overall <PageShare same={tally.same} of={tally.pages} /> · B/J{" "}
+            <PageShare same={tally.junkSame} of={tally.junk} /> · Main <PageShare same={tally.mainSame} of={tally.main} />
           </p>
         </div>
       ) : null}

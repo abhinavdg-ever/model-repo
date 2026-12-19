@@ -84,6 +84,9 @@ Each document is either a standalone page (one Main page) or an encounter (2 or 
 - **Document:** the duplicate joins its original's document. The documents, Progress Note sections and encounters are written again, and the duplicate's own continuity row is dropped.
 - **Signature:** a duplicate takes the signature of its anchor (2026-12-09).
 - **LLM:** a duplicate (Duplicate or Copy) skips every later LLM call.
+- **Page sequence** (2026-12-19): sequencing runs before this check, so a duplicate found here leaves the sequence
+  afterwards. Its `page_sequencing_results` row gets no number (method `duplicate`), and the Main pages left are
+  renumbered 1, 2, 3 …. Review-ui shows it in the J series.
 - **Confidence** (`confidence.py`), with s = the match score:
   - Yes / Copy: `max(0.30, 1 − 10 × (1 − s))`. So 1.00 gives 1.0, 0.98 gives 0.80 and 0.95 gives 0.50. An encounter takes its weakest page pair.
   - No: s is the best score against any compared page.
@@ -111,4 +114,6 @@ Scored in `review-ui/frontend/src/accuracy.ts` (Accuracy View) and `backend/app/
 - **Duplicate Stats matrix:** ground truth Yes / Partial / No × pipeline Yes / Partial / No.
 - **Both sides say Duplicate (Yes)** (2026-12-17): the page counts for the Duplicate metric only. Every other metric skips it, and it is left out of Overall. In Manual Review its row status is DUPLICATE.
 - **One side only:** every metric is scored as usual. A pipeline duplicate is scored on the values it carries from its original (page type, DOS and so on).
+- **Page sequence:** a page the ground truth calls a Duplicate (Yes) is in the J series, as the pipeline's
+  duplicates are (2026-12-19). Its Main pages are renumbered without it.
 - **Overall:** Duplicate is not one of the 7 Overall streams. Its effects are the exclusion above, and that a pipeline duplicate carries its original's values.

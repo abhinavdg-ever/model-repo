@@ -33,8 +33,9 @@ def test_blank_and_junk_pages_are_read_but_not_verified(monkeypatch):
     assert kw["other_names"] is None and kw["matched_member_list_id"] is None
 
 
-def test_only_blank_and_junk_are_read_duplicates_are_not():
-    assert stage.EXTRACT_ONLY_FLAGS == {"blank", "junk"}
+def test_only_blank_pages_are_read_only():
+    """2026-12-19 (user: "Dont skip anything except for Blank"): a junk page is verified as any page."""
+    assert stage.EXTRACT_ONLY_FLAGS == {"blank"}
 
 
 def test_a_chart_with_no_manifest_skips_its_pages_so_it_can_complete():

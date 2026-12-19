@@ -214,6 +214,34 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
 
 
+def drop_duplicates(conn: Any, chart_id: int, duplicate_ids: set[int]) -> int:
+    """2026-12-19 (user: "Duplicate Pages - Skipped out of Page Sequence"): sequencing runs before the duplicate
+    check, so a page found a duplicate afterwards leaves the Main series: no seq, method ``duplicate``; the Main
+    pages left are numbered 1, 2, 3 ... again in their order. Returns the rows changed."""
+    from common.db import get_sequencing_map
+
+    rows = get_sequencing_map(conn, chart_id)
+    changed = 0
+    mains = sorted(((int(r["seq"]), pid) for pid, r in rows.items()
+                    if r.get("seq") is not None and pid not in duplicate_ids), key=lambda t: (t[0], t[1]))
+    wanted = {pid: k for k, (_, pid) in enumerate(mains, start=1)}
+    for pid, row in rows.items():
+        if pid in duplicate_ids:
+            seq, method = None, "duplicate"
+        elif pid in wanted:
+            seq, method = wanted[pid], row.get("sequence_method")
+        else:
+            continue
+        if row.get("seq") == seq and row.get("sequence_method") == method:
+            continue
+        upsert_sequencing(conn, chart_id=chart_id, page_id=pid,
+                          original_page_number=row.get("original_page_number"), seq=seq,
+                          confidence=None if seq is None else row.get("confidence"),
+                          sequence_method=method, review_flag=bool(row.get("review_flag")))
+        changed += 1
+    return changed
+
+
 def chart_summary(found: Optional[dict[Any, dict[str, Any]]], v9_summary: dict[str, Any]) -> dict[str, Any]:
     """The chart's sequencing in five numbers (2026-12-19, user: "Chart level sequencing - add or averaged"; chart_sequencing_results):
     method v9 / scan; the average and the lowest of the Main pages' confidence (v9's page_confidence, a ranking,

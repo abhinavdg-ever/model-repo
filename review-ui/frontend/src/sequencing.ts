@@ -39,6 +39,21 @@ export function normalizeSequence(value: string | number | null | undefined): st
   return text;
 }
 
+/** The ground truth's Is Duplicate says Yes (1 / y / true / "Yes ..."); Partial is not a duplicate here. */
+export function gtDuplicateYes(value: string | null | undefined): boolean {
+  const folded = (value ?? "").trim().toLowerCase();
+  return folded === "1" || folded === "y" || folded === "true" || folded.startsWith("yes");
+}
+
+/** A Blank page (not junk, not a duplicate): the only page the extraction stages skip (2026-12-19, user:
+ * "Dont skip anything except for Blank"), so the only one shown Skipped. */
+export function isSkippedBlankPage(page: ImagingPageResult): boolean {
+  if (page.isDuplicate === true) return false;
+  const bj = (page.blankOrJunk || "").trim().toLowerCase();
+  if (bj.startsWith("yes")) return bj.includes("blank");
+  return (page.pageType || "").trim().toLowerCase() === "blank";
+}
+
 /** Two series: Main pages 1, 2, 3 …; blank / junk pages J1, J2, J3 …. */
 export const SEQUENCE_VALUE = /^J?[1-9]\d*$/;
 
@@ -65,11 +80,14 @@ export function groundTruthSequences(pages: ImagingPageResult[]): Map<number, st
       continue;
     }
     const gt = page.groundTruth;
+    // 2026-12-19 (user: "Duplicate Pages - Skipped out of Page Sequence - Do that in Ground Truth also"): a page the
+    // ground truth calls a Duplicate (Yes, not Partial) is in the J series, as the Algo.'s duplicates are.
     const isJunk =
       Boolean(j) ||
       yesNo(gt?.blankPage) === "yes" ||
       yesNo(gt?.junkPage) === "yes" ||
-      yesNo(gt?.isInvoice) === "yes";
+      yesNo(gt?.isInvoice) === "yes" ||
+      gtDuplicateYes(gt?.isDuplicate);
     (isJunk ? junk : main).push([n, page.pageNumber]);
   }
   for (const [list, prefix] of [[main, ""], [junk, "J"]] as const) {

@@ -45,7 +45,7 @@ from common.db import (
 from common.db.paths import imaging_csv, write_csv
 from modules import confidence as conf
 from apps.worker.stages._support import (
-    BJ_EXCLUDE,
+    EXTRACT_SKIP,
     best_page_text,
     mark_completed,
     mark_failed,
@@ -618,7 +618,9 @@ def _pick_manifest_row(rows: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
 
 
 # 2026-11-04 (user): pages whose name, ID and DOB are read but never verified.
-EXTRACT_ONLY_FLAGS = frozenset({"blank", "junk"})
+# 2026-12-19 (user: "Dont skip anything except for Blank"): a junk page is verified as any page (was extract-only);
+# a blank page is still read only. The chart's decision (chart_decision.py) still sets junk aside.
+EXTRACT_ONLY_FLAGS = frozenset({"blank"})
 
 
 def _extract_only_pages(
@@ -728,7 +730,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # A chart of only blank / junk pages still has their member details read (2026-11-04,
         # user) further down; only a chart of nothing but duplicates stops here.
         all_blank_junk = bool(ctx.pages) and all(
-            bj_flags.get(p["id"], "not_blank_junk") in BJ_EXCLUDE - EXTRACT_ONLY_FLAGS for p in ctx.pages
+            bj_flags.get(p["id"], "not_blank_junk") in EXTRACT_SKIP - EXTRACT_ONLY_FLAGS for p in ctx.pages
         )
         if all_blank_junk:
             logger.info(
@@ -796,7 +798,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             excluded = [
                 pid
                 for pid in ctx.todo
-                if bj_flags.get(pid, "not_blank_junk") in BJ_EXCLUDE
+                if bj_flags.get(pid, "not_blank_junk") in EXTRACT_SKIP
             ]
             no_roster = [pid for pid in ctx.todo if pid not in set(excluded)]
             with connect() as conn:
@@ -857,7 +859,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         extract_only_ids = {p["id"] for p in extract_only}
         excluded = [
             pid for pid in ctx.todo
-            if bj_flags.get(pid, "not_blank_junk") in BJ_EXCLUDE and pid not in extract_only_ids
+            if bj_flags.get(pid, "not_blank_junk") in EXTRACT_SKIP and pid not in extract_only_ids
         ]
         with connect() as conn:
             mark_skipped(conn, ctx, excluded, "blank_junk")
