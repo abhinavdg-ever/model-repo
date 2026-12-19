@@ -1,0 +1,2164 @@
+{
+ "about": "2026-12-19 (user; Desktop/f.md 'LLM calls: critique and a decoupled design'): one prompt = one scenario = one question about one field. Each entry is one row of the design's Modules tables, in check order (order); only decision 'send' runs. system: the scenario's system prompt (<<PACK>> names expand from llm_packs/*.txt); user: its per-item template, wrapped by the batch wrapper. input: text (the page's layout text; its image instead on an image page) / small_image / full_image / image_pair / page_list; image_px the longest side sent. cap: always (sent whatever the budget, counted against it), budget (fills what is left, least sure first), uncapped (every page that fires). Prompts generated verbatim from f.md; edit them here.",
+ "version_note": "A prompt's version = first 12 hex of SHA-256 of its expanded system prompt + user template (modules/llm_assist/scenarios.py), stored with every answer.",
+ "metrics": {
+  "rotation": {
+   "call_group": 1,
+   "budget_pct": null,
+   "switch": "LLM_ROTATION"
+  },
+  "readability": {
+   "call_group": 2,
+   "budget_pct": null,
+   "switch": "LLM_READABILITY"
+  },
+  "blank_junk": {
+   "call_group": 3,
+   "budget_pct": null,
+   "switch": "BLANK_JUNK_LLM"
+  },
+  "page_type": {
+   "call_group": 4,
+   "budget_pct": 40,
+   "switch": "LLM_PAGE_TYPE"
+  },
+  "member": {
+   "call_group": 5,
+   "budget_pct": 40,
+   "switch": "LLM_MEMBER"
+  },
+  "signature": {
+   "call_group": 6,
+   "budget_pct": 40,
+   "switch": "LLM_SIGNATURE"
+  },
+  "dos": {
+   "call_group": 7,
+   "budget_pct": 60,
+   "switch": "LLM_DOS"
+  },
+  "chart": {
+   "call_group": 8,
+   "budget_pct": null,
+   "switch": "LLM_ENCOUNTER"
+  }
+ },
+ "spanish_share_full_budget": 0.8,
+ "batch_ceilings": {
+  "text": 5,
+  "small_image": 4,
+  "full_image": 2,
+  "image_pair": 2,
+  "page_list": 1
+ },
+ "never_sent": {
+  "all": [
+   "duplicate"
+  ],
+  "all_but": {
+   "metrics": [
+    "readability",
+    "blank_junk"
+   ],
+   "verdicts": [
+    "blank",
+    "junk",
+    "sure_no"
+   ]
+  }
+ },
+ "image_pages_as_image": {
+  "about": "A page handwritten over 10%, mixed, a form, visual or read Low always goes as its image, never its text.",
+  "handwritten_pct_over": 10,
+  "kinds": [
+   "mixed",
+   "form",
+   "visual"
+  ],
+  "quality": [
+   "Low"
+  ]
+ },
+ "max_calls_per_chart": null,
+ "scenarios": [
+  {
+   "id": "rot.turn",
+   "case": "R1",
+   "metric": "rotation",
+   "call_group": 1,
+   "order": 1,
+   "trigger": "Either algorithm suggests 90, 180 or 270 degrees, or the two disagree (then the answer names the check that was right)",
+   "sends": "this page, 512 px; 1024 px when the two disagree",
+   "input": "small_image",
+   "cap": "uncapped",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\nQUESTION: How many degrees clockwise make this page upright? When the two\nchecks disagree, also say which one was right.\nYOU GET: per item, this page's image (512 px; 1024 px when the checks\ndisagree).\nDECIDE:\n<<UPRIGHT>>\n- Ignore both checks' numbers until you have judged the image.\nANSWER per item: {\"id\": \"...\", \"degrees\": 0 | 90 | 180 | 270,\n \"right\": \"tesseract\" | \"opencv\" | \"neither\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}\n \"right\" only when the checks disagree; else null.",
+   "user": "FACTS: Tesseract says {t_deg} ({t_conf}); OpenCV says {o_deg} ({o_conf}).\nIMAGE: {k}",
+   "image_px": 512,
+   "image_px_disagree": 1024,
+   "answer": {
+    "degrees": {
+     "type": "enum_int",
+     "values": [
+      0,
+      90,
+      180,
+      270
+     ],
+     "null": false
+    },
+    "right": {
+     "type": "enum",
+     "values": [
+      "tesseract",
+      "opencv",
+      "neither"
+     ],
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "read.edge_cut",
+   "case": "Q2",
+   "metric": "readability",
+   "call_group": 2,
+   "order": 2,
+   "trigger": "Sent when the left or right edge of the page cuts the text: 2 or more lines run into that edge with a word broken there (rule E1).",
+   "sends": "this page, 1536 px",
+   "input": "full_image",
+   "cap": "uncapped",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\nQUESTION: Is text cut off at the edge of this image, and does the missing\npart matter to a coder?\nYOU GET: per item, this page's image (2048 px).\nDECIDE:\n1. Cut: lines run into the left or right edge of the image, with words\n   broken at the edge.\n2. It matters when the cut part holds clinical content, a date of service\n   or a signature.\n3. A cut margin holding only a stamp, page number or letterhead does not\n   matter.\n4. Readable: a coder can still read the page's diagnoses, plan, results,\n   dates and signature.\n5. Be strict: in doubt, not readable.\n6. No text at all, or only stamps: blank true.\nANSWER per item: {\"id\": \"...\", \"cut_at_edge\": true | false,\n \"side\": \"left\" | \"right\" | null,\n \"what_is_cut\": \"clinical\" | \"dos\" | \"signature\" | \"frame\" | null,\n \"readable\": true | false, \"blank\": true | false,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: side-cut rule E1 says {e1_strength} on the {side}: {touching} lines\ntouch the edge, {broken} broken edge words; this page is {position} (e.g. \"note end\").\nIMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "cut_at_edge": {
+     "type": "bool",
+     "null": false
+    },
+    "side": {
+     "type": "enum",
+     "values": [
+      "left",
+      "right"
+     ],
+     "null": true
+    },
+    "what_is_cut": {
+     "type": "enum",
+     "values": [
+      "clinical",
+      "dos",
+      "signature",
+      "frame"
+     ],
+     "null": true
+    },
+    "readable": {
+     "type": "bool",
+     "null": false
+    },
+    "blank": {
+     "type": "bool",
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "read.low_match",
+   "case": "Q1",
+   "metric": "readability",
+   "call_group": 2,
+   "order": 3,
+   "trigger": "Printed page (handwriting 25% or less of it), engines agree on 10-50% of words. Under 10%: always not readable (Sure No), never sent",
+   "sends": "this page, 1536 px",
+   "input": "full_image",
+   "cap": "uncapped",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\nQUESTION: Can a medical coder read this page's clinical content?\nYOU GET: per item, this page's image (2048 px).\nDECIDE:\n1. Judge the image, not the OCR: poor OCR on a clear image is readable.\n2. Readable: a coder can read the diagnoses, plan, results, dates and\n   signature, even if some words are faint.\n3. Not readable: the clinical lines are blurred, faded, covered or too\n   small to read with confidence.\n4. Name the part that cannot be read.\n5. Be strict: readable only when a coder could code from the page without\n   guessing a word; in doubt, not readable.\n6. No text at all, or only stamps (page number, fax or print line):\n   blank true.\nANSWER per item: {\"id\": \"...\", \"readable\": true | false,\n \"unreadable_part\": \"none\" | \"top\" | \"bottom\" | \"left\" | \"right\" | \"most\" | \"all\",\n \"blank\": true | false,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: engines agree on {match_rate}% of words; gibberish {gibberish_rate}%.\nIMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "readable": {
+     "type": "bool",
+     "null": false
+    },
+    "unreadable_part": {
+     "type": "enum",
+     "values": [
+      "none",
+      "top",
+      "bottom",
+      "left",
+      "right",
+      "most",
+      "all"
+     ],
+     "null": false
+    },
+    "blank": {
+     "type": "bool",
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "read.handwritten_low",
+   "case": "Q3",
+   "metric": "readability",
+   "call_group": 2,
+   "order": 4,
+   "trigger": "Handwritten page (handwriting over 25% of it): every such page, whatever the engines’ match",
+   "sends": "this page, 1536 px",
+   "input": "full_image",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\nQUESTION: Can a medical coder read this handwritten page's clinical\ncontent?\nYOU GET: per item, this page's image (2048 px).\nDECIDE:\n1. Judge the handwriting itself, as a coder used to clinical handwriting\n   and its abbreviations would.\n2. Readable: the diagnoses, plan or results can be read word by word,\n   with at most a few unclear words.\n3. Not readable: most clinical words cannot be made out.\n4. Say how much of the clinical writing reads.\n5. Be strict: readable only when a coder could code from the page without\n   guessing a word; in doubt, not readable.\n6. No writing at all, or only stamps: blank true.\nANSWER per item: {\"id\": \"...\", \"readable\": true | false,\n \"readable_share\": \"most\" | \"half\" | \"little\", \"blank\": true | false,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: handwritten share {hw_pct}%; engines agree on {match_rate}%.\nIMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "readable": {
+     "type": "bool",
+     "null": false
+    },
+    "readable_share": {
+     "type": "enum",
+     "values": [
+      "most",
+      "half",
+      "little"
+     ],
+     "null": false
+    },
+    "blank": {
+     "type": "bool",
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "bj.blank_with_text",
+   "case": "B1",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 5,
+   "trigger": "The model’s top label is Blank, but the page has 15+ characters of text",
+   "sends": "this page’s own image, 1024 px",
+   "input": "small_image",
+   "cap": "uncapped",
+   "status": "Dormant",
+   "decision": "send",
+   "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: The model called this page Blank, but it holds some text. Is it\nblank, main or junk?\nYOU GET: per item, this page's own image (1024 px).\nDECIDE:\n1. Set aside the FRAME. Nothing left, or only stamps: blank.\n2. Anything MAIN lists, even 1-2 words: main.\n3. Else JUNK with its subtype.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"blank\" | \"main\" | \"junk\",\n \"junk_subtype\": string | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: {char_count} characters; model p(blank) {p_blank}.\nIMAGE: {k}",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "blank",
+      "main",
+      "junk"
+     ],
+     "null": false
+    },
+    "junk_subtype": {
+     "type": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "bj.visual_junked",
+   "case": "B2",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 6,
+   "trigger": "A visual page (under 25 words) junked, not as Cards",
+   "sends": "this page’s own image, 1024 px",
+   "input": "small_image",
+   "cap": "uncapped",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<FRAME>>\n<<JUNK_BLANK>>\nQUESTION: This picture page (under 25 words) was junked. Is it main, junk\nor blank?\nYOU GET: per item, this page's own image (1024 px).\nDECIDE:\n1. A tracing, a wound or exam photo, a drawing, diagram or chart of\n   measurements about the patient: main.\n2. A scanner artefact (a dark or streaked page, a strip of ink along one\n   edge), a logo or a separator: junk, Others.\n3. A card: junk, Cards.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\" | \"blank\",\n \"junk_subtype\": string | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: junked as {subtype} ({confidence}); model said {model_class}.\nIMAGE: {k}",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "main",
+      "junk",
+      "blank"
+     ],
+     "null": false
+    },
+    "junk_subtype": {
+     "type": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "bj.short_header_end",
+   "case": "B3",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 7,
+   "trigger": "A short page (not visual) whose last line is a header whatever its verdict.",
+   "sends": "this + next page",
+   "input": "image_pair",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\nQUESTION: This short page ends with a header. Is the header only a cover or title for the next page, with nothing of the page's own above it\n(junk), or does the page hold content of its own (main)?\nYOU GET: per item, this page's image, then the next page's image.\nDECIDE:\n1. Set aside the FRAME.\n2. Above the header, anything MAIN lists (even a few lines closing a\n   note, a signature): main.\n3. Nothing above it but the frame or blank space (a blank top half is\n   normal for a cover), and the next page starts what the header names (a Progress\n   Note under a Progress Note cover, an EKG tracing under an EKG cover):\n   junk, Cover Page, covers_next_page true.\n4. Lines of the section under the header on this page: main.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\",\n \"junk_subtype\": string | null, \"covers_next_page\": true | false,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: last line is header \"{header_text}\", recognised {is_known}, at\n{header_position} of the page;\ncurrent verdict {verdict}; model said {model_class}; next page\n{next_verdict}, {next_type}.\nIMAGE: {k}, {k_next}",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "main",
+      "junk"
+     ],
+     "null": false
+    },
+    "junk_subtype": {
+     "type": "string",
+     "null": true
+    },
+    "covers_next_page": {
+     "type": "bool",
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "bj.few_own_words",
+   "case": "B4",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 8,
+   "trigger": "A short page (not visual) that adds under 10 words of its own compared with the previous page or with the next page, whichever is fewer (15 new against one and 4 against the other still sends), whatever its verdict",
+   "sends": "this page + the neighbour it overlaps less with (previous or next)",
+   "input": "image_pair",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: This short page adds under 10 words that are not already on the\nprevious page or on the next page (whichever it shares more with). Does it carry the note on or hold something of its own\n(main), or is it only repeated frame, a title or stamps (junk / blank)?\nYOU GET: per item, this page's image, then the neighbouring page it\noverlaps less with (previous or next; FACTS say which).\nDECIDE:\n1. Set aside the FRAME and the words repeated from the previous or next\n   page.\n2. Anything MAIN lists in what is left, even one line, or the rest of the\n   previous page's note, box or list carried over: main; continues_note\n   true when it carries the note on.\n3. What is left is only a title for what starts on the next page: junk,\n   Cover Page, covers_next_page true.\n4. Nothing left but the frame: junk, Cover Page. Only stamps: blank.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\" | \"blank\",\n \"junk_subtype\": string | null, \"continues_note\": true | false,\n \"covers_next_page\": true | false, \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: {word_count} words, {new_vs_prev} not on the previous page,\n{new_vs_next} not on the next page; current\nverdict {verdict}; model said {model_class}; previous page\n{prev_verdict}, {prev_type}; next page {next_verdict}, {next_type}.\nsecond image is the {other_side} page.\nIMAGE: {k}, {k_other}",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "main",
+      "junk",
+      "blank"
+     ],
+     "null": false
+    },
+    "junk_subtype": {
+     "type": "string",
+     "null": true
+    },
+    "continues_note": {
+     "type": "bool",
+     "null": false
+    },
+    "covers_next_page": {
+     "type": "bool",
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "bj.short_junked",
+   "case": "B5",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 9,
+   "trigger": "A short page (not visual) that adds 10+ words of its own, junked by any rule but card, contents or fax",
+   "sends": "previous + this page",
+   "input": "image_pair",
+   "cap": "uncapped",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: This short page was junked. Does it hold anything of its own,\nor carry the previous page's note on (main), or is it only the frame, a\ntitle or a cover (junk)?\nYOU GET: per item, the previous page's image, then this page's image.\nDECIDE:\n1. Set aside the FRAME (a repeated sticky header or footer, \"continued\",\n   a stamp, a routing line).\n2. Shared words are normal: a note may repeat its diagnosis or problem\n   list, or carry a list over the page break.\n3. Anything MAIN lists, even one line (diagnoses as points, plan lines,\n   results, medications, the rest of a box or list, a closing\n   signature): main; continues_note true when it carries the previous\n   page's note on.\n4. Nothing left but the frame, or a title box over an empty body: junk,\n   Cover Page.\n5. Else JUNK with its subtype.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\",\n \"junk_subtype\": string | null, \"continues_note\": true | false,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: junked by {rule}; {word_count} words; model said {model_class};\nprevious page {prev_verdict}, {prev_type}.\nIMAGE: {k_prev}, {k}",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "main",
+      "junk"
+     ],
+     "null": false
+    },
+    "junk_subtype": {
+     "type": "string",
+     "null": true
+    },
+    "continues_note": {
+     "type": "bool",
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "bj.blank_band",
+   "case": "B6",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 10,
+   "trigger": "A page with a large empty portion, whatever its verdict: the middle third has no text (text only near the top and the bottom), or the top half is blank with a header or cover title low on the page",
+   "sends": "previous + this + next page",
+   "input": "image_pair",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: This page has a large empty portion: its middle is blank (text\nonly near the top and the bottom), or its top half is blank with a header\nor title low on the page. Is it main, junk or blank, and does its text\nclose the previous page or open the next?\nYOU GET: per item, the previous page's image, this page's image, then the\nnext page's image.\nDECIDE:\n1. Set aside the FRAME (a header band at the top, a footer or stamp at\n   the bottom).\n2. Text near the top that closes the previous page's note (its last\n   lines, a signature): main, continues_note true.\n3. Text near the bottom that titles what starts on the next page:\n   covers_next_page true; main if anything MAIN lists is on the page,\n   else junk, Cover Page.\n4. Anything else MAIN lists: main. Nothing left but the frame: junk,\n   Cover Page. Only stamps: blank.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\" | \"blank\",\n \"junk_subtype\": string | null, \"continues_note\": true | false,\n \"covers_next_page\": true | false, \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: blank from {gap_top}% to {gap_bottom}% of the page height;\n{word_count} words; current verdict {verdict}; model said {model_class};\nprevious page {prev_verdict}, {prev_type}; next page {next_verdict},\n{next_type}.\nIMAGE: {k_prev}, {k}, {k_next}",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "main",
+      "junk",
+      "blank"
+     ],
+     "null": false
+    },
+    "junk_subtype": {
+     "type": "string",
+     "null": true
+    },
+    "continues_note": {
+     "type": "bool",
+     "null": false
+    },
+    "covers_next_page": {
+     "type": "bool",
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "bj.card",
+   "case": "B7",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 11,
+   "trigger": "Card words (card_words_canon groups) found and the verdict is under 0.90 sure: a page kept with card words, or a page junked as Cards",
+   "sends": "this page, 1024 px",
+   "input": "small_image",
+   "cap": "uncapped",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\nQUESTION: Is this page an ID or insurance card, front or back?\nYOU GET: per item, this page's image (1024 px).\nDECIDE:\n1. Card signs: a licence or state ID; a Medicare, Medicaid or health plan\n   card; member services or claims phone numbers; Rx BIN / PCN / Group;\n   \"present this card\"; a magnetic stripe or barcode.\n2. A card-sized box is a card only with those signs in it. A report,\n   account or billing summary in a box, a label or a sticker: not a card.\n3. A card stays a card when it lists a drug plan or a diagnosis.\n4. A tracing (EKG / ECG, rhythm or monitor strip, a graph with its patient\n   label) is never a card.\nANSWER per item: {\"id\": \"...\",\n \"verdict\": \"card_front\" | \"card_back\" | \"not_card\",\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: card clues {card_clues}; current verdict {verdict}.\nIMAGE: {k}",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "card_front",
+      "card_back",
+      "not_card"
+     ],
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "bj.contents",
+   "case": "B8",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 12,
+   "trigger": "Contents keywords found (rule R4d) and the verdict is not sure: the model’s p(keep) is 0.50+",
+   "sends": "this page, 1024 px",
+   "input": "small_image",
+   "cap": "uncapped",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<FRAME>>\nQUESTION: Is this a contents page: a table of contents, an index, or a\nlist of the records sent, with no clinical content of its own?\nYOU GET: per item, this page's image (1024 px).\nDECIDE:\n1. A list of documents, sections or encounters (names with dates or page\n   numbers): contents. The list names records; it is not their content.\n2. The page's own note, results, medications, history, exam, plan, or a\n   form with answers: not_contents.\n3. Answer not_contents only at confidence 0.90 or more.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"contents\" | \"not_contents\",\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: contents rule found {index_evidence}; model p(keep) {p_keep}.\nIMAGE: {k}",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "contents",
+      "not_contents"
+     ],
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "bj.fax_cover",
+   "case": "B9",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 13,
+   "trigger": "Fax rule G-W2 or R4e fired but the model’s veto (p(keep) 0.99+) kept the page",
+   "sends": "this page’s own image, 1024 px",
+   "input": "small_image",
+   "cap": "uncapped",
+   "status": "Dormant",
+   "decision": "send",
+   "system": "<<CORE>>\n<<FRAME>>\nQUESTION: This page has a fax or cover header and was kept. Is it a fax or\ncover sheet (junk), or a clinical record (main)?\nYOU GET: per item, this page's own image (1024 px).\nDECIDE:\n1. A fax or cover sheet: junk, Letter/Fax or Cover Page, even when it\n   names a diagnosis, test or reason: those words describe what is sent.\n2. A letter sent by fax with no provider signature: junk, Letter/Fax.\n3. A clinical record below the fax header (a result, note, order,\n   medication list), or a signed letter about the patient's care: main.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\",\n \"junk_subtype\": string | null, \"signed\": true | false,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: fax rule {rule}; model p(keep) {p_keep}; next page {next_type}.\nIMAGE: {k}",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "main",
+      "junk"
+     ],
+     "null": false
+    },
+    "junk_subtype": {
+     "type": "string",
+     "null": true
+    },
+    "signed": {
+     "type": "bool",
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "bj.overturned",
+   "case": "B10",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 14,
+   "trigger": "Flip: the final verdict differs from the raw model’s top label (Junk → Main, Main → Junk, Blank → Main or Junk, or the reverse), on any page, short or long. Every flipped page is checked: when B1–B9 also matches, that row’s prompt is used, with the flip in FACTS",
+   "sends": "short page: previous + this page; long page: this page’s own image, 1024 px",
+   "input": "image_pair",
+   "cap": "uncapped",
+   "status": "Dormant",
+   "decision": "send",
+   "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: The rules changed the model's label on this page (the model\nsaid junk and a rule kept it, or the model said main or blank and a rule\njunked it). Is it main, junk or blank?\nYOU GET: per item, a short page with the previous page's image first,\nthen this page's image; a long page only its own image (1024 px).\nDECIDE:\n1. Set aside the FRAME; judge what is left with MAIN, then JUNK, then\n   BLANK.\n2. The rule that fired names what to look at: check that thing on the\n   page.\n3. Judge the page, not who said it.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\" | \"blank\",\n \"junk_subtype\": string | null, \"continues_note\": true | false,\n \"right_side\": \"model\" | \"rule\" | \"neither\",\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: model said {model_class} ({model_prob}); rule {rule_code} made it\n{rule_verdict}: {rule_reason}; short page: previous page {prev_verdict}.\nIMAGE: {k_prev}, {k} (short)   or   {k} (long)",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "main",
+      "junk",
+      "blank"
+     ],
+     "null": false
+    },
+    "junk_subtype": {
+     "type": "string",
+     "null": true
+    },
+    "continues_note": {
+     "type": "bool",
+     "null": false
+    },
+    "right_side": {
+     "type": "enum",
+     "values": [
+      "model",
+      "rule",
+      "neither"
+     ],
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "pt.others",
+   "case": "P1",
+   "metric": "page_type",
+   "call_group": 4,
+   "order": 15,
+   "trigger": "Nothing named the page: leaf Others (flag T2)",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "always",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<TAXONOMY>>\nQUESTION: Nothing named this page. Which leaf of the taxonomy is it?\nYOU GET: per item, this page's text, or its image.\nDECIDE:\n1. Read the title and the first lines: what kind of document is this?\n2. Pick the leaf of the family the page's content belongs to; Others only\n   when it is none of the families.\nANSWER per item: {\"id\": \"...\", \"leaf\": \"L1 > L2 > L3\",\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: model's top leaves {model_top}; keywords' top {keyword_top};\nprevious page {prev_type}; next page {next_type}; LEAVES {all_leaves}.\nTEXT: {layout_text}   or   IMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "leaf": {
+     "type": "leaf",
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "pt.overruled",
+   "case": "P2",
+   "metric": "page_type",
+   "call_group": 4,
+   "order": 16,
+   "trigger": "A Deciding word the model overruled (confidence 0.30)",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "always",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<TAXONOMY>>\nQUESTION: The page carries a title that names one page type, but the\nmodel is sure of another. Which is the page?\nYOU GET: per item, this page's text, or its image.\nDECIDE:\n1. The title names the page's own document (it heads the page): the\n   title's leaf.\n2. The title names a section, a document referred to or attached, or a\n   running header of another document: the model's leaf.\n3. Neither fits: another leaf from CANDIDATES.\nANSWER per item: {\"id\": \"...\", \"leaf\": \"L1 > L2 > L3\",\n \"which\": \"title\" | \"model\" | \"other\", \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: title \"{title}\" at y={title_y} -> {title_leaf}; model -> {model_leaf}\n({model_prob}); CANDIDATES {candidates}.\nTEXT: {layout_text}   or   IMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "leaf": {
+     "type": "leaf",
+     "null": false
+    },
+    "which": {
+     "type": "enum",
+     "values": [
+      "title",
+      "model",
+      "other"
+     ],
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "pt.table_in_note",
+   "case": "P3",
+   "metric": "page_type",
+   "call_group": 4,
+   "order": 17,
+   "trigger": "Blank / junk keep G-K4 (lab result) or G-K5 (medication list) fired, and the page model’s summed Progress Note probability is 0.30-0.70",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "budget",
+   "status": "New",
+   "decision": "undecided",
+   "system": "<<CORE>>\n<<TAXONOMY>>\nQUESTION: This page holds a lab table or a medication list. Is the page\nthat record on its own, or a section of a visit note?\nYOU GET: per item, this page's text.\nDECIDE:\n1. Outside a visit note, the table or list filling about half the page or\n   more: its own leaf (Lab Report > ..., or Medication Record >\n   Medication List).\n2. Inside a visit note (from its first page to its signature): Progress\n   Note > Lab and Imaging Results or Progress Note > Medication List.\n3. Mostly note sections (HPI, exam, assessment, plan) with the table\n   inside: Progress Note, the L2 of the largest section.\nANSWER per item: {\"id\": \"...\", \"leaf\": \"L1 > L2 > L3\",\n \"table_share\": \"most\" | \"half\" | \"little\",\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: found {lab_or_med}; section headers {headers}; previous page\n{prev_type}; next page {next_type}; CANDIDATES {candidates}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "leaf": {
+     "type": "leaf",
+     "null": false
+    },
+    "table_share": {
+     "type": "enum",
+     "values": [
+      "most",
+      "half",
+      "little"
+     ],
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "pt.discharge_vs_note",
+   "case": "P4",
+   "metric": "page_type",
+   "call_group": 4,
+   "order": 18,
+   "trigger": "Discharge vs visit note, either way: the discharge_summary rule fired on headers only (no title) and no admit / discharge date was read, or a visit note carries admit and discharge dates. When the leaf changes, the DOS follows: Discharge Summary → the admit–discharge range, visit note → the visit’s own date",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "budget",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<TAXONOMY>>\nQUESTION: Is this page a Discharge Summary (an inpatient stay), or a visit\nnote that mentions discharge?\nYOU GET: per item, this page's text.\nDECIDE:\n1. A Discharge Summary needs an inpatient stay: admit and discharge\n   dates, a hospital course, a discharge diagnosis or condition.\n2. \"Medications at Discharge\" or discharge instructions in an office or\n   ED visit print: the visit's own leaf (Progress Note ...).\n3. A clinic's depart or after-visit summary: Clinical Summary >\n   After-Visit Summary.\n4. A Discharge Summary: give the admit and discharge dates as printed;\n   they become the DOS. Otherwise null: the DOS stays the visit date.\nANSWER per item: {\"id\": \"...\", \"leaf\": \"L1 > L2 > L3\",\n \"inpatient_stay\": true | false, \"admit_date\": date | null,\n \"discharge_date\": date | null, \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: current leaf {leaf}; discharge headers found {headers}; admit /\ndischarge dates read {admit_discharge}; CANDIDATES {candidates}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "leaf": {
+     "type": "leaf",
+     "null": false
+    },
+    "inpatient_stay": {
+     "type": "bool",
+     "null": false
+    },
+    "admit_date": {
+     "type": "date",
+     "null": true
+    },
+    "discharge_date": {
+     "type": "date",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "pt.summary_kind",
+   "case": "P5",
+   "metric": "page_type",
+   "call_group": 4,
+   "order": 19,
+   "trigger": "The leaf is a summary (Progress Note > Summary, Clinical Summary, After-Visit Summary, Summary of Care) under 0.70",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "budget",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\nQUESTION: Which kind of summary is this page?\nYOU GET: per item, this page's text.\nDECIDE:\n1. Progress Note > Summary: the summary part of one visit's note (visit,\n   assessment or encounter summary) for one date of service.\n2. Clinical Summary > Summary of Care (C-CDA): a system export across\n   visits: problems, medications, allergies, results and encounter lists;\n   often \"Continuity of Care Document\".\n3. Clinical Summary > After-Visit Summary: the patient's handout after a\n   visit (instructions, next appointment, \"your visit today\").\n4. Clinical Summary > Summary: any other summary across visits.\nANSWER per item: {\"id\": \"...\", \"leaf\": \"L1 > L2\",\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: current leaf {leaf} ({confidence}); title {title}; headers\n{headers}; previous page {prev_type}; next page {next_type}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "leaf": {
+     "type": "leaf",
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "pt.final_vs_extracted",
+   "case": "P6",
+   "metric": "page_type",
+   "call_group": 4,
+   "order": 20,
+   "trigger": "After Final: Final’s page type is not compatible with Extracted, a different L1 that is not an expected re-placement (a lab, medication, form or exam page inside a Progress Note, a page taking its document’s first-page type, the PX1 rule pages)",
+   "sends": "this page (text, or the image for an image page) + its document’s first page",
+   "input": "text",
+   "cap": "budget",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<TAXONOMY>>\nQUESTION: After Final, this page's type no longer fits the page model's\n(Extracted) type. Which leaf is right for this page?\nYOU GET: per item, this page's text (or image), then its document's first\npage.\nDECIDE:\n1. Read this page's own content first, then the document it sits in.\n2. A page inside a visit note (first page to signature) takes a Progress\n   Note section L2: Final is right.\n3. A page that is its own record (a lab report, a letter, a form with its\n   own title) keeps its own leaf: Extracted is right.\n4. A visual page: label what it shows (an EKG tracing, a graph, an echo\n   picture).\nANSWER per item: {\"id\": \"...\", \"leaf\": \"L1 > L2 > L3\",\n \"which\": \"final\" | \"extracted\" | \"neither\", \"confidence\": 0-1,\n \"reason\": \"...\"}",
+   "user": "FACTS: Extracted {extracted_leaf} ({extracted_conf}); Final {final_leaf}\nby rule {final_rule}; document first page {first_type}; page kind\n{page_kind}.\nTEXT: {layout_text}   or   IMAGE: {k}; FIRST PAGE: {k_first}",
+   "image_px": 1536,
+   "answer": {
+    "leaf": {
+     "type": "leaf",
+     "null": false
+    },
+    "which": {
+     "type": "enum",
+     "values": [
+      "final",
+      "extracted",
+      "neither"
+     ],
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "pt.low_conf",
+   "case": "P7",
+   "metric": "page_type",
+   "call_group": 4,
+   "order": 21,
+   "trigger": "Page-type confidence under 0.60 (flag T1), any page not already sent for P1–P5",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "budget",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<TAXONOMY>>\nQUESTION: What is this page's own content: which leaf of the taxonomy?\nYOU GET: per item, this page's text, or its image.\nDECIDE:\n1. Pick one leaf from CANDIDATES; another leaf from LEAVES only when none\n   fits.\n2. A visual page: label what it shows (an EKG tracing, a graph, an echo\n   picture); an exam grid or eye-exam drawing inside a visit note stays a\n   Progress Note section.\n3. A Progress Note that lists discharge medications is still a Progress\n   Note.\nANSWER per item: {\"id\": \"...\", \"leaf\": \"L1 > L2 > L3\",\n \"candidate\": number | null, \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: page kind {page_kind}; CANDIDATES {numbered_leaves_with_probs};\nheaders {headers}; previous page {prev_type}; next page {next_type};\nLEAVES {candidate_family_leaves}.\nTEXT: {layout_text}   or   IMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "leaf": {
+     "type": "leaf",
+     "null": false
+    },
+    "candidate": {
+     "type": "number",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "pt.spanish",
+   "case": "P8",
+   "metric": "page_type",
+   "call_group": 4,
+   "order": 22,
+   "trigger": "Every page more than 80% Spanish that no row above sent, whatever its confidence",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "always",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<TAXONOMY>>\nQUESTION: What is this page's own content: which leaf of the taxonomy?\nYOU GET: per item, this page's text, or its image.\nDECIDE:\n1. Pick one leaf from CANDIDATES; another leaf from LEAVES only when none\n   fits.\n2. A visual page: label what it shows (an EKG tracing, a graph, an echo\n   picture); an exam grid or eye-exam drawing inside a visit note stays a\n   Progress Note section.\n3. A Progress Note that lists discharge medications is still a Progress\n   Note.\nANSWER per item: {\"id\": \"...\", \"leaf\": \"L1 > L2 > L3\",\n \"candidate\": number | null, \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: page kind {page_kind}; CANDIDATES {numbered_leaves_with_probs};\nheaders {headers}; previous page {prev_type}; next page {next_type};\nLEAVES {candidate_family_leaves}.\nTEXT: {layout_text}   or   IMAGE: {k}",
+   "same_as": "pt.low_conf",
+   "image_px": 1536,
+   "answer": {
+    "leaf": {
+     "type": "leaf",
+     "null": false
+    },
+    "candidate": {
+     "type": "number",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "mem.two_people",
+   "case": "M1",
+   "metric": "member",
+   "call_group": 5,
+   "order": 23,
+   "trigger": "Two or more people among the page’s patient contenders",
+   "sends": "image",
+   "input": "full_image",
+   "cap": "always",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: The page seems to carry two patients' names. Is it one patient\nin two forms, or two people?\nYOU GET: per item, this page's text, or its image.\nDECIDE:\n1. One person: the same first and last name in another order or form, an\n   initial, a nickname, a legal, preferred or maiden name, AKA.\n2. Two people: two different people printed as the patient (a second\n   banner, a merged or misfiled page).\n3. A guarantor, insured person, parent, contact or provider is not a\n   patient: leave them out.\nANSWER per item: {\"id\": \"...\", \"people\": 1 | 2, \"names\": [\"...\"],\n \"dobs\": [\"YYYY-MM-DD\"], \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: contenders read, with their keys {contenders}.\nTEXT: {layout_text}   or   IMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "people": {
+     "type": "enum_int",
+     "values": [
+      1,
+      2
+     ],
+     "null": false
+    },
+    "names": {
+     "type": "list",
+     "items": "string"
+    },
+    "dobs": {
+     "type": "list",
+     "items": "date"
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "mem.regex_only",
+   "case": "M2",
+   "metric": "member",
+   "call_group": 5,
+   "order": 24,
+   "trigger": "The member was found on the page only by the text (regex) search, not as a patient key / value",
+   "sends": "image",
+   "input": "full_image",
+   "cap": "always",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: A name was found on this page only by a text search, not in a\npatient field. Whose name is it, and who is printed as the patient?\nYOU GET: per item, this page's image.\nDECIDE:\n1. Read the name on the line FACTS points to.\n2. It sits in a patient field, banner, header or footer: patient.\n3. Else give its role: provider, signer, guarantor, insured person,\n   family member or contact.\n4. Give the patient's names and DOBs as printed, if any.\nANSWER per item: {\"id\": \"...\", \"found_role\": \"patient\" | \"provider\" |\n \"signer\" | \"guarantor\" | \"insured\" | \"family\" | \"contact\" | \"other\",\n \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"], \"confidence\": 0-1,\n \"reason\": \"...\"}",
+   "user": "FACTS: search hit on line {line_no} ({line_y}% down the page); patient\nfields read {names_read}.\nIMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "found_role": {
+     "type": "enum",
+     "values": [
+      "patient",
+      "provider",
+      "signer",
+      "guarantor",
+      "insured",
+      "family",
+      "contact",
+      "other"
+     ],
+     "null": false
+    },
+    "names": {
+     "type": "list",
+     "items": "string"
+    },
+    "dobs": {
+     "type": "list",
+     "items": "date"
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "mem.partial_match",
+   "case": "M3",
+   "metric": "member",
+   "call_group": 5,
+   "order": 25,
+   "trigger": "The patient name matches the manifest on one word but not all (first or last name only, or only through an initial)",
+   "sends": "image",
+   "input": "full_image",
+   "cap": "budget",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: The patient name on this page shares only part of its words\nwith the expected member. Read the patient's full name exactly as\nprinted.\nYOU GET: per item, this page's image.\nDECIDE:\n1. Copy every part as printed: first, middle, last, suffix; initials as\n   printed, never expanded.\n2. A name in another order (LAST, FIRST) is one name.\n3. Give the DOB beside it, if printed.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"initials\": [\"first\" | \"middle\" | \"last\"], \"confidence\": 0-1,\n \"reason\": \"...\"}",
+   "user": "FACTS: names read {name_candidates}; parts that matched {matched_parts}\n(first / middle / last).\nIMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "names": {
+     "type": "list",
+     "items": "string"
+    },
+    "dobs": {
+     "type": "list",
+     "items": "date"
+    },
+    "initials": {
+     "type": "list",
+     "items": "enum:first,middle,last"
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "mem.missed_first",
+   "case": "M4",
+   "metric": "member",
+   "call_group": 5,
+   "order": 26,
+   "trigger": "No patient name or no DOB was read on the first page of an encounter (any Main visit family). Runs after continuity, so the encounter’s first page is known",
+   "sends": "image",
+   "input": "full_image",
+   "cap": "always",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: This is the first page of an encounter, and no patient name or\nno DOB was read on it. Who is the patient? Give the name and DOB exactly\nas printed.\nYOU GET: per item, this page's image.\nDECIDE:\n1. Look in the banner, header, footer, patient-information block, labels\n   and stamps.\n2. A DOB in a footer line with the patient's name or MRN counts.\n3. Only providers, facilities or contacts named: names [].\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: missing {missing} (name / DOB); page type {page_type}; names read\n{name_candidates}; DOBs read {dob_candidates}.\nIMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "names": {
+     "type": "list",
+     "items": "string"
+    },
+    "dobs": {
+     "type": "list",
+     "items": "date"
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "mem.two_dobs",
+   "case": "M5",
+   "metric": "member",
+   "call_group": 5,
+   "order": 27,
+   "trigger": "Two or more DOBs among the contenders",
+   "sends": "image",
+   "input": "full_image",
+   "cap": "budget",
+   "status": "Dormant",
+   "decision": "send",
+   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: Two or more dates of birth were read. Which is the patient's?\nYOU GET: per item, this page's text.\nDECIDE:\n1. The patient's DOB sits beside a DOB / birth key in the patient's\n   banner, header or footer, or in the patient-information block.\n2. A DOB beside a guarantor, insured person or family member: leave it\n   out.\n3. Visit, print, fax, signature and history dates are never a DOB.\nANSWER per item: {\"id\": \"...\", \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: DOBs read, with their keys and lines {dob_candidates}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "dobs": {
+     "type": "list",
+     "items": "date"
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "mem.scan_name",
+   "case": "M6",
+   "metric": "member",
+   "call_group": 5,
+   "order": 28,
+   "trigger": "A handwritten page with no name or DOB key / value read",
+   "sends": "image",
+   "input": "full_image",
+   "cap": "always",
+   "status": "Dormant",
+   "decision": "send",
+   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: This handwritten page has no name or DOB field read. Read the\npatient's handwritten name and DOB, if any.\nYOU GET: per item, this page's image.\nDECIDE:\n1. Read only a name or DOB written in a patient field (Name, Patient, Pt,\n   DOB) or the page's patient label.\n2. A letter you cannot read: \"?\" in its place; never guess a whole word.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: handwriting share {hw_share}%; page type {page_type}.\nIMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "names": {
+     "type": "list",
+     "items": "string"
+    },
+    "dobs": {
+     "type": "list",
+     "items": "date"
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "mem.low_name",
+   "case": "M7",
+   "metric": "member",
+   "call_group": 5,
+   "order": 29,
+   "trigger": "Patient-name confidence under 0.70, any page not sent above",
+   "sends": "image",
+   "input": "full_image",
+   "cap": "budget",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: Who is the patient on this page? Give the name and DOB exactly\nas printed.\nYOU GET: per item, this page's image.\nDECIDE:\n1. The names read are hints from an extractor and may be wrong: read the\n   page.\n2. A DOB in a footer line with the patient's name or MRN counts.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: names read {name_candidates} (confidence {name_conf}); DOBs read\n{dob_candidates}.\nIMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "names": {
+     "type": "list",
+     "items": "string"
+    },
+    "dobs": {
+     "type": "list",
+     "items": "date"
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "sig.note_end_unsigned",
+   "case": "S1",
+   "metric": "signature",
+   "call_group": 6,
+   "order": 30,
+   "trigger": "Continuity’s note-end page reads Signature No in Final, and no page of the encounter keeps one",
+   "sends": "bottom crop",
+   "input": "small_image",
+   "cap": "always",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<SIGNER>>\nQUESTION: This page closes the note, but no signature was found. Is it\nvalidly signed by a treating provider, and by whom?\nYOU GET: per item, this page's image (2048 px).\nDECIDE:\n1. Look at the closing part: an e-signature line, a stamp, a handwritten\n   mark.\n2. A mark with no printed name: signed yes, provider null.\nANSWER per item: {\"id\": \"...\", \"signed\": \"yes\" | \"no\",\n \"provider_name\": \"...\" | null, \"credentials\": \"...\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: Extracted {extracted_signature}; Final {final_signature};\ncredentials at the end {credentials}.\nIMAGE: {k}",
+   "image_px": 1024,
+   "crop": "bottom_40",
+   "answer": {
+    "signed": {
+     "type": "enum",
+     "values": [
+      "yes",
+      "no"
+     ],
+     "null": false
+    },
+    "provider_name": {
+     "type": "string",
+     "null": true
+    },
+    "credentials": {
+     "type": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "sig.handwritten",
+   "case": "S2",
+   "metric": "signature",
+   "call_group": 6,
+   "order": 31,
+   "trigger": "A handwritten page (over 25% handwriting) that is its encounter’s note-end or last page, or a Handwritten Signature row with no signer name",
+   "sends": "full page",
+   "input": "full_image",
+   "cap": "always",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<SIGNER>>\nQUESTION: This handwritten page closes its note, or carries a handwritten\nsignature mark with no name. Is it signed by a provider, and who?\nYOU GET: per item, this page's full image.\nDECIDE:\n1. A handwritten signature or initials over or beside a provider name,\n   credential or signature line: signed yes.\n2. The signer's printed name sits below, right of or above the mark: take\n   the nearest.\n3. A line for the patient, guardian, witness or POA, or a blank\n   signature line: signed no.\n4. A mark with no readable name: signed yes, provider null; \"?\" for a\n   letter you cannot read, never a guessed word.\nANSWER per item: {\"id\": \"...\", \"signed\": \"yes\" | \"no\",\n \"provider_name\": \"...\" | null, \"credentials\": \"...\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: handwriting share {hw_share}%; signature rows read {sig_rows};\nmark at y={mark_y}.\nIMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "signed": {
+     "type": "enum",
+     "values": [
+      "yes",
+      "no"
+     ],
+     "null": false
+    },
+    "provider_name": {
+     "type": "string",
+     "null": true
+    },
+    "credentials": {
+     "type": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "sig.mid_note",
+   "case": "S3",
+   "metric": "signature",
+   "call_group": 6,
+   "order": 32,
+   "trigger": "A signer Key/Value Extract marks mid_page, on a Progress Note page that is not its encounter’s last or note-end page. The LLM decides whether the Main note ends at that signature and an Additional document starts below it",
+   "sends": "full page (2048 px) + next page",
+   "input": "image_pair",
+   "cap": "budget",
+   "status": "In work",
+   "decision": "undecided",
+   "system": "<<CORE>>\n<<SIGNER>>\nQUESTION: A signature sits mid-way down this Progress Note page. Does the\nMain note end at this signature, with an Additional document starting\nbelow it?\nYOU GET: per item, this page's full image (2048 px), then the next page's\nimage.\nDECIDE:\n1. Look below the signature. A new document starts there (its own title,\n   header or form: results, orders, instructions, a questionnaire, a\n   letter): the note ends here, signed yes.\n2. The note's own sections go on below (more exam, plan, an addendum for\n   the same visit): the note does not end here, signed no for this mark.\n3. A co-signature or attestation right under the main signer is part of\n   the closing block.\n4. Use the next page to confirm what starts below: the Additional\n   document usually goes on there.\nANSWER per item: {\"id\": \"...\", \"signed\": \"yes\" | \"no\",\n \"note_ends_here\": true | false, \"additional_starts\": \"...\" | null,\n \"provider_name\": \"...\" | null, \"credentials\": \"...\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: signature at y={sig_y}; headers below it {headers_below}; next\npage {next_type}, first header {next_header}; Extracted\n{extracted_signature}.\nIMAGE: {k}, {k_next}",
+   "image_px": 2048,
+   "answer": {
+    "signed": {
+     "type": "enum",
+     "values": [
+      "yes",
+      "no"
+     ],
+     "null": false
+    },
+    "note_ends_here": {
+     "type": "bool",
+     "null": false
+    },
+    "additional_starts": {
+     "type": "string",
+     "null": true
+    },
+    "provider_name": {
+     "type": "string",
+     "null": true
+    },
+    "credentials": {
+     "type": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "sig.credentials_no_sig",
+   "case": "S4",
+   "metric": "signature",
+   "call_group": 6,
+   "order": 33,
+   "trigger": "Credentials at the end of the page and no signature row (the S4 logic below)",
+   "sends": "bottom crop",
+   "input": "small_image",
+   "cap": "budget",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<SIGNER>>\nQUESTION: Credentials are printed at the end of this page but no\nsignature was found. Is the page validly signed by a treating provider?\nYOU GET: per item, this page's image (2048 px).\nDECIDE:\n1. Signed: the credentials belong to a signature line or block, with an\n   e-signature phrase, a mark or a stamp.\n2. Not signed: the credentials belong to a header, a provider list,\n   \"PCP:\", \"Referring:\", \"Ordered by\", or an empty signature line.\nANSWER per item: {\"id\": \"...\", \"signed\": \"yes\" | \"no\",\n \"provider_name\": \"...\" | null, \"credentials\": \"...\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: credentials found {credentials}; page type {final_type}.\nIMAGE: {k}",
+   "image_px": 1024,
+   "crop": "bottom_40",
+   "answer": {
+    "signed": {
+     "type": "enum",
+     "values": [
+      "yes",
+      "no"
+     ],
+     "null": false
+    },
+    "provider_name": {
+     "type": "string",
+     "null": true
+    },
+    "credentials": {
+     "type": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "sig.weak_credential",
+   "case": "S5",
+   "metric": "signature",
+   "call_group": 6,
+   "order": 34,
+   "trigger": "The signer’s credential is a short token read with low confidence, or one that is also an address or state word (RD = Road, DR = Drive, ST, PA, MA)",
+   "sends": "bottom crop",
+   "input": "small_image",
+   "cap": "budget",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<SIGNER>>\nQUESTION: The signer's credential was read as a short token that may not\nbe a credential: RD can be \"Rd\" (Road) in an address; DR, ST, PA and MA\ncan be street, state or title words. Is it the signer's credential?\nYOU GET: per item, the bottom of the page (crop).\nDECIDE:\n1. The token stands right after the signer's name in the closing block\n   (\"Name, RD\", \"Name RD\"): a credential; keep it.\n2. The token sits in an address, a facility line or a state: not a\n   credential; signed only if another signature line closes the note.\n3. Copy the provider name and credentials as printed.\nANSWER per item: {\"id\": \"...\", \"signed\": \"yes\" | \"no\",\n \"is_credential\": true | false, \"provider_name\": \"...\" | null,\n \"credentials\": \"...\" | null, \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: token {token} at y={token_y}, read at {token_conf}; signer read\n{signer}.\nIMAGE: {k}",
+   "image_px": 1024,
+   "crop": "bottom_40",
+   "answer": {
+    "signed": {
+     "type": "enum",
+     "values": [
+      "yes",
+      "no"
+     ],
+     "null": false
+    },
+    "is_credential": {
+     "type": "bool",
+     "null": false
+    },
+    "provider_name": {
+     "type": "string",
+     "null": true
+    },
+    "credentials": {
+     "type": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "sig.low_conf",
+   "case": "S6",
+   "metric": "signature",
+   "call_group": 6,
+   "order": 35,
+   "trigger": "Final signature confidence under 0.60 on a note-end or last page",
+   "sends": "bottom crop",
+   "input": "small_image",
+   "cap": "budget",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<SIGNER>>\nQUESTION: Is this note signed by a provider? Read its closing block.\nYOU GET: per item, the bottom of the page (crop); the full page when the\ncrop shows no closing block.\nDECIDE:\n1. An e-signature line (electronically signed by, signed by,\n   authenticated by) or a handwritten signature over a provider name:\n   signed yes.\n2. A typed name with no sign-off, \"pending signature\" or \"unsigned\":\n   signed no.\n3. Copy the provider name and credentials as printed.\nANSWER per item: {\"id\": \"...\", \"signed\": \"yes\" | \"no\",\n \"provider_name\": \"...\" | null, \"credentials\": \"...\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: Final signature {final_signature} ({final_conf}); credentials\nfound {credentials}.\nIMAGE: {k}",
+   "image_px": 1024,
+   "crop": "bottom_40",
+   "answer": {
+    "signed": {
+     "type": "enum",
+     "values": [
+      "yes",
+      "no"
+     ],
+     "null": false
+    },
+    "provider_name": {
+     "type": "string",
+     "null": true
+    },
+    "credentials": {
+     "type": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "sig.non_codable",
+   "case": "S7",
+   "metric": "signature",
+   "call_group": 6,
+   "order": 36,
+   "trigger": "A signature on a page whose Final path is Non-Codable",
+   "sends": "full page",
+   "input": "full_image",
+   "cap": "budget",
+   "status": "In work",
+   "decision": "undecided",
+   "system": "<<CORE>>\n<<SIGNER>>\nQUESTION: This page is Non-Codable, so its signature is not valid for\ncoding. For review: is it signed, and by whom?\nYOU GET: per item, this page's image (2048 px).\nDECIDE:\n1. Read the signer as printed.\n2. The answer never makes the page's signature valid.\nANSWER per item: {\"id\": \"...\", \"signed\": \"yes\" | \"no\",\n \"provider_name\": \"...\" | null, \"credentials\": \"...\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: page type {final_type} (Non-Codable).\nIMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "signed": {
+     "type": "enum",
+     "values": [
+      "yes",
+      "no"
+     ],
+     "null": false
+    },
+    "provider_name": {
+     "type": "string",
+     "null": true
+    },
+    "credentials": {
+     "type": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "dos.split_page",
+   "case": "D1",
+   "metric": "dos",
+   "call_group": 7,
+   "order": 37,
+   "trigger": "In-page split flag S1: two notes on one page",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "always",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: This page holds the end of one note and the start of another.\nWhat is each note's date of service?\nDECIDE:\n1. The first note (above the new note's header): the date beside its DOS\n   key, else the date with its closing signature.\n2. The second note: the date in its own header (Encounter Date, Visit\n   Date, Date of Service).\n3. dos_from / dos_to answer for the second note; first_dos for the first.\n   Give where the second note starts (y).\nANSWER per item: the DOS_RULES shape plus\n \"first_dos\": \"YYYY-MM-DD\" | null, \"second_starts_at_y\": 0-1 | null.",
+   "user": "FACTS: split clues {split_clues}; dates read {candidates_with_keys_and_y}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "dos_from": {
+     "type": "date",
+     "null": true
+    },
+    "dos_to": {
+     "type": "date",
+     "null": true
+    },
+    "not_found": {
+     "type": "bool"
+    },
+    "wrong_because": {
+     "type": "enum",
+     "values": [
+      "dob",
+      "print_stamp",
+      "fax_stamp",
+      "signature_date",
+      "future_or_next_visit",
+      "list_date",
+      "table_date",
+      "header_mismatch",
+      "admit_discharge_header",
+      "not_explicit",
+      "before_2015",
+      "not_on_page",
+      "other"
+     ],
+     "null": true
+    },
+    "proof": {
+     "type": "proof",
+     "null": true
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "reason": {
+     "type": "string"
+    },
+    "first_dos": {
+     "type": "date",
+     "null": true
+    },
+    "second_starts_at_y": {
+     "type": "number",
+     "null": true
+    }
+   }
+  },
+  {
+   "id": "dos.two_strong",
+   "case": "D2",
+   "metric": "dos",
+   "call_group": 7,
+   "order": 38,
+   "trigger": "Two dates, each beside a date-of-service key from Key/Value Extract scored above 0.80 (D7)",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "always",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: Two dates each sit beside a date-of-service key. Which is this\npage's date of service?\nDECIDE:\n1. The date printed with the note's title, provider or signer block wins\n   over an \"Encounter Date\" in the patient banner at the very top.\n2. A sticky header date is the last choice: only when the page has no\n   other.\n3. An admit-to-discharge range is one answer: from and to.",
+   "user": "FACTS: dates with keys and lines {candidates_with_keys_and_y}; Extracted\n{extracted_dos}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "dos_from": {
+     "type": "date",
+     "null": true
+    },
+    "dos_to": {
+     "type": "date",
+     "null": true
+    },
+    "not_found": {
+     "type": "bool"
+    },
+    "wrong_because": {
+     "type": "enum",
+     "values": [
+      "dob",
+      "print_stamp",
+      "fax_stamp",
+      "signature_date",
+      "future_or_next_visit",
+      "list_date",
+      "table_date",
+      "header_mismatch",
+      "admit_discharge_header",
+      "not_explicit",
+      "before_2015",
+      "not_on_page",
+      "other"
+     ],
+     "null": true
+    },
+    "proof": {
+     "type": "proof",
+     "null": true
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "reason": {
+     "type": "string"
+    }
+   }
+  },
+  {
+   "id": "dos.list_page",
+   "case": "D3",
+   "metric": "dos",
+   "call_group": 7,
+   "order": 39,
+   "trigger": "The page type is Immunization, Demographics, Problem List or Medication Record and a DOS was picked",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "budget",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: This page is mostly a list of dated entries. Does it have a date\nof service of its own?\nDECIDE:\n1. The dates of list entries (immunizations, history, problems,\n   medications, results, past visits) are never the page's DOS.\n2. A DOS key outside the list (Visit Date, Date of Service, Encounter\n   Date) with a date: that date, with proof.\n3. Else not_found, wrong_because \"list_date\".",
+   "user": "FACTS: page type {page_type}; picked {extracted_dos} from key {key}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "dos_from": {
+     "type": "date",
+     "null": true
+    },
+    "dos_to": {
+     "type": "date",
+     "null": true
+    },
+    "not_found": {
+     "type": "bool"
+    },
+    "wrong_because": {
+     "type": "enum",
+     "values": [
+      "dob",
+      "print_stamp",
+      "fax_stamp",
+      "signature_date",
+      "future_or_next_visit",
+      "list_date",
+      "table_date",
+      "header_mismatch",
+      "admit_discharge_header",
+      "not_explicit",
+      "before_2015",
+      "not_on_page",
+      "other"
+     ],
+     "null": true
+    },
+    "proof": {
+     "type": "proof",
+     "null": true
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "reason": {
+     "type": "string"
+    }
+   }
+  },
+  {
+   "id": "dos.sticky_header",
+   "case": "D4",
+   "metric": "dos",
+   "call_group": 7,
+   "order": 40,
+   "trigger": "The chosen date’s key / value tier is header / footer (staging/extraction.json)",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "budget",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: The only date found is in the page's running header or footer.\nIs it this page's date of service?\nDECIDE:\n1. A DOS key in the body with a date wins over the header.\n2. Else the header date counts only when it matches the previous page's\n   DOS or the encounter's first-page DOS.\n3. Else not_found, wrong_because \"header_mismatch\" (a print, stay or\n   other visit's date).",
+   "user": "FACTS: header date {header_date}; previous page DOS {prev_dos};\nencounter's first-page DOS {encounter_first_dos}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "dos_from": {
+     "type": "date",
+     "null": true
+    },
+    "dos_to": {
+     "type": "date",
+     "null": true
+    },
+    "not_found": {
+     "type": "bool"
+    },
+    "wrong_because": {
+     "type": "enum",
+     "values": [
+      "dob",
+      "print_stamp",
+      "fax_stamp",
+      "signature_date",
+      "future_or_next_visit",
+      "list_date",
+      "table_date",
+      "header_mismatch",
+      "admit_discharge_header",
+      "not_explicit",
+      "before_2015",
+      "not_on_page",
+      "other"
+     ],
+     "null": true
+    },
+    "proof": {
+     "type": "proof",
+     "null": true
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "reason": {
+     "type": "string"
+    }
+   }
+  },
+  {
+   "id": "dos.report_in_stay",
+   "case": "D5",
+   "metric": "dos",
+   "call_group": 7,
+   "order": 41,
+   "trigger": "An Admit + Discharge pair was chosen on a Lab Report, Radiology, EKG, Procedure or triage page, and page type P4 has not already answered the page (P4 runs before Final and sets the admit–discharge DOS; DOS runs after)",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "budget",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: A hospital stay's admit-to-discharge range was taken as this\nreport's date of service. What is the report's own date?\nDECIDE:\n1. Take the date the report itself carries: performed on, collected,\n   resulted, read, document date.\n2. Give one date: dos_from = dos_to.\n3. None printed: keep the range, wrong_because null, and say so in reason.",
+   "user": "FACTS: page type {page_type}; range {admit} to {discharge}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "dos_from": {
+     "type": "date",
+     "null": true
+    },
+    "dos_to": {
+     "type": "date",
+     "null": true
+    },
+    "not_found": {
+     "type": "bool"
+    },
+    "wrong_because": {
+     "type": "enum",
+     "values": [
+      "dob",
+      "print_stamp",
+      "fax_stamp",
+      "signature_date",
+      "future_or_next_visit",
+      "list_date",
+      "table_date",
+      "header_mismatch",
+      "admit_discharge_header",
+      "not_explicit",
+      "before_2015",
+      "not_on_page",
+      "other"
+     ],
+     "null": true
+    },
+    "proof": {
+     "type": "proof",
+     "null": true
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "reason": {
+     "type": "string"
+    }
+   }
+  },
+  {
+   "id": "dos.final_vs_extracted",
+   "case": "D6",
+   "metric": "dos",
+   "call_group": 7,
+   "order": 42,
+   "trigger": "Final DOS differs from Extracted",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "always",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: The page's own date and its note's date differ. Which is right\nfor this page?\nDECIDE:\n1. Each is right only when printed on this page beside a DOS key.\n2. Both printed: the one beside the note's own DOS key, not a result's\n   collection date inside the note.\n3. Neither printed: not_found.",
+   "user": "FACTS: Extracted {extracted_dos} ({extracted_conf}); Final {final_dos}\n({final_conf}); encounter's first-page DOS {encounter_first_dos}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "dos_from": {
+     "type": "date",
+     "null": true
+    },
+    "dos_to": {
+     "type": "date",
+     "null": true
+    },
+    "not_found": {
+     "type": "bool"
+    },
+    "wrong_because": {
+     "type": "enum",
+     "values": [
+      "dob",
+      "print_stamp",
+      "fax_stamp",
+      "signature_date",
+      "future_or_next_visit",
+      "list_date",
+      "table_date",
+      "header_mismatch",
+      "admit_discharge_header",
+      "not_explicit",
+      "before_2015",
+      "not_on_page",
+      "other"
+     ],
+     "null": true
+    },
+    "proof": {
+     "type": "proof",
+     "null": true
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "reason": {
+     "type": "string"
+    }
+   }
+  },
+  {
+   "id": "dos.neighbours",
+   "case": "D7",
+   "metric": "dos",
+   "call_group": 7,
+   "order": 43,
+   "trigger": "The date differs from both neighbouring Progress Note pages, and it was found on this page itself, not carried from another page (D6)",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "budget",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: This page's date differs from both neighbouring note pages. Is\nit this page's date of service, or the date of something else on it?\nDECIDE:\n1. Another visit printed here, with its own header and DOS key: keep its\n   date.\n2. A result, order or history date inside the same note: not this page's\n   DOS. Give the note's date only if it is printed here, else not_found.",
+   "user": "FACTS: this page {extracted_dos} from key {key}; previous page {prev_dos};\nnext page {next_dos}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "dos_from": {
+     "type": "date",
+     "null": true
+    },
+    "dos_to": {
+     "type": "date",
+     "null": true
+    },
+    "not_found": {
+     "type": "bool"
+    },
+    "wrong_because": {
+     "type": "enum",
+     "values": [
+      "dob",
+      "print_stamp",
+      "fax_stamp",
+      "signature_date",
+      "future_or_next_visit",
+      "list_date",
+      "table_date",
+      "header_mismatch",
+      "admit_discharge_header",
+      "not_explicit",
+      "before_2015",
+      "not_on_page",
+      "other"
+     ],
+     "null": true
+    },
+    "proof": {
+     "type": "proof",
+     "null": true
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "reason": {
+     "type": "string"
+    }
+   }
+  },
+  {
+   "id": "dos.many_dates",
+   "case": "D8",
+   "metric": "dos",
+   "call_group": 7,
+   "order": 44,
+   "trigger": "Two or more candidate dates, each under 0.50 (D5)",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "budget",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: Several dates were read, none strongly. Which is the date of\nservice?\nDECIDE:\n1. The date beside a DOS key; else the date in the note's header with the\n   provider.\n2. None fits: not_found.",
+   "user": "FACTS: dates read, with keys and scores {candidates}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "dos_from": {
+     "type": "date",
+     "null": true
+    },
+    "dos_to": {
+     "type": "date",
+     "null": true
+    },
+    "not_found": {
+     "type": "bool"
+    },
+    "wrong_because": {
+     "type": "enum",
+     "values": [
+      "dob",
+      "print_stamp",
+      "fax_stamp",
+      "signature_date",
+      "future_or_next_visit",
+      "list_date",
+      "table_date",
+      "header_mismatch",
+      "admit_discharge_header",
+      "not_explicit",
+      "before_2015",
+      "not_on_page",
+      "other"
+     ],
+     "null": true
+    },
+    "proof": {
+     "type": "proof",
+     "null": true
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "reason": {
+     "type": "string"
+    }
+   }
+  },
+  {
+   "id": "dos.weak_source",
+   "case": "D9",
+   "metric": "dos",
+   "call_group": 7,
+   "order": 45,
+   "trigger": "A weak key, or a tier score under 0.30 (D2)",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "budget",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: The date of service came from a weak key. Is it this page's\ndate of service?\nDECIDE:\n1. Keep it when no stronger DOS key on the page carries another date.\n2. A stronger key's date: that date, with proof.",
+   "user": "FACTS: picked {extracted_dos} from key \"{key}\" (score {score}).\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "dos_from": {
+     "type": "date",
+     "null": true
+    },
+    "dos_to": {
+     "type": "date",
+     "null": true
+    },
+    "not_found": {
+     "type": "bool"
+    },
+    "wrong_because": {
+     "type": "enum",
+     "values": [
+      "dob",
+      "print_stamp",
+      "fax_stamp",
+      "signature_date",
+      "future_or_next_visit",
+      "list_date",
+      "table_date",
+      "header_mismatch",
+      "admit_discharge_header",
+      "not_explicit",
+      "before_2015",
+      "not_on_page",
+      "other"
+     ],
+     "null": true
+    },
+    "proof": {
+     "type": "proof",
+     "null": true
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "reason": {
+     "type": "string"
+    }
+   }
+  },
+  {
+   "id": "dos.low",
+   "case": "D10",
+   "metric": "dos",
+   "call_group": 7,
+   "order": 46,
+   "trigger": "DOS confidence under 0.60 (D1)",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "budget",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: What is this page's date of service?\nDECIDE:\n1. The date beside a DOS key in the body; else the note header's date.\n2. Not printed: not_found.",
+   "user": "FACTS: Extracted {extracted_dos} ({extracted_conf}); dates read\n{candidates}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "dos_from": {
+     "type": "date",
+     "null": true
+    },
+    "dos_to": {
+     "type": "date",
+     "null": true
+    },
+    "not_found": {
+     "type": "bool"
+    },
+    "wrong_because": {
+     "type": "enum",
+     "values": [
+      "dob",
+      "print_stamp",
+      "fax_stamp",
+      "signature_date",
+      "future_or_next_visit",
+      "list_date",
+      "table_date",
+      "header_mismatch",
+      "admit_discharge_header",
+      "not_explicit",
+      "before_2015",
+      "not_on_page",
+      "other"
+     ],
+     "null": true
+    },
+    "proof": {
+     "type": "proof",
+     "null": true
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "reason": {
+     "type": "string"
+    }
+   }
+  },
+  {
+   "id": "chart.type_consistency",
+   "case": null,
+   "metric": "chart",
+   "call_group": 8,
+   "order": 47,
+   "trigger": "Every chart",
+   "sends": "the page list",
+   "input": "page_list",
+   "cap": "uncapped",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\nQUESTION: Which pages have a type that breaks their encounter, and what\nshould each be?\nYOU GET: the chart's pages grouped by encounter, one line each:\npage | Final type (L1 > L2) | recognised section headers in page order |\nDOS | Main or Additional | changed by an earlier LLM check (yes / no).\nA type followed by \"(visual)\" is a visual page.\nDECIDE:\n1. An encounter's Main pages (the note, through its signature page) keep\n   one family. In a Progress Note encounter every Main page is a Progress\n   Note section; a lab or medication page inside it is Progress Note >\n   Lab and Imaging Results or Progress Note > Medication List.\n2. Additional pages (after the note's signature) may keep their own type:\n   give them the type of their own content.\n3. Not clear whether a page is Main or Additional: treat it as Main.\n4. Never move a Main page to a family unrelated to its encounter; never\n   change a visual page inside a Progress Note encounter.\n5. Section headers are strong evidence for the L2 (the header covering\n   most of the page wins); section order is only a hint.\n6. Change a page only when very sure. Most charts need no change: an\n   empty list is a good answer.\nANSWER: {\"changes\": [{\"page\": n, \"to\": \"L1 > L2\", \"reason\": \"...\"}]}",
+   "user": "ENCOUNTER {n}: {encounter_type}, DOS {dos}\n{page} | {final_type} | {headers} | {dos} | {main_or_additional} | {changed}\n...\nENCOUNTER {n+1}: ...",
+   "image_px": null,
+   "answer": {
+    "changes": {
+     "type": "changes"
+    }
+   }
+  }
+ ],
+ "answer_types_note": "answer: the item's fields -> type (enum / enum_int with values, number 0-1, bool, string, date YYYY-MM-DD, list of items, leaf = a taxonomy path, proof = {key, line}, changes = [{page, to, reason}]); null true lets it be null. modules/llm_assist/scenarios.py builds the strict response schema from it."
+}

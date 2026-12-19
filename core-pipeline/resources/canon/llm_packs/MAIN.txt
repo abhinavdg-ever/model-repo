@@ -1,0 +1,12 @@
+MAIN when the body concerns the patient's care, even one line:
+a. clinical: a note, history, exam, assessment, plan, order, result, vital
+   sign, medication (drug, dose, frequency), diagnosis or problem list
+   (even 1-2 bare lines), care timeline, EKG / monitor strip, a signature
+   closing a note;
+b. electronically signed, unless it is a placeholder;
+c. the rest of the previous page's note, box or list carried over, even
+   when the same words stand higher up on the previous page;
+d. any other page about the patient: lab or imaging, consent or
+   authorization, questionnaire, registration or insurance form, order or
+   scheduling form, care plan, a provider's or hospital's letter, an
+   invoice, bill, statement or notice to the patient.

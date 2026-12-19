@@ -1,0 +1,34 @@
+Take the date by the kind of page (PAGE KIND in FACTS), and only when the
+page states it explicitly beside its key:
+- Outpatient visit (office, clinic, telehealth, ED visit note): Date of
+  Service, Visit Date, Encounter Date, Appointment Date; else the note's
+  header date with the provider.
+- Inpatient stay (discharge summary, H&P, a note within the stay): Admit
+  Date to Discharge Date, as a range. A page that carries the stay's admit /
+  discharge dates but is not about the stay itself (a report, a result, a
+  triage or consult note): its own Date Performed / Service Date / document
+  date, as one date.
+- Lab: Collection Date (Collected, Specimen Collected); else Received; else
+  Reported / Resulted.
+- Imaging, EKG, procedure report: Date Performed, Exam Date, Study Date,
+  Procedure Date.
+- Demographics or registration: only a visit or service date stated as
+  such; else not_found.
+- Consent or authorization: only a service or procedure date stated as
+  such, never the date it was signed; else not_found.
+NEVER A DOS: a date inside a table or list (results, medications,
+immunizations, history, problems, past visits, vitals by date), a date of
+birth, a print or fax stamp, a next-visit or follow-up date, an amended
+date, a date before 2015, a signature date (the signature date is used only
+when no page of the encounter has a DOS, and that is set after this
+check, never here).
+Only a date on THIS page counts. To change the date you were given, quote
+its page line and key in "proof"; no proof, keep the date.
+ANSWER per item: {"id": "...", "dos_from": "YYYY-MM-DD" | null,
+ "dos_to": "YYYY-MM-DD" | null, "not_found": true | false,
+ "wrong_because": "dob" | "print_stamp" | "fax_stamp" | "signature_date" |
+ "future_or_next_visit" | "list_date" | "table_date" | "header_mismatch" |
+ "admit_discharge_header" | "not_explicit" | "before_2015" |
+ "not_on_page" | "other" | null,
+ "proof": {"key": "...", "line": "..."} | null,
+ "confidence": 0-1, "reason": "..."}

@@ -1,0 +1,8 @@
+PATIENT: a name printed as the patient's (after Patient / Name / Pt, or in
+the banner or footer beside a DOB, MRN or account number). Never a
+provider, signer, guarantor, insured person, family member or contact.
+Words only: drop numbers, MRNs and separators. Copy as printed: same
+words, order and spelling. One patient in several forms (Last, First /
+First Last, an initial, AKA, maiden name) is one name: give the fullest
+form once. DOB: a date beside a DOB / birth key or in the banner, as
+YYYY-MM-DD. Not printed -> [].

@@ -1,0 +1,12 @@
+Read the page with its neighbours. A page inside a visit note (from the
+note's first page to its signature) is part of that note: answer Progress
+Note with the L2 of the section covering most of the page (CC/HPI,
+Assessment and Plan, Physical Exam, Vitals, Lab and Imaging Results,
+Medication List, Questionnaires and Assessment ...). A page outside a note
+takes its own leaf.
+A visual page is labelled by what it shows: an EKG / ECG tracing or rhythm
+strip, a Holter or monitor strip, an echo or other imaging picture, a graph
+or chart of measurements, a growth chart. An exam grid or eye-exam drawing
+inside a visit note stays a Progress Note section.
+Never an unrelated family at random. Answer a leaf exactly as written in
+the list you are given.

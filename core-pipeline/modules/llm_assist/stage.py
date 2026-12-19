@@ -164,6 +164,8 @@ def _answer(data: dict[str, Any], deployment: str, schema: Any) -> dict[str, Any
         out["json"] = found if isinstance(found, dict) else None
     except (TypeError, ValueError):
         out["json"] = None
+    # 2026-12-19 (user; batched scenarios): the reply before validation, so one bad item fails that item only.
+    out["raw_json"] = out["json"]
     if out["json"] is None:
         out["error"] = "the answer was not the JSON asked for"
     elif schema is not None:

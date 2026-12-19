@@ -1,0 +1,15 @@
+JUNK only when MAIN finds nothing. An invoice, bill or statement is always
+MAIN, never junk:
+- records-retrieval sheet ("Retrieved by ...") -> Cover Page
+- records request (plan or vendor letter, RADV / risk adjustment audit,
+  "awaiting the medical records"), any Advantmed page beyond a fax header
+  line -> Record Request/Transmittal
+- fax or cover sheet, unsigned letter sent by fax -> Letter/Fax or Cover Page
+- placeholder ("note not downloaded / retrieved / received / available")
+  -> Others; its provider, date or e-signature line describes the missing
+  note and does not make the page main
+- contents / index or separator page -> Others
+- only the FRAME, or a title for the next page -> Cover Page
+- ID or insurance card, front or back -> Cards
+BLANK: no text at all, or only stamps (page number, fax or print line).
+Change the verdict you were given only at confidence 0.90 or more.

@@ -27,7 +27,7 @@ from typing import Any, Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
+_PLACEHOLDER = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
 
 
 def _canon() -> dict[str, Any]:
@@ -77,8 +77,12 @@ def task_text(names: list[str], values: dict[str, Any]) -> str:
 # --- the page as it is sent ------------------------------------------------------------------------
 
 
-def image_of(path: Optional[Path], side: Optional[int] = None) -> Optional[dict[str, Any]]:
-    """A page image, at most ``image_side`` pixels a side, high detail; None when it cannot be read."""
+CROPS = {"bottom_40": (0.0, 0.60, 1.0, 1.0), "header_band": (0.0, 0.0, 1.0, 0.20), "footer_band": (0.0, 0.85, 1.0, 1.0)}
+
+
+def image_of(path: Optional[Path], side: Optional[int] = None, crop: Optional[str] = None) -> Optional[dict[str, Any]]:
+    """A page image, at most ``image_side`` pixels a side, high detail; None when it cannot be read.
+    ``crop`` (2026-12-19, LLM design): a named part of the page (``CROPS``: bottom_40 for signatures)."""
     if path is None or not Path(path).is_file():
         return None
     from common import llm_flags
@@ -89,6 +93,10 @@ def image_of(path: Optional[Path], side: Optional[int] = None) -> Optional[dict[
 
         with Image.open(path) as img:
             img = img.convert("RGB")
+            if crop in CROPS:
+                x0, y0, x1, y1 = CROPS[crop]
+                w, h = img.size
+                img = img.crop((int(x0 * w), int(y0 * h), int(x1 * w), int(y1 * h)))
             img.thumbnail((side, side))
             buffer = io.BytesIO()
             img.save(buffer, format="JPEG", quality=80)

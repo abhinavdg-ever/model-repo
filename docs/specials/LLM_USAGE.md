@@ -3,6 +3,26 @@
 Last checked against the code on 2026-12-18. The prompts in Part 3 are copied from
 `core-pipeline/resources/canon/llm_prompts.json`; that file is the source, so check it after any prompt change.
 
+## 0. The decoupled design (2026-12-19, being built)
+
+The user's design (`Desktop/f.md`, "LLM calls: critique and a decoupled design") replaces the calls below in stages:
+one prompt = one scenario = one question about one field.
+
+| Piece | Where |
+|---|---|
+| Scenario registry: 47 rows of the design's tables (44 Send), each with trigger, sends, input, cap, decision, system prompt, per-item user template, answer spec | `core-pipeline/resources/canon/llm_scenarios.json` (prompts copied verbatim from f.md; edit them here) |
+| Rule packs CORE, FRAME, MAIN, JUNK_BLANK, UPRIGHT, TAXONOMY, PATIENT, SIGNER, DOS_RULES | `core-pipeline/resources/canon/llm_packs/*.txt`, expanded where a prompt names `<<NAME>>` |
+| Prompt version: first 12 hex of SHA-256 of the expanded system prompt + user template; a call group's static system prompt (CORE once, packs once, each scenario's block) | `modules/llm_assist/scenarios.py` |
+| Batched calls: items cut by text 5 / small image 4 / full image 2 / image pair 2; ITEMS / ASK / FACTS / IMAGE / TEXT / ANSWER wrapper; strict schema per batch; each item and scenario checked alone | `modules/llm_assist/batch.py` |
+| Caps: one reason per page per metric; rotation, readability, blank / junk uncapped; page type, member, signature 40%, DOS 60%; Always first; a page over 80% Spanish always goes | `modules/llm_assist/caps.py` |
+| Answer cache (page as sent + prompt version + FACTS) | `common/llm_cache.py`, `staging/llm_cache.json` |
+| Resolver: highest-priority scenario wins per field, disagreements flagged, failed calls kept apart | `modules/llm_assist/resolver.py` |
+
+Value layers (user, 2026-12-19): rotation, readability, blank / junk, member, DOS and signature answers go to Final (LLM)
+only; the page-type answer goes to Final too (continuity reads it); a field no LLM asked keeps Extracted = Final =
+Final (LLM). Modules move onto the registry in this order: rotation, readability, blank / junk; signature, DOS, member;
+page type last. Until a module moves, the sections below describe it.
+
 ## 1. How every call works
 
 | Item | Value |

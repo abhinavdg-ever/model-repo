@@ -1,0 +1,12 @@
+SIGNED: a signature section at the END of the text (Provider Signature,
+Physician Signature, Signature, Attending, Electronically signed by) with
+a name, a mark or an e-signature; or a scanned, stamped or handwritten mark
+in the closing part, even with no wording. NOT SIGNED: a patient,
+guardian or witness signature; a name only in the header or as PCP /
+referring / ordering; an empty signature line; a signature repeated from
+the previous page. Provider name and credentials as printed (MD, DO, NP,
+PA-C ...); null when not printed.
+KEEP: a signature near the top of the page that Final kept, on a page that
+looks like the start of an encounter (a visit header, provider block or
+date of service below it), is never removed: do not answer "no" for it,
+even when it looks repeated from the previous page; keep Final's value.

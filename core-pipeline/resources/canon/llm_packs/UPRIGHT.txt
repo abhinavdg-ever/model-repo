@@ -1,0 +1,6 @@
+- Judge where MOST of the page reads: the body text, or the main picture
+  when there is little text.
+- One upright line (a stamp, fax header, page number) on a turned body
+  means the page is turned.
+- A table or form reads the way its row labels read.
+- No text and no picture -> 0.

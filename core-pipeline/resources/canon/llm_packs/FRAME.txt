@@ -1,0 +1,5 @@
+FRAME, set aside before judging: fax and print stamps, letterhead,
+patient banner, report title, "Page N of N", EMR / HIE printout headers
+("Printout Information", "Document Contents", "Document Source
+Organization", "generated on"), and lines repeated from the previous
+page's header or footer.
