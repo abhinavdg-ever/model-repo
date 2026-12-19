@@ -4,6 +4,7 @@ Reads ``ocr/<chart>_final1.json`` and ``*_final2.json``, derives header
 candidates from stored structure (``section_header_candidates``, Azure
 ``pagesMeta`` lines, or Docling ``document``), filters against
 ``section_header_canon.json``, and writes ``section_headers`` back — no OCR.
+Then (2026-12-19) the chart's and each page's language: ``tag_language``.
 
 Re-run after editing the canon list or matcher:
 
@@ -34,6 +35,32 @@ from modules.ocr.section_headers_io import (
 logger = logging.getLogger(__name__)
 
 STAGE = "section_headers"
+
+# Best text first, as utilities/spanish_check.py reads it.
+LANGUAGE_ENGINES = ("azuredocintel", "docling", "tesseract")
+
+
+def tag_language(chart_id: int) -> dict[str, Any]:
+    """2026-12-19 (user: "can spanish check be run during the pipeline and updates?"): once every OCR engine has
+    read the chart, write chart_list.language and page_list.language (modules/ocr/language.py, the rule
+    utilities/spanish_check.py uses). Never fails the stage: a problem is logged and returned."""
+    from common.db import list_pages, set_languages
+    from modules.ocr.language import chart_call
+
+    try:
+        with connect() as conn:
+            pages = sorted(list_pages(conn, chart_id), key=lambda p: (int(p.get("page_number") or 0), int(p["id"])))
+            texts = {engine: get_ocr_texts(conn, chart_id, engine) for engine in LANGUAGE_ENGINES}
+            best = [(int(p["id"]), next((texts[e][p["id"]] for e in LANGUAGE_ENGINES
+                                         if (texts[e].get(p["id"]) or "").strip()), "")) for p in pages]
+            chart, by_page = chart_call(best)
+            set_languages(conn, chart_id, chart_language=chart, page_languages=by_page)
+        spanish = sum(1 for lang in by_page.values() if lang == "spanish")
+        logger.info("Language: chart %s, %d of %d page(s) Spanish", chart, spanish, len(by_page))
+        return {"language": chart, "spanish_pages": spanish}
+    except Exception as exc:  # the language is a filter, never a reason to stop a chart
+        logger.warning("Language check failed for chart %s: %s", chart_id, exc)
+        return {"language": None, "language_error": str(exc)}
 
 
 def _load_json(path: Path) -> dict[str, Any] | None:
@@ -136,6 +163,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 "skipped": ctx.skipped,
                 "errors": ctx.errors,
                 "headers_kept": 0,
+                **tag_language(chart_id),
             }
 
         f1_by_name = _pages_by_name(final1_doc)
@@ -241,6 +269,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             "skipped": ctx.skipped,
             "errors": ctx.errors,
             "headers_kept": headers_kept,
+            **tag_language(chart_id),
         }
 
 

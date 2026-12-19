@@ -368,6 +368,16 @@ class MemoryStore(StoreBackend):
                     row["updated_at"] = _now()
         return self.list_pages(chart_id)
 
+    def set_languages(self, chart_id: int, *, chart_language: str, page_languages: dict[int, str]) -> None:
+        with self._lock:
+            row = self.charts.get(chart_id)
+            if row:
+                row["language"] = chart_language
+            for page_id, language in page_languages.items():
+                page = self.pages.get(page_id)
+                if page and page.get("chart_id") == chart_id:
+                    page["language"] = language
+
     def set_page_image_source(
         self, page_id: int, *, use_corrected: bool, image_path: str
     ) -> None:

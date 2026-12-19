@@ -25,6 +25,9 @@ chart's. Every page is also called on its own, and the counts of Spanish / Mixed
 row per page with is_spanish (Yes / No) -- a page is Spanish when it reads Spanish on its own, or Mixed / Unknown
 in a chart that reads Spanish. The chart table lists each chart's Spanish page numbers.
 
+Since 2026-12-19 the pipeline writes the same columns itself (the section_headers stage, every run); this utility
+re-checks charts already run, or a list.
+
 Writes to the database (2026-12-17, user: "writes directly to the chart_list"; "--pages write page_list and chart
 will anyway be written"), unless --no-write: spanish / mixed / english / unknown --
   * page_list.language for every page read (spanish: Spanish on its own, or Mixed / Unknown in a Spanish chart);

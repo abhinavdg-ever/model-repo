@@ -88,3 +88,24 @@ def detect(text: str) -> LanguageCall:
 def detect_note(pages: Iterable[str]) -> LanguageCall:
     """The language of a note from its pages' texts (2-3 pages are enough): the pages read as one text."""
     return detect("\n".join(p for p in pages if p))
+
+
+SAMPLE_PAGES = 3
+
+
+def chart_call(pages: list[tuple[int, str]], sample: int = SAMPLE_PAGES) -> tuple[str, dict[int, str]]:
+    """A chart's language and each page's (2026-12-19, user: "can spanish check be run during the pipeline"), the
+    rule utilities/spanish_check.py writes: the chart's call is its first ``sample`` pages with enough words, read
+    together; a page is spanish when it reads Spanish on its own, or Mixed / Unknown (with text) in a Spanish chart,
+    else its own call. ``pages``: [(page id, best OCR text)] in page order. No text anywhere: unknown."""
+    calls = [(page_id, text or "", detect(text or "")) for page_id, text in pages]
+    if not any(text.strip() for _, text, _ in calls):
+        return "unknown", {page_id: "unknown" for page_id, _, _ in calls}
+    readable = [text for _, text, call in calls if call.language != "unknown"][:sample]
+    chart = detect_note(readable or [text for _, text, _ in calls][:sample]).language
+    out = {}
+    for page_id, text, call in calls:
+        spanish = call.language == "spanish" or (chart == "spanish" and call.language in ("mixed", "unknown")
+                                                 and text.strip() != "")
+        out[page_id] = "spanish" if spanish else call.language
+    return chart, out
