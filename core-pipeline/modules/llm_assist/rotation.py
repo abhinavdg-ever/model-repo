@@ -11,6 +11,11 @@ Confidence = min(the algorithm's confidence + raise_max, the LLM's, high_ceiling
 algorithm's confidence is the rotation stage's own turn confidence (OSD's, backed by the reading check).
 
 Switch: LLM_ROTATION (under LLM_ENABLED). The call's tokens go to run_usage / page_usage.
+
+2026-12-19 (user; LLM design stage 4): asked as scenario ``rot.turn`` (resources/canon/llm_scenarios.json, call group
+1, packs CORE + UPRIGHT; ``modules/llm_assist/batch.py``: prompt version, strict answer, answer cache). Value layers
+(user's choice): the LLM's turn still turns the image OCR reads, but Extracted and Final keep the algorithm's turn;
+Final (LLM) takes the LLM's (``final_stage.stage_answers``).
 """
 from __future__ import annotations
 
@@ -20,6 +25,8 @@ from typing import Any, Optional
 from modules.llm_assist import caller
 
 CODE = "R1"
+SCENARIO = "rot.turn"
+GROUP = 1
 MODULE = "rotation"
 TASK = "rotation"
 TURNS = (0, 90, 180, 270)
@@ -59,18 +66,29 @@ def answer(found: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
             "reason": str(found.get("reason") or "")[:200]}
 
 
+def facts(candidates: dict[str, Any]) -> dict[str, Any]:
+    """The rot.turn template's FACTS from the stage's candidates."""
+    return {"t_deg": candidates.get("tesseract_deg", "no answer"), "t_conf": candidates.get("tesseract_conf", "none"),
+            "o_deg": candidates.get("opencv_deg", "no answer"), "o_conf": candidates.get("opencv_conf", "none")}
+
+
 def ask(path: Path, candidates: dict[str, Any], *, chart_id: Optional[int] = None,
-        page_id: Optional[int] = None) -> dict[str, Any]:
-    """One page: {rotation, confidence, reason, model, prompt_version} or {error}.
+        page_id: Optional[int] = None, chart_name: Optional[str] = None) -> dict[str, Any]:
+    """One page: {rotation, confidence, reason, right, model, prompt_version, scenario} or {error}.
     ``candidates``: tesseract_deg / _conf, opencv_deg / _conf."""
-    image = caller.image_of(path)
-    if image is None:
+    from modules.llm_assist import batch
+
+    if path is None or not Path(path).is_file():
         return {"error": "page image not read"}
-    got = caller.ask(TASK, candidates, module=MODULE, images=[("this page", image)], chart_id=chart_id,
-                     page_id=page_id, codes=(CODE,))
-    if "error" in got and not isinstance(got.get("json"), dict):
-        return {"error": got["error"]}
-    checked = answer(got.get("json"))
+    item = batch.Item(page_id=int(page_id or 0), asked=[SCENARIO], facts={SCENARIO: facts(candidates)},
+                      images={"this": Path(path)})
+    got = (batch.ask_items(GROUP, [item], chart_id=chart_id, chart_name=chart_name).get(item.page_id) or {}).get(SCENARIO) or {}
+    if "error" in got or not isinstance(got.get("json"), dict):
+        return {"error": str(got.get("error") or "no answer"), "model": got.get("model"),
+                "prompt_version": got.get("version")}
+    checked = answer(got["json"])
     if checked is None:
         return {"error": "the answer was not a quarter turn"}
-    return {**checked, "model": got.get("model"), "prompt_version": got.get("prompt_version")}
+    right = got["json"].get("right")
+    return {**checked, **({"right": right} if right else {}), "model": got.get("model"),
+            "prompt_version": got.get("version"), "scenario": SCENARIO, **({"cached": True} if got.get("cached") else {})}

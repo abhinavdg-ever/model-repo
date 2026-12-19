@@ -155,6 +155,20 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         values: dict[str, Any] = {}
         detail: dict[str, Any] = {}
         flag = str(row.get("blank_junk_flag") or "")
+        # 2026-12-19 (user): rotation's LLM answer -- Extracted and Final keep the algorithm's turn, Final (LLM)
+        # takes the LLM's (the image OCR read already follows it).
+        r1 = (_quality_detail(quality.get(pid)).get("rotation") or {}).get("r1") or {}
+        if isinstance(r1, dict) and r1.get("llm_turn") is not None:
+            llm_turn = float(int(r1["llm_turn"]) % 360)
+            confidences = row.get("confidences") if isinstance(row.get("confidences"), dict) else {}
+            if llm_turn != float(row.get("orientation_angle") or 0) or confidences.get("orientation") != r1.get("llm_confidence"):
+                values.update(orientation_angle=llm_turn, mirrored=False,
+                              confidences={**confidences, "orientation": r1.get("llm_confidence"),
+                                           "mirrored": r1.get("llm_confidence")})
+            answer = r1.get("answer") if isinstance(r1.get("answer"), dict) else {}
+            detail["rotation"] = {"method": "llm", "turn": int(llm_turn), "confidence": r1.get("llm_confidence"),
+                                  "agrees": llm_turn == float(row.get("orientation_angle") or 0),
+                                  **{k: answer.get(k) for k in ("model", "prompt_version", "reason", "right") if answer.get(k)}}
         readable = readability_llm(quality.get(pid) or {})
         raw_readable = _quality_detail(quality.get(pid)).get("readability_llm") or {}
         if not readable and isinstance(raw_readable, dict) and raw_readable.get("method") == "rejected":

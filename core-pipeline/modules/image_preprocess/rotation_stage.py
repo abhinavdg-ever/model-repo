@@ -152,6 +152,8 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
         r1: Optional[dict[str, Any]] = None
         llm_answer: Optional[dict[str, Any]] = None
         algo_method, algo_read = method, chosen_read if small is not None else None
+        # 2026-12-19 (user): Extracted keeps the algorithm's turn; the LLM's turns the image and goes to Final (LLM).
+        algo_turn, algo_mirrored = int(orientation) % 360, bool(mirrored)
         from modules.llm_assist import rotation as rotation_llm
 
         # 2026-12-14 (user: "any page predicted non zero by the algorithm has to go into llm ... Final non zero
@@ -210,11 +212,15 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
         orientation_conf, tilt_conf = _rotation_confidences(
             algo_method, osd_confidence, algo_read, tilt
         )
+        algo_conf = orientation_conf
         if llm_answer is not None:
             from modules import confidence as _conf
 
-            # min(the algorithm's + raise_max, the LLM's, high_ceiling) -- 2026-12-12, user.
+            # min(the algorithm's + raise_max, the LLM's, high_ceiling) -- 2026-12-12, user. Final (LLM)'s.
             orientation_conf = _conf.rotation_after_llm(orientation_conf, None, llm_answer["confidence"])
+            if r1 is not None:
+                r1["llm_turn"] = int(llm_answer["rotation"]) % 360
+                r1["llm_confidence"] = orientation_conf
         # 2026-11-04 (user): both detectors' own answers, for staging/rotation.json.
         debug = {
             "osd": (
@@ -238,6 +244,10 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
         }
         return {
             "orientation_angle": orientation,
+            # 2026-12-19 (user): what Extracted stores -- the algorithm's turn, flip and confidence.
+            "algo_orientation_angle": float(algo_turn),
+            "algo_mirrored": algo_mirrored,
+            "algo_orientation_confidence": algo_conf,
             "tilt_angle": tilt,
             "mirrored": mirrored,
             "orientation_confidence": orientation_conf,
@@ -603,13 +613,14 @@ def _record_llm_checks(chart_name: str, pages: list[dict[str, Any]], measured: l
         logger.warning("rotation llm_checks rows not written for %s: %s", chart_name, exc)
 
 
-def _asker(chart_id: int, page_id: int) -> Optional[Callable[[Path, dict[str, Any]], dict[str, Any]]]:
+def _asker(chart_id: int, page_id: int, chart_name: Optional[str] = None) -> Optional[Callable[[Path, dict[str, Any]], dict[str, Any]]]:
     """The rotation LLM for one page, or None when LLM_ROTATION is off or not configured."""
     from modules.llm_assist import rotation as rotation_llm
 
     if not rotation_llm.ready()["ready"]:
         return None
-    return lambda path, candidates: rotation_llm.ask(path, candidates, chart_id=chart_id, page_id=page_id)
+    return lambda path, candidates: rotation_llm.ask(path, candidates, chart_id=chart_id, page_id=page_id,
+                                                     chart_name=chart_name)
 
 
 def _rewrite_csv(conn: Any, chart_id: int, chart_name: str) -> Path:
@@ -651,7 +662,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             results: dict[int, dict[str, Any]] = {}
             with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="page") as pool:
                 futures = {
-                    pool.submit(_measure, (p, root / p["page_name"], ctx.chart_name, _asker(chart_id, p["id"]))): i
+                    pool.submit(_measure, (p, root / p["page_name"], ctx.chart_name, _asker(chart_id, p["id"], ctx.chart_name))): i
                     for i, p in enumerate(todo)
                 }
                 for done, future in enumerate(as_completed(futures), start=1):
@@ -667,9 +678,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     mark_failed(conn, ctx, item["page_id"], item["error"], item["page_name"])
                     continue
                 rot = item["rot"]
+                # 2026-12-19 (user): Extracted = the algorithm's turn and confidence (the image follows the LLM's).
+                algo_conf = rot.get("algo_orientation_confidence", rot.get("orientation_confidence"))
                 confidences = {k: v for k, v in {
-                    "orientation": rot.get("orientation_confidence"),
-                    "mirrored": rot.get("orientation_confidence"),
+                    "orientation": algo_conf,
+                    "mirrored": algo_conf,
                     "tilt": rot.get("tilt_confidence"),
                 }.items() if v is not None}
                 r1 = rot.get("r1")
@@ -677,8 +690,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 set_rotation(
                     conn, chart_id=chart_id, page_id=item["page_id"],
                     # Stored as the text's orientation, not the correction.
-                    orientation_angle=text_orientation(rot["orientation_angle"]),
-                    tilt_angle=rot["tilt_angle"], mirrored=rot["mirrored"],
+                    orientation_angle=text_orientation(rot.get("algo_orientation_angle", rot["orientation_angle"])),
+                    tilt_angle=rot["tilt_angle"], mirrored=rot.get("algo_mirrored", rot["mirrored"]),
                     rotation_applied=rot["rotation_applied"], confidences=confidences,
                     detail={k: v for k, v in {
                         "method": rot.get("method"), "osd_confidence": rot.get("osd_confidence"),

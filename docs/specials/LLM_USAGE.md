@@ -23,6 +23,9 @@ only; the page-type answer goes to Final too (continuity reads it); a field no L
 Final (LLM). Modules move onto the registry in this order: rotation, readability, blank / junk; signature, DOS, member;
 page type last. Until a module moves, the sections below describe it.
 
+**Moved so far:** rotation (`rot.turn`, 2026-12-19). Its turn still turns the image OCR reads, but Extracted and Final
+keep the algorithm's turn and confidence; Final (LLM) takes the LLM's (`llm_final`, `llm_detail.rotation`).
+
 ## 1. How every call works
 
 | Item | Value |
