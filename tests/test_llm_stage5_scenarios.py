@@ -88,3 +88,44 @@ def test_a_changed_type_sets_codability():
     from modules.llm_assist import encounter_stage
 
     assert encounter_stage.codability_of("Progress Note", "Medication List")["codability"] == "Codable"
+
+
+def _dos_row(value, score=0.9, tier="service", region="mid", selected=False, accepted=True, key="Date of Service"):
+    return {"value": value, "dos_from": value, "score": score, "tier": tier, "region": region,
+            "selected": selected, "accepted": accepted, "key": key}
+
+
+def test_d4_d9_d8_d5_from_the_extraction_rows():
+    sticky = final_stage.dos_source_reasons(final(), [_dos_row("2024-03-01", region="header", selected=True)])
+    assert sticky["dos.sticky_header"]["header_date"] == "2024-03-01"
+    weak = final_stage.dos_source_reasons(final(), [_dos_row("2024-03-01", tier="weak", score=0.6, selected=True)])
+    assert weak["dos.weak_source"] == {"key": "Date of Service", "score": 0.6}
+    low = final_stage.dos_source_reasons(final(), [_dos_row("2024-03-01", score=0.2, selected=True)])
+    assert "dos.weak_source" in low
+    many = final_stage.dos_source_reasons(final(), [_dos_row("2024-03-01", score=0.4), _dos_row("2024-04-01", score=0.3)])
+    assert "dos.many_dates" in many
+    stay = final_stage.dos_source_reasons(final(page_type="Lab Report", page_subtype=None, dos_to="2024-03-05"),
+                                          [_dos_row("2024-03-01", tier="admit", selected=True),
+                                           _dos_row("2024-03-05", tier="discharge")])
+    assert stay["dos.report_in_stay"] == {"admit": "2024-03-01", "discharge": "2024-03-05"}
+    sure = final_stage.dos_source_reasons(final(), [_dos_row("2024-03-01", selected=True)])
+    assert sure == {}
+
+
+def test_s5_a_weak_credential_on_a_closing_page():
+    signed = final(signature_present=True, provider_credentials="DR")
+    got = final_stage.scenario_reasons(1, signed, {}, encounter_first=False, closes_document=True)
+    assert got["signature"] == ["sig.weak_credential"]
+    weak = final_stage.weak_credential(final(signature_present=True, provider_credentials="NP"),
+                                       [{"value": "NP", "score": 0.3, "selected": True}])
+    assert weak == {"token": "NP", "token_conf": 0.3}
+    assert final_stage.weak_credential(final(signature_present=True, provider_credentials="MD"),
+                                       [{"value": "MD", "score": 0.9, "selected": True}]) is None
+    # a middle page is never sent for its signature
+    assert final_stage.scenario_reasons(1, signed, {}, encounter_first=False, closes_document=False) == {}
+
+
+def test_the_new_dos_reasons_reach_scenario_reasons():
+    got = final_stage.scenario_reasons(1, final(), {}, encounter_first=False, closes_document=False,
+                                       dos_rows=[_dos_row("2024-03-01", region="footer", selected=True)])
+    assert got == {"dos": ["dos.sticky_header"]}

@@ -26,7 +26,9 @@ page type last. Until a module moves, the sections below describe it.
 **Moved so far:** member / signature / DOS in `llm_final` (stage 5, 2026-12-19: each page's reasons become
 `mem.*` / `sig.*` / `dos.*` scenarios, one per page per metric, each metric's budget from `caps.py` -- member and
 signature 40%, DOS 60%, Always cases first -- and one batched call per group 5 / 6 / 7; new triggers M4 missed first
-page, M6 handwritten page with no name / DOB, S2 handwritten closing page, D3 list page with a DOS; S7 Skip; S3's
+page, M6 handwritten page with no name / DOB, S2 handwritten closing page, D3 list page with a DOS, and from the extraction rows S5 weak / address-word credential, D4 date from a header /
+footer band, D5 admit-discharge range on a report page, D8 two or more weak dates, D9 weak / keyless key or score under
+0.30; S7 Skip; S3's
 `note_ends_here` stored, no regrouping; the checks on each answer unchanged), the chart call in `llm_encounter`
 (`chart.type_consistency`, group 8; a kept change also sets Final (LLM) codability), blank / junk (call group 3, the five live cases: `bj.card`, `bj.visual_junked`, `bj.contents`,
 `bj.short_header_end` for the S21 title box, `bj.short_junked` for a spill-over; which pages go and the guards on

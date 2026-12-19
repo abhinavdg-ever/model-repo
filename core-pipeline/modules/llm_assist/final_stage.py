@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
 
@@ -427,6 +428,69 @@ MEMBER_CODE = {"M2": "mem.two_people", "M5": "mem.regex_only", "M3": "mem.partia
                "M1": "mem.low_name"}
 LIST_PAGE_TYPES = ("immunization", "demographic", "problem list", "medication record")
 HANDWRITTEN_OVER = 25.0
+REPORT_PAGE_TYPES = ("lab", "radiology", "imaging", "ekg", "ecg", "procedure", "triage")
+# S5: credentials that are also address / state words (RD = Road, DR = Drive ...); a short token read weakly.
+ADDRESS_CREDENTIALS = frozenset({"RD", "DR", "ST", "PA", "MA"})
+WEAK_CREDENTIAL_SCORE = 0.50
+WEAK_DOS_SCORE = 0.30  # D9: a picked date's score under this
+MANY_DATES_SCORE = 0.50  # D8: two or more dates, each under this
+
+
+def _picked(rows: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """The extractor's chosen row: selected, else the first accepted."""
+    rows = [r for r in rows or [] if isinstance(r, dict)]
+    return next((r for r in rows if r.get("selected")), None) or next((r for r in rows if r.get("accepted")), None)
+
+
+def _score(row: Optional[dict[str, Any]]) -> Optional[float]:
+    return cases.number((row or {}).get("score"))
+
+
+def weak_credential(final_row: dict[str, Any], credential_rows: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """S5: the signer's credential is an address / state word, or a short token read with low confidence."""
+    if not final_row.get("signature_present"):
+        return None
+    tokens = [t for t in re.split(r"[\s,;/]+", str(final_row.get("provider_credentials") or "")) if t]
+    for t in tokens:
+        if t.upper().strip(".") in ADDRESS_CREDENTIALS:
+            return {"token": t, "token_conf": "unknown"}
+    for r in credential_rows or []:
+        value = str((r or {}).get("value") or "").strip()
+        score = _score(r)
+        if (r.get("selected") or r.get("accepted")) and value and len(value.replace(".", "")) <= 2 \
+                and score is not None and score < WEAK_CREDENTIAL_SCORE:
+            return {"token": value, "token_conf": round(score, 2)}
+    return None
+
+
+def dos_source_reasons(final_row: dict[str, Any], dos_rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """D4 / D5 / D8 / D9 from the extraction stage's DOS rows: {scenario id: its extra FACTS}."""
+    from modules.extraction.util.geometry import is_edge_region
+
+    out: dict[str, dict[str, Any]] = {}
+    if not final_row.get("dos_from"):
+        return out
+    rows = [r for r in dos_rows or [] if isinstance(r, dict) and (r.get("value") or r.get("dos_from"))]
+    picked = _picked(rows)
+    if picked is not None and is_edge_region(str(picked.get("region") or "")):
+        out["dos.sticky_header"] = {"header_date": picked.get("value") or picked.get("dos_from")}
+    kind = " ".join(str(final_row.get(k) or "") for k in ("page_type", "page_subtype")).casefold()
+    tiers = {str(r.get("tier") or "") for r in rows if r.get("selected") or r.get("accepted")}
+    from_, to = cases.iso(final_row.get("dos_from")), cases.iso(final_row.get("dos_to"))
+    # D5's "P4 has not already answered the page": pt.discharge_vs_note is not built yet (page type comes last);
+    # once it is, a page it answered is left out here.
+    if any(t in kind for t in REPORT_PAGE_TYPES) and to and from_ != to and {"admit", "discharge"} & tiers:
+        out["dos.report_in_stay"] = {"admit": from_, "discharge": to}
+    values = {}
+    for r in rows:
+        values.setdefault(str(r.get("value") or r.get("dos_from")), []).append(_score(r))
+    if len(values) >= 2 and all(all(sc is not None and sc < MANY_DATES_SCORE for sc in v) for v in values.values()):
+        out["dos.many_dates"] = {}
+    if picked is not None:
+        score = _score(picked)
+        if str(picked.get("tier") or "") in ("weak", "keyless") or (score is not None and score < WEAK_DOS_SCORE):
+            out["dos.weak_source"] = {"key": picked.get("key") or "none", "score": "unknown" if score is None else round(score, 2)}
+    return out
 
 
 def _hw_share(final_row: dict[str, Any]) -> Optional[float]:
@@ -434,7 +498,8 @@ def _hw_share(final_row: dict[str, Any]) -> Optional[float]:
 
 
 def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list[str]], *, encounter_first: bool,
-                     closes_document: bool) -> dict[str, list[str]]:
+                     closes_document: bool, dos_rows: Optional[list[dict[str, Any]]] = None,
+                     credential_rows: Optional[list[dict[str, Any]]] = None) -> dict[str, list[str]]:
     """{metric: [scenario id, ...]} for one page: the old reasons mapped, plus the design's new triggers (M4 a missed
     first page, M6 a handwritten page with no name / DOB, S2 a handwritten closing page, D3 a list page with a DOS).
     S7 (a signature on a Non-Codable page) is Skip: never sent."""
@@ -445,7 +510,10 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
     hw = _hw_share(final_row)
     if hw is not None and hw > HANDWRITTEN_OVER and closes_document and not non_codable(final_row):
         sig.append("sig.handwritten")
+    if closes_document and not non_codable(final_row) and weak_credential(final_row, credential_rows or []):
+        sig.append("sig.weak_credential")
     dos = [DOS_REASON[r] for r in blocks.get("dos") or () if r in DOS_REASON]
+    dos += list(dos_source_reasons(final_row, dos_rows or []))
     kind = " ".join(str(final_row.get(k) or "") for k in ("page_type", "page_subtype")).casefold()
     if final_row.get("dos_from") and any(t in kind for t in LIST_PAGE_TYPES):
         dos.append("dos.list_page")
@@ -463,7 +531,7 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
 
 
 def scenario_facts(sid: str, base: dict[str, Any], final_row: dict[str, Any], *, next_row: Optional[dict[str, Any]],
-                   missing: str) -> dict[str, Any]:
+                   missing: str, extra: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """The scenario template's FACTS from ``facts()`` (the old blocks' values), under the template's names. Values
     the stages do not measure read "unknown" (``caller.fill``). Never the manifest member."""
     first_key = next((c.get("key") for c in base.get("dos_candidates") or [] if isinstance(c, dict) and c.get("key")), None)
@@ -476,6 +544,7 @@ def scenario_facts(sid: str, base: dict[str, Any], final_row: dict[str, Any], *,
            "next_dos": cases.iso((next_row or {}).get("dos_from")) or "none",
            "extracted_conf": base.get("extracted_dos_conf")}
     out["final_conf"] = base.get("final_sig_conf") if sid.startswith("sig.") else base.get("final_dos_conf")
+    out.update(extra or {})
     return out
 
 
@@ -662,8 +731,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         reasons: dict[int, dict[str, list[str]]] = {}
         for pid in sendable:
             doc = doc_of.get(pid) or [pid]
+            sp = staged.page(by_id[pid]["page_name"]) if staged is not None else None
             found = scenario_reasons(pid, finals[pid], asked.get(pid) or {}, encounter_first=doc[0] == pid,
-                                     closes_document=doc[-1] == pid or bool((cont.get(pid) or {}).get("is_note_end")))
+                                     closes_document=doc[-1] == pid or bool((cont.get(pid) or {}).get("is_note_end")),
+                                     dos_rows=list(sp.rows("dos")) if sp is not None else [],
+                                     credential_rows=list(sp.rows("provider_credentials")) if sp is not None else [])
             if found:
                 reasons[pid] = found
         chosen: dict[str, list[Any]] = {}
@@ -721,8 +793,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             missing = " and ".join(x for x, gone in (("name", not final_row.get("member_name")),
                                                      ("DOB", not final_row.get("member_dob"))) if gone) or "none"
             nxt = next_of(pid)
+            rows_of = staged_rows(page)
+            extra = (dos_source_reasons(final_row, rows_of("dos")).get(sid) if sid.startswith("dos.")
+                     else {**(weak_credential(final_row, rows_of("provider_credentials")) or {}),
+                           "signer": final_row.get("provider_name") or "none"} if sid == "sig.weak_credential" else None)
             values = scenario_facts(sid, base, final_row, next_row=finals.get(nxt["id"]) if nxt else None,
-                                    missing=missing)
+                                    missing=missing, extra=extra)
             image = page_image_path(ctx.chart_name, page["page_name"])
             images = {"this": image} if image is not None and image.is_file() else {}
             if sid == "sig.mid_note" and nxt is not None:
