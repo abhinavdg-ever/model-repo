@@ -10,6 +10,10 @@ A change is kept only when the new type is a leaf of the taxonomy and stays in t
 or its encounter's (never an unrelated family). Kept changes go to ``imaging_final_llm.page_type``
 / ``page_subtype`` (``llm_detail.encounter_page_type``); the confidence is unchanged. It reads Final (LLM)
 as llm_final left it (2026-12-12, user).
+
+2026-12-19 (user; LLM design stage 5): asked as scenario ``chart.type_consistency`` (call group 8; its prompt version
+and strict answer from resources/canon/llm_scenarios.json); a kept change also sets the page's Final (LLM)
+codability from the new type (the taxonomy's tag), Progress Note pages staying Codable.
 """
 from __future__ import annotations
 
@@ -20,13 +24,14 @@ from typing import Any
 from apps.worker.stages._support import mark_completed, stage_run
 from common import llm_checks, llm_usage
 from common.db import connect, get_continuity_map, get_imaging_final_llm_map, get_quality_map, set_imaging_final_llm
-from modules.llm_assist import caller, cases
+from modules.llm_assist import cases
 
 logger = logging.getLogger(__name__)
 
 STAGE = "llm_encounter"
 MODULE = "encounter"
 TASK = "encounter_consistency"
+SCENARIO = "chart.type_consistency"
 SET_ASIDE = ("blank", "junk", "duplicate")
 DEFAULTS = {"max_pages": 300}
 
@@ -132,6 +137,48 @@ def check(changes: Any, part_pages: dict[Any, int], finals: dict[int, dict[str, 
     return kept, refused
 
 
+def ask(chart_id: int, listing: str) -> dict[str, Any]:
+    """One chart.type_consistency call on a part's page list: {"json", "model", "prompt_version"} or {"error"}."""
+    from modules.llm_assist import scenarios as sc
+    from modules.llm_assist.stage import call
+
+    messages = [{"role": "system", "content": sc.system_prompt(SCENARIO)},
+                {"role": "user", "content": "PAGES (page | Final type | headers | DOS | Main or Additional | changed):\n"
+                                            + listing}]
+    got = call(messages, chart_id, 1, schema=sc.answer_model(SCENARIO))
+    version = sc.version(SCENARIO)
+    try:
+        from modules.blank_junk.llm_judge import record_usage
+
+        record_usage(chart_id, str(got.get("model") or ""), {}, page_id=None, modules=("chart",), cases=(SCENARIO,),
+                     tokens=got.get("tokens") or {}, outcome="failed" if got.get("failed") else "ok")
+    except Exception:  # noqa: BLE001 - usage is monitoring; never lose the answer over it
+        logger.warning("llm_encounter chart=%s: usage not recorded", chart_id)
+    if got.get("failed") or "error" in got:
+        return {"error": str(got.get("error") or "failed"), "model": got.get("model"), "prompt_version": version}
+    raw = got.get("raw_json") if isinstance(got.get("raw_json"), dict) else got.get("json")
+    found, problem = sc.check_item(SCENARIO, raw)
+    if problem is not None:
+        return {"error": problem, "model": got.get("model"), "prompt_version": version}
+    return {"json": found, "model": got.get("model"), "prompt_version": version, "tokens": got.get("tokens")}
+
+
+def codability_of(l1: str, l2: str) -> dict[str, Any]:
+    """Final (LLM) codability for a changed type (the taxonomy's tag; a Progress Note page is always Codable)."""
+    from modules.imaging_final.stage import _progress_note_always_codable
+    from modules.page_classify.arbitration import CODABILITY_OF, _CATEGORY_OF_TAG, final_tag
+    from modules.page_classify.taxonomy import CATEGORY
+
+    if l1 == "Progress Note" and _progress_note_always_codable():
+        label = "Codable"
+    else:
+        tag = final_tag(l1, l2)
+        if tag is None or tag not in _CATEGORY_OF_TAG:
+            return {}
+        label = CODABILITY_OF[_CATEGORY_OF_TAG[tag]]
+    return {"codability": label, "classification_category": CATEGORY.get(label)}
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     from modules.continuity.layout import load_pages, section_headers
     from modules.imaging_final.pn_subtype import recognised
@@ -172,8 +219,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         calls = 0
         for part in parts(ordered, int(settings()["max_pages"])) if on and ordered else []:
             part_pages = {numbers[pid]: pid for enc in part for pid in enc}
-            got = caller.ask(TASK, {"page_list": page_list(part, finals, cont, headers, numbers, visual)}, module=MODULE,
-                             chart_id=chart_id, codes=("E1",))
+            got = ask(chart_id, page_list(part, finals, cont, headers, numbers, visual))
             calls += 1
             found = (got.get("json") or {}).get("changes") if "error" not in got else None
             ok, refused = check(found, part_pages, finals, encounter_family, visual)
@@ -200,7 +246,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     detail = dict(detail) if isinstance(detail, dict) else {}
                     l1, l2 = page_type_names(change["to"])
                     detail["encounter_page_type"] = {"method": "llm", **change}
-                    values = {"page_type": l1, "page_subtype": l2, "llm_detail": detail}
+                    values = {"page_type": l1, "page_subtype": l2, "llm_detail": detail, **codability_of(l1, l2)}
                     # 2026-12-13 (user): the new type's fixed specialty, if it has one (type_specialty.py).
                     from modules.page_classify.type_specialty import fixed_specialty
 

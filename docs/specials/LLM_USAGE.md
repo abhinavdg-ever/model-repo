@@ -23,7 +23,12 @@ only; the page-type answer goes to Final too (continuity reads it); a field no L
 Final (LLM). Modules move onto the registry in this order: rotation, readability, blank / junk; signature, DOS, member;
 page type last. Until a module moves, the sections below describe it.
 
-**Moved so far:** blank / junk (call group 3, the five live cases: `bj.card`, `bj.visual_junked`, `bj.contents`,
+**Moved so far:** member / signature / DOS in `llm_final` (stage 5, 2026-12-19: each page's reasons become
+`mem.*` / `sig.*` / `dos.*` scenarios, one per page per metric, each metric's budget from `caps.py` -- member and
+signature 40%, DOS 60%, Always cases first -- and one batched call per group 5 / 6 / 7; new triggers M4 missed first
+page, M6 handwritten page with no name / DOB, S2 handwritten closing page, D3 list page with a DOS; S7 Skip; S3's
+`note_ends_here` stored, no regrouping; the checks on each answer unchanged), the chart call in `llm_encounter`
+(`chart.type_consistency`, group 8; a kept change also sets Final (LLM) codability), blank / junk (call group 3, the five live cases: `bj.card`, `bj.visual_junked`, `bj.contents`,
 `bj.short_header_end` for the S21 title box, `bj.short_junked` for a spill-over; which pages go and the guards on
 the answer unchanged; Final (LLM) only), duplicates (new, call group 9: `dup.*` DU1-DU6 on the dicey pairs only, the yes / no at 0.90+;
 see DUPLICATE_LOGIC.md), readability (`read.edge_cut` Q2, `read.low_match` Q1, `read.handwritten_low` Q3 -- new: every page over 25%

@@ -412,6 +412,98 @@ def facts(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: dic
     return out
 
 
+# --- 2026-12-19 (user; LLM design stage 5): member, signature and DOS on the scenario registry ---------------------
+# Each page's reasons (``questions`` + the stages' cart codes) become scenarios; one reason per page per metric, the
+# metric's budget (``caps.choose``: member / signature 40%, DOS 60%, Always first); one batched call per group
+# (member 5, signature 6, DOS 7). The answers keep the old blocks' shape, so ``_apply`` and its checks are unchanged.
+METRIC_BLOCK = {"member": "member", "signature": "signature", "dos": "dos"}
+GROUPS = {"member": 5, "signature": 6, "dos": 7}
+SIG_REASON = {"signature mid-note": "sig.mid_note", "last page of the note unsigned": "sig.note_end_unsigned",
+              "no signature found": "sig.credentials_no_sig", "low confidence": "sig.low_conf"}
+DOS_REASON = {"two encounters on the page": "dos.split_page", "two strong dates": "dos.two_strong",
+              "Final differs from Extracted": "dos.final_vs_extracted", "differs from previous pages": "dos.neighbours",
+              "low confidence": "dos.low"}
+MEMBER_CODE = {"M2": "mem.two_people", "M5": "mem.regex_only", "M3": "mem.partial_match", "M4": "mem.two_dobs",
+               "M1": "mem.low_name"}
+LIST_PAGE_TYPES = ("immunization", "demographic", "problem list", "medication record")
+HANDWRITTEN_OVER = 25.0
+
+
+def _hw_share(final_row: dict[str, Any]) -> Optional[float]:
+    return cases.number(final_row.get("handwritten_area_pct"))
+
+
+def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list[str]], *, encounter_first: bool,
+                     closes_document: bool) -> dict[str, list[str]]:
+    """{metric: [scenario id, ...]} for one page: the old reasons mapped, plus the design's new triggers (M4 a missed
+    first page, M6 a handwritten page with no name / DOB, S2 a handwritten closing page, D3 a list page with a DOS).
+    S7 (a signature on a Non-Codable page) is Skip: never sent."""
+    from modules.llm_assist import scenarios as sc
+
+    out: dict[str, list[str]] = {}
+    sig = [SIG_REASON[r] for r in blocks.get("signature") or () if r in SIG_REASON]
+    hw = _hw_share(final_row)
+    if hw is not None and hw > HANDWRITTEN_OVER and closes_document and not non_codable(final_row):
+        sig.append("sig.handwritten")
+    dos = [DOS_REASON[r] for r in blocks.get("dos") or () if r in DOS_REASON]
+    kind = " ".join(str(final_row.get(k) or "") for k in ("page_type", "page_subtype")).casefold()
+    if final_row.get("dos_from") and any(t in kind for t in LIST_PAGE_TYPES):
+        dos.append("dos.list_page")
+    mem = [MEMBER_CODE.get(str(c), "mem.low_name") for c in blocks.get("member") or ()]
+    no_name, no_dob = not final_row.get("member_name"), not final_row.get("member_dob")
+    if encounter_first and (no_name or no_dob):
+        mem.append("mem.missed_first")
+    if hw is not None and hw > HANDWRITTEN_OVER and no_name and no_dob:
+        mem.append("mem.scan_name")
+    for metric, found in (("signature", sig), ("dos", dos), ("member", mem)):
+        found = [f for f in dict.fromkeys(found) if sc.sendable(sc.scenario(f))]
+        if found:
+            out[metric] = found
+    return out
+
+
+def scenario_facts(sid: str, base: dict[str, Any], final_row: dict[str, Any], *, next_row: Optional[dict[str, Any]],
+                   missing: str) -> dict[str, Any]:
+    """The scenario template's FACTS from ``facts()`` (the old blocks' values), under the template's names. Values
+    the stages do not measure read "unknown" (``caller.fill``). Never the manifest member."""
+    first_key = next((c.get("key") for c in base.get("dos_candidates") or [] if isinstance(c, dict) and c.get("key")), None)
+    out = {**base, "page_type": base.get("final_type"), "hw_share": _hw_share(final_row) if _hw_share(final_row) is not None else "unknown",
+           "contenders": base.get("name_candidates", "none"), "names_read": base.get("name_candidates", "none"),
+           "name_conf": _conf(final_row, "member"), "missing": missing,
+           "candidates": base.get("dos_candidates", "none"), "candidates_with_keys_and_y": base.get("dos_candidates", "none"),
+           "key": first_key or "none", "next_type": " > ".join(x for x in ((next_row or {}).get("page_type"),
+                                                                           (next_row or {}).get("page_subtype")) if x) or "none",
+           "next_dos": cases.iso((next_row or {}).get("dos_from")) or "none",
+           "extracted_conf": base.get("extracted_dos_conf")}
+    out["final_conf"] = base.get("final_sig_conf") if sid.startswith("sig.") else base.get("final_dos_conf")
+    return out
+
+
+def ask_scenarios(chart_id: int, chart_name: str, chosen: dict[str, list[Any]], items_of: Any) -> dict[int, dict[str, Any]]:
+    """Each metric's chosen pages in their call group; {page_id: {"json": {block: answer}, "errors": {block: why},
+    "model", "prompt_version": {block: version}, "scenarios": {block: sid}}} -- the old blocks' shape."""
+    from modules.llm_assist import batch
+
+    out: dict[int, dict[str, Any]] = {}
+    for metric, picked in chosen.items():
+        items = [it for it in (items_of(metric, c) for c in picked) if it is not None]
+        if not items:
+            continue
+        found = batch.ask_items(GROUPS[metric], items, chart_id=chart_id, chart_name=chart_name)
+        block = METRIC_BLOCK[metric]
+        for item in items:
+            got = (found.get(item.page_id) or {}).get(item.asked[0]) or {"error": "no answer"}
+            page = out.setdefault(item.page_id, {"json": {}, "errors": {}, "prompt_version": {}, "scenarios": {}})
+            page["scenarios"][block] = item.asked[0]
+            page["prompt_version"][block] = got.get("version")
+            page["model"] = got.get("model") or page.get("model")
+            if "error" in got or not isinstance(got.get("json"), dict):
+                page["errors"][block] = str(got.get("error") or "no answer")
+            else:
+                page["json"][block] = got["json"]
+    return out
+
+
 def check_dos(found: Any, final_row: dict[str, Any], page_text: str, numbered: list[dict[str, Any]]) -> dict[str, Any]:
     """{method, from, to, confidence, reason}: method llm (a date), not_found, or rejected (Final stands)."""
     from modules import confidence as conf
@@ -561,9 +653,36 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     if pid in by_id and str(row.get("blank_junk_flag") or "") not in SET_ASIDE
                     and not (row.get("is_readable") is False and row.get("readability_rule") in SURE_NO)}
         asked = {pid: q for pid in sendable
-                 if (q := questions(pid, finals[pid], cont, doc_of.get(pid) or [pid], cart.get(pid) or {}, dos.get(pid)))}
-        chosen, over = choose(asked, finals, len(pages))
+                 if (q := questions(pid, finals[pid], cont, doc_of.get(pid) or [pid], cart.get(pid) or {}, dos.get(pid)))
+                 or True}
+        # 2026-12-19 (user; LLM design stage 5): the reasons as scenarios, one per page per metric, each metric's
+        # budget (caps), one batched call per group. ``asked`` keeps the old blocks for _apply / llm_detail.
+        from modules.llm_assist import caps
+
+        reasons: dict[int, dict[str, list[str]]] = {}
+        for pid in sendable:
+            doc = doc_of.get(pid) or [pid]
+            found = scenario_reasons(pid, finals[pid], asked.get(pid) or {}, encounter_first=doc[0] == pid,
+                                     closes_document=doc[-1] == pid or bool((cont.get(pid) or {}).get("is_note_end")))
+            if found:
+                reasons[pid] = found
+        chosen: dict[str, list[Any]] = {}
+        over: list[int] = []
+        held_why: dict[int, str] = {}
+        key = {"signature": "provider", "dos": "dos", "member": "member"}
+        for metric in GROUPS:
+            cands = [caps.Candidate(pid, sid, _conf(finals[pid], key[metric]))
+                     for pid, r in reasons.items() for sid in r.get(metric) or ()]
+            if not cands:
+                continue
+            sent, held = caps.choose(metric, cands, eligible=len(sendable))
+            chosen[metric] = sent
+            for c, why in held:
+                over.append(c.page_id)
+                held_why[c.page_id] = why
+        asked = {pid: {METRIC_BLOCK[m]: list(r[m]) for m in r} for pid, r in reasons.items()}
         on = bool(status("member")["ready"] or status("dos")["ready"] or status("provider")["ready"])
+        switch = {"member": "member", "dos": "dos", "signature": "provider"}
 
         def staged_rows(page: dict[str, Any]):
             sp = staged.page(page["page_name"]) if staged is not None else None
@@ -577,6 +696,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     return row, texts.get(p["id"])
             return None
 
+        def next_of(pid: int) -> Optional[dict[str, Any]]:
+            i = next((k for k, p in enumerate(pages) if p["id"] == pid), 0)
+            return pages[i + 1] if i + 1 < len(pages) else None
+
         def position(pid: int) -> tuple[str, Optional[str]]:
             doc = doc_of.get(pid)
             if not doc:
@@ -585,25 +708,40 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             first = cases.iso((finals.get(doc[0]) or {}).get("dos_from"))
             return f"page {doc.index(pid) + 1} of {len(doc)}, {section}", first
 
-        def ask(pid: int) -> dict[str, Any]:
+        def item_of(metric: str, cand: Any) -> Any:
+            from common.config import page_image_path
+            from modules.llm_assist import batch
+
+            pid, sid = cand.page_id, cand.scenario
             page, final_row = by_id[pid], finals[pid]
             where, first_dos = position(pid)
             extracted = {"dos": dos.get(pid), "signature": signatures.get(pid), "member": members.get(pid)}
-            values = facts(pid, page, final_row, asked[pid], previous=previous_of(pid), position=where,
-                           encounter_first_dos=first_dos, extracted=extracted, staged_rows=staged_rows(page))
-            names = ["final_page", *[b for b in ("member", "signature", "dos") if b in asked[pid]]]
-            codes = tuple(f.get("code") for fl in (cart.get(pid) or {}).values() for f in fl)
+            base = facts(pid, page, final_row, {"member": [], "signature": [], "dos": []}, previous=previous_of(pid),
+                         position=where, encounter_first_dos=first_dos, extracted=extracted, staged_rows=staged_rows(page))
+            missing = " and ".join(x for x, gone in (("name", not final_row.get("member_name")),
+                                                     ("DOB", not final_row.get("member_dob"))) if gone) or "none"
+            nxt = next_of(pid)
+            values = scenario_facts(sid, base, final_row, next_row=finals.get(nxt["id"]) if nxt else None,
+                                    missing=missing)
+            image = page_image_path(ctx.chart_name, page["page_name"])
+            images = {"this": image} if image is not None and image.is_file() else {}
+            if sid == "sig.mid_note" and nxt is not None:
+                after = page_image_path(ctx.chart_name, nxt["page_name"])
+                if after is not None and after.is_file():
+                    images["next"] = after
             text = texts.get(pid)
-            if _image_instead(final_row, bool((text or "").strip())):
-                return caller.ask(names, values, module=MODULE, chart_id=chart_id, page_id=pid, codes=codes,
-                                  images=[("this page", caller.page_image(ctx.chart_name, page["page_name"]))])
-            return caller.ask(names, values, module=MODULE, text=text, chart_id=chart_id, page_id=pid, codes=codes)
+            as_image = metric != "dos" or _image_instead(quality.get(pid) or final_row, bool((text or "").strip()))
+            if as_image and "this" not in images:
+                return None
+            return batch.Item(page_id=pid, asked=[sid], facts={sid: values}, text=None if as_image else text,
+                              images=images if as_image or sid == "sig.mid_note" else {}, as_image=as_image,
+                              page_name=page["page_name"])
 
         answers: dict[int, dict[str, Any]] = {}
         if on and chosen:
-            with ThreadPoolExecutor(max_workers=max(1, int(_canon_value("workers", 2)))) as pool:
-                futures = {pid: pool.submit(ask, pid) for pid in chosen}
-            answers = {pid: f.result() for pid, f in futures.items()}
+            live = {m: c for m, c in chosen.items() if status(switch[m])["ready"]}
+            answers = ask_scenarios(chart_id, ctx.chart_name, live, item_of)
+        sent_blocks = {pid: set((a.get("scenarios") or {}).keys()) for pid, a in answers.items()}
 
         check_rows: list[dict[str, Any]] = []
         changed = 0
@@ -612,10 +750,16 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             pid = p["id"]
             if pid not in finals:
                 continue
-            values, detail = _apply(pid, p, finals[pid], asked.get(pid) or {}, answers.get(pid), texts.get(pid) or "",
-                                    members.get(pid) or {}, staged_rows(p), check_rows,
-                                    not_sent=None if pid in answers else ("over the limit" if pid in over
-                                                                          else "LLM off or not configured"))
+            blocks = asked.get(pid) or {}
+            sent_b = {b: v for b, v in blocks.items() if b in sent_blocks.get(pid, set())}
+            unsent = {b: v for b, v in blocks.items() if b not in sent_b}
+            values, detail = _apply(pid, p, finals[pid], sent_b, answers.get(pid) if sent_b else None,
+                                    texts.get(pid) or "", members.get(pid) or {}, staged_rows(p), check_rows, not_sent=None)
+            if unsent:
+                _v, held_detail = _apply(pid, p, finals[pid], unsent, None, texts.get(pid) or "", members.get(pid) or {},
+                                         staged_rows(p), check_rows,
+                                         not_sent=held_why.get(pid) or ("not chosen" if on else "LLM off or not configured"))
+                detail.update(held_detail)
             changed += int(any(d.get("method") in ("llm", "not_found", "non_codable") and d.get("agrees") is False
                                for d in detail.values() if isinstance(d, dict)))
             own_values, own_detail = from_stages.get(pid) or ({}, {})
@@ -647,8 +791,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     mark_completed(conn, ctx, pid)
         llm_checks.record(ctx.chart_name, STAGE, check_rows)
         llm_usage.record(ctx.chart_name, MODULE, STAGE, llm_checks.usage_rows(check_rows, MODULE, STAGE))
-        summary = {"pages_with_questions": len(asked), "sent": len(answers), "over_limit": len(over), "changed": changed,
-                   "llm_on": on}
+        summary = {"pages_with_questions": len(asked), "sent": len(answers), "over_limit": len(set(over)),
+                   "changed": changed, "llm_on": on,
+                   "scenarios": {m: len(c) for m, c in chosen.items()}}
         logger.info("llm_final chart=%s %s", ctx.chart_name, summary)
         return summary
 
@@ -673,8 +818,14 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
         # contenders fallback of 2026-12-13 is gone).
         return values, detail
     whole = got.get("json") if isinstance(got.get("json"), dict) else {}
-    stamp = {k: got.get(k) for k in ("model", "prompt_version")}
+    errors = got.get("errors") if isinstance(got.get("errors"), dict) else {}
+    versions = got.get("prompt_version") if isinstance(got.get("prompt_version"), dict) else None
     for b in blocks:
+        stamp = {"model": got.get("model"),
+                 "prompt_version": versions.get(b) if versions is not None else got.get("prompt_version"),
+                 **({"scenario": got["scenarios"][b]} if b in (got.get("scenarios") or {}) else {})}
+        if b in errors:
+            got = {**got, "error": errors[b]}
         part = whole.get(b) if "error" not in got else None
         if b == "dos":
             numbered = candidates(staged_rows("dos"), "key", "tier", "sentence", "value", "dos_from", "dos_to")
@@ -685,6 +836,9 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
             extracted = {"final_from": cases.iso(final_row.get("dos_from")), "final_to": cases.iso(final_row.get("dos_to"))}
         elif b == "signature":
             res = check_signature(part, final_row, page_text)
+            if isinstance(part, dict) and isinstance(part.get("note_ends_here"), bool):
+                # S3 sig.mid_note (2026-12-19, user: "signature only"): stored and flagged, no regrouping.
+                res["note_ends_here"] = part["note_ends_here"]
             if res["method"] in ("llm", "non_codable"):
                 values.update(signature_present=res["signed"], provider_name=res.get("name"),
                               provider_credentials=res.get("credentials"))
