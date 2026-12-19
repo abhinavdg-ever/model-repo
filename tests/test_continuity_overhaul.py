@@ -15,7 +15,7 @@ def test_duplicates_run_after_continuity_and_before_sequencing():
     from apps.worker import runner, targets
 
     names = [s[0] for s in runner.STAGE_CHAIN]
-    assert names.index("continuity") < names.index("duplicates") < names.index("page_sequencing")
+    assert names.index("page_sequencing") < names.index("continuity") < names.index("duplicates")  # 2026-12-19
     assert targets.CHAIN.index("continuity:1") < targets.CHAIN.index("duplicates:1")
 
 

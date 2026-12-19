@@ -1314,10 +1314,44 @@ def _split_and_llm(chart_id: int, chart_name: str, inputs: list[PageInput], rows
     return rows, pn_summary, summary
 
 
+def reorder(pages: list[dict[str, Any]], seq_rows: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The pages in the sequencing model's order: the Main pages it ordered (a ``seq`` from v9) take their scan
+    slots in ``seq`` order; every other page (blank / junk / duplicate, J-series) keeps its own slot. Scan order
+    when the model did not run."""
+    scan = sorted(pages, key=lambda p: (int(p.get("page_number") or 0), int(p["id"])))
+    ordered = [p for p in scan if (seq_rows.get(p["id"]) or {}).get("sequence_method") == "v9"
+               and (seq_rows.get(p["id"]) or {}).get("seq") is not None]
+    if not ordered:
+        return scan
+    slots = iter(sorted(ordered, key=lambda p: int(seq_rows[p["id"]]["seq"])))
+    ids = {p["id"] for p in ordered}
+    return [next(slots) if p["id"] in ids else p for p in scan]
+
+
+def sequenced_order(chart_id: int, pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    from common.db import get_sequencing_map
+
+    try:
+        with connect() as conn:
+            seq_rows = get_sequencing_map(conn, chart_id)
+    except Exception as exc:  # noqa: BLE001 - no sequence: scan order
+        logger.warning("continuity chart=%s: page sequence not read (%s); scan order", chart_id, exc)
+        seq_rows = {}
+    ordered = reorder(pages, seq_rows)
+    moved = sum(1 for a, b in zip(ordered, sorted(pages, key=lambda p: (int(p.get("page_number") or 0), int(p["id"]))))
+                if a["id"] != b["id"])
+    if moved:
+        logger.info("continuity chart=%s: %d page(s) read in the sequenced order", chart_id, moved)
+    return ordered
+
+
 def build_documents(chart_id: int, ctx: Any, *, check_duplicates: bool) -> dict[str, Any]:
     """Group the chart into documents and write them. ``check_duplicates`` (the duplicates stage,
     2026-12-12): run the duplicate check on the documents; a duplicate joins its original's document,
-    and the documents are written again only when one was found (else continuity's stand)."""
+    and the documents are written again only when one was found (else continuity's stand).
+    2026-12-19 (user: "sequencing before continuity as it may be impacted"): the pages are read in the page
+    sequencing stage's order (``sequenced_order``)."""
+    ctx.pages = sequenced_order(chart_id, ctx.pages)
     built = build_inputs(chart_id, ctx.chart_name, ctx.pages)
     inputs, bj, classification = built["inputs"], built["bj"], built["classification"]
     own_texts, rules, sources = built["own_texts"], built["rules"], built["sources"]

@@ -4,6 +4,7 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * pipeline_stage: page_sequencing seq 86 (was 115), before continuity (2026-12-19, user; migrations/2026-12-19.sql).
  * page_list.spanish_share (2026-12-19, user; migrations/2026-12-19.sql): the page's Spanish share, 0-1, written
    with page_list.language by the section_headers stage (every run) and utilities/spanish_check.py; language is
    spanish only on very strong evidence (over 80%, 20+ Spanish words). Over 0.80 lifts the page's LLM budget.

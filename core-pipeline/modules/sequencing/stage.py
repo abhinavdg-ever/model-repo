@@ -1,5 +1,10 @@
 """Stage: page sequencing (suggested order; does not reorder files).
 
+2026-12-19 (user: "sequencing before continuity as it may be impacted"): it runs before continuity, on the
+Extracted values (page classification, the page's own DOS, Key/Value signature, the blank / junk stage's
+verdict -- v9 already ignores order-dependent values), and continuity reads the pages in its order
+(``continuity.stage.sequenced_order``). Was: last, on Final (LLM) (2026-12-12).
+
 The order is the trained v9 model's (``modules/sequencing_v9``; 2026-12-16, user: "remove the older sequencing
 and replace with this" -- the ported rules engine and the pair-model repair are gone). It reads every page's best
 text, its Final row, the OCR line positions and the page image. Model under ``SEQUENCING_MODEL_DIR`` (default
@@ -22,8 +27,9 @@ from typing import Any, Optional
 from common.db import (
     connect,
     get_blank_junk_flags,
-    get_imaging_final_llm_map,
-    get_imaging_final_map,
+    get_dos_map,
+    get_page_classification_map,
+    get_provider_signature_map,
     get_ocr_texts,
     get_quality_map,
     set_final_seq,
@@ -72,6 +78,28 @@ def _ocr_source_label(
     return ""
 
 
+def _iso(value: Any) -> Optional[str]:
+    return value.isoformat() if hasattr(value, "isoformat") else (str(value) if value else None)
+
+
+def extracted_rows(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
+    """Each page's Extracted values in the shape v9 reads (chart.ROW_COLUMNS): model_type / page_subtype from page
+    classification, the page's own DOS (dos_source page), signature_present from Key/Value. No document_seq or
+    duplicate: they come after continuity, and v9 does not read order-dependent values."""
+    kinds = get_page_classification_map(conn, chart_id)
+    dos = get_dos_map(conn, chart_id)
+    sigs = get_provider_signature_map(conn, chart_id)
+    out: dict[int, dict[str, Any]] = {}
+    for pid in set(kinds) | set(dos) | set(sigs):
+        kind, d, sig = kinds.get(pid) or {}, dos.get(pid) or {}, sigs.get(pid) or {}
+        dos_from = _iso(d.get("date_of_service_from"))
+        out[pid] = {"model_type": kind.get("model_type"), "page_subtype": kind.get("page_subtype"),
+                    "dos_from": dos_from, "dos_to": _iso(d.get("date_of_service_to")) or dos_from,
+                    "dos_source": "page" if dos_from else None,
+                    "signature_present": sig.get("signature_present")}
+    return out
+
+
 def junk_sequences(pages: list[dict[str, Any]], verdicts: dict[int, str]) -> dict[int, int]:
     """Blank / junk / duplicate page id → its J number (1, 2, 3 … in page order). Main
     pages are not in it."""
@@ -85,12 +113,8 @@ def junk_sequences(pages: list[dict[str, Any]], verdicts: dict[int, str]) -> dic
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
-            # 2026-12-12 (user: page sequence runs on Final (LLM) values): the blank / junk / duplicate
-            # verdict of imaging_final_llm (the LLM's where it answered), else the stage's own.
-            bj = {pid: str(row.get("blank_junk_flag") or "not_blank_junk")
-                  for pid, row in get_imaging_final_llm_map(conn, chart_id).items()}
-            if not bj:
-                bj = get_blank_junk_flags(conn, chart_id, final_only=True)
+            # 2026-12-19 (user): before continuity -- the blank / junk stage's verdict (Final = Extracted there).
+            bj = get_blank_junk_flags(conn, chart_id, final_only=True)
             drop = [
                 pid
                 for pid in ctx.todo
@@ -103,7 +127,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             final1 = get_ocr_texts(conn, chart_id, "docling")
             final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
             quality = get_quality_map(conn, chart_id)
-            final_rows = get_imaging_final_map(conn, chart_id)
+            final_rows = extracted_rows(conn, chart_id)
 
         sources: dict[int, str] = {}
         texts: dict[int, str] = {}  # every page's, the set-aside ones too (v9 reads where they sit)

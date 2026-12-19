@@ -73,6 +73,8 @@ DEFAULT_PIPELINE_STAGES: list[dict[str, Any]] = [
      "label": "Date of Service", "is_phase1": True},
     {"stage_name": "llm_page_type", "pass_no": 1, "seq": 85,
      "label": "LLM: Page Type (low confidence)", "is_phase1": True},
+    {"stage_name": "page_sequencing", "pass_no": 1, "seq": 86,
+     "label": "Page Sequencing", "is_phase1": True},
     {"stage_name": "continuity", "pass_no": 1, "seq": 87,
      "label": "Continuity + Encounter Type", "is_phase1": True},
     {"stage_name": "duplicates", "pass_no": 1, "seq": 90,
@@ -83,8 +85,6 @@ DEFAULT_PIPELINE_STAGES: list[dict[str, Any]] = [
      "label": "LLM: Final checks (Final (LLM))", "is_phase1": True},
     {"stage_name": "llm_encounter", "pass_no": 1, "seq": 110,
      "label": "LLM: Encounter consistency", "is_phase1": True},
-    {"stage_name": "page_sequencing", "pass_no": 1, "seq": 115,
-     "label": "Page Sequencing", "is_phase1": True},
     {"stage_name": "member_decision", "pass_no": 1, "seq": 117,
      "label": "Member Decision (on Final (LLM))", "is_phase1": True},
 ]

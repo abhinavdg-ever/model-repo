@@ -89,6 +89,9 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     # readability and blank / junk ask their own LLM inside their stages; member, DOS and signature
     # questions wait in the page's cart for llm_final.
     ("llm_page_type", 1, llm_page_type.run),
+    # 2026-12-19 (user: "sequencing before continuity as it may be impacted"): the suggested page order, on the
+    # Extracted values; continuity then reads the pages in that order.
+    ("page_sequencing", 1, page_sequencing.run),
     # After page type, DOS and LLM assist: it reads them and carries them across a document.
     ("continuity", 1, continuity.run),
     # 2026-12-12 (user; overhaul doc 6a): duplicates after continuity, in their own stage; a
@@ -100,9 +103,8 @@ STAGE_CHAIN: list[tuple[str, int, StageFn]] = [
     # cart and the final checks), then one text call per chart for page types that break their encounter.
     ("llm_final", 1, llm_final.run),
     ("llm_encounter", 1, llm_encounter.run),
-    # 2026-12-12 (user: "Chart member decision and Page sequence should run on final_llm values"): both
-    # last, on Final (LLM); one sequence and one decision shared by Final and Final (LLM).
-    ("page_sequencing", 1, page_sequencing.run),
+    # 2026-12-12 (user: "Chart member decision ... should run on final_llm values"): last, on Final (LLM).
+    # Page sequencing moved before continuity (2026-12-19, user).
     ("member_decision", 1, member_decision.run),
 ]
 

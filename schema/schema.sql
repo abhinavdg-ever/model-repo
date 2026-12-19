@@ -160,6 +160,8 @@ INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
     -- 2026-12-12 (overhaul): the low-confidence page types go to the LLM before continuity, which
     -- reads page types (replaces the one LLM stage, llm_assist, now seq 185 and retired).
     ('llm_page_type',    1,  85, 'LLM: Page Type (low confidence)',           TRUE),
+    -- 2026-12-19 (user): page sequencing before continuity, which reads the pages in its order.
+    ('page_sequencing',  1,  86, 'Page Sequencing',                           TRUE),
     ('continuity',       1,  87, 'Continuity + Encounter Type',               TRUE),
     -- 2026-12-12 (overhaul 6a): duplicates in their own stage, after continuity.
     ('duplicates',       1,  90, 'Duplicates',                                TRUE),
@@ -168,7 +170,6 @@ INSERT INTO pipeline_stage (stage_name, pass_no, seq, label, is_phase1) VALUES
     -- call per chart for page types that break their encounter.
     ('llm_final',        1, 105, 'LLM: Final checks (Final (LLM))',           TRUE),
     ('llm_encounter',    1, 110, 'LLM: Encounter consistency',                TRUE),
-    ('page_sequencing',  1, 115, 'Page Sequencing',                           TRUE),
     ('member_decision',  1, 117, 'Member Decision (on Final (LLM))',          TRUE);
 -- rejection_logic (seq 120, is_phase1 = FALSE) is registered in Part 2 (seq is UNIQUE: member_decision is 117).
 
