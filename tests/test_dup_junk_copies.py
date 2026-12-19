@@ -35,9 +35,10 @@ def test_short_pages_do_not_take_part():
     assert dup_check.junk_copies([1, 2], {2}, short_copy, texts, CFG) == {}
 
 
-def test_not_exact_or_later_junk_does_not_count():
+def test_later_junk_counts_and_not_exact_does_not():
+    # 2026-12-19 (user: "Duplicates: logic and LLM calls"): a blank or junk page earlier OR later in the chart.
     bj = {1: {"blank_junk_flag": "not_blank_junk"}, 2: {"blank_junk_flag": "junk"}}
-    assert dup_check.junk_copies([1, 2], {1}, bj, {1: _t(FAX), 2: _t(FAX)}, CFG) == {}  # the junk page is later
+    assert dup_check.junk_copies([1, 2], {1}, bj, {1: _t(FAX), 2: _t(FAX)}, CFG) == {1: 2}
     bj = {1: {"blank_junk_flag": "junk"}, 2: {"blank_junk_flag": "not_blank_junk"}}
     assert dup_check.junk_copies([1, 2], {2}, bj, {1: _t(FAX), 2: _t(FAX + " extra")}, CFG) == {}
 

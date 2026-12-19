@@ -167,7 +167,7 @@ export type ChartAccuracy = {
   /** Class 1 = Invoice; Class 1 = a duplicate (Yes or Partial) (2026-11-14). */
   invoiceRates?: ClassRates;
   duplicateRates?: ClassRates;
-  /** Duplicate Stats: ground truth Yes / No x pipeline Yes / Partial / No. */
+  /** Duplicate Stats: ground truth Yes / No x pipeline Yes / No (2 x 2; ground-truth Partial not scored, 2026-12-19). */
   dupMatrix?: MemberMatrix;
   /** Class 1 = the ground truth says the page is signed; credMatch counts its credentials. */
   signatureRates: ClassRates;
@@ -1086,8 +1086,10 @@ function pageScores(
       orientation: orientationTurns(page).expected === orientationTurns(page).actual ? "yes" : "no",
     },
     invoiceCall: page.groundTruth ? { expected: gtInvoice(page), predicted: algoInvoice(page) } : null,
-    dupCell: dupTruth ? `dup|${dupTruth === "yes" ? "yes" : "no"}|${dupAlgo === "yes" ? "yes" : "no"}` : null,
-    dupCall: dupTruth ? { expected: dupTruth === "yes", predicted: dupAlgo === "yes" } : null,
+    // 2026-12-19 (user: "Duplicates: logic and LLM calls"): Yes / No only -- "Copy of N" scores as No, and a
+    // ground-truth Partial is not scored (left out, not counted as No); the Duplicate Stats matrix is 2 x 2.
+    dupCell: dupTruth && dupTruth !== "partial" ? `dup|${dupTruth}|${dupAlgo === "yes" ? "yes" : "no"}` : null,
+    dupCall: dupTruth && dupTruth !== "partial" ? { expected: dupTruth === "yes", predicted: dupAlgo === "yes" } : null,
     blankJunk: blankJunkCalls,
     rotation: bits.rotation,
     applicable: OVERALL_METRICS,

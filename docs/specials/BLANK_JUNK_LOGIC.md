@@ -137,6 +137,10 @@ A page over 20 words filed Junk / Cover Page becomes Junk / Others.
 
 ## 9. Duplicates (after the verdict, Main pages only)
 
+**2026-12-19 (user: "Duplicates: logic and LLM calls"): the check is rewritten; [DUPLICATE_LOGIC.md](DUPLICATE_LOGIC.md)
+is the one description** (R1-R7, blocks 1-6 incl. the header provider and Final DOS for every page type, passes A/B/C
+at any distance, E1-E9, the dicey pairs to the LLM as DU1-DU6, no Partial). The text below is the earlier version.
+
 **Since 2026-12-06 (user; Overview stage 10), with `DUPLICATE_CHECK_AT=continuity` (the default): encounter
 against encounter, after continuity** (`modules/continuity/dup_check.py`, canon
 `duplicate_after_continuity`). Main pages only, compared on one engine (Doc Intel, else Docling, else

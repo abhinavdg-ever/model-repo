@@ -50,6 +50,19 @@ DEFAULTS: dict[str, float] = {
     "foot_lines": 3,
     # Two page images match when this share of their ink lies on the other's (a pixel of give).
     "image_min_match": 0.90,
+    # 2026-12-19 (user: "Duplicates: logic and LLM calls"; the check after continuity, modules/continuity/dup_check.py).
+    "min_words": 100,  # R1: a standalone Main page with this many body words or fewer is never a duplicate
+    "length_min": 0.90,  # R3: the shorter body at least this share of the longer
+    "sure": 0.99,  # R5: exact or this score with no block is a duplicate in code
+    "dicey_low": 0.95,  # R6: under this score, not a duplicate; this to ``sure``: the LLM (DU3 / DU4)
+    "ink_match": 0.90,  # block 4: a form / handwritten / short page whose ink overlaps less is blocked
+    "ink_dicey_low": 0.75,  # DU2: ink overlap from this to ``ink_match`` goes to the LLM
+    "misread_max_edits": 2,  # DU1: every differing word within this many characters of its pair
+    "word_gate": 0.90,  # the distinct-word share under which the 3-gram score is not computed
+    "distance_free_pages": 5,  # distance factor: no penalty up to this many Main pages apart
+    "distance_step": 0.005,
+    "distance_floor": 0.80,
+    "llm_min": 0.90,  # the LLM's yes / no decides the pair at this confidence or more
 }
 
 EXACT, RULE_A, RULE_B = "Exact", "Rule A", "Rule B"
@@ -61,6 +74,7 @@ BLOCK_SIGNATURE = "signature"
 BLOCK_SHORT_SIGNED = "short signed page"
 BLOCK_IMAGE = "image"
 BLOCK_DOS = "date of service"
+BLOCK_PROVIDER = "provider"  # 2026-12-19: the header provider differs (block 6)
 
 # "Page 8 of 11", "Pg 8/11", "Page 8 out of 11" (2026-11-15), or a line "8 of 11" / "8 out of 11".
 _PAGINATION = re.compile(r"\b(?:page|pg)\.?\s*[:#]?\s*\d{1,4}\s*(?:(?:out\s+)?of|/)\s*\d{1,4}\b"
@@ -157,6 +171,87 @@ def is_date_or_number(word: str) -> bool:
     return any(ch.isdigit() for ch in word) or word in _MONTHS
 
 
+# --- 2026-12-19 (user: "Duplicates: logic and LLM calls") ------------------------------------------
+# OCR confusions made the same inside tokens before comparing: 0/O, 1/l/I, 5/S, 8/B.
+_FOLD = str.maketrans({"0": "o", "1": "l", "i": "l", "5": "s", "8": "b"})
+
+
+def fold(token: str) -> str:
+    return token.translate(_FOLD)
+
+
+@dataclass
+class Folded:
+    """A body on folded tokens. ``raw``: folded word -> the words read (for the date / number test)."""
+
+    tokens: tuple[str, ...]
+    words: frozenset[str]
+    exact_key: tuple[str, ...]
+    grams: frozenset[tuple[str, str, str]]
+    raw: dict[str, frozenset[str]]
+
+    @property
+    def count(self) -> int:
+        return len(self.tokens)
+
+    def numeric(self, word: str) -> bool:
+        return any(is_date_or_number(w) for w in self.raw.get(word, (word,)))
+
+
+def folded(text: str) -> Folded:
+    original = _TOKEN.findall((text or "").lower())
+    tokens = tuple(fold(t) for t in original)
+    raw: dict[str, set[str]] = {}
+    for o, t in zip(original, tokens):
+        raw.setdefault(t, set()).add(o)
+    return Folded(tokens, frozenset(tokens), tuple(t for t in tokens if not (len(t) == 1 and t.isalpha())),
+                  frozenset(zip(tokens, tokens[1:], tokens[2:])), {k: frozenset(v) for k, v in raw.items()})
+
+
+def word_share(a: Any, b: Any) -> float:
+    """Shared distinct words / all distinct words (the cheap gate)."""
+    union = len(a.words | b.words)
+    return len(a.words & b.words) / union if union else 0.0
+
+
+def gram_score(a: Folded, b: Folded) -> float:
+    """The share of word 3-grams the two bodies share (order counts); word share for bodies under 3 words."""
+    if not a.grams or not b.grams:
+        return word_share(a, b)
+    return len(a.grams & b.grams) / len(a.grams | b.grams)
+
+
+def edits(a: str, b: str, cap: int) -> int:
+    """Levenshtein distance, stopped above ``cap``."""
+    if abs(len(a) - len(b)) > cap:
+        return cap + 1
+    previous = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        row = [i]
+        for j, cb in enumerate(b, 1):
+            row.append(min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (ca != cb)))
+        if min(row) > cap:
+            return cap + 1
+        previous = row
+    return previous[-1]
+
+
+def misread_only(mine: Sequence[str], theirs: Sequence[str], cap: int) -> bool:
+    """Every differing word has a partner on the other page within ``cap`` characters (a likely misread)."""
+    if not mine and not theirs:
+        return True
+    if not mine or not theirs:
+        return False
+    return (all(any(edits(w, o, cap) <= cap for o in theirs) for w in mine)
+            and all(any(edits(w, o, cap) <= cap for o in mine) for w in theirs))
+
+
+def distance_factor(apart: int, cfg: dict[str, float]) -> float:
+    """1.0 up to ``distance_free_pages`` Main pages apart, then less ``distance_step`` a page, never under the floor."""
+    free = int(cfg["distance_free_pages"])
+    return max(float(cfg["distance_floor"]), 1.0 - float(cfg["distance_step"]) * max(0, int(apart) - free))
+
+
 @dataclass
 class Page:
     """One comparable (Main) page. ``position`` is its index in the chart's page order."""
@@ -189,6 +284,11 @@ class Outcome:
     # 2026-12-05 (user): every page compared (its 3 most similar earlier pages, plus its earliest
     # exact match), best first: page id, similarity, exact, the hard block that stopped it.
     compared: list[dict[str, Any]] = field(default_factory=list)
+    # 2026-12-19 (user: "Duplicates: logic and LLM calls"): the verdict's confidence, who decided it (code / llm),
+    # the LLM case (DU1-DU6) when one was asked, and the deciding rule (R1-R7, same scan, E1-E5).
+    confidence: Optional[float] = None
+    decided_by: str = ""
+    case: str = ""
 
     @property
     def is_duplicate(self) -> bool:

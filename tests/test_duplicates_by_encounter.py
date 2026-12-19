@@ -34,21 +34,23 @@ def run(pages, extra=None):
 
 def test_a_standalone_exact_copy_nearby_is_a_duplicate_of_the_earlier():
     out = run([page(1, 0, 1, body(0)), page(2, 1, 2, body(200)), page(3, 2, 3, body(0))])
-    assert out[3].is_duplicate and out[3].original == 1 and out[3].rule == dup_check.MATCH
+    assert out[3].is_duplicate and out[3].original == 1 and out[3].rule == "R5"  # 2026-12-19: the deciding rule
     assert not out[1].is_duplicate and not out[2].is_duplicate
 
 
-def test_beyond_the_vicinity_a_standalone_page_is_not_compared():
+def test_a_standalone_page_is_compared_at_any_distance_its_confidence_lowered():
+    # 2026-12-19 (user: "Duplicates: logic and LLM calls", pass B): no vicinity; the distance factor instead.
     pages = [page(1, 0, 1, body(0))] + [page(10 + k, 1 + k, 10 + k, body(130 + k * 2)) for k in range(5)]
     pages.append(page(2, 6, 2, body(0)))
-    assert not run(pages)[2].is_duplicate
+    out = run(pages)[2]
+    assert out.is_duplicate and out.confidence == 0.995  # 6 Main pages apart: 1 - 0.005 x (6 - 5)
 
 
 def test_short_pages_and_unequal_lengths_are_never_compared():
     out = run([page(1, 0, 1, body(0, n=90)), page(2, 1, 2, body(0, n=90))])
     assert not out[2].is_duplicate  # 90 words: under the 100-word limit
-    out = run([page(1, 0, 1, body(0, n=200)), page(2, 1, 2, body(0, n=120))])
-    assert not out[2].is_duplicate  # 120 / 200 under 90%
+    out = run([page(1, 0, 1, body(0, n=200)), page(2, 1, 2, body(100, n=120))])
+    assert not out[2].is_duplicate  # 120 / 200 under 90%, and only partly inside the longer
 
 
 def test_containment_makes_the_longer_page_the_original_whatever_the_order():
@@ -87,7 +89,7 @@ def test_some_pages_matching_is_a_partial_copy_for_review():
     assert out[4].review.startswith(dup_check.PARTIAL) and out[5].review.startswith(dup_check.PARTIAL)
 
 
-def test_three_copies_of_one_page_are_repeated_content_not_duplicates():
+def test_three_copies_of_one_page_go_to_the_llm_and_stay_for_review_without_it():
     out = run([page(1, 0, 1, body(0)), page(2, 1, 2, body(0)), page(3, 2, 3, body(0))])
     assert not any(o.is_duplicate for o in out.values())
     assert all(o.review == f"{dup_check.REPEATED}, 3 pages" for o in out.values())

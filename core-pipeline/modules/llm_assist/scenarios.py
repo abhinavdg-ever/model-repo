@@ -160,6 +160,8 @@ def _field_type(spec: dict[str, Any], leaves: Optional[tuple[str, ...]]) -> Any:
         out = list[inner]
     elif kind == "proof":
         out = create_model("Proof", key=(str, ...), line=(str, ...))
+    elif kind == "copies":  # 2026-12-19 dup.repeated_group: which page copies which ("B" copy_of "A")
+        out = list[create_model("Copy", page=(str, ...), copy_of=(str, ...))]
     elif kind == "changes":
         change = create_model("Change", page=(int, ...), to=(str, ...), reason=(str, ...))
         out = list[change]

@@ -34,7 +34,20 @@
     "repeated_line_pages": 3,
     "head_lines": 4,
     "foot_lines": 3,
-    "image_min_match": 0.9
+    "image_min_match": 0.9,
+    "min_words": 100,
+    "length_min": 0.9,
+    "sure": 0.99,
+    "dicey_low": 0.95,
+    "ink_match": 0.9,
+    "ink_dicey_low": 0.75,
+    "misread_max_edits": 2,
+    "word_gate": 0.9,
+    "distance_free_pages": 5,
+    "distance_step": 0.005,
+    "distance_floor": 0.8,
+    "llm_min": 0.9,
+    "note_2026_12_19": "User: 'Duplicates: logic and LLM calls' (docs/specials/DUPLICATE_LOGIC.md). The check after continuity reads these: R1 a standalone Main page with min_words body words or fewer never a duplicate; R3 length_min; R5 exact or sure (0.99) with no block = Yes in code; R6 under dicey_low (0.95) or different Final DOS = No; dicey_low-sure, near containment, groups and partial encounter copies go to the LLM (call group 9, DU1-DU6), whose yes / no applies at llm_min. Ink: ink_match blocks a form / handwritten / short page, ink_dicey_low-ink_match goes to DU2. DU1: every differing word within misread_max_edits characters. word_gate: the distinct-word share under which the 3-gram score is skipped. Distance factor on every Yes: 1.0 up to distance_free_pages Main pages apart, then -distance_step a page, never under distance_floor."
   },
   "contained_page": {
     "note": "2026-11-08 (user): the short page, blank / junk pass 2 (stage._classify): a page whose content ends in the top top_fraction of the page and that got past the earlier rules (a signed page kept by R4 never comes here). Before / after = the previous / next non-blank page. First that applies: 1. the page before ends in its Electronic Signature (kv_extract: footer band, or its signature sentence in the last paragraph) carried on here: provider name / credentials or a date on this page -> Main; 2. what it adds to the page before and after (2026-11-15, user): a. only its own section header -> Junk / Others; b. fewer than junk_below_unique_words new words and the previous page's last section header is in continue_after_headers (Visit Diagnosis, Encounter, Summary) or, with use_clinical_headers, any clinical (Progress Note) header of section_header_classes.json -> Main (2026-11-15, user); c. otherwise fewer than junk_below_unique_words new words -> Junk / Others. Reason starts short_page:, confidence 0.90. The signature keep (R4, every page): Electronic Signature, none on the previous / next non-blank page, raw p(junk) < 0.95. 2026-11-15 (user): any page that reached the classifier, short or not, whose distinct words (at most repeated_only_max_words, 100 since 2026-11-15) are all on the page before or after -> Junk / Others (a running header plus an end-of-report block low on the page).",
@@ -961,6 +974,7 @@
     "contain_min": 0.98,
     "vicinity": 5,
     "min_words": 100,
-    "length_min": 0.9
+    "length_min": 0.9,
+    "note_2026_12_19": "Superseded by duplicate_logic (2026-12-19): the check reads its numbers there; match_min / contain_min / vicinity are no longer read."
   }
 }

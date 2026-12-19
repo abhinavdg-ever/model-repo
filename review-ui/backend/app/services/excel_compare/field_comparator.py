@@ -544,6 +544,10 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
         elif second_presence and clean_text(gt_raw) != SKIPPED:
             # A presence label on the second sheet: found on both, or on neither.
             is_match = first_presence == second_presence
+        elif field_name == "Duplicate" and clean_text(gt_raw).startswith("partial"):
+            # 2026-12-19 (user: "Duplicates: logic and LLM calls"): the call is Yes / No; a ground-truth Partial
+            # is not scored for duplicates (left out, not counted as No) -- as a cell with no label.
+            is_match = True
         elif not gt_raw or both_skipped:
             # Not labelled: ground truth says nothing, so it is not an error.
             # ("-" or "N/A" is a label -- "none" -- and is compared.)

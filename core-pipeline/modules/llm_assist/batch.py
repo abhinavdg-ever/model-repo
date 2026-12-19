@@ -27,8 +27,11 @@ from modules.llm_assist import scenarios as sc
 
 logger = logging.getLogger(__name__)
 
-ROLES = ("prev", "this", "next", "other", "first")  # image order inside an item: the previous page first
-_ROLE_KEY = {"this": "k", "prev": "k_prev", "next": "k_next", "other": "k_other", "first": "k_first"}
+# Image order inside an item: the previous page first. 2026-12-19 (duplicates, call group 9): pages A-D and a known
+# copy of A (ref); an optional image's number also fills ``{<key>_opt}`` as ", N" (empty when the item has none).
+ROLES = ("prev", "this", "next", "other", "first", "a", "b", "c", "d", "ref")
+_ROLE_KEY = {"this": "k", "prev": "k_prev", "next": "k_next", "other": "k_other", "first": "k_first",
+             "a": "k_a", "b": "k_b", "c": "k_c", "d": "k_d", "ref": "k_ref"}
 IMAGE_KINDS = ("small_image", "full_image", "image_pair")
 
 
@@ -116,11 +119,15 @@ def _render(template: str, values: dict[str, Any], use_text: bool) -> list[str]:
 def item_block(item: Item, number: dict[tuple[str, str], int]) -> str:
     use_text = item.text is not None and not item.as_image
     images = {_ROLE_KEY[role]: number[(item.key, role)] for role in ROLES if (item.key, role) in number}
+    optional = {f"{key}_opt": (f", {images[key]}" if key in images else "") for key in _ROLE_KEY.values()}
     lines = [f"[item {item.key}]", "ASK: " + ", ".join(item.asked)]
     for sid in item.asked:
         values = {**(item.facts.get(sid) or {}), **images}
         lines.append(f"-- {sid}")
-        lines += _render(sc.user_template(sid), values, use_text)
+        template = sc.user_template(sid)
+        for key, value in optional.items():  # filled before ``fill``, which reads an empty value as "none"
+            template = template.replace("{" + key + "}", value)
+        lines += _render(template, values, use_text)
     if images and not any(ln.strip().startswith("IMAGE") or "IMAGE:" in ln for ln in lines):
         # A text scenario on an image page (2026-12-19: image pages always go as their image).
         lines.append("IMAGE: " + ", ".join(str(images[_ROLE_KEY[r]]) for r in ROLES if _ROLE_KEY[r] in images))
