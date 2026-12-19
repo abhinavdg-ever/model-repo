@@ -30,6 +30,12 @@ Duplicates are not decided here (the duplicates step after continuity). The answ
 verdict (``blank_junk_classification.llm_*``), its confidence the LLM's at most 0.90
 (``confidence.after_llm_capped``); later stages read it (``common.db.get_blank_junk_final``).
 Switch: BLANK_JUNK_LLM (under LLM_ENABLED); no budget. No page text is logged.
+
+2026-12-19 (user; LLM design stage 4c): the live cases are asked as scenarios (resources/canon/llm_scenarios.json,
+call group 3; ``modules/llm_assist/batch.py``: prompt versions, strict answers, the answer cache, the chart's pages
+batched): bj_card -> ``bj.card`` (B7), a visual page junked -> ``bj.visual_junked`` (B2), bj_contents ->
+``bj.contents`` (B8), bj_title_cover -> ``bj.short_header_end`` (B3), bj_spill_over -> ``bj.short_junked`` (B5).
+Which pages go (``detect``) and the guards on the answer are unchanged; the answer still reaches Final (LLM) only.
 """
 from __future__ import annotations
 
@@ -68,6 +74,52 @@ class Case:
     images: tuple[str, ...]           # which pages go as images: "previous", "this", "next"
     values: dict[str, Any] = field(default_factory=dict)
     send_text: bool = False           # bj_fax_cover: the page's text instead of its image
+
+
+# 2026-12-19 (LLM design stage 4c): each live task's scenario (call group 3).
+GROUP = 3
+SCENARIOS = {"bj_card": "bj.card", "bj_low_confidence": "bj.visual_junked", "bj_contents": "bj.contents",
+             "bj_title_cover": "bj.short_header_end", "bj_spill_over": "bj.short_junked"}
+ROLES = {"this": "this", "previous": "prev", "next": "next"}
+SCENARIO_IMAGES = {"bj.short_header_end": ("this", "next"), "bj.short_junked": ("previous", "this")}
+
+
+def _model_class(row: Optional[dict[str, Any]]) -> str:
+    votes = (row or {}).get("votes") or {}
+    p = votes.get("p_junk")
+    try:
+        return f"{'junk' if float(p) >= 0.5 else 'main'} (p(junk) {float(p):.2f})"
+    except (TypeError, ValueError):
+        return "unknown"
+
+
+def scenario_facts(case: Case, row: dict[str, Any], prev_row: Optional[dict[str, Any]],
+                   next_row: Optional[dict[str, Any]]) -> tuple[str, dict[str, Any], tuple[str, ...]]:
+    """(scenario id, its template's FACTS, the pages it sends) for one case. Counts and verdicts only, no page text."""
+    sid = SCENARIOS[case.task]
+    votes = row.get("votes") or {}
+    stats = votes.get("stats") or {}
+    verdict = f"junk / {row['subtype']}" if row.get("flag") == "junk" and row.get("subtype") else _verdict(row)
+    words = stats.get("words", stats.get("word_count", "unknown"))
+    if sid == "bj.card":
+        facts = {"card_clues": case.values.get("card_clues") or "card", "verdict": verdict}
+    elif sid == "bj.visual_junked":
+        facts = {"subtype": row.get("subtype") or "junk", "confidence": round(float(row.get("confidence") or 0.0), 2),
+                 "model_class": _model_class(row)}
+    elif sid == "bj.contents":
+        p_keep = votes.get("p_keep")
+        facts = {"index_evidence": case.values.get("index") or "a contents list",
+                 "p_keep": "unknown" if p_keep is None else round(float(p_keep), 2)}
+    elif sid == "bj.short_header_end":
+        facts = {"header_text": "a title box over a blank page (rule S21)", "is_known": "yes",
+                 "header_position": "the top", "verdict": verdict, "model_class": _model_class(row),
+                 "next_verdict": _verdict(next_row) if next_row else "none (last page)",
+                 "next_type": (next_row or {}).get("subtype") or "unknown"}
+    else:  # bj.short_junked
+        facts = {"rule": votes.get("short_rule") or "a short-page rule", "word_count": words,
+                 "model_class": _model_class(row), "prev_verdict": case.values.get("prev_verdict") or "none",
+                 "prev_type": (prev_row or {}).get("subtype") or "unknown"}
+    return sid, facts, SCENARIO_IMAGES.get(sid, ("this",))
 
 
 def _norm(line: str) -> str:
@@ -351,8 +403,9 @@ def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[s
         verdict = {"contents": "junk", "not_contents": "main"}.get(verdict, "")
         subtype = "Others" if verdict == "junk" else None
     elif task == "bj_title_cover":
-        verdict = {"cover": "junk", "not_cover": "main"}.get(verdict, "")
-        subtype = "Cover Page" if verdict == "junk" else None
+        # bj.short_header_end (2026-12-19) answers main / junk; the old prompt's cover / not_cover still read.
+        verdict = {"cover": "junk", "not_cover": "main"}.get(verdict, verdict)
+        subtype = ("Cover Page" if not str(found.get("junk_subtype") or "").strip() else None) if verdict == "junk" else None
     else:
         subtype = None
     if task in CONTINUES_TASKS and prev_verdict == "main" and found.get("continues_note") is True:
@@ -377,12 +430,9 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
     """Find each page's case and ask the LLM (no budget, no database connection held). 2026-12-12 (user):
     the stage's own verdict stays Extracted and Final; a usable answer is kept for Final (LLM) in
     staging/llm_answers.json (common/llm_answers). Rows in staging/llm_checks.csv."""
-    from concurrent.futures import ThreadPoolExecutor
-
     from common import llm_answers, llm_checks, llm_flags, llm_usage
     from common.db import connect, get_ocr_texts
-    from modules.llm_assist import caller, layout
-    from modules.llm_assist.stage import _canon_value
+    from modules.llm_assist import layout
 
     llm_flags.record(chart_name, MODULE, {}, {})  # the old LLM stage's B rows (asked here now)
     ordered = sorted(pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))
@@ -423,31 +473,35 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
 
     on = ready()
     position = {p["id"]: i for i, p in enumerate(ordered)}
-
-    def ask(pid: int) -> dict[str, Any]:
-        case = cases[pid]
-        i = position[pid]
-        neighbours = {"previous": ordered[i - 1] if i > 0 else None, "this": ordered[i],
-                      "next": ordered[i + 1] if i + 1 < len(ordered) else None}
-        text = None
-        if case.send_text:
-            text = layout.layout_text(page_raws(pid))[0]
-        images = []
-        if not case.send_text or not (text or "").strip():
-            text = None
-            labels = {"previous": "the previous page", "this": "this page", "next": "the next page"}
-            for which in case.images:
-                page = neighbours[which]
-                if page is not None:
-                    images.append((labels[which], caller.page_image(chart_name, page["page_name"])))
-        return caller.ask(case.task, case.values, module=MODULE, text=text, images=images, chart_id=chart_id,
-                          page_id=pid, codes=(case.task,))
-
     answers: dict[int, dict[str, Any]] = {}
     if on and cases:
-        with ThreadPoolExecutor(max_workers=max(1, int(_canon_value("workers", 2)))) as pool:
-            futures = {pid: pool.submit(ask, pid) for pid in cases}
-        answers = {pid: f.result() for pid, f in futures.items()}
+        # 2026-12-19 (LLM design stage 4c): the scenario registry's prompts, the chart's cases batched (call group 3).
+        from common.config import page_image_path
+        from modules.llm_assist import batch
+
+        items = []
+        for pid, case in cases.items():
+            i = position[pid]
+            neighbours = {"previous": ordered[i - 1] if i > 0 else None, "this": ordered[i],
+                          "next": ordered[i + 1] if i + 1 < len(ordered) else None}
+            row = by_row.get(pid) or {}
+            sid, facts, sends = scenario_facts(case, row, by_row.get(neighbours["previous"]["id"]) if neighbours["previous"] else None,
+                                               by_row.get(neighbours["next"]["id"]) if neighbours["next"] else None)
+            images = {}
+            for which in sends:
+                page = neighbours[which]
+                path = page_image_path(chart_name, page["page_name"]) if page is not None else None
+                if path is not None and path.is_file():
+                    images[ROLES[which]] = path
+            if "this" not in images:
+                answers[pid] = {"error": "page image not read"}
+                continue
+            items.append(batch.Item(page_id=pid, asked=[sid], facts={sid: facts}, images=images, as_image=True,
+                                    page_name=ordered[i]["page_name"]))
+        found = batch.ask_items(GROUP, items, chart_id=chart_id, chart_name=chart_name) if items else {}
+        for item in items:
+            got = (found.get(item.page_id) or {}).get(item.asked[0]) or {"error": "no answer"}
+            answers[item.page_id] = {**got, "prompt_version": got.get("version"), "scenario": item.asked[0]}
 
     log, changed, made_main = [], 0, []
     kept: dict[int, dict[str, Any]] = {}

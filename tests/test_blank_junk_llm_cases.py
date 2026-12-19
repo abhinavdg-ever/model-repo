@@ -123,3 +123,40 @@ def test_an_electronically_signed_page_is_never_junked_unless_a_placeholder():
     assert not lc.e_signed("Follow up in 2 weeks")
 
 
+
+
+def test_the_live_cases_ask_their_scenarios_in_call_group_3(monkeypatch, tmp_path):
+    """2026-12-19 (LLM design stage 4c): a short page junked as a spill-over asks bj.short_junked with the previous
+    and this page's images; a sure "main" answer is kept for Final (LLM)."""
+    import contextlib
+
+    from common import config, db, llm_answers, llm_checks, llm_usage
+    from modules.blank_junk import llm_cases
+    from modules.llm_assist import batch, layout
+
+    for name in ("1.png", "2.png"):
+        (tmp_path / name).write_bytes(b"x")
+    monkeypatch.setattr(config, "page_image_path", lambda chart, name: tmp_path / name)
+    monkeypatch.setattr(db, "connect", lambda: contextlib.nullcontext(None))
+    monkeypatch.setattr(db, "get_ocr_texts", lambda conn, chart_id, engine: {})
+    monkeypatch.setattr(layout, "layout_text", lambda raws, engine=None: ("", None))
+    monkeypatch.setattr(llm_cases, "ready", lambda: True)
+    seen, kept = {}, {}
+
+    def ask_items(group, items, **kw):
+        seen.update(group=group, asked=items[0].asked, roles=sorted(items[0].images), facts=items[0].facts)
+        return {items[0].page_id: {items[0].asked[0]: {"json": {"verdict": "main", "junk_subtype": None,
+                                                                "continues_note": True, "confidence": 0.95,
+                                                                "reason": "x"}, "version": "v1", "model": "m"}}}
+
+    monkeypatch.setattr(batch, "ask_items", ask_items)
+    monkeypatch.setattr(llm_answers, "record", lambda chart, stage, answers: kept.update(answers))
+    monkeypatch.setattr(llm_checks, "record", lambda *a, **k: None)
+    monkeypatch.setattr(llm_usage, "record", lambda *a, **k: None)
+    pages = [{"id": 1, "page_number": 1, "page_name": "1.png"}, {"id": 2, "page_number": 2, "page_name": "2.png"}]
+    rows = [{**row(), "page_id": 1},
+            {**row("junk", "Others", short_rule="S5", is_short=True, p_junk=0.8, stats={"words": 12}), "page_id": 2}]
+    llm_cases.run(1, "chart", pages, rows, {})
+    assert seen["group"] == 3 and seen["asked"] == ["bj.short_junked"] and seen["roles"] == ["prev", "this"]
+    assert seen["facts"]["bj.short_junked"]["rule"] == "S5" and seen["facts"]["bj.short_junked"]["word_count"] == 12
+    assert kept[2]["flag"] == "not_blank_junk" and kept[2]["prompt_version"] == "v1"
