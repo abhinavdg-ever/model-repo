@@ -372,6 +372,9 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # 2026-12-16 (user: "ask it to just check if it is a cover ... the image of the page should go alone").
     if flag == "junk" and votes.get("short_rule") == "S21":
         return Case("bj_title_cover", ("this",), {"title": str(row.get("reason") or "")[:80]})
+    # 2026-12-20 (user: "Can the EMR cover sheet be sent to LLM also?"): R4i's EMR document cover gets the same check.
+    if flag == "junk" and votes.get("emr_document_cover"):
+        return Case("bj_title_cover", ("this",), {"title": str(votes.get("emr_document_cover"))[:80]})
     # 3) A short page junked -- 2026-12-20 (user: "All short pages junked go to LLM please! I thought that was rule"):
     # every one, whichever rule or the model junked it (was only the continuation rules).
     if flag == "junk" and votes.get("is_short"):

@@ -118,3 +118,9 @@ def test_a_page_junked_as_a_card_goes_visual_or_not():
     """2026-12-20 (user: "another junked card not gone to LLM")."""
     got = detect(row("junk", "Cards"))
     assert got is not None and got.task == "bj_card"
+
+
+def test_an_emr_document_cover_goes_for_the_cover_check():
+    """2026-12-20 (user: "Can the EMR cover sheet be sent to LLM also?")."""
+    got = detect(row("junk", "Cover Page", emr_document_cover="a 'Scanned Documents' bar"))
+    assert got is not None and got.task == "bj_title_cover" and got.images == ("this",)
