@@ -106,7 +106,7 @@ export default function FullscreenPageChrome({
 
       {onRotate ? (
         <div className="fs-chrome-group">
-          <button type="button" onClick={() => onRotate(-90)} aria-label="Rotate left" title="Rotate left (view only)">
+          <button type="button" onClick={() => onRotate(-90)} aria-label="Rotate left" title="Rotate left (Shift+R or [; view only)">
             <RotateCcw size={16} />
           </button>
           {rotation ? (
@@ -114,7 +114,7 @@ export default function FullscreenPageChrome({
               {rotation}°
             </button>
           ) : null}
-          <button type="button" onClick={() => onRotate(90)} aria-label="Rotate right" title="Rotate right (view only)">
+          <button type="button" onClick={() => onRotate(90)} aria-label="Rotate right" title="Rotate right (R or ]; view only)">
             <RotateCw size={16} />
           </button>
         </div>

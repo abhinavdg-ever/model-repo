@@ -1296,7 +1296,7 @@ export default function FolderViewer({
   }
 
   // 2026-12-15 (user): keys -- Left / Right the previous / next page (Shift+Right the next chart); in full screen
-  // + / - zoom and 0 back to 100%. Never while typing in a box or with a prompt open.
+  // + / - zoom and 0 back to 100%; R / ] rotate right, Shift+R / [ left. Never while typing in a box or with a prompt open.
   const keysRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   keysRef.current = (event: KeyboardEvent) => {
     if (pendingLeave || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -1320,6 +1320,11 @@ export default function FolderViewer({
     } else if (event.key === "0") {
       event.preventDefault();
       resetZoom();
+    } else if (event.key === "r" || event.key === "R" || event.key === "[" || event.key === "]") {
+      // 2026-12-20 (user: "some shortcut key for rotate as well"): R / ] turn right, Shift+R / [ turn left (view only).
+      event.preventDefault();
+      const by = event.key === "R" || event.key === "[" ? -90 : 90;
+      setViewRotation((r) => (r + by + 360) % 360);
     }
   };
   useEffect(() => {

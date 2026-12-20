@@ -2949,8 +2949,13 @@ function PageDetails({
     // 2026-12-20 (user: "In the GT clear the speciality and Subtype. Give them option to enter. But copy the L1 and
     // keep"): Page Subtype and Specialty are never prefilled from the algorithm -- the reviewer enters them; Page Type
     // (L1) is still copied.
+    // 2026-12-20 (user: "In GT dont show the Subtype and Specialty for existing if it agrees"): a saved value that only
+    // repeats the algorithm's (the old default copy) is not shown, nor marked.
+    const fold = (value: string) => value.trim().toLowerCase();
+    const repeats = (row.id === "specialty" || row.id === "page_subtype") && !edits[row.id]
+      && Boolean((stored[row.id] ?? "").trim()) && fold(stored[row.id] ?? "") === fold(confirmedValue(row.scored ?? row.processed));
     const fitted = row.id === "specialty" || row.id === "page_subtype"
-      ? { ...row, noOffer: true } : row;
+      ? { ...row, noOffer: true, ...(repeats ? { truthShown: "", noMark: true } : {}) } : row;
     return dupBoth && row.id !== "duplicate" ? { ...fitted, bothDuplicate: true } : fitted;
   })])) as typeof rawRows;
   // 2026-11-06 (user): nothing is checked across fields; Save never waits.

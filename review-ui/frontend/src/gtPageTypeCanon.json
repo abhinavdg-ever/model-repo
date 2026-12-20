@@ -1892,13 +1892,13 @@
       "standard": "Medication List",
       "status": "mapped",
       "full": [
-        "Medication Record > Medication List",
+        "Medication Record",
         "Progress Note > Medication List"
       ],
       "partial": [
-        "Medication Record",
         "Discharge Summary > Discharge Medication"
-      ]
+      ],
+      "note": "2026-12-20 (user: \"Medication Record and Medication no match\"): \"Medication\" names the whole Medication Record family, a prescription page too."
     },
     "medicationorder": {
       "label": "Medication Order",

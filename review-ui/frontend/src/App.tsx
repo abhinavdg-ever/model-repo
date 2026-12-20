@@ -77,7 +77,9 @@ function pathFor(route: Route): string {
     if (route.from) params.set("from", route.from);
     if (route.page) params.set("page", String(route.page));
     // 2026-12-16 (user): a chart opened from the Accuracy page's Client view shows Client in place of Final (LLM).
-    if (route.client) params.set("view", "client");
+    // 2026-12-20 (user: "in the URL have mode like view=Client"; "just client and llm_final"): every chart URL names
+    // its view -- client, or llm_final (Extracted, Final and Final (LLM)).
+    params.set("view", route.client ? "client" : "llm_final");
     const qs = params.toString();
     return qs ? `${base}?${qs}` : base;
   }
