@@ -92,7 +92,9 @@ export function finalLlmAnswered(page: ImagingPageResult): Set<string> {
   if (llm.blankOrJunk !== undefined) out.add("blank_junk");
   if (llm.readable !== undefined) out.add("readability");
   if (llm.orientationAngle != null) out.add("rotation");
-  if (llm.specialty !== undefined || llm.encounterType !== undefined) out.add("unjunked");
+  // 2026-12-20 (user: "why only speciality was sent?"): Final (LLM) always carries the page's specialty (a rule may set
+  // it), so it counts as an LLM answer only when the LLM made a junk page Main again.
+  if (llm.blankOrJunk !== undefined && (llm.specialty !== undefined || llm.encounterType !== undefined)) out.add("unjunked");
   return out;
 }
 

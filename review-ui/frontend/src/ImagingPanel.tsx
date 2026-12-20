@@ -2938,16 +2938,12 @@ function PageDetails({
   // Pipeline values the untouched cells offer (filled as the cells render).
   const offered = useRef<Record<string, string>>({});
   const values = { ...stored, ...edits };
-  // 2026-12-16 (user: "UI showing inconsistent page types"): with a ground-truth Page Type the algorithm's Page Subtype
-  // is offered only when it belongs to that type (Consent and Authorization is not offered Patient Information).
-  const gtPageType = (values.page_type ?? "").trim();
-  // A client label that is not one of our L1s ("diagnostic summary form") has no sub-types of ours: nothing offered.
-  const fold = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const subtypeFitsGtType = (type: string, subtype: string) =>
-    PAGE_L1_CHOICES.some((l1) => fold(l1) === fold(type)) && subtypeFitsType(type, subtype);
   const dupBoth = page.isDuplicate === true && /^(yes|y|1|true)\b/i.test((values.duplicate ?? "").trim());
   const rows = Object.fromEntries(Object.entries(rawRows).map(([section, list]) => [section, list.map((row) => {
-    const fitted = row.id === "page_subtype" && gtPageType && !subtypeFitsGtType(gtPageType, confirmedValue(row.processed))
+    // 2026-12-20 (user: "In the GT clear the speciality and Subtype. Give them option to enter. But copy the L1 and
+    // keep"): Page Subtype and Specialty are never prefilled from the algorithm -- the reviewer enters them; Page Type
+    // (L1) is still copied.
+    const fitted = row.id === "specialty" || row.id === "page_subtype"
       ? { ...row, noOffer: true } : row;
     return dupBoth && row.id !== "duplicate" ? { ...fitted, bothDuplicate: true } : fitted;
   })])) as typeof rawRows;
