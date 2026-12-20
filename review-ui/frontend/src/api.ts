@@ -302,6 +302,8 @@ export type ImagingPageResult = {
     encounterType?: string | null;
     /** Fields sent to the LLM whose answer was not used (rejected, ambiguous, failed). */
     sent?: string[];
+    /** The questions whose answer Final (LLM) used (llm_detail keys; encounter_page_type as page_type). */
+    used?: string[];
     confidences?: Record<string, number>;
     reasons?: Record<string, string>;
   } | null;

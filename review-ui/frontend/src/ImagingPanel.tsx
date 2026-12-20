@@ -3,7 +3,7 @@ import { frozenNote, useChartFrozen } from "./chartFrozen";
 import GroundTruthBanner, { GT_SAVING, pageUpdate } from "./GroundTruthBanner";
 import { readSession } from "./session";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, CircleMinus, Pencil, Plus, Save, X } from "lucide-react";
-import { FINAL_LLM_ROWS, finalLlmAnswered, finalLlmSent, finalLlmView, finalView, lastBlankOrJunk } from "./finalView";
+import { FINAL_LLM_ROWS, LLM_ASKED_ROWS, finalLlmAnswered, finalLlmSent, finalLlmView, finalView, lastBlankOrJunk, llmUsed } from "./finalView";
 import {
   getChartGroundTruth,
   getFolderQaGroundTruth,
@@ -589,7 +589,7 @@ type CompareRow = {
   extractedModes?: { raw: string; llm: string; llmChecked: boolean };
   /** 2026-12-12 (overhaul): Final (LLM) -- the row's value with the LLM's Final answers; ``checked``
    * when the LLM answered this row's question (else the Final value, plain). */
-  finalLlm?: { value: string; checked: boolean; sent?: boolean };
+  finalLlm?: { value: string; checked: boolean; sent?: boolean; grey?: boolean; greySent?: boolean };
   /** 2026-12-13 (user: "match and tick on Final (LLM)"): the value the marks score -- the Final (LLM)
    * value where the LLM answered the row, else Final (``processed``). */
   scored?: string;
@@ -1370,9 +1370,9 @@ function CompareSection({
               </td>
               {llmFinal ? (
                 <td
-                  className={row.finalLlm?.checked ? "llm-checked" : row.finalLlm?.sent ? "llm-sent" : undefined}
-                  title={row.finalLlm?.checked ? "Answered by the LLM (Final (LLM))"
-                    : row.finalLlm?.sent ? "Sent to the LLM; its answer was not used" : undefined}
+                  className={row.finalLlm?.grey ? "llm-checked" : row.finalLlm?.greySent ? "llm-sent" : undefined}
+                  title={row.finalLlm?.grey ? "Asked of the LLM; its answer is used"
+                    : row.finalLlm?.greySent ? "Asked of the LLM; its answer was not used" : undefined}
                 >
                   <ValueWithNote
                     value={row.shown ? row.shown(row.finalLlm?.value ?? row.processed) : (row.finalLlm?.value ?? row.processed)}
@@ -2499,6 +2499,11 @@ function withFinalLlm(
 ): PageRows {
   const answered = finalLlmAnswered(page);
   const sent = finalLlmSent(page);
+  // 2026-12-20 (user): grey = the questions the LLM answered and Final (LLM) used; Client: only those it takes.
+  const client = chartViewIsClient();
+  const used = llmUsed(page, client);
+  const grey = (id: string) => Boolean(LLM_ASKED_ROWS[id] && used.has(LLM_ASKED_ROWS[id]));
+  const greySent = (id: string) => !client && !grey(id) && Boolean(LLM_ASKED_ROWS[id] && sent.has(LLM_ASKED_ROWS[id]));
   if (!page.finalLlm) return rows;
   const llmRows = pageCompareRows(withManifestName(finalLlmView(page), manifest), sections, manifest, extraction);
   // 2026-12-13 (user: "in Final LLM should clear others"): a page the LLM calls Blank or Junk shows no
@@ -2515,7 +2520,7 @@ function withFinalLlm(
         // Final's value.
         const scoredJunk = !scoreExtractedOnly()
           ? { scored: JUNK_CLEARED[row.id], compare: llmRow?.compare ?? row.compare } : {};
-        return { ...row, finalLlm: { value: JUNK_CLEARED[row.id], checked: true }, ...scoredJunk };
+        return { ...row, finalLlm: { value: JUNK_CLEARED[row.id], checked: true, grey: grey(row.id) }, ...scoredJunk };
       }
       const kind = FINAL_LLM_ROWS[row.id];
       const checked = Boolean(kind && answered.has(kind));
@@ -2524,7 +2529,8 @@ function withFinalLlm(
       // 2026-12-13 (user): no "(LLM: member match ...)" after the member rows' value.
       const scored = value;
       return { ...row, finalLlm: { value: checked ? value : llmRow?.processed ?? row.processed, checked,
-                                   sent: !checked && Boolean(kind && sent.has(kind)) },
+                                   sent: !checked && Boolean(kind && sent.has(kind)),
+                                   grey: grey(row.id), greySent: greySent(row.id) },
                // The marks score Final (LLM): its value, and its own comparison (page type, DOS).
                // 2026-12-13 (user: "Yes Junk is not matching with Yes Blank"): Blank / Junk scores the
                // Final (LLM) verdict itself (any Yes against any Yes), not the stored one its row was built on.

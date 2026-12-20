@@ -219,3 +219,17 @@ def test_a_spanish_page_is_not_gibberish():
             "completamente después de orinar Frecuencia durante la noche cuántas veces suele levantarse")
     got = gibberish(text)
     assert got["gibberish"] is False and got["dictionary_share"] > 0.7
+
+
+def test_final_llm_lists_only_the_used_answers():
+    """2026-12-20 (user: "I just want the fields LLM was asked about the page in grey")."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "review-ui" / "backend"))
+    from app.store.rows import final_llm_fields
+
+    got = final_llm_fields(dos_from="2024-04-12", dos_to="2024-04-12", specialty="Pulmonology", category="codeable",
+                           detail={"dos": {"method": "llm", "confidence": 0.9},
+                                   "member": {"method": "rejected", "confidence": 0.3}})
+    assert got["used"] == ["dos"] and got["sent"] == ["member"]

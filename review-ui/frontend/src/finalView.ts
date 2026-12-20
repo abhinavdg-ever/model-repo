@@ -34,6 +34,23 @@ export const FINAL_LLM_ROWS: Record<string, string> = {
   specialty: "unjunked", encounter: "unjunked",
 };
 
+/** 2026-12-20 (user: "I just want the fields LLM was asked about the page in grey. not anything random"): the rows each
+ * LLM question answers -- the only rows greyed. Codability, specialty, encounter type and mirrored are never asked. */
+export const LLM_ASKED_ROWS: Record<string, string> = {
+  page_type: "page_type", page_subtype: "page_type",
+  dos_from: "dos", dos_to: "dos",
+  electronic_signature: "signature", provider_name: "signature", provider_credentials: "signature",
+  name: "member", dob: "member",
+  blank_junk: "blank_junk", visibility: "readability", orientation: "rotation",
+};
+
+/** The questions the LLM answered on the page and Final (LLM) used; in Client only DOS and Blank / Junk (the answers
+ * Client takes). */
+export function llmUsed(page: ImagingPageResult, client = false): Set<string> {
+  const used = page.finalLlm?.used ?? [];
+  return new Set(client ? used.filter((kind) => kind === "dos" || kind === "blank_junk") : used);
+}
+
 /** A page as Final (LLM) shows it (2026-12-12, overhaul): its Final view with the LLM's answers on top;
  * a field the LLM did not answer keeps its Final value. */
 export function finalLlmView(page: ImagingPageResult): ImagingPageResult {
@@ -111,8 +128,9 @@ export function clientLlm(page: ImagingPageResult): ImagingPageResult {
   };
   (["blankOrJunk", "dosFrom", "dosTo"] as const).forEach(keep);
   if (changed) (["pageType", "codeable", "specialty", "encounterType"] as const).forEach(keep);
-  const sent = (llm.sent ?? []).filter((kind) => kind === "dos" || kind === "blank_junk");
-  return { ...page, finalLlm: { ...kept, ...(llm.sent ? { sent } : {}) } };
+  // 2026-12-20 (user: "in client mode for the ones where LLM output is used"): Client greys only the answers it used.
+  const used = (llm.used ?? []).filter((kind) => kind === "dos" || kind === "blank_junk");
+  return { ...page, finalLlm: { ...kept, ...(llm.used ? { used } : {}) } };
 }
 
 /** The page's last Blank / Junk word (2026-12-13, user: "Still not totally fixed on Blank Junk"): Final (LLM)'s

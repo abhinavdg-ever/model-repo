@@ -881,6 +881,10 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
                    if isinstance(v, dict) and v.get("method") not in (None, "not_sent")} - used)
     if sent:
         out["sent"] = sent
+    # 2026-12-20 (user: "I just want the fields LLM was asked about the page in grey"): the questions whose answer
+    # Final (LLM) used, so the page greys those rows only.
+    if used:
+        out["used"] = sorted(used)
     if out:
         out["confidences"] = {k: float(v["confidence"]) for k, v in detail.items()
                               if isinstance(v, dict) and isinstance(v.get("confidence"), (int, float))}
