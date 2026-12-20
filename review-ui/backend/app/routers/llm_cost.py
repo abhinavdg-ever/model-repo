@@ -18,7 +18,7 @@ router = APIRouter()
 COST_TYPES = ("rotation", "readability", "blank_junk", "page_type", "member", "signature", "dos", "encounter",
               "duplicates", "other")
 # 2026-12-20 (user: "For Doc Intel - even for rerun get the number of pages with finalocr2 - multiply by" ... "make it 0.6 per 1000 only"):
-# Doc Intel is the chart's pages holding Final OCR 2 text times this, whatever the last run spent.
+# Doc Intel is the chart's pages Azure read (Final OCR 2 "sent": true) times this, whatever the last run spent.
 DOCINTEL_PER_PAGE = 0.0006  # $0.60 per 1000 pages (user, 2026-12-20: "make it 0.6 per 1000 only")
 PAGES_PER_CHART = 60  # the top row's cost per chart (user: "assuming 60 pages per chart")
 
@@ -28,7 +28,9 @@ SELECT k.*, c.run_id, c.batch_id, COALESCE(d.pages, 0) AS docintel_pages
   JOIN chart_list c ON c.id = k.chart_id
   LEFT JOIN (SELECT chart_id, COUNT(DISTINCT page_id) AS pages
                FROM ocr_results
-              WHERE ocr_type = 'azuredocintel' AND COALESCE(char_count, 0) > 0
+              -- 2026-12-20 (user: "DOC Intel - we are assuming all pages? Thats not true"): Final OCR 2 stores a row for
+              -- every page; "sent": true marks the pages Azure actually read.
+              WHERE ocr_type = 'azuredocintel' AND position('"sent": true' in COALESCE(raw_text, '')) > 0
               GROUP BY chart_id) d ON d.chart_id = k.chart_id
  ORDER BY k.last_run_completed_at DESC NULLS LAST
  LIMIT %s
