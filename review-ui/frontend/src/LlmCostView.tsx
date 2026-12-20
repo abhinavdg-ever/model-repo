@@ -162,10 +162,6 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
             </tbody>
           </table>
         </div>
-        <p className="accuracy-note">
-          Doc Intel = pages Azure Doc Intel read (Final OCR 2) × $0.60 per 1000 pages (counted even when a rerun reused
-          the OCR). A batched LLM call is split evenly over the types it answered.
-        </p>
       </section>
 
       <section className="accuracy-section" aria-label="LLM cost by chart">
