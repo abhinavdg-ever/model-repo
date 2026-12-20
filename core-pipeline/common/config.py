@@ -276,7 +276,8 @@ AZURE_OPENAI_ENDPOINT = (os.environ.get("AZURE_OPENAI_ENDPOINT") or "").strip()
 AZURE_OPENAI_KEY = (os.environ.get("AZURE_OPENAI_KEY") or "").strip()
 AZURE_OPENAI_DEPLOYMENT = (os.environ.get("AZURE_OPENAI_DEPLOYMENT") or "").strip()
 AZURE_OPENAI_API_VERSION = (os.environ.get("AZURE_OPENAI_API_VERSION") or "2025-04-01-preview").strip()
-# GPT-5 / o-series deployments only: minimal | low | medium | high.
+# GPT-5 / o-series deployments only: minimal | low | medium | high. GPT-6+ (gpt-6-luna) takes none | low | medium |
+# high | xhigh; "minimal" is sent to it as "none" (llm_judge.effort_for, 2026-12-20).
 AZURE_OPENAI_REASONING_EFFORT = (os.environ.get("AZURE_OPENAI_REASONING_EFFORT") or "minimal").strip()
 MEMBER_NER_MODEL_ID = (
     os.environ.get("MEMBER_NER_MODEL_ID") or "gliner_medium"

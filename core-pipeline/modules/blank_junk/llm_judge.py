@@ -76,11 +76,26 @@ def reasoning_model(deployment: str) -> bool:
     return bool(found and int(found.group(1)) >= 5) or name.startswith(("o1", "o3", "o4"))
 
 
+# 2026-12-20 (user, VM: gpt-6-luna answered HTTP 400 "'reasoning_effort' does not support 'minimal' ... Supported
+# values are: 'none', 'low', 'medium', 'high', and 'xhigh'"): GPT-6 and later have no "minimal"; its nearest is "none".
+GPT6_EFFORTS = ("none", "low", "medium", "high", "xhigh")
+
+
+def effort_for(deployment: str, reasoning_effort: str) -> str:
+    """The reasoning effort the deployment accepts: GPT-6+ maps "minimal" to "none" (anything else unknown to it
+    to "low"); GPT-5 / o-series take "none" as "minimal"."""
+    effort = (reasoning_effort or "minimal").strip().lower()
+    found = re.search(r"gpt-?(\d+)", (deployment or "").lower())
+    if found and int(found.group(1)) >= 6:
+        return "none" if effort == "minimal" else effort if effort in GPT6_EFFORTS else "low"
+    return "minimal" if effort == "none" else effort
+
+
 def request_body(messages: list[dict[str, str]], deployment: str, reasoning_effort: str = "minimal") -> dict[str, Any]:
     body: dict[str, Any] = {"messages": messages, "response_format": {"type": "json_object"}}
     if reasoning_model(deployment):
         # Room for the hidden reasoning as well as the short JSON answer.
-        body.update(max_completion_tokens=2000, reasoning_effort=reasoning_effort)
+        body.update(max_completion_tokens=2000, reasoning_effort=effort_for(deployment, reasoning_effort))
     else:
         body.update(temperature=0, max_tokens=200)
     return body

@@ -128,7 +128,7 @@ def main() -> int:
     ap.add_argument("--endpoint", help="another endpoint instead of AZURE_OPENAI_ENDPOINT (same key unless --key-env)")
     ap.add_argument("--api-version", help="another api-version instead of AZURE_OPENAI_API_VERSION")
     ap.add_argument("--key-env", help="name of an environment variable holding another resource's key")
-    ap.add_argument("--effort", help="reasoning effort for reasoning models (minimal / low / medium / high)")
+    ap.add_argument("--effort", help="reasoning effort for reasoning models (GPT-5: minimal / low / medium / high; GPT-6: none / low / medium / high / xhigh)")
     ap.add_argument("--list", action="store_true", help="list the resource's deployments (name, model, version) and stop")
     args = ap.parse_args()
 
@@ -156,7 +156,7 @@ def main() -> int:
         return list_deployments(s["endpoint"], s["key"])
     url = f"{s['endpoint']}/openai/deployments/{s['deployment']}/chat/completions?api-version={s['api_version']}"
     print(f"endpoint: {s['endpoint']}\ndeployment: {s['deployment']}   api-version: {s['api_version']}"
-          f"   reasoning model: {'yes, effort ' + (s.get('reasoning_effort') or 'minimal') if llm_judge.reasoning_model(s['deployment']) else 'no'}")
+          f"   reasoning model: {'yes, effort ' + llm_judge.effort_for(s['deployment'], s.get('reasoning_effort') or 'minimal') if llm_judge.reasoning_model(s['deployment']) else 'no'}")
     if any((args.deployment, args.endpoint, args.api_version, args.key_env)):
         print("(overridden for this run only; core-pipeline/.env is not changed)")
 

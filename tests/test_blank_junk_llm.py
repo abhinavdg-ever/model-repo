@@ -122,3 +122,12 @@ def test_b3_an_unsure_card_goes_to_the_llm(monkeypatch):
                             next_row=None, headers=())
     assert case.task == "bj_card" and case.images == ("this",)
     assert llm_cases.checked("bj_card", {"verdict": "not_card", "confidence": 0.8})["flag"] == "not_blank_junk"
+
+
+def test_gpt6_has_no_minimal_effort():
+    from modules.blank_junk import llm_judge
+
+    assert llm_judge.request_body([], "gpt-6-luna", "minimal")["reasoning_effort"] == "none"
+    assert llm_judge.request_body([], "gpt-6-luna", "high")["reasoning_effort"] == "high"
+    assert llm_judge.request_body([], "gpt-5-mini", "minimal")["reasoning_effort"] == "minimal"
+    assert llm_judge.request_body([], "gpt-5-mini", "none")["reasoning_effort"] == "minimal"
