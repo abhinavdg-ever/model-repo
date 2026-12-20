@@ -17,9 +17,9 @@ router = APIRouter()
 # core-pipeline apps/worker/usage.py COST_TYPES: the type columns of chart_llm_cost.
 COST_TYPES = ("rotation", "readability", "blank_junk", "page_type", "member", "signature", "dos", "encounter",
               "duplicates", "other")
-# 2026-12-20 (user: "For Doc Intel - even for rerun get the number of pages with finalocr2 - multiply by 0.053"):
+# 2026-12-20 (user: "For Doc Intel - even for rerun get the number of pages with finalocr2 - multiply by" ... "make it 0.6 per 1000 only"):
 # Doc Intel is the chart's pages holding Final OCR 2 text times this, whatever the last run spent.
-DOCINTEL_PER_PAGE = 0.053
+DOCINTEL_PER_PAGE = 0.0006  # $0.60 per 1000 pages (user, 2026-12-20: "make it 0.6 per 1000 only")
 PAGES_PER_CHART = 60  # the top row's cost per chart (user: "assuming 60 pages per chart")
 
 _ROWS = """
@@ -49,7 +49,7 @@ def _row(raw: dict[str, Any], tags: list[str]) -> dict[str, Any]:
     row["run_id"] = str(raw["run_id"]) if raw.get("run_id") else None
     row["batch_id"] = str(raw["batch_id"]) if raw.get("batch_id") else None
     row["tags"] = tags
-    docintel = round(int(raw.get("docintel_pages") or 0) * DOCINTEL_PER_PAGE, 4)
+    docintel = round(int(raw.get("docintel_pages") or 0) * DOCINTEL_PER_PAGE, 6)
     row["docintel_cost"] = docintel
     row["total_cost"] = round(float(raw.get("llm_cost") or 0) + docintel, 6)
     return row

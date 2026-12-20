@@ -163,7 +163,7 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
           </table>
         </div>
         <p className="accuracy-note">
-          Doc Intel = pages with Final OCR 2 text × ${data?.docintel_per_page ?? 0.053} (counted even when a rerun reused
+          Doc Intel = pages with Final OCR 2 text × $0.60 per 1000 pages (counted even when a rerun reused
           the OCR). A batched LLM call is split evenly over the types it answered.
         </p>
       </section>
