@@ -26,6 +26,7 @@ import { qaGroundTruth } from "./ImagingPanel";
 import { saveAccuracyOrder } from "./chartSequence";
 import { useScrollRestore, useViewState } from "./viewState";
 import {
+  CheckListFilter,
   ClearAllFilters,
   ColumnFilterButton,
   BLANK_META,
@@ -2821,6 +2822,12 @@ function RunAfterColumnFilter({
 
 /** chart_list.language says Spanish (2026-12-18, user). */
 const isSpanish = (value: string | null | undefined) => (value ?? "").trim().toLowerCase() === "spanish";
+/** 2026-12-20 (user: "Remove Spanish Remove ... Instead in Chart column give like a filter to filter language"): the
+ * chart's language for the filter; no language on record reads English. */
+const languageOf = (value: string | null | undefined) => {
+  const v = (value ?? "").trim().toLowerCase();
+  return v ? v[0].toUpperCase() + v.slice(1) : "English";
+};
 
 /** A chart's values for one metadata filter: one for Scope / Source / Measure / Retrieval,
  * any number for Tag (2026-11-07). None reads "(Blank)". */
@@ -3154,9 +3161,9 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
     /** Pages (scored pages) and Confidence column filters (2026-11-25, user). */
     pagesRange?: NumberRange | null;
     confidenceFilter?: ConfidenceFilter | null;
-    /** 2026-12-18 (user: "Just give Remove Spanish toggle"): false shows Spanish charts too; unset = on, Spanish
-     * charts left out (2026-12-17, user: "Spanish charts are removed from Accuracy View"). */
-    removeSpanish?: boolean;
+    /** 2026-12-20 (user): the Chart column's Language filter; unset = every language but Spanish (2026-12-17, user:
+     * "Spanish charts are removed from Accuracy View"), [] = every language. */
+    languages?: string[];
   }>("accuracy", {
     query: "", page: 1, sortKey: "run", sortDir: "desc", filters: {}, runAfter: null, meta: {}, runs: [], batches: [],
   });
@@ -3175,8 +3182,15 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
   const batches = useMemo(() => view.batches ?? [], [view.batches]);
   const pagesRange = view.pagesRange ?? null;
   const confidenceFilter = view.confidenceFilter ?? null;
-  const removeSpanish = view.removeSpanish ?? true;
-  const spanishCount = useMemo(() => allRows.filter((r) => isSpanish(r.language)).length, [allRows]);
+  const languageOptions = useMemo(
+    () => [...new Set(allRows.map((r) => languageOf(r.language)))].sort((a, b) => a.localeCompare(b)),
+    [allRows],
+  );
+  const languages = useMemo(
+    () => view.languages ?? languageOptions.filter((l) => !isSpanish(l)),
+    [view.languages, languageOptions],
+  );
+  const languageOn = languages.length > 0 && languages.length < languageOptions.length;
   // The chart-level filters (Run after, Run, Batch, Source, Measure, Retrieval).
   const rows = useMemo(
     () =>
@@ -3188,9 +3202,9 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
           (!batches.length || (row.batchId != null && batches.includes(row.batchId))) &&
           inNumberRange(row.overall.scored, pagesRange) &&
           passesConfidence(row.confidence, confidenceFilter) &&
-          !(removeSpanish && isSpanish(row.language)),
+          (!languageOn || languages.includes(languageOf(row.language))),
       ),
-    [allRows, runAfter, meta, runs, batches, pagesRange, confidenceFilter, removeSpanish],
+    [allRows, runAfter, meta, runs, batches, pagesRange, confidenceFilter, languages, languageOn],
   );
   const byNumber = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
   const runOptions = useMemo(
@@ -3372,10 +3386,11 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
   const filterCount = Object.keys(filters).length;
   const allFilterCount =
     filterCount + (runAfter ? 1 : 0) + metaFilterCount(meta) + (runs.length ? 1 : 0) + (batches.length ? 1 : 0) +
-    (rangeOn(pagesRange) ? 1 : 0) + (confidenceFilterOn(confidenceFilter) ? 1 : 0);
+    (rangeOn(pagesRange) ? 1 : 0) + (confidenceFilterOn(confidenceFilter) ? 1 : 0) + (languageOn ? 1 : 0);
   const clearAll = () =>
     setView({
-      filters: {}, runAfter: null, meta: {}, runs: [], batches: [], pagesRange: null, confidenceFilter: null, page: 1,
+      filters: {}, runAfter: null, meta: {}, runs: [], batches: [], pagesRange: null, confidenceFilter: null, languages: [],
+      page: 1,
     });
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -3685,13 +3700,6 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
                   onChange={(next) => setView({ batches: next, page: 1 })}
                 />
                 <MetaFilterBar only={CHART_META_FILTERS} options={metaOptions} filters={meta} onChange={(next) => setView({ meta: next, page: 1 })} />
-                {/* 2026-12-18 (user: "Just give Remove Spanish toggle"): on by default. */}
-                <button type="button" role="switch" aria-checked={removeSpanish} className="report-switch"
-                        onClick={() => setView({ removeSpanish: !removeSpanish, page: 1 })}
-                        title={`${spanishCount.toLocaleString()} Spanish chart${spanishCount === 1 ? "" : "s"} (chart_list.language, utilities/spanish_check.py)`}>
-                  Remove Spanish
-                  <span className="report-switch-track" aria-hidden="true"><span className="report-switch-knob" /></span>
-                </button>
                 <ClearAllFilters count={allFilterCount} onClear={clearAll} />
               </div>
             </div>
@@ -3699,7 +3707,23 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
             <table className="landing-history-table accuracy-table">
               <thead>
                 <tr>
-                  {SortHeader({ sort: "name", label: "Chart" })}
+                  {SortHeader({
+                    sort: "name",
+                    label: "Chart",
+                    extraActive: languageOn,
+                    extra: (
+                      <ColumnFilterButton label="Language" active={languageOn} icon={<Filter size={11} aria-hidden="true" />}>
+                        {() => (
+                          <CheckListFilter
+                            options={languageOptions}
+                            selected={languages}
+                            formatOption={(v) => v}
+                            onChange={(next) => setView({ languages: next, page: 1 })}
+                          />
+                        )}
+                      </ColumnFilterButton>
+                    ),
+                  })}
                   {SortHeader({ sort: "run", label: "Last Run At", runFilter: true })}
                   {SortHeader({
                     sort: "verified",
