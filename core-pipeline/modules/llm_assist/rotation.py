@@ -1,7 +1,7 @@
 """The rotation LLM, asked inside the rotation stage (2026-12-12, user; overhaul doc, stage 1).
 
 Tesseract OSD and OpenCV each suggest a turn for every page. When EITHER suggests 90, 180 or 270
-degrees, the page image and both suggestions go to the LLM (task ``rotation`` in llm_prompts.json),
+degrees, the page image and both suggestions go to the LLM (scenario ``rot.turn``, call group 1),
 outside any budget. A page both leave at 0 is never sent. The LLM judges where most of the text, or
 the main picture, reads; its degrees win when they differ from the algorithm's, and the image is
 turned once, before OCR.
@@ -28,7 +28,6 @@ CODE = "R1"
 SCENARIO = "rot.turn"
 GROUP = 1
 MODULE = "rotation"
-TASK = "rotation"
 TURNS = (0, 90, 180, 270)
 
 

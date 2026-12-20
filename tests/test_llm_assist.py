@@ -44,29 +44,6 @@ def test_candidates_are_numbered_accepted_first():
     assert [c["n"] for c in got] == [1, 2] and got[0]["key"] == "DOS" and len(got[0]["sentence"]) == 240
 
 
-def test_the_system_prompt_is_fixed_and_filled_from_the_extractor_keys():
-    text = prompts.system_prompt()
-    assert "<<" not in text and text == prompts.system_prompt()
-    for block in ("### readability", "### blank_junk", "### dos", "### member", "### provider"):
-        assert block in text
-
-
-def test_messages_ask_flags_facts_page_and_give():
-    image = {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AA", "detail": "high"}}
-    msgs = stage.messages(["dos", "provider"], "D1 (confidence 0.3)", {"dos": {"candidates": []}}, image=image, text=None)
-    parts = msgs[1]["content"]
-    assert parts[0]["text"].startswith("ASK: dos, provider. Answer with exactly these top-level keys") and parts[1]["text"] == "FLAGS: D1 (confidence 0.3)"
-    assert parts[2]["text"].startswith("FACTS") and image in parts
-    assert parts[-1]["text"].startswith("Give: dos:") and "provider:" in parts[-1]["text"]
-    assert sum(1 for p in parts if p.get("type") == "image_url") == 1
-    # blank / junk: previous, current and next page as layout text.
-    msgs = stage.messages(["blank_junk"], "B2", {}, image=None, text=("[text] b", "docling"),
-                          previous=("[text] a", "docling"), following=("[text] c", "docling"))
-    texts = [p["text"] for p in msgs[1]["content"]]
-    assert any(t.startswith("PREVIOUS PAGE") for t in texts) and any(t.startswith("NEXT PAGE") for t in texts)
-    assert any(t.startswith("CURRENT PAGE -- full layout text (Docling") for t in texts)
-
-
 def test_confidence_agree_and_change():
     assert stage.combined_confidence(0.6, 0.8, True) == 0.9  # 0.92, at most 0.90 (2026-12-11)
     assert stage.combined_confidence(0.99, 0.8, True) == 0.9  # at most 0.90 unless it was over (2026-12-11)
@@ -128,5 +105,3 @@ def test_final_reads_the_llm_readability_only_when_answered():
     assert readability_llm(q) == {"is_readable": False, "confidence": 0.8}
     assert readability_llm({"quality_detail": '{"readability_llm": {"method": "rules", "is_readable": true}}'}) == {}
     assert readability_llm({}) == {}
-
-

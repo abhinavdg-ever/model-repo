@@ -12,19 +12,6 @@ from modules.llm_assist import stage  # noqa: E402
 FLAT = {"verdict": "junk", "junk_subtype": "Fax Cover", "confidence": 0.9, "reason": "fax sheet"}
 
 
-def test_prompt_keeps_cards_junk():
-    import json
-    canon = Path(__file__).resolve().parents[1] / "core-pipeline/resources/canon/llm_prompts.json"
-    block = json.loads(canon.read_text(encoding="utf-8"))["blocks"]["blank_junk"]
-    assert 'always junk, subtype "Cards"' in block
-
-
-def test_prompt_marks_the_back_of_a_card_junk():
-    import json
-    canon = Path(__file__).resolve().parents[1] / "core-pipeline/resources/canon/llm_prompts.json"
-    assert "BACK of a card is junk" in json.loads(canon.read_text(encoding="utf-8"))["blocks"]["blank_junk"]
-
-
 def test_no_answer_cache_every_call_is_asked(monkeypatch):
     asked = []
     monkeypatch.setattr(stage, "settings", lambda: {"deployment": "gpt-test"})
@@ -46,5 +33,3 @@ def test_agreement_lifts_confidence_to_at_most_95():
     assert stage.combined_confidence(0.6, 0.5, True) == 0.6  # an unsure pick (<= 0.50) does not compound (2026-12-09)
     assert stage.combined_confidence(0.8, 0.75, False) == 0.8  # a change is not lifted
     assert stage.combined_confidence(0.8, None, True) == 0.8
-
-

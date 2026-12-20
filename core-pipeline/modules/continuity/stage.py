@@ -1237,65 +1237,13 @@ def split_flags(inputs: list[PageInput], rows: list[dict[str, Any]]) -> dict[Any
     return out
 
 
-def _split_and_llm(chart_id: int, chart_name: str, inputs: list[PageInput], rows: list[dict[str, Any]], rules: Any,
-                   ml_summary: dict[str, Any], pn_summary: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
-    """The split flags and continuity's LLM check (modules/continuity/llm_check.py). A changed break
-    assigns the documents again (Progress Note sections too); a section answer moves the note end; a
-    split answer flags the page. Split pages go to review and wait for llm_final (staging/llm_flags.csv,
-    module continuity, code S1). Every check is listed in staging/llm_checks.csv."""
-    from common import llm_checks, llm_flags, llm_usage
-    from modules.continuity import llm_check
+def _split_flags(chart_name: str, inputs: list[PageInput], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The in-page split flags: split pages go to review and wait for llm_final (staging/llm_flags.csv, module
+    continuity, code S1). 2026-12-20 (user's LLM design: "Continuity uses no LLM"): the continuity LLM check
+    (modules/continuity/llm_check.py, LLM_CONTINUITY) is gone; the models decide break, note end and split."""
+    from common import llm_flags
 
     split = split_flags(inputs, rows)
-    pairs = ml_summary.get("_pairs") or {}
-    mains = [i for i in inputs if i.kind == "main"]
-    by_id = {i.page_id: i for i in inputs}
-    rows_by_id = {r.get("page_id"): r for r in rows}
-    found = llm_check.candidates(mains, rows_by_id, pairs, split)
-    n = llm_check.calls_for(len(inputs))
-    chosen, on = found[:n], llm_check.ready()
-    answers = llm_check.ask_all(chart_id, chart_name, chosen, by_id, rows_by_id, pairs) if on and chosen else {}
-    check_rows: list[dict[str, Any]] = []
-    breaks_changed = sections_moved = 0
-    llm_split: dict[Any, str] = {}
-    section_answers: list[tuple[Any, str]] = []
-    for c in found:
-        key = (c["a"], c["b"])
-        page = {"id": c["b"], "page_name": by_id[c["b"]].page_name, "page_number": by_id[c["b"]].page_number}
-        decision = pairs.get(key)
-        own = {"break": None if decision is None else bool(decision.get("break")), "confidence": c["confidence"]}
-        if key not in answers:
-            check_rows.append(llm_checks.row("continuity", page, "continuity", case=" ".join(c["kinds"]), sent=False,
-                                             not_sent_why="LLM_CONTINUITY off or not configured" if c in chosen
-                                             else f"not among the {n} least sure calls", extracted=own))
-            continue
-        got = answers[key]
-        ok = llm_check.checked(got.get("json"), c["confidence"]) if "error" not in got else None
-        if ok is None:
-            check_rows.append(llm_checks.row("continuity", page, "continuity", case=" ".join(c["kinds"]), sent=True,
-                                             answer=got, extracted=own, method="rejected",
-                                             error=got.get("error") or "answer not usable"))
-            continue
-        if decision is not None and ok["break"] != bool(decision.get("break")):
-            p = ok["confidence"] if ok["break"] else 1 - ok["confidence"]
-            pairs[key] = {**decision, "break": ok["break"], "p_break": round(p, 4), "decided_by": "llm",
-                          "evidence": f"llm: {ok['reason']}"[:300]}
-            breaks_changed += 1
-        if ok["section"] and not ok["break"]:  # B in A's note: Main or Additional
-            section_answers.append((c["b"], ok["section"]))
-        if ok["split"]:
-            llm_split[c["b"]] = ok["reason"]
-        check_rows.append(llm_checks.row("continuity", page, "continuity", case=" ".join(c["kinds"]), sent=True,
-                                         answer=got, extracted=own, kept=ok, method="llm", confidence=ok["confidence"],
-                                         agrees=decision is None or ok["break"] == bool(decision.get("break"))))
-    if breaks_changed:
-        rows = assign(inputs, rules, model=pairs)
-        pn_summary = pn_sections.apply(rows, inputs, rules.note_section_families)
-        split = split_flags(inputs, rows)
-    for b, section in section_answers:
-        sections_moved += int(llm_check.move_note_end(rows, b, section))
-    for pid, why in llm_split.items():
-        split.setdefault(pid, []).append("llm")
     numbers = {i.page_id: i.page_number for i in inputs}
     flags: dict[int, list[dict[str, Any]]] = {}
     for row in rows:
@@ -1306,12 +1254,7 @@ def _split_and_llm(chart_id: int, chart_name: str, inputs: list[PageInput], rows
         row["evidence"] = "; ".join(x for x in (row.get("evidence") or "", "in-page split: " + ", ".join(clues)) if x)
         flags[row["page_id"]] = [llm_flags.flag("S1", None, clues=len(clues))]
     llm_flags.record(chart_name, "continuity", flags, numbers)
-    llm_checks.record(chart_name, "continuity", check_rows)
-    llm_usage.record(chart_name, "continuity", "continuity", llm_checks.usage_rows(check_rows, "continuity", "continuity"))
-    summary = {"candidates": len(found), "calls_allowed": n, "asked": len(answers), "llm_on": on,
-               "breaks_changed": breaks_changed, "note_ends_moved": sections_moved, "split_pages": len(flags)}
-    logger.info("continuity chart=%s llm check: %s", chart_name, summary)
-    return rows, pn_summary, summary
+    return {"split_pages": len(flags)}
 
 
 def reorder(pages: list[dict[str, Any]], seq_rows: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1389,7 +1332,7 @@ def build_documents(chart_id: int, ctx: Any, *, check_duplicates: bool) -> dict[
     # 2026-12-05 (user): Progress Note documents -- Note / Additional pages and the note-end page.
     pn_summary = pn_sections.apply(rows, inputs, rules.note_section_families)
     # 2026-12-12 (user; overhaul doc stage 6): the in-page split flag, then the LLM on the weakest calls.
-    rows, pn_summary, llm_summary = _split_and_llm(chart_id, ctx.chart_name, inputs, rows, rules, ml_summary, pn_summary)
+    llm_summary = _split_flags(ctx.chart_name, inputs, rows)
     # 2026-12-06 (user): each document's encounter type, from the page-type stage's model answers.
     with connect() as conn:
         signed = {pid: bool(r.get("signature_present")) for pid, r in get_provider_signature_map(conn, chart_id).items()}
@@ -1482,7 +1425,7 @@ def build_documents(chart_id: int, ctx: Any, *, check_duplicates: bool) -> dict[
         "encounters": len(staged_encounters),
         "encounter_csv": encounter_csv,
         "duplicate_check": duplicate_summary,
-        "llm_check": llm_summary,
+        "split": llm_summary,
         "pages_done": ctx.done,
         "skipped": ctx.skipped,
     }

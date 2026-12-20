@@ -29,7 +29,6 @@ from __future__ import annotations
 import logging
 import math
 import re
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
 
 from apps.worker.stages._support import mark_completed, stage_run
@@ -51,7 +50,7 @@ from common.db import (
     replace_imaging_final_llm,
     set_imaging_final_llm,
 )
-from modules.llm_assist import caller, cases, layout
+from modules.llm_assist import cases, layout
 
 logger = logging.getLogger(__name__)
 
@@ -338,27 +337,6 @@ MEMBER_FLAG_TEXT = {"M1": "low confidence", "M2": "two different people read as 
                     "M3": "names that agree only through an initial",
                     "M4": "two different DOBs read as the patient's with high scores",
                     "M5": "the name was found only by the member search"}
-
-
-def choose(asked: dict[int, dict[str, list[str]]], finals: dict[int, dict[str, Any]], total_pages: int,
-           cfg: Optional[dict[str, Any]] = None) -> tuple[list[int], list[int]]:
-    """(the pages sent, the pages over the limit). DOS pages and two-people / two-DOB member pages
-    (M2 / M4, 2026-12-13, user) always go; the rest least sure first, up to max_pct of the chart's pages
-    (rounded up) in all."""
-    cfg = cfg or settings()
-    limit = math.ceil(total_pages * float(cfg["max_pct"]) / 100.0)
-    always = [pid for pid, q in asked.items() if "dos" in q or ALWAYS_MEMBER & set(q.get("member") or ())]
-    rest = [pid for pid in asked if pid not in always]
-    key = {"signature": "provider", "dos": "dos", "member": "member"}
-
-    def least(pid: int) -> float:
-        values = [_conf(finals.get(pid) or {}, key[b]) for b in asked[pid]]
-        values = [v for v in values if v is not None]
-        return min(values) if values else 0.0
-
-    rest.sort(key=lambda pid: (least(pid), pid))
-    room = max(0, limit - len(always))
-    return always + rest[:room], rest[room:]
 
 
 def facts(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: dict[str, list[str]], *,
@@ -935,8 +913,10 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
                 values["member_name"] = res.get("name") or None
                 values["member_dob"] = res.get("dob") or None
             kept = {"method": res["method"], "match": res.get("match"), "names": res.get("names"), "dobs": res.get("dobs")}
-            extracted = {"member_name": member_row.get("provided_name"),
-                         "member_dob": cases.iso(member_row.get("provided_dob"))}
+            # 2026-12-20 (user: "why is extracted for member showing manifest?"): what the page itself gave (was the
+            # manifest's provided_name / provided_dob).
+            extracted = {"member_name": member_row.get("extracted_name") or "Not Found",
+                         "member_dob": cases.iso(member_row.get("extracted_dob")) or "Not Found"}
         detail[b] = {**res, **stamp, "flags": blocks[b]}
         answer = {**got, "json": part if isinstance(part, dict) else None}
         check_rows.append(llm_checks.row(STAGE, page, b, case=case, sent=True, answer=answer,

@@ -43,15 +43,6 @@ def test_questions_signature_dos_member():
     assert final_stage.questions(4, final(), {}, [4], {}, {"date_of_service_from": "2024-03-14"}) == {}
 
 
-def test_half_the_pages_least_sure_first_dos_pages_always():
-    asked = {1: {"signature": ["x"]}, 2: {"signature": ["x"]}, 3: {"member": ["M1"]}, 4: {"dos": ["low confidence"]},
-             5: {"dos": ["low confidence"]}}
-    finals = {1: final(confidences={"provider": 0.9}), 2: final(confidences={"provider": 0.3}),
-              3: final(confidences={"member": 0.5}), 4: final(), 5: final()}
-    sent, over = final_stage.choose(asked, finals, total_pages=6)
-    assert sent[:2] == [4, 5] and sent[2:] == [2] and set(over) == {1, 3}  # limit 3 of 6 pages
-
-
 def test_member_match_needs_the_name_and_one_person():
     member = {"provided_name": "Jane Smith", "provided_dob": "1950-01-02"}
     text = "Patient: Jane Smith\nDOB: 01/02/1950\nJohn Doe"

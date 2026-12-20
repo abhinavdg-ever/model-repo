@@ -28,6 +28,8 @@ export const FINAL_LLM_ROWS: Record<string, string> = {
   electronic_signature: "signature", provider_name: "signature", provider_credentials: "signature",
   name: "member", dob: "member",
   blank_junk: "blank_junk", visibility: "readability",
+  // 2026-12-20 (user): the rotation LLM's turn.
+  orientation: "rotation", mirrored: "rotation",
   // 2026-12-13 (user): a page the LLM made Main again takes the previous Main page's values on these too.
   specialty: "unjunked", encounter: "unjunked",
 };
@@ -44,6 +46,17 @@ export function finalLlmView(page: ImagingPageResult): ImagingPageResult {
     ...(llm.codeable ? { finalCodeable: llm.codeable } : {}),
     ...(llm.blankOrJunk !== undefined ? { finalBlankOrJunk: llm.blankOrJunk } : {}),
     ...(llm.readable !== undefined ? { finalReadable: llm.readable } : {}),
+    ...(llm.orientationAngle != null
+      ? {
+          orientationAngle: llm.orientationAngle,
+          mirrored: llm.mirrored ?? false,
+          measuredConfidences: {
+            ...(base.measuredConfidences ?? {}),
+            ...(llm.confidences?.rotation != null
+              ? { orientation: llm.confidences.rotation, mirrored: llm.confidences.rotation } : {}),
+          },
+        }
+      : {}),
     ...(llm.memberName !== undefined ? { memberName: llm.memberName ?? null, memberDob: llm.memberDob ?? null } : {}),
     ...(llm.memberMatch !== undefined ? { finalMemberMatch: llm.memberMatch ?? null } : {}),
     // 2026-12-15 (user): the LLM's list replaces Final's, empty too (two sent, one answered -> one).
@@ -78,6 +91,7 @@ export function finalLlmAnswered(page: ImagingPageResult): Set<string> {
   if (llm.memberMatch !== undefined) out.add("member");
   if (llm.blankOrJunk !== undefined) out.add("blank_junk");
   if (llm.readable !== undefined) out.add("readability");
+  if (llm.orientationAngle != null) out.add("rotation");
   if (llm.specialty !== undefined || llm.encounterType !== undefined) out.add("unjunked");
   return out;
 }

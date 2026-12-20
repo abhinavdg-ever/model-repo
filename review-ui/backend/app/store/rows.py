@@ -844,6 +844,12 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
             out["encounterType"] = (_ENCOUNTER_DISPLAY.get(key, encounter_type) or None) if key else None
     if answered("readability"):
         out["readable"] = _truth(readable)
+    # 2026-12-20 (user: "why is the rotation LLM's answer not shown?"): the rotation LLM's turn (llm_detail.rotation,
+    # written by llm_final from quality_detail.rotation.r1); a turned page is never mirrored in Final (LLM).
+    rotation = detail.get("rotation") if isinstance(detail.get("rotation"), dict) else {}
+    if answered("rotation") and rotation.get("turn") is not None:
+        out["orientationAngle"] = float(rotation["turn"]) % 360
+        out["mirrored"] = False
     if answered("dos"):
         out["dosFrom"] = _fmt_date(dos_from) or NOT_FOUND
         out["dosTo"] = _fmt_date(dos_to) if dos_from else NOT_FOUND

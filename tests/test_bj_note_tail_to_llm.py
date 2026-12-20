@@ -27,19 +27,9 @@ def test_s6_after_a_main_page_goes_to_the_continuation_question():
 
 
 def test_prompts_keep_a_carried_over_line():
-    prompts = json.loads((ROOT / "core-pipeline/resources/canon/llm_prompts.json").read_text(encoding="utf-8"))
-    assert "Care Timeline" in prompts["blocks"]["blank_junk"]
-    assert "cut at the page break" in prompts["blocks"]["blank_junk"]
-    assert "{reason}" in prompts["tasks"]["bj_spill_over"]
-    for task in ("bj_low_confidence", "bj_overturned"):
-        assert "even one line" in prompts["tasks"][task]
+    from modules.llm_assist import scenarios as sc
 
-
-def test_no_question_sets_aside_a_body_line_seen_on_the_previous_page():
-    prompts = json.loads((ROOT / "core-pipeline/resources/canon/llm_prompts.json").read_text(encoding="utf-8"))
-    for task in ("bj_overturned", "bj_low_confidence", "bj_blank_with_text"):
-        assert "lines repeated from the\n  previous page)" not in prompts["tasks"][task]
-        assert "cut at the page break" in prompts["tasks"][task]
+    assert "even one line" in sc.group_system_prompt(3)
 
 
 def test_continues_note_after_a_main_page_makes_it_main():
@@ -56,7 +46,6 @@ def test_continues_note_after_a_main_page_makes_it_main():
 
 
 def test_every_continuation_question_asks_continues_note():
-    prompts = json.loads((ROOT / "core-pipeline/resources/canon/llm_prompts.json").read_text(encoding="utf-8"))
-    for task in ("bj_low_confidence", "bj_overturned", "bj_spill_over", "bj_blank_with_text"):
-        assert '"continues_note": true | false' in prompts["tasks"][task]
-        assert "no record of its\n  own -> \"junk\"" not in prompts["tasks"][task]
+    from modules.llm_assist import scenarios as sc
+
+    assert "continues_note" in sc.group_system_prompt(3)

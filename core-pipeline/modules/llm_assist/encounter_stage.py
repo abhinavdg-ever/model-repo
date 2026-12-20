@@ -30,7 +30,6 @@ logger = logging.getLogger(__name__)
 
 STAGE = "llm_encounter"
 MODULE = "encounter"
-TASK = "encounter_consistency"
 SCENARIO = "chart.type_consistency"
 SET_ASIDE = ("blank", "junk", "duplicate")
 DEFAULTS = {"max_pages": 300}

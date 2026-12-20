@@ -337,6 +337,8 @@ _LLM_FINAL_COLUMNS = (
     ("final_provider_version", "to_jsonb(f) ->> 'provider_version'"),
     ("final_signature_present", "to_jsonb(f) ->> 'signature_present'"),
     ("final_confidences", "to_jsonb(f) -> 'confidences'"),
+    # 2026-12-20 (user: "why is the rotation LLM's answer not shown?"): Final (LLM)'s turn; kept when it has none.
+    ("orientation_angle", "to_jsonb(f) ->> 'orientation_angle'"),
     # 2026-12-13 (user: "The app still shows them as wrong in summary"): a page the LLM made Main again (or
     # Blank / Junk) is scored on Final (LLM)'s verdict, as the page shows it. Kept when Final (LLM) has none.
     ("blank_junk_flag", "to_jsonb(f) ->> 'blank_junk_flag'"),
@@ -390,7 +392,7 @@ def _with_llm_final(rows: list[tuple], names: list[str], llm: dict[tuple[str, st
     at = {name: i for i, name in enumerate(names)}
     at["final_readability_rule"] = len(names) - 1
     at.setdefault("algo_is_readable", len(names) - 2)
-    slots = [at[name] for name, _read in _LLM_FINAL_COLUMNS]
+    slots = [at.get(name) for name, _read in _LLM_FINAL_COLUMNS]
     out = []
     for row in rows:
         hit = llm.get((str(row[0]), str(row[19])))
@@ -399,7 +401,7 @@ def _with_llm_final(rows: list[tuple], names: list[str], llm: dict[tuple[str, st
             continue
         cells = list(row)
         for (name, _read), slot, value in zip(_LLM_FINAL_COLUMNS, slots, hit):
-            if name in ("blank_junk_flag", "algo_is_readable") and value in (None, ""):
+            if slot is None or (name in ("blank_junk_flag", "algo_is_readable", "orientation_angle") and value in (None, "")):
                 continue
             cells[slot] = value
         # 2026-12-13 (user: "Non Codable not match"): a page Final (LLM) calls Blank / Junk is Non-Codable (older

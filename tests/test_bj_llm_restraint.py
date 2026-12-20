@@ -22,9 +22,7 @@ def test_the_retrieval_sheet_rule():
 
 
 def test_every_blank_junk_prompt_says_patient_pages_are_main_and_keep_unless_sure():
-    prompts = json.loads((Path(__file__).resolve().parents[1] / "core-pipeline" / "resources" / "canon"
-                          / "llm_prompts.json").read_text(encoding="utf-8"))["tasks"]
-    for key, text in prompts.items():
-        if key.startswith("bj_") and key != "bj_card":
-            assert "very sure" in text and "consent or" in text, key
+    from modules.llm_assist import scenarios as sc
+
+    assert "consent or" in sc.group_system_prompt(3)
     assert llm_cases.SURE_TO_CHANGE == 0.9

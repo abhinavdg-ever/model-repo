@@ -264,7 +264,7 @@ LLM_PAGE_TYPE = _flag("LLM_PAGE_TYPE", True)
 # 2026-12-06 (user; Overview stage 2): the rotation LLM, asked in the rotation stage for R1 pages
 # (the readers disagree and the reading check is weak); its turn is final.
 LLM_ROTATION = _flag("LLM_ROTATION", True)
-LLM_CONTINUITY = _flag("LLM_CONTINUITY", True)  # 2026-12-12: continuity's weakest calls, 3 per 50 pages
+# LLM_CONTINUITY removed 2026-12-20 (user's LLM design: "Continuity uses no LLM").
 # 2026-12-19 (user: "Duplicates: logic and LLM calls"): the dicey duplicate pairs (DU1-DU6, call group 9). Off: they end No.
 LLM_DUPLICATES = _flag("LLM_DUPLICATES", True)
 # 2026-12-05 (user): where duplicate pages are found. continuity (default): once, after continuity

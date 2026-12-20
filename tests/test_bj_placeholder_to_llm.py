@@ -20,9 +20,3 @@ def _detect(text):
 
 def test_an_ordinary_note_does_not():
     assert _detect("Assessment and Plan\nHypertension, stable. Continue lisinopril.") is None
-
-
-def test_the_prompt_exists():
-    prompts = json.loads((Path(__file__).resolve().parents[1] / "core-pipeline" / "resources" / "canon"
-                          / "llm_prompts.json").read_text(encoding="utf-8"))
-    assert any("bj_placeholder" == k for k in prompts) or "bj_placeholder" in json.dumps(prompts)

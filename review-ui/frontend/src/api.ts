@@ -284,6 +284,9 @@ export type ImagingPageResult = {
     codeable?: string | null;
     blankOrJunk?: string | null;
     readable?: boolean | null;
+    /** The rotation LLM's turn and the flip that goes with it (2026-12-20). */
+    orientationAngle?: number | null;
+    mirrored?: boolean | null;
     memberName?: string | null;
     memberDob?: string | null;
     dosFrom?: string | null;

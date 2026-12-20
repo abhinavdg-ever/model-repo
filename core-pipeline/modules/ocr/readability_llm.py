@@ -33,7 +33,6 @@ GROUP = 2
 SCENARIOS = {"Q2": "read.edge_cut", "Q1": "read.low_match", "Q3": "read.handwritten_low"}
 HANDWRITTEN_OVER = 25.0  # handwriting share (%) over which a page is Handwritten (Q3)
 MODULE = "readability"
-TASK = "readability"
 PARTS = ("none", "top", "bottom", "left", "right", "most", "all")
 
 

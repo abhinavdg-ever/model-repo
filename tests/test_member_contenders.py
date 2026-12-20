@@ -86,13 +86,6 @@ def test_m4_two_dobs_among_the_contenders():
     assert "M4" not in _codes(page, weak, **MEMBER)
 
 
-def test_m2_m4_pages_always_go():
-    asked = {1: {"member": ["M1"]}, 2: {"member": ["M2"]}, 3: {"member": ["M1"]}, 4: {"member": ["M4"]}}
-    finals = {i: {"confidences": {"member": c}} for i, c in ((1, 0.1), (2, 0.99), (3, 0.2), (4, 0.99))}
-    sent, over = final_stage.choose(asked, finals, total_pages=2, cfg={"max_pct": 50})
-    assert sent == [2, 4] and set(over) == {1, 3}
-
-
 def test_two_people_no_match_sound_alikes_one():
     member = {"provided_name": "Kimberly Anderson", "provided_dob": "1958-10-18"}
     text = "Client Name: Anderson Kimberly\nClient Legal Name: Kimberly Anderson\nCLIENT: Paulette Kordinak"
@@ -174,11 +167,8 @@ def test_a_dob_not_printed_on_the_page_is_dropped():
 
 
 def test_the_member_prompt_carries_no_manifest():
-    """2026-12-15 (user: "let's not pass manifest to member. it is biasing")."""
-    import json
-    from pathlib import Path
+    """2026-12-15 (user: "let's not pass manifest to member. it is biasing"); the member scenarios' prompt since 12-19."""
+    from modules.llm_assist import scenarios as sc
 
-    prompt = json.loads((Path(__file__).resolve().parents[1] / "core-pipeline" / "resources" / "canon"
-                         / "llm_prompts.json").read_text(encoding="utf-8"))["tasks"]["member"]
-    assert "{member_name}" not in prompt and "{member_dob}" not in prompt
-    assert "member's" not in prompt
+    prompt = sc.group_system_prompt(5)
+    assert "{member_name}" not in prompt and "{member_dob}" not in prompt and "member's" not in prompt

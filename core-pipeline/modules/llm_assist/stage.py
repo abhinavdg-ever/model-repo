@@ -2,7 +2,7 @@
 per-page writes were removed 2026-12-12 when each stage started asking its own LLM: overhaul doc).
 
 Kept here: the switches (``LLM_ENABLED`` master, ``LLM_READABILITY``, ``BLANK_JUNK_LLM``, ``LLM_DOS``,
-``LLM_MEMBER``, ``LLM_PROVIDER``, ``LLM_PAGE_TYPE``, ``LLM_ROTATION``, ``LLM_CONTINUITY``) and
+``LLM_MEMBER``, ``LLM_PROVIDER``, ``LLM_PAGE_TYPE``, ``LLM_ROTATION``, ``LLM_DUPLICATES``) and
 ``status``; the canon readers; the cached call; the answer checks llm_page_type and llm_final use
 (DOS, provider, page type) and the numbered candidates.
 
@@ -32,8 +32,6 @@ SWITCHES = {"readability": "LLM_READABILITY", "blank_junk": "BLANK_JUNK_LLM", "d
             "member": "LLM_MEMBER", "provider": "LLM_PROVIDER", "page_type": "LLM_PAGE_TYPE",
             # Asked in the rotation stage, not here (modules/llm_assist/rotation.py); listed for /health.
             "rotation": "LLM_ROTATION",
-            # 2026-12-12: continuity's weakest calls (modules/continuity/llm_check.py).
-            "continuity": "LLM_CONTINUITY",
             # 2026-12-19: the duplicates stage's dicey pairs (modules/continuity/dup_check.py, call group 9).
             "duplicates": "LLM_DUPLICATES"}
 IMAGE_MODULES = ("readability", "provider")
@@ -316,30 +314,6 @@ def page_type_answer(found: Optional[dict[str, Any]], numbered: list[dict[str, A
     agrees = path == own_path
     return {"path": path, "page_type": page_type, "page_subtype": page_subtype, "category": category,
             "agrees": agrees, "confidence": combined_confidence(stated(found), module, agrees)}
-
-
-def messages(modules: list[str], flags_text: str, facts: dict[str, Any], *, image: Optional[dict[str, Any]],
-             text: Optional[tuple[str, str]], previous: Optional[tuple[str, str]] = None,
-             following: Optional[tuple[str, str]] = None) -> list[dict[str, Any]]:
-    """The system prompt (always the same text) and one user message: ASK, FLAGS, FACTS, the page
-    (image and / or full layout text) and, for blank / junk, the neighbours. ``text`` / ``previous``
-    / ``following``: (layout text, engine)."""
-    line = prompts.user_line
-    parts: list[dict[str, Any]] = [
-        {"type": "text", "text": line("ask", ask=", ".join(modules))},
-        {"type": "text", "text": line("flags", flags=flags_text)},
-        {"type": "text", "text": line("facts", facts=json.dumps(facts, default=str))},
-    ]
-    if previous is not None:
-        parts.append({"type": "text", "text": line("previous", engine=layout.NAMES.get(previous[1], previous[1]), text=previous[0])})
-    if text is not None:
-        parts.append({"type": "text", "text": line("text", engine=layout.NAMES.get(text[1], text[1]), text=text[0])})
-    if image is not None:
-        parts += [{"type": "text", "text": line("image")}, image]
-    if following is not None:
-        parts.append({"type": "text", "text": line("next", engine=layout.NAMES.get(following[1], following[1]), text=following[0])})
-    parts.append({"type": "text", "text": line("give", give=prompts.give(modules))})
-    return [{"role": "system", "content": prompts.system_prompt()}, {"role": "user", "content": parts}]
 
 
 # --- the answer checks ----------------------------------------------------------------------

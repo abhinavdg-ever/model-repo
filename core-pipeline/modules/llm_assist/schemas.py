@@ -1,18 +1,16 @@
-"""The LLM's answers as Pydantic models (2026-12-15, user: "are we getting like a pydantic response from the LLM?
-if not please implement").
+"""The page-type LLM's answer as a Pydantic model (2026-12-15, user: "are we getting like a pydantic response from the
+LLM? if not please implement").
 
-Each task in ``llm_prompts.json`` ``tasks`` has a model here, written from the task's ANSWER shape -- only the
-fields the code reads (2026-12-15, user: "remove the redundant info"). The call
-sends the model as the response schema (``response_format`` ``json_schema``, strict), so the provider returns
-exactly those keys and types, and the answer is validated against the same model before any stage reads it.
-llm_final asks several questions at once: its answer is one object with a key per question asked
-(``final_page`` adds none of its own).
+2026-12-20 (user: "Please clean the llm_assist"): only page type is still asked the old way (llm_prompts.json task
+``page_type``); every other call is a scenario whose answer model comes from resources/canon/llm_scenarios.json
+(``scenarios.answer_model``). The call sends the model as the strict response schema and validates the answer
+against it before the stage reads it.
 """
 from __future__ import annotations
 
 from typing import Any, Literal, Optional, Type
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 
 class _Answer(BaseModel):
@@ -24,141 +22,13 @@ class _Judged(_Answer):
     reason: str
 
 
-class Rotation(_Judged):
-    degrees: Literal[0, 90, 180, 270]
-
-
-class Readability(_Judged):
-    readable: bool
-    unreadable_part: Literal["none", "top", "bottom", "left", "right", "most", "all"]
-    cut_at_edge: bool
-    cut_matters: Optional[bool]
-
-
-class BlankWithText(_Judged):
-    verdict: Literal["blank", "main", "junk"]
-    junk_subtype: Optional[str]
-    continues_note: bool
-
-
-class SpillOver(_Judged):
-    verdict: Literal["main", "junk"]
-    junk_subtype: Optional[str]
-    continues_note: bool
-
-
-class HeaderOnly(_Judged):
-    verdict: Literal["main", "junk"]
-    junk_subtype: Optional[str]
-
-
-class Placeholder(_Judged):
-    verdict: Literal["main", "junk"]
-    junk_subtype: Optional[str]
-
-
-class FaxCover(_Judged):
-    verdict: Literal["main", "junk"]
-    junk_subtype: Optional[str]
-
-
-class Card(_Judged):
-    verdict: Literal["card_front", "card_back", "not_card"]
-
-
-class TitleCover(_Judged):
-    """2026-12-16 (user: "ask it to just check if it is a cover"): S21's title box over a blank page."""
-    verdict: Literal["cover", "not_cover"]
-
-
-class Contents(_Judged):
-    """2026-12-16 (user: "Can this be sent to another llm where it can check for contents"): R4d's contents page that
-    the model's p(keep) kept."""
-    verdict: Literal["contents", "not_contents"]
-
-
-class Overturned(_Judged):
-    verdict: Literal["main", "junk", "blank"]
-    junk_subtype: Optional[str]
-    continues_note: bool
-
-
-class LowConfidence(_Judged):
-    verdict: Literal["main", "junk", "blank"]
-    junk_subtype: Optional[str]
-    continues_note: bool
-
-
 class PageType(_Judged):
     leaf: str
     encounter_type: Optional[str]
     encounter_confidence: Optional[float]
 
 
-class Continuity(_Judged):
-    break_: bool = Field(alias="break")
-    section: Literal["main", "additional"]
-    split_inside_b: bool
-
-
-class Member(_Judged):
-    names: list[str]
-    dobs: list[str]
-
-
-class Signature(_Judged):
-    signed: Literal["yes", "no"]
-    provider_name: Optional[str]
-    credentials: Optional[str]
-
-
-class Proof(_Answer):
-    key: str
-    line: str
-
-
-class Dos(_Judged):
-    dos_from: Optional[str]
-    dos_to: Optional[str]
-    not_found: bool
-    wrong_because: Optional[Literal["dob", "print_stamp", "fax_stamp", "signature_date", "future_or_next_visit",
-                                    "other_page", "not_on_page", "list_date", "admit_discharge_header",
-                                    "header_mismatch", "other"]]
-    proof: Optional[Proof]
-
-
-class Change(_Answer):
-    page: int
-    to: str
-    reason: str
-
-
-class EncounterConsistency(_Answer):
-    changes: list[Change]
-
-
-TASKS: dict[str, Type[BaseModel]] = {
-    "rotation": Rotation,
-    "readability": Readability,
-    "bj_blank_with_text": BlankWithText,
-    "bj_spill_over": SpillOver,
-    "bj_header_only": HeaderOnly,
-    "bj_placeholder": Placeholder,
-    "bj_fax_cover": FaxCover,
-    "bj_card": Card,
-    "bj_title_cover": TitleCover,
-    "bj_contents": Contents,
-    "bj_overturned": Overturned,
-    "bj_low_confidence": LowConfidence,
-    "page_type": PageType,
-    "continuity": Continuity,
-    "member": Member,
-    "signature": Signature,
-    "dos": Dos,
-    "encounter_consistency": EncounterConsistency,
-}
-# A task that only frames the questions after it (llm_final's page facts): no key of its own.
-FRAMING = frozenset({"final_page"})
+TASKS: dict[str, Type[BaseModel]] = {"page_type": PageType}
 
 
 def _strict(schema: dict[str, Any]) -> dict[str, Any]:
@@ -204,22 +74,9 @@ def page_type_model() -> Type[BaseModel]:
     return _PAGE_TYPE_CACHE[key]
 
 
-def _task_model(name: str) -> Type[BaseModel]:
-    return page_type_model() if name == "page_type" else TASKS[name]
-
-
 def model_for(names: list[str]) -> Optional[Type[BaseModel]]:
-    """The answer's model for the tasks asked, or None when a task has none (the call then asks for plain JSON).
-    One task: its model. A framing task plus questions: one object with a key per question."""
-    asked = [n for n in names if n not in FRAMING]
-    if not asked or any(n not in TASKS for n in asked):
-        return None
-    if len(asked) == 1 and not any(n in FRAMING for n in names):
-        return _task_model(asked[0])
-    from pydantic import create_model
-
-    fields: dict[str, Any] = {n: (_task_model(n), ...) for n in asked}
-    return create_model("_".join(["Answer", *asked]), __base__=_Answer, **fields)
+    """The answer's model for the task asked (page_type only), or None (the call then asks for plain JSON)."""
+    return page_type_model() if list(names) == ["page_type"] else None
 
 
 def response_format(model: Type[BaseModel]) -> dict[str, Any]:

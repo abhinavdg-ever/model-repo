@@ -18,9 +18,9 @@ def _objects(node):
             yield from _objects(value)
 
 
-def test_every_task_has_a_model():
-    tasks = json.loads(PROMPTS.read_text(encoding="utf-8"))["tasks"]
-    assert {t for t in tasks if t not in schemas.FRAMING} <= set(schemas.TASKS)
+def test_only_page_type_is_still_asked_the_old_way():
+    """2026-12-20 (user: "Please clean the llm_assist")."""
+    assert set(json.loads(PROMPTS.read_text(encoding="utf-8"))["tasks"]) == {"page_type"} == set(schemas.TASKS)
 
 
 def test_every_schema_is_strict():
@@ -32,27 +32,6 @@ def test_every_schema_is_strict():
             assert set(obj["required"]) == set(obj["properties"])
 
 
-def test_llm_final_answers_one_key_per_question():
-    model = schemas.model_for(["final_page", "member", "signature"])
-    props = schemas.response_format(model)["json_schema"]["schema"]["properties"]
-    assert set(props) == {"member", "signature"}
-    member = {"names": ["Doe Jane"], "dobs": [], "confidence": 0.9, "reason": "header"}
-    signature = {"signed": "yes", "provider_name": None, "credentials": "MD", "confidence": 0.9, "reason": "end"}
-    found, problem = schemas.validate(model, {"member": member, "signature": signature})
-    assert problem is None and found["member"]["names"] == ["Doe Jane"]
-    found, problem = schemas.validate(model, {"member": member})
-    assert found is None and "signature" in problem
-
-
-def test_a_reserved_word_keeps_its_key():
-    found, problem = schemas.validate(schemas.TASKS["continuity"], {
-        "break": True, "section": "main", "split_inside_b": False, "confidence": 0.8, "reason": "r"})
-    assert problem is None and found["break"] is True
-    found, problem = schemas.validate(schemas.TASKS["encounter_consistency"], {
-        "changes": [{"page": 3, "to": "A > C", "reason": "r"}]})
-    assert problem is None and found["changes"][0]["to"] == "A > C"
-
-
 def test_a_task_without_a_model_asks_for_plain_json():
     assert schemas.model_for(["no_such_task"]) is None
 
@@ -60,11 +39,12 @@ def test_a_task_without_a_model_asks_for_plain_json():
 def test_the_call_validates_the_reply():
     from modules.llm_assist.stage import _answer
 
-    reply = {"choices": [{"message": {"content": json.dumps({"degrees": 90, "confidence": 0.9, "reason": "r"})}}]}
-    out = _answer(reply, "gpt", schemas.TASKS["rotation"])
-    assert out["json"]["degrees"] == 90 and out.get("validated") and "error" not in out
-    bad = {"choices": [{"message": {"content": json.dumps({"degrees": 45, "confidence": 0.9, "reason": "r"})}}]}
-    out = _answer(bad, "gpt", schemas.TASKS["rotation"])
+    good = {"leaf": "A", "encounter_type": None, "encounter_confidence": None, "confidence": 0.9, "reason": "r"}
+    reply = {"choices": [{"message": {"content": json.dumps(good)}}]}
+    out = _answer(reply, "gpt", schemas.TASKS["page_type"])
+    assert out["json"]["leaf"] == "A" and out.get("validated") and "error" not in out
+    bad = {"choices": [{"message": {"content": json.dumps({**good, "confidence": "high"})}}]}
+    out = _answer(bad, "gpt", schemas.TASKS["page_type"])
     assert out["json"] is None and "schema" in out["error"]
 
 

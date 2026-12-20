@@ -105,24 +105,3 @@ def fill(template: str, values: dict[str, Any]) -> str:
 
 def canon() -> dict[str, Any]:
     return _CANON.get() or {}
-
-
-def system_prompt() -> str:
-    """The shared opening and every block, in the canon's order, always the same text (cached)."""
-    data = canon()
-    words = vocabulary()
-    blocks = data.get("blocks") or {}
-    return "\n\n".join([data.get("opening") or ""] + [fill(blocks[k], words) for k in data.get("order") or [] if k in blocks])
-
-
-def user_line(name: str, **values: Any) -> str:
-    return fill((canon().get("user") or {}).get(name) or "", values)
-
-
-def give(modules: list[str]) -> str:
-    lines = canon().get("give") or {}
-    return "; ".join(lines.get(m, m) for m in modules)
-
-
-def rotation() -> dict[str, str]:
-    return dict(canon().get("rotation") or {})

@@ -16,7 +16,6 @@ def test_paths_come_from_the_taxonomy_and_fill_the_prompt():
     paths = prompts.page_type_paths()
     assert "Progress Note" in paths and "Progress Note > Assessment and Plan" in paths
     assert any(p.count(" > ") == 2 for p in paths)
-    assert "<<page_type_paths>>" not in prompts.system_prompt() and "### page_type" in prompts.system_prompt()
 
 
 def test_names_as_the_classifier_writes_them():
