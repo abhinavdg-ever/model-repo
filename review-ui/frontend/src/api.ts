@@ -1436,7 +1436,13 @@ export function getReviewLog(opts: { userId?: number | null; allUsers?: boolean;
 
 
 /** Admins (2026-12-20): chart_llm_cost, one row per chart's last run (cost by type as `<type>_cost`). */
-export type LlmCostResponse = { types: string[]; items: Record<string, string | number | null>[]; missing_table?: boolean };
+export type LlmCostResponse = {
+  types: string[];
+  items: Record<string, string | number | string[] | null>[];
+  missing_table?: boolean;
+  docintel_per_page?: number;
+  pages_per_chart?: number;
+};
 
 export function getLlmCost(): Promise<LlmCostResponse> {
   return api(`/api/llm-cost`);

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.core.config import Settings, get_settings
 from app.routers.deps import _admin_with_db, current_user
 from app.services.auth import SignedInUser
+from app.services.chart_tags import chart_tags_map
 from app.services.db import connection
 
 logger = logging.getLogger("review_ui.api")
@@ -16,6 +17,22 @@ router = APIRouter()
 # core-pipeline apps/worker/usage.py COST_TYPES: the type columns of chart_llm_cost.
 COST_TYPES = ("rotation", "readability", "blank_junk", "page_type", "member", "signature", "dos", "encounter",
               "duplicates", "other")
+# 2026-12-20 (user: "For Doc Intel - even for rerun get the number of pages with finalocr2 - multiply by 0.053"):
+# Doc Intel is the chart's pages holding Final OCR 2 text times this, whatever the last run spent.
+DOCINTEL_PER_PAGE = 0.053
+PAGES_PER_CHART = 60  # the top row's cost per chart (user: "assuming 60 pages per chart")
+
+_ROWS = """
+SELECT k.*, c.run_id, c.batch_id, COALESCE(d.pages, 0) AS docintel_pages
+  FROM chart_llm_cost k
+  JOIN chart_list c ON c.id = k.chart_id
+  LEFT JOIN (SELECT chart_id, COUNT(DISTINCT page_id) AS pages
+               FROM ocr_results
+              WHERE ocr_type = 'azuredocintel' AND COALESCE(char_count, 0) > 0
+              GROUP BY chart_id) d ON d.chart_id = k.chart_id
+ ORDER BY k.last_run_completed_at DESC NULLS LAST
+ LIMIT %s
+"""
 
 
 def _plain(value: Any) -> Any:
@@ -26,28 +43,44 @@ def _plain(value: Any) -> Any:
     return value
 
 
+def _row(raw: dict[str, Any], tags: list[str]) -> dict[str, Any]:
+    row = {k: _plain(v) for k, v in raw.items() if k not in ("id", "created_at", "updated_at", "docintel_cost",
+                                                              "total_cost")}
+    row["run_id"] = str(raw["run_id"]) if raw.get("run_id") else None
+    row["batch_id"] = str(raw["batch_id"]) if raw.get("batch_id") else None
+    row["tags"] = tags
+    docintel = round(int(raw.get("docintel_pages") or 0) * DOCINTEL_PER_PAGE, 4)
+    row["docintel_cost"] = docintel
+    row["total_cost"] = round(float(raw.get("llm_cost") or 0) + docintel, 6)
+    return row
+
+
 @router.get("/llm-cost")
 def get_llm_cost(
     settings: Settings = Depends(get_settings),
     user: SignedInUser | None = Depends(current_user),
-    limit: int = Query(default=2000, ge=1, le=10000),
+    limit: int = Query(default=5000, ge=1, le=20000),
 ) -> dict[str, Any]:
-    """chart_llm_cost: one row per chart -- its last run, pages, LLM cost by type, Doc Intel and total."""
+    """chart_llm_cost: one row per chart -- its run, batch, tags, last run, pages, LLM cost by type, Doc Intel
+    (pages with Final OCR 2 x DOCINTEL_PER_PAGE) and total."""
     _admin_with_db(user, settings, what="see the LLM cost", kept="LLM cost is kept")
+    base = {"types": list(COST_TYPES), "docintel_per_page": DOCINTEL_PER_PAGE, "pages_per_chart": PAGES_PER_CHART}
     try:
         with connection(settings.database_url, settings.db_schema) as conn, conn.cursor() as cur:
-            cur.execute("SELECT to_regclass('chart_llm_cost') IS NOT NULL")
+            cur.execute("SELECT to_regclass('chart_llm_cost') IS NOT NULL AS present")
             found = cur.fetchone()
-            present = found[0] if not isinstance(found, dict) else next(iter(found.values()))
+            present = found["present"] if isinstance(found, dict) else found[0]
             if not present:
-                return {"types": list(COST_TYPES), "items": [], "missing_table": True}
-            cur.execute("SELECT * FROM chart_llm_cost ORDER BY last_run_completed_at DESC NULLS LAST LIMIT %s",
-                        (limit,))
+                return {**base, "items": [], "missing_table": True}
+            cur.execute(_ROWS, (limit,))
             names = [d[0] for d in cur.description]
             rows = [r if isinstance(r, dict) else dict(zip(names, r)) for r in cur.fetchall()]
+        try:
+            tags = chart_tags_map(settings.database_url, settings.db_schema)
+        except Exception as exc:  # noqa: BLE001 - tags are a filter, not the table
+            logger.warning("llm cost: tags not read: %s", exc)
+            tags = {}
     except Exception as exc:
         logger.warning("llm cost read failed: %s", exc)
         raise HTTPException(status_code=502, detail="Could not read the LLM cost") from exc
-    return {"types": list(COST_TYPES),
-            "items": [{k: _plain(v) for k, v in r.items() if k not in ("id", "created_at", "updated_at")}
-                      for r in rows]}
+    return {**base, "items": [_row(r, tags.get(str(r.get("chart_name")), [])) for r in rows]}
