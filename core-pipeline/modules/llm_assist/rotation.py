@@ -90,10 +90,11 @@ def ask(path: Path, candidates: dict[str, Any], *, chart_id: Optional[int] = Non
     got = (batch.ask_items(GROUP, [item], chart_id=chart_id, chart_name=chart_name).get(item.page_id) or {}).get(SCENARIO) or {}
     if "error" in got or not isinstance(got.get("json"), dict):
         return {"error": str(got.get("error") or "no answer"), "model": got.get("model"),
-                "prompt_version": got.get("version")}
+                "prompt_version": got.get("version"), **({"tokens": got["tokens"]} if got.get("tokens") else {})}
     checked = answer(got["json"])
     if checked is None:
         return {"error": "the answer was not a quarter turn"}
     right = got["json"].get("right")
     return {**checked, **({"right": right} if right else {}), "model": got.get("model"),
-            "prompt_version": got.get("version"), "scenario": SCENARIO}
+            "prompt_version": got.get("version"), "scenario": SCENARIO,
+            **({"tokens": got["tokens"]} if got.get("tokens") else {})}

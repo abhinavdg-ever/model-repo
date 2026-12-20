@@ -188,6 +188,13 @@ def ask_batch(group: int, batch: list[Item], *, chart_id: Optional[int],
     raw = got.get("raw_json") if isinstance(got.get("raw_json"), dict) else got.get("json")
     entries = {str(e.get("id")): e for e in ((raw or {}).get("items") or []) if isinstance(e, dict)}
     out: dict[int, dict[str, dict[str, Any]]] = {}
+    # 2026-12-20 (user: "token shown only for page type"): one call answers every item's scenarios; each answer
+    # carries an even share of the call's tokens, so llm_checks.csv shows them on every row (llm_usage.csv keeps
+    # the call's whole count).
+    spent = got.get("tokens") or {}
+    answered = max(1, sum(len(item.asked) for item in batch))
+    share = {k: round(float(spent[k]) / answered) for k in ("in", "out", "cached_in", "reasoning")
+             if isinstance(spent.get(k), (int, float))}
     for item in batch:
         entry = entries.get(item.key)
         answers: dict[str, dict[str, Any]] = {}
@@ -200,6 +207,8 @@ def ask_batch(group: int, batch: list[Item], *, chart_id: Optional[int],
             found, problem = sc.check_item(sid, (entry or {}).get(sid), leaves)
             answers[sid] = ({"json": found, "version": version, "model": model} if problem is None
                             else {"error": problem, "version": version, "model": model})
+            if share:
+                answers[sid]["tokens"] = share
         out[item.page_id] = answers
     outcome = "failed" if got.get("failed") else ("rejected" if not entries else "ok")
     metrics = tuple(sorted({sc.scenario(s).get("metric") for s in asked}))

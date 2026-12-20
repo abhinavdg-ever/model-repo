@@ -105,6 +105,7 @@ def test_ask_items_checks_each_item_alone_and_caches(monkeypatch, tmp_path):
     got = b.ask_items(7, items, chart_id=1, chart_name="C")
     assert got[1]["dos.low"]["json"]["dos_from"] == "2024-03-01" and got[1]["dos.low"]["version"] == sc.version("dos.low")
     assert "error" in got[2]["dos.low"] and len(calls) == 1
+    assert got[1]["dos.low"]["tokens"] == {"in": 5, "out": 2}  # 2026-12-20: the call's tokens shared by its 2 answers
     b.ask_items(7, items, chart_id=1, chart_name="C")
     assert len(calls) == 2  # 2026-12-20 (user): no answer cache -- every run asks again
     assert not (tmp_path / "C" / "llm_cache.json").exists()

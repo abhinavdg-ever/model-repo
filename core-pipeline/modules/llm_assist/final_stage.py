@@ -570,6 +570,8 @@ def ask_scenarios(chart_id: int, chart_name: str, chosen: dict[str, list[Any]], 
             page["scenarios"][block] = item.asked[0]
             page["prompt_version"][block] = got.get("version")
             page["model"] = got.get("model") or page.get("model")
+            if got.get("tokens"):
+                page.setdefault("tokens", {})[block] = got["tokens"]
             if "error" in got or not isinstance(got.get("json"), dict):
                 page["errors"][block] = str(got.get("error") or "no answer")
             else:
@@ -592,8 +594,9 @@ def check_dos(found: Any, final_row: dict[str, Any], page_text: str, numbered: l
         return {"method": "rejected", "reason": (got or {}).get("refused") or (got or {}).get("no_proof") or "not a date on the page"}
     confidence = conf.after_llm(_conf(final_row, "dos"), found.get("confidence"))
     if got.get("not_found"):
+        # 2026-12-20 (user: "member case not tagged no agree disagree"): Not Found agrees when Final has no date.
         return {"method": "not_found", "from": None, "to": None, "confidence": confidence,
-                "wrong_because": got.get("wrong_because"), "reason": reason}
+                "wrong_because": got.get("wrong_because"), "agrees": own_from is None, "reason": reason}
     return {"method": "llm", "from": got["from"], "to": got["to"], "confidence": confidence,
             "agrees": got["agrees"], "reason": reason}
 
@@ -938,13 +941,22 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
                 values["member_match"] = res["match"] if res.get("names") else None
                 values["member_name"] = res.get("name") or None
                 values["member_dob"] = res.get("dob") or None
+                # 2026-12-20 (user: "member case not tagged no agree disagree"): agrees when the match, name and DOB
+                # are Final's own.
+                from modules.member.engine import names_conflict
+
+                same_name = not names_conflict(str(values["member_name"] or ""), str(final_row.get("member_name") or "")) \
+                    if values["member_name"] and final_row.get("member_name") else not values["member_name"] and not final_row.get("member_name")
+                res["agrees"] = bool(values["member_match"] == final_row.get("member_match") and same_name
+                                     and values["member_dob"] == cases.iso(final_row.get("member_dob")))
             kept = {"method": res["method"], "match": res.get("match"), "names": res.get("names"), "dobs": res.get("dobs")}
             # 2026-12-20 (user: "why is extracted for member showing manifest?"): what the page itself gave (was the
             # manifest's provided_name / provided_dob).
             extracted = {"member_name": member_row.get("extracted_name") or "Not Found",
                          "member_dob": cases.iso(member_row.get("extracted_dob")) or "Not Found"}
         detail[b] = {**res, **stamp, "flags": blocks[b]}
-        answer = {**got, "json": part if isinstance(part, dict) else None}
+        answer = {**got, "json": part if isinstance(part, dict) else None,
+                  "tokens": (got.get("tokens") or {}).get(b) if isinstance(got.get("tokens"), dict) else None}
         check_rows.append(llm_checks.row(STAGE, page, b, case=case, sent=True, answer=answer,
                                          extracted=extracted, kept=kept, method=res["method"],
                                          confidence=res.get("confidence"), agrees=res.get("agrees"),
