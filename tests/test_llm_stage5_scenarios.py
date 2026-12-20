@@ -254,3 +254,46 @@ def test_final_takes_the_page_type_llm_answer(tmp_path, monkeypatch):
     assert (rows[1]["page_type"], rows[1]["page_subtype"], rows[1]["continuation_rule"]) == \
         ("Medication Record", "Prescription Page", "llm_page_type")
     assert rows[2]["page_type"] == "Discharge Summary"
+
+
+def test_llm_assist_rows_show_the_needed_answer_both_confidences_and_flag_numbers(tmp_path, monkeypatch):
+    """2026-12-20 (user): Not Found in the answer; llm_confidence beside final_confidence; flag numbers by page."""
+    import common.config as config
+    from common import llm_checks, llm_flags
+
+    monkeypatch.setattr(config, "staging_dir", lambda name: tmp_path / name)
+    page = {"id": 4, "page_number": 4, "page_name": "4.png"}
+    llm_flags.record("C", "dos", {4: [llm_flags.flag("D1", 0.45)]}, {4: 4})
+    row = llm_checks.row("llm_final", page, "dos", case="dos: dos.low", sent=True,
+                         answer={"json": {"not_found": True, "wrong_because": "signature_date", "confidence": 0.93},
+                                 "tokens": {"in": 10, "out": 2}},
+                         method="not_found", confidence=0.7, agrees=True)
+    assert row["llm_answer"] == "dos=Not Found" and row["llm_confidence"] == 0.93 and row["input_tokens"] == 10
+    member = llm_checks.row("llm_final", page, "member", sent=True, answer={"json": {"names": [], "dobs": ["1946-04-24"]}})
+    assert member["llm_answer"] == "member_name=Not Found; member_dob=1946-04-24"
+    got = llm_checks.assist_rows("C", [row])[0]
+    assert (got["llm_confidence"], got["final_confidence"]) == (0.93, 0.7) and got["flag_numbers"].startswith("D1")
+
+
+def test_the_word_signature_without_a_signature_asks_the_signature_llm():
+    """2026-12-20 (user): S8 -- "Signature" printed, no provider signature in Final."""
+    from modules.llm_assist.final_stage import scenario_reasons
+
+    row = {"signature_present": False, "codability": "Codable", "page_type": "Progress Note"}
+    got = scenario_reasons(1, row, {}, encounter_first=False, closes_document=False, page_text="Provider Signature: ____")
+    assert "sig.word_no_sig" in got.get("signature", [])
+    signed = scenario_reasons(1, {**row, "signature_present": True}, {}, encounter_first=False, closes_document=False,
+                              page_text="Provider Signature: Dr A")
+    assert "sig.word_no_sig" not in signed.get("signature", [])
+
+
+def test_a_handwritten_page_keeps_the_member_the_llm_read_off_the_image():
+    """2026-12-20 (user; page 8: handwritten "Wilson Clark", DOB "Jul. 14 - 47", OCR missed both)."""
+    from modules.llm_assist.final_stage import check_member
+
+    found = {"names": ["Wilson Clark"], "dobs": ["1947-07-14"], "confidence": 0.97, "reason": "read"}
+    member = {"provided_name": "Sandra Wilson Clark", "provided_dob": "1947-07-14"}
+    text = "Paciente Wilsn Clrk Fecha Nacimiento Jul 14 47"
+    assert check_member(found, {}, member, text)["names"] == 0
+    got = check_member(found, {}, member, text, read_from_image=True)
+    assert got["names"] == 1 and got["dob"] == "1947-07-14"
