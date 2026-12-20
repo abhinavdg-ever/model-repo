@@ -56,7 +56,7 @@ def test_answer_models_are_strict_and_check_one_item():
     found, problem = sc.check_item("dos.low", good)
     assert problem is None and found["proof"]["key"] == "DOS"
     assert sc.check_item("dos.low", {**good, "wrong_because": "guess"})[1]
-    assert sc.check_item("rot.turn", {"degrees": 45, "right": None, "confidence": 0.9, "reason": "x"})[1]
+    assert sc.check_item("rot.turn", {"text_top": "diagonal", "confidence": 0.9, "reason": "x"})[1]
     assert sc.check_item("pt.others", {"leaf": "Nope", "confidence": 0.9, "reason": "x"}, ("Lab Report > Lab",))[1]
 
 

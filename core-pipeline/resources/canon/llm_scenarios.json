@@ -95,34 +95,24 @@
    "call_group": 1,
    "order": 1,
    "trigger": "Either algorithm suggests 90, 180 or 270 degrees, or the two disagree (then the answer names the check that was right)",
-   "sends": "this page, 512 px; 1024 px when the two disagree",
+   "sends": "this page, 1024 px (2026-12-20: no algorithm numbers, which anchored it)",
    "input": "small_image",
    "cap": "uncapped",
    "status": "In work",
    "decision": "send",
-   "system": "<<CORE>>\nQUESTION: How many degrees clockwise make this page upright? When the two\nchecks disagree, also say which one was right.\nYOU GET: per item, this page's image (512 px; 1024 px when the checks\ndisagree).\nDECIDE:\n<<UPRIGHT>>\n- Ignore both checks' numbers until you have judged the image.\nANSWER per item: {\"id\": \"...\", \"degrees\": 0 | 90 | 180 | 270,\n \"right\": \"tesseract\" | \"opencv\" | \"neither\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}\n \"right\" only when the checks disagree; else null.",
-   "user": "FACTS: Tesseract says {t_deg} ({t_conf}); OpenCV says {o_deg} ({o_conf}).\nIMAGE: {k}",
-   "image_px": 512,
-   "image_px_disagree": 1024,
+   "system": "<<CORE>>\nQUESTION: Which edge of this image is the TOP of the page's text?\nYOU GET: per item, this page's image (1024 px), exactly as it was scanned.\nDECIDE:\n<<UPRIGHT>>\n- Read a few printed words first (a letterhead, a form label, a heading). Where their\n  letters' tops point is the top of the text.\n- top = the text already reads normally; bottom = the text is upside down;\n  left / right = the text runs up or down the page and its tops face that edge.\n- Upside-down text looks like normal text with its letters inverted: check for it\n  before you answer left or right.\nANSWER per item: {\"id\": \"...\", \"text_top\": \"top\" | \"right\" | \"bottom\" | \"left\",\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "IMAGE: {k}",
+   "image_px": 1024,
    "answer": {
-    "degrees": {
-     "type": "enum_int",
-     "values": [
-      0,
-      90,
-      180,
-      270
-     ],
-     "null": false
-    },
-    "right": {
+    "text_top": {
      "type": "enum",
      "values": [
-      "tesseract",
-      "opencv",
-      "neither"
+      "top",
+      "right",
+      "bottom",
+      "left"
      ],
-     "null": true
+     "null": false
     },
     "confidence": {
      "type": "number",

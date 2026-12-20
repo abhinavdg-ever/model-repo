@@ -29,6 +29,9 @@ SCENARIO = "rot.turn"
 GROUP = 1
 MODULE = "rotation"
 TURNS = (0, 90, 180, 270)
+# The clockwise turn that brings the text's top to the top edge (the stored convention: text running bottom-to-top,
+# its tops facing left, is 90).
+TEXT_TOP = {"top": 0, "left": 90, "bottom": 180, "right": 270}
 
 
 def is_turned(turn: Optional[int]) -> bool:
@@ -48,11 +51,14 @@ def ready() -> dict[str, Any]:
 
 
 def answer(found: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
-    """{rotation, confidence, reason} from the JSON (``degrees``; ``rotation`` read too), or
+    """{rotation, confidence, reason} from the JSON (``text_top``; ``degrees`` / ``rotation`` read too), or
     None when the turn is not a quarter turn. The confidence is the LLM's own (missing: 0.50)."""
     if not isinstance(found, dict):
         return None
-    raw = found.get("degrees", found.get("rotation"))
+    # 2026-12-20 (user: "page looks 180 degrees and not 90"): the LLM names the edge the text's top faces (it read
+    # degrees poorly, anchored on the checks' 270); the clockwise turn that brings that edge up is worked out here.
+    top = str(found.get("text_top") or "").strip().lower()
+    raw = TEXT_TOP.get(top) if top else found.get("degrees", found.get("rotation"))
     try:
         turn = int(raw)
     except (TypeError, ValueError):

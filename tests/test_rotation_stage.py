@@ -207,7 +207,7 @@ def test_the_rotation_llm_asks_the_rot_turn_scenario(monkeypatch, tmp_path):
 
     def ask_items(group, items, **kw):
         seen.update(group=group, asked=items[0].asked, facts=items[0].facts)
-        return {items[0].page_id: {"rot.turn": {"json": {"degrees": 180, "right": "opencv", "confidence": 0.8,
+        return {items[0].page_id: {"rot.turn": {"json": {"text_top": "bottom", "confidence": 0.8,
                                                          "reason": "upside down"}, "version": "abc", "model": "m"}}}
 
     monkeypatch.setattr(batch, "ask_items", ask_items)
@@ -216,4 +216,10 @@ def test_the_rotation_llm_asks_the_rot_turn_scenario(monkeypatch, tmp_path):
     got = rotation_llm.ask(path, {"tesseract_deg": 0, "tesseract_conf": 0.4, "opencv_deg": 180, "opencv_conf": 0.7},
                            chart_id=1, page_id=5, chart_name="C")
     assert seen["group"] == 1 and seen["asked"] == ["rot.turn"] and seen["facts"]["rot.turn"]["o_deg"] == 180
-    assert got["rotation"] == 180 and got["prompt_version"] == "abc" and got["right"] == "opencv"
+    assert got["rotation"] == 180 and got["prompt_version"] == "abc"
+
+
+def test_the_text_top_edge_maps_to_the_clockwise_turn():
+    """2026-12-20 (user: "page looks 180 degrees and not 90"): the LLM names the edge, code turns it into degrees."""
+    for edge, turn in (("top", 0), ("left", 90), ("bottom", 180), ("right", 270)):
+        assert rotation_llm.answer({"text_top": edge, "confidence": 0.9})["rotation"] == turn
