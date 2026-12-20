@@ -23,15 +23,26 @@ DOCINTEL_PER_PAGE = 0.0006  # $0.60 per 1000 pages (user, 2026-12-20: "make it 0
 PAGES_PER_CHART = 60  # the top row's cost per chart (user: "assuming 60 pages per chart")
 
 _ROWS = """
-SELECT k.*, c.run_id, c.batch_id, COALESCE(d.pages, 0) AS docintel_pages
+SELECT k.*, c.run_id, c.batch_id, COALESCE(NULLIF(d.pages, 0), u.pages, 0) AS docintel_pages
   FROM chart_llm_cost k
   JOIN chart_list c ON c.id = k.chart_id
+  -- 2026-12-20 (user: "Doc intel count is wrong now"; "it shows Skipped or High Quality on the frontend"): the pages
+  -- Final OCR 2 actually read -- its row marked "sent", or holding text with no skippedReason (a skipped / high
+  -- quality printed / no ink page has one and no text), as the OCR tab shows them.
   LEFT JOIN (SELECT chart_id, COUNT(DISTINCT page_id) AS pages
                FROM ocr_results
-              -- 2026-12-20 (user: "DOC Intel - we are assuming all pages? Thats not true"): Final OCR 2 stores a row for
-              -- every page; "sent": true marks the pages Azure actually read.
-              WHERE ocr_type = 'azuredocintel' AND position('"sent": true' in COALESCE(raw_text, '')) > 0
+              WHERE ocr_type = 'azuredocintel'
+                AND (position('"sent": true' in COALESCE(raw_text, '')) > 0
+                     OR (position('"skippedReason": "' in COALESCE(raw_text, '')) = 0
+                         AND position('"content": ""' in COALESCE(raw_text, '')) = 0
+                         AND position('"sent": false' in COALESCE(raw_text, '')) = 0
+                         AND COALESCE(char_count, 0) > 0))
               GROUP BY chart_id) d ON d.chart_id = k.chart_id
+  -- No such rows: the pages Azure read in the chart's latest run that used it (run_usage).
+  LEFT JOIN (SELECT DISTINCT ON (chart_id) chart_id, docintel_pages AS pages
+               FROM run_usage
+              WHERE chart_id IS NOT NULL AND docintel_pages > 0
+              ORDER BY chart_id, started_at DESC) u ON u.chart_id = k.chart_id
  ORDER BY k.last_run_completed_at DESC NULLS LAST
  LIMIT %s
 """

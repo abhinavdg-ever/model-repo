@@ -21,7 +21,7 @@ const TYPE_LABELS: Record<string, string> = {
   member: "Member", signature: "Signature", dos: "DOS", encounter: "Encounter", duplicates: "Duplicates",
   other: "Other",
 };
-const PAGE_SIZE = 15;
+const PAGE_SIZE = 20;  // 2026-12-20 (user: "show up to 20 in a page")
 const BLANK = "(Blank)";
 
 const num = (value: unknown) => Number(value ?? 0) || 0;
