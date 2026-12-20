@@ -119,7 +119,7 @@ def test_e6_a_list_repeated_inside_one_note_is_not_a_duplicate():
 
 
 def test_containment_the_longer_is_the_original():
-    out = run([page(1, 0, 1, body(0, n=250)), page(2, 1, 2, body(0, n=300))])
+    out = run([page(1, 0, 1, body(0, n=280)), page(2, 1, 2, body(0, n=300))])  # 93% (90%+: 2026-12-20)
     assert out[1].is_duplicate and out[1].original == 2 and out[1].rule == dup_check.CONTAINMENT
 
 
@@ -178,7 +178,7 @@ def test_du3_a_near_match_and_the_llm_threshold():
 
 
 def test_du4_containment_with_one_number_missing():
-    pages = [page(1, 0, 1, body(0, n=250, extra=["77"])), page(2, 1, 2, body(0, n=300))]
+    pages = [page(1, 0, 1, body(0, n=290, extra=["77"])), page(2, 1, 2, body(0, n=300))]
     found = asks(pages)
     assert found[1].case == dup_check.DU4 and found[1].verdict.original == 2
 
@@ -253,3 +253,10 @@ def test_an_encounter_matching_two_others_is_not_a_duplicate_and_not_flagged():
         pages += [page(10 * k + 1, 2 * k, k, body(0)), page(10 * k + 2, 2 * k + 1, k, body(100))]
     out = run(pages)
     assert not any(o.is_duplicate or o.review for o in out.values())
+
+
+def test_a_far_shorter_contained_page_is_no_duplicate():
+    """2026-12-20 (user: "short page should be minimum 90% of long page"; "below it is not a duplicate"): no LLM."""
+    pages = [page(1, 0, 1, body(0, n=200)), page(2, 1, 2, body(0, n=300))]
+    assert not run(pages)[1].is_duplicate
+    assert 1 not in asks(pages)

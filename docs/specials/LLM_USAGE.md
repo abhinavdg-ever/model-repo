@@ -15,7 +15,7 @@ one prompt = one scenario = one question about one field.
 | Rule packs CORE, FRAME, MAIN, JUNK_BLANK, UPRIGHT, TAXONOMY, PATIENT, SIGNER, DOS_RULES | `core-pipeline/resources/canon/llm_packs/*.txt`, expanded where a prompt names `<<NAME>>` |
 | Prompt version: first 12 hex of SHA-256 of the expanded system prompt + user template; a call group's static system prompt (CORE once, packs once, each scenario's block) | `modules/llm_assist/scenarios.py` |
 | Batched calls: items cut by text 5 / small image 4 / full image 2 / image pair 2; ITEMS / ASK / FACTS / IMAGE / TEXT / ANSWER wrapper; strict schema per batch; each item and scenario checked alone | `modules/llm_assist/batch.py` |
-| Caps: one reason per page per metric; rotation, readability, blank / junk uncapped; page type, member, signature 50%, DOS 75% (2026-12-20); Always first; a page over 80% Spanish always goes | `modules/llm_assist/caps.py` |
+| Caps: one reason per page per metric; rotation, readability, blank / junk uncapped; page type, member, signature 60%, DOS 100% (2026-12-20); Always first; a page over 80% Spanish always goes | `modules/llm_assist/caps.py` |
 | Answer cache (page as sent + prompt version + FACTS) | `common/llm_cache.py`, `staging/llm_cache.json` |
 | Resolver: highest-priority scenario wins per field, disagreements flagged, failed calls kept apart | `modules/llm_assist/resolver.py` |
 
@@ -26,7 +26,7 @@ page type last. Until a module moves, the sections below describe it.
 
 **Moved so far:** member / signature / DOS in `llm_final` (stage 5, 2026-12-19: each page's reasons become
 `mem.*` / `sig.*` / `dos.*` scenarios, one per page per metric, each metric's budget from `caps.py` -- member and
-signature 50%, DOS 75% (2026-12-20), Always cases first -- and one batched call per group 5 / 6 / 7; new triggers M4 missed first
+signature 60%, DOS 100% (2026-12-20), Always cases first -- and one batched call per group 5 / 6 / 7; new triggers M4 missed first
 page, M6 handwritten page with no name / DOB, S2 handwritten closing page, D3 list page with a DOS, and from the extraction rows S5 weak / address-word credential, D4 date from a header /
 footer band, D5 admit-discharge range on a report page, D8 two or more weak dates, D9 weak / keyless key or score under
 0.30; S7 Skip; S3's

@@ -773,7 +773,14 @@ def edge_line_blank(inputs: "PageInputs", text: str) -> Optional[str]:
     lines = [line for line in (text or "").splitlines() if line.strip()]
     if len(lines) > EDGE_BLANK_MAX_TEXT_LINES or CREDENTIAL.search(text or ""):
         return None
+    # 2026-12-20 (user: 67994164_56071661 page 19, "Electronically signed on 7/28/2025 ... by ..." at the top, blanked:
+    # "signed in this - how blanked?"): a signed page is never Blank here.
+    if inputs.signed or inputs.provider or SIGNED_LINE.search(text or ""):
+        return None
     return f"{top} line at the top, {bottom} at the bottom, nothing between"
+
+
+SIGNED_LINE = re.compile(r"(?i)\b(?:electronically\s+signed|e-?signed|digitally\s+signed|signed\s+(?:by|on)|signature\s*:)")
 
 
 SIGNATURE_LOG = re.compile(r"(?<![A-Za-z])signature\s*logs?(?![A-Za-z])", re.IGNORECASE)
@@ -851,6 +858,7 @@ CHECK_NAMES = {
     "R4d": "contents page", "R4e": "fax cover sheet", "R4f": "medical records request letter (2026-12-15)",
     "R4g": "note not downloaded placeholder, signed or not (2026-12-16)",
     "R4h": "'Copia de Expediente' records-copy cover (2026-12-16)",
+    "R4i": "EMR document cover: content on the following page / document fields / Scanned Documents (2026-12-20)",
     "S": "short page: the Short route",
     "S1": "document cover sheet", "S2": "End of Report", "S3": "next-page pointer",
     "S4": "header / footer only, 1-2 lines (Blank)", "S5": "running header / footer only",
@@ -871,7 +879,7 @@ CHECK_NAMES = {
 }
 # 2026-12-06 (user; Overview stage 6): one pass -- pass 1's rules (R1a-R1f, R2v, R2a, R2b) run inside it.
 PASS2_COMMON = ("R1a", "R1b", "R1c", "R2v", "R1d", "R1e", "R1f", "R2a", "R2b", "R3", "R4a", "R4b", "R4c", "R4d", "R4e",
-                "R4f", "R4g", "R4h")
+                "R4f", "R4g", "R4h", "R4i")
 PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V2"), "general": ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"),
                 "others": ("O1",)}
 PASS2_CHECKS = (PASS2_COMMON + PASS2_ROUTES["short"] + PASS2_ROUTES["visual"] + PASS2_ROUTES["general"]
@@ -1304,6 +1312,12 @@ def decide(inputs: PageInputs) -> Verdict:
         return veto(ruled(_junk_code("Record Request/Transmittal"), "RRQ",
                           f"RRQ: medical records request letter ({asked}) -> Junk / Record Request/Transmittal",
                           1.0, confidence=conf.pass1_rule()), 1)
+    step("R4i")
+    covered = emr_document_cover(text)
+    if covered is not None and not inputs.signed:
+        votes["emr_document_cover"] = covered
+        return veto(ruled(CODE_COVER_PAGE, "EDC", f"EDC: EMR document cover ({covered}) -> Junk / Cover Page",
+                          1.0, confidence=conf.pass1_rule()), 1)
     step("G1")
     # 2026-12-10 (user: "Visual + Card keywords should get flagged"): a card on a page stage 1 typed
     # visual is Junk / Cards whatever the model says (O3, p(keep) >= 99%, no longer keeps it Main);
@@ -1528,7 +1542,12 @@ RECORD_REQUEST_PHRASES = re.compile(
     r"(?:awaiting|await)\s+(?:the\s+)?(?:\w+\s+){0,2}medical\s+records|"
     r"(?:submit|send|provide|upload|fax|mail)\s+(?:the\s+|your\s+)?(?:\w+\s+){0,2}(?:medical\s+)?records|"
     r"pending\s+medical\s+records|previous\s+request|risk\s+adjustment|data\s+validation\s+audit|"
-    r"medical\s+record\s+review|chart\s+(?:retrieval|request)|records?\s+retrieval|dates?\s+of\s+service\s+requested)\b")
+    r"medical\s+record\s+review|chart\s*(?:retrieval|request)|records?\s*retrieval|dates?\s+of\s+service\s+requested|"
+    # 2026-12-20 (user: 52755688_48221217 page 3, SummaCare's "Request for Medical Records" letter not junked): the
+    # plan's wording -- "review member medical records", "send the requested information", "Dear Provider", its
+    # ChartRetrieval mailbox.
+    r"review\s+(?:\w+\s+){0,2}medical\s+records|send\s+(?:us\s+)?the\s+requested\s+(?:information|records|documentation)|"
+    r"dear\s+provider)")
 
 
 # 2026-12-15 (user: "word advantmed is a junk word"): the records vendor's own pages (its request letters, cover
@@ -1589,6 +1608,32 @@ def placeholder_line(text: str) -> Optional[str]:
     for line in (text or "").splitlines():
         if NOTE_NOT_HERE.search(line) and len(re.findall(r"[A-Za-z0-9]+", line)) <= PLACEHOLDER_LINE_MAX_WORDS:
             return line.strip()[:80]
+    return None
+
+
+# 2026-12-20 (user: 67993561_56071806 page 37 "Scanned Documents" and 67994107_56072389 page 34 "Consents" -- an EMR's
+# cover over a scanned document: banner, a section bar, "Document Type: / Service Date/Time: / Result Status: /
+# Document Subject: / Sign Information:", "*** Clinical Documentation Content on Following Page ***"): Junk / Cover Page.
+EMR_COVER_POINTER = re.compile(r"(?i)\bcontents?\s+(?:is\s+|are\s+)?on\s+(?:the\s+)?(?:following|next)\s+pages?\b")
+EMR_COVER_FIELDS = re.compile(r"(?i)\b(?:document\s+type|service\s+date\s*/\s*time|result\s+status|document\s+subject|"
+                              r"sign\s+information)\s*:")
+EMR_COVER_TITLE = re.compile(r"(?im)^\W*scanned\s+documents?\W*$")
+EMR_COVER_MAX_WORDS = 150
+
+
+def emr_document_cover(text: str) -> Optional[str]:
+    """Why the page is an EMR's cover over a scanned document (at most EMR_COVER_MAX_WORDS words, no ICD-10 code),
+    else None: a "content on the following page" pointer, 2+ of its document fields, or a "Scanned Documents" bar."""
+    if not text or _word_count(text) > EMR_COVER_MAX_WORDS or ICD10_CODE.search(text):
+        return None
+    pointer = EMR_COVER_POINTER.search(text)
+    if pointer:
+        return f"'{pointer.group(0)}'"
+    fields = {" ".join(m.group(0).lower().split()) for m in EMR_COVER_FIELDS.finditer(text)}
+    if len(fields) >= 2:
+        return "fields " + ", ".join(sorted(fields))
+    if EMR_COVER_TITLE.search(text):
+        return "a 'Scanned Documents' bar"
     return None
 
 

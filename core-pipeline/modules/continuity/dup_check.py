@@ -305,6 +305,11 @@ class Comparer:
                     engine=engine)
         if blocks:
             return v
+        # 2026-12-20 (user: "short page should be minimum 90% of long page"; "below it is not a duplicate"): a page
+        # under containment_min_ratio of the longer page's length is no duplicate -- no LLM either (R3, length).
+        if sb.count / lb.count < float(cfg.get("containment_min_ratio", 0.9)):
+            v.rule = "R3"
+            return v
         if share >= sure and not missing:
             v.band, v.rule = YES, "R5"
         elif (share < sure and not missing) or (share >= sure and len(missing) == 1):

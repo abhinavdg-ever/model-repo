@@ -918,6 +918,18 @@ def short_verdict(
                 low = (i + 1) / max(1, len(prev_text.splitlines()))
             if low is not None and low >= 2 / 3:
                 return section, new[0].strip()
+        # 2026-12-20 (user: 52745472_45728400 page 7, "Neurocognitive disorder" under page 6's boxed "Visit Diagnoses":
+        # "Why is this page junked ... given Visit Diagnoses in previous"): a section header in a box comes through as
+        # a table cell ("| Visit Diagnoses |"), which header_lines does not count. One of the previous page's last 3
+        # lines (and its running footer) that is a boxed section name -- a table cell alone on its line -- carries on.
+        for line in reversed(prev_lines[-4:]):
+            cells = [c.strip() for c in line.split("|") if c.strip()]
+            if "|" not in line or len(cells) != 1:
+                continue
+            bare = pn_headers._LIST_ITEM.sub("", cells[0]).strip().rstrip(":").strip()
+            section = pn_headers.section_of(bare) if bare else None
+            if section:
+                return section, new[0].strip()
         return None
 
     retrieval = RETRIEVAL_SHEET.search(text)

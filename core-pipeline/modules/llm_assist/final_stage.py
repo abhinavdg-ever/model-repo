@@ -529,7 +529,8 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
     # handwritten page with no provider signature (was only a closing page), no DOS, or no name or no DOB.
     # 2026-12-20 (user: "Handwriten % > 25 or Visual/Handwritten/Uncertain pages"): the page kind counts too.
     handwritten = (hw is not None and hw > HANDWRITTEN_OVER) or page_kind.strip().lower() in READ_FROM_IMAGE_KINDS
-    if handwritten and not non_codable(final_row) and (closes_document or not final_row.get("signature_present")):
+    # 2026-12-20 (user: "All handwritten pages goes for verification on member, provider and DOS for sure").
+    if handwritten and not non_codable(final_row):
         sig.append("sig.handwritten")
     if closes_document and not non_codable(final_row) and weak_credential(final_row, credential_rows or []):
         sig.append("sig.weak_credential")
@@ -543,7 +544,7 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
     kind = " ".join(str(final_row.get(k) or "") for k in ("page_type", "page_subtype")).casefold()
     if final_row.get("dos_from") and any(t in kind for t in LIST_PAGE_TYPES):
         dos.append("dos.list_page")
-    if handwritten and not final_row.get("dos_from") and not non_codable(final_row):
+    if handwritten:
         dos.append("dos.handwritten")
     mem = [MEMBER_CODE.get(str(c), "mem.low_name") for c in blocks.get("member") or ()]
     no_name, no_dob = not final_row.get("member_name"), not final_row.get("member_dob")

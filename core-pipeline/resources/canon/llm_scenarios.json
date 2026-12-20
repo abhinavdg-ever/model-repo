@@ -19,25 +19,25 @@
   },
   "page_type": {
    "call_group": 4,
-   "budget_pct": 50,
+   "budget_pct": 60,
    "switch": "LLM_PAGE_TYPE"
   },
   "member": {
    "call_group": 5,
-   "budget_pct": 50,
+   "budget_pct": 60,
    "switch": "LLM_MEMBER"
   },
   "signature": {
    "call_group": 6,
-   "budget_pct": 50,
+   "budget_pct": 60,
    "switch": "LLM_SIGNATURE"
   },
   "dos": {
    "call_group": 7,
-   "budget_pct": 75,
+   "budget_pct": 100,
    "switch": "LLM_DOS",
    "reasoning_effort": "low",
-   "budget_note": "2026-12-20 (user: \"put budget cut off at 50%\"; \"DOS at 75\"): page type, member and signature send at most 50% of the eligible pages (were 40), DOS 75% (was 60)."
+   "budget_note": "2026-12-20 (user: \"Budget lets increase to 100% for DOS. 60% for rest\"): page type, member and signature 60%, DOS 100% (every eligible page)."
   },
   "chart": {
    "call_group": 8,
@@ -444,7 +444,7 @@
    "metric": "blank_junk",
    "call_group": 3,
    "order": 9,
-   "trigger": "A short page (not visual) that adds 10+ words of its own, junked by any rule but card, contents or fax",
+   "trigger": "Every short page junked, by any rule or the model (2026-12-20, user: \"All short pages junked go to LLM please\"; was 10+ own words, junked by any rule but card, contents or fax)",
    "sends": "previous + this page",
    "input": "image_pair",
    "cap": "uncapped",
@@ -1288,13 +1288,13 @@
    "metric": "signature",
    "call_group": 6,
    "order": 31,
-   "trigger": "A handwritten page (over 25% handwriting) with no Final provider signature (2026-12-20, user: any such page, was only its encounter's note-end or last page), or a Handwritten Signature row with no signer name",
+   "trigger": "Every handwritten page (over 25% handwriting, or kind Handwritten / Visual / Uncertain) (2026-12-20, user: \"All handwritten pages goes for verification on member, provider and DOS for sure\"), or a Handwritten Signature row with no signer name",
    "sends": "full page",
    "input": "full_image",
    "cap": "always",
    "status": "New",
    "decision": "send",
-   "system": "<<CORE>>\n<<SIGNER>>\nQUESTION: This handwritten page has no provider signature read. Is it\nsigned by a provider, and who?\nYOU GET: per item, this page's full image.\nDECIDE:\n1. A handwritten signature or initials over or beside a provider name,\n   credential or signature line: signed yes.\n2. The signer's printed name sits below, right of or above the mark: take\n   the nearest.\n3. A line for the patient, guardian, witness or POA, or a blank\n   signature line: signed no.\n4. A mark with no readable name: signed yes, provider null; \"?\" for a\n   letter you cannot read, never a guessed word.\nANSWER per item: {\"id\": \"...\", \"signed\": \"yes\" | \"no\",\n \"provider_name\": \"...\" | null, \"credentials\": \"...\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "system": "<<CORE>>\n<<SIGNER>>\nQUESTION: This page is handwritten, so its text may be misread. Is it\nsigned by a provider, and who? Read it from the image.\nYOU GET: per item, this page's full image.\nDECIDE:\n1. A handwritten signature or initials over or beside a provider name,\n   credential or signature line: signed yes.\n2. The signer's printed name sits below, right of or above the mark: take\n   the nearest.\n3. A line for the patient, guardian, witness or POA, or a blank\n   signature line: signed no.\n4. A mark with no readable name: signed yes, provider null; \"?\" for a\n   letter you cannot read, never a guessed word.\nANSWER per item: {\"id\": \"...\", \"signed\": \"yes\" | \"no\",\n \"provider_name\": \"...\" | null, \"credentials\": \"...\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
    "user": "FACTS: handwriting share {hw_share}%; signature rows read {sig_rows};\nmark at y={mark_y}.\nIMAGE: {k}",
    "image_px": 1536,
    "answer": {
@@ -2187,13 +2187,13 @@
    "metric": "dos",
    "call_group": 7,
    "order": 48,
-   "trigger": "A handwritten page (over 25% handwriting) with no Final DOS (2026-12-20, user: \"Handwritten page DOS not found -> LLM not sent? Should be there\")",
+   "trigger": "Every handwritten page (over 25% handwriting, or kind Handwritten / Visual / Uncertain) (2026-12-20, user: \"All handwritten pages goes for verification on member, provider and DOS for sure\"; was only with no Final DOS)",
    "sends": "image",
    "input": "full_image",
    "cap": "always",
    "status": "New",
    "decision": "send",
-   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: This handwritten page has no date of service read. What is its\ndate of service?\nYOU GET: per item, this page's image.\nDECIDE:\n1. The date written beside a date-of-service key (Date, DOS, Visit,\n   Fecha) or in the note's header.\n2. A digit you cannot read: not_found; never guess a date.\n3. A birth, signature, fax or print date is never the DOS.\n4. No such date: not_found.",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: This page is handwritten, so its text may be misread. What is its\ndate of service, read from the image?\nYOU GET: per item, this page's image.\nDECIDE:\n1. The date written beside a date-of-service key (Date, DOS, Visit,\n   Fecha) or in the note's header.\n2. A digit you cannot read: not_found; never guess a date.\n3. A birth, signature, fax or print date is never the DOS.\n4. No such date: not_found.",
    "user": "FACTS: handwriting share {hw_share}%; page type {page_type}.\nIMAGE: {k}",
    "image_px": 1536,
    "answer": {

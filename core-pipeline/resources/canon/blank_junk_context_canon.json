@@ -47,6 +47,8 @@
     "distance_step": 0.005,
     "distance_floor": 0.8,
     "llm_min": 0.9,
+    "containment_min_ratio": 0.9,
+    "note_2026_12_20": "User (52750469_47615993 page 6, a header + footer page called a duplicate of its 6-page note's first page: 'how is this duplicate where their lengths are so pole apart? Also not send to LLM?'): a page contained in a longer one is a duplicate in code (R5) only when it is containment_min_ratio (0.9, user: \"short page should be minimum 90% of long page\") of the longer page's length or more; a shorter one is no duplicate, and is not sent to the LLM (user: \"below it is not a duplicate\").",
     "note_2026_12_19": "User: 'Duplicates: logic and LLM calls' (docs/specials/DUPLICATE_LOGIC.md). The check after continuity reads these: R1 a standalone Main page with min_words body words or fewer never a duplicate; R3 length_min; R5 exact or sure (0.99) with no block = Yes in code; R6 under dicey_low (0.95) or different Final DOS = No; dicey_low-sure, near containment, groups and partial encounter copies go to the LLM (call group 9, DU1-DU6), whose yes / no applies at llm_min. Ink: ink_match blocks a form / handwritten / short page, ink_dicey_low-ink_match goes to DU2. DU1: every differing word within misread_max_edits characters. word_gate: the distinct-word share under which the 3-gram score is skipped. Distance factor on every Yes: 1.0 up to distance_free_pages Main pages apart, then -distance_step a page, never under distance_floor."
   },
   "contained_page": {

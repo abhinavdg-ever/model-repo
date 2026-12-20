@@ -5,8 +5,8 @@ compare (one case per page, in this order):
 
   bj_card             the card rule found a card clue but is not sure (was B3)           this page's image
   bj_blank_with_text  verdict Blank, but more than 10 characters of text                 this + previous page
-  bj_spill_over       a short page junked because its text is on the previous page, or
-                      (S6 / S16, after a Main page) for having almost no words of its own  this + previous page
+  bj_spill_over       a short page junked, whichever rule or the model junked it (2026-12-20, user;
+                      was: its text on the previous page, or S6 / S16 after a Main page)  this + previous page
   bj_header_only      a kept short page whose only new text (beyond the previous page,
                       the header / footer bands and the stamp lines) is 1-2 lines, one
                       of them a header                                                  previous, this, next page
@@ -356,9 +356,10 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
                      "confidence": round(float(row.get("confidence") or 0.0), 2), "model_conf": "visual page",
                      "reason": str(row.get("reason") or "")[:160], "prev_verdict": prev_verdict,
                      "subtypes": list(SUBTYPES)})
-    # 2) Card words found, but the page was not junked.
+    # 2) Card words found, but the page was not junked; and (2026-12-20, user: "another junked card not gone to
+    # LLM") every page junked as a card, visual or not.
     card = votes.get("card")
-    if card and flag != "junk":
+    if (card and flag != "junk") or (flag == "junk" and row.get("subtype") == "Cards"):
         return Case("bj_card", ("this",), {"card_clues": (card.get("type") if isinstance(card, dict) else card) or "card"})
     # 4) Removed 2026-12-16 (user: "please remove that middle page condition"; 57589924_48953552 p8): a kept page
     # with an empty middle is no longer sent (it was bj_header_only, 53f757a0).
@@ -371,9 +372,9 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # 2026-12-16 (user: "ask it to just check if it is a cover ... the image of the page should go alone").
     if flag == "junk" and votes.get("short_rule") == "S21":
         return Case("bj_title_cover", ("this",), {"title": str(row.get("reason") or "")[:80]})
-    # 3) A short page junked as a continuation of a neighbour (its lines are the neighbour's).
-    if (flag == "junk" and votes.get("is_short")
-            and (votes.get("short_rule") in CONTINUATION_RULES or row.get("subtype") == "Continuation")):
+    # 3) A short page junked -- 2026-12-20 (user: "All short pages junked go to LLM please! I thought that was rule"):
+    # every one, whichever rule or the model junked it (was only the continuation rules).
+    if flag == "junk" and votes.get("is_short"):
         return Case("bj_spill_over", ("this", "previous"),
                     {"prev_verdict": prev_verdict, "reason": str(row.get("reason") or "")[:160]})
     return None

@@ -43,8 +43,8 @@ def test_new_triggers_and_skip():
 def test_budgets_always_first_then_least_sure():
     cands = [caps.Candidate(1, "sig.note_end_unsigned", 0.9), caps.Candidate(2, "sig.low_conf", 0.2),
              caps.Candidate(3, "sig.low_conf", 0.5), caps.Candidate(4, "sig.low_conf", 0.1)]
-    sent, held = caps.choose("signature", cands, eligible=4)  # 50% of 4 -> 2 (2026-12-20)
-    assert [c.page_id for c in sent] == [1, 4] and {c.page_id for c, _ in held} == {2, 3}
+    sent, held = caps.choose("signature", cands, eligible=4)  # 60% of 4 -> 3, rounded up (2026-12-20)
+    assert [c.page_id for c in sent] == [1, 2, 4] and {c.page_id for c, _ in held} == {3}
 
 
 def test_facts_never_carry_the_manifest_and_take_the_template_names():
@@ -132,10 +132,11 @@ def test_the_new_dos_reasons_reach_scenario_reasons():
 
 
 def test_a_spanish_page_always_goes():
-    cands = [caps.Candidate(1, "sig.low_conf", 0.1), caps.Candidate(2, "sig.low_conf", 0.9)]
-    sent, _ = caps.choose("signature", cands, eligible=2)  # 40% of 2 -> 1
-    assert [c.page_id for c in sent] == [1]
-    sent, _ = caps.choose("signature", cands, eligible=2, spanish={2: 0.95})
+    cands = [caps.Candidate(1, "sig.low_conf", 0.1), caps.Candidate(2, "sig.low_conf", 0.9),
+             caps.Candidate(3, "sig.low_conf", 0.8)]
+    sent, _ = caps.choose("signature", cands, eligible=3)  # 60% of 3 -> 2 (2026-12-20)
+    assert [c.page_id for c in sent] == [1, 3]
+    sent, _ = caps.choose("signature", cands, eligible=3, spanish={2: 0.95})
     assert 2 in {c.page_id for c in sent}  # goes whatever its confidence (and, like Always, uses the slot)
 
 

@@ -27,7 +27,7 @@ def test_a_visual_page_marked_junk_goes():
 
 def test_card_words_not_junked_go():
     assert detect(row("not_blank_junk", card={"type": "insurance"})).task == "bj_card"
-    assert detect(row("junk", "Cards", card={"type": "insurance"})) is None  # decided as junk
+    assert detect(row("junk", "Cards", card={"type": "insurance"})).task == "bj_card"  # junked too (2026-12-20)
 
 
 def test_a_short_page_junked_for_continuation_goes():
@@ -38,7 +38,6 @@ def test_a_short_page_junked_for_continuation_goes():
 
 def test_nothing_else_goes():
     assert detect(row("not_blank_junk", is_short=True, short_rule="S7", p_junk=0.5, confidence=0.3)) is None
-    assert detect(row("junk", "Letter/Fax", is_short=True, short_rule="S10")) is None
     assert detect(row("junk", "Others", confidence=0.3, p_junk=0.2)) is None  # long, low confidence
     assert detect(row("blank", stats={"visual": True})) is None
     assert detect(row("not_blank_junk", confidence=0.2, p_junk=0.9)) is None
@@ -106,3 +105,16 @@ def test_a_contents_page_the_model_kept_is_checked_for_contents():
     assert lc.checked("bj_contents", {"verdict": "not_contents", "confidence": 0.95})["flag"] == "not_blank_junk"
     assert lc.detect(row("not_blank_junk", vetoed_by_model="R4e"), text="x", layout=None, previous_row=None,
                      previous_layout=None, next_row=None, headers=()) is None
+
+
+def test_every_short_page_junked_goes():
+    """2026-12-20 (user: "All short pages junked go to LLM please! I thought that was rule")."""
+    for rule in ("S10", "S14", "S15", "S5"):
+        got = detect(row("junk", "Others", is_short=True, short_rule=rule))
+        assert got is not None and got.task == "bj_spill_over", rule
+
+
+def test_a_page_junked_as_a_card_goes_visual_or_not():
+    """2026-12-20 (user: "another junked card not gone to LLM")."""
+    got = detect(row("junk", "Cards"))
+    assert got is not None and got.task == "bj_card"
