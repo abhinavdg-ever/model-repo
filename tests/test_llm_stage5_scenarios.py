@@ -329,3 +329,21 @@ def test_the_member_name_is_shown_as_the_llm_read_it_without_added_words():
     fixed = check_member({"names": ["Clark, Sandra Wilson"], "dobs": [], "confidence": 0.9}, {}, member,
                          "Patient: Clark, Sandra Wilson")
     assert fixed["name"] == "Sandra Wilson Clark"
+
+
+def test_chart_llm_cost_splits_each_call_over_its_types():
+    """2026-12-20 (user: "chart_name as row, types as columns")."""
+    from decimal import Decimal
+
+    from apps.worker import usage
+
+    calls = [{"deployment": "gpt-6-luna", "types": ["dos"], "modules": ["dos"], "in": 1000, "cached_in": 0, "out": 0,
+              "reasoning": 0},
+             {"deployment": "gpt-6-luna", "types": ["page_type"], "modules": [], "in": 1000, "cached_in": 0, "out": 0,
+              "reasoning": 0},
+             {"deployment": "gpt-6-luna", "types": ["chart"], "modules": [], "in": 1000, "cached_in": 0, "out": 0,
+              "reasoning": 0}]
+    row = usage.chart_cost_row({"chart_id": 1, "chart_name": "C", "pages": 9, "docintel_cost": Decimal("0.01")}, calls)
+    assert row["pages"] == 9 and row["llm_calls"] == 3
+    assert row["dos_cost"] == row["page_type_cost"] == row["encounter_cost"] > 0
+    assert row["llm_cost"] == row["dos_cost"] * 3 and row["total_cost"] == row["llm_cost"] + Decimal("0.01")

@@ -7,6 +7,7 @@ import ManualReviewView from "./ManualReviewView";
 import PlaygroundView from "./PlaygroundView";
 import UsersView from "./UsersView";
 import SearchView from "./SearchView";
+import LlmCostView from "./LlmCostView";
 import ReviewLogView from "./ReviewLogView";
 import LoginPage from "./LoginPage";
 import UserProfileMenu from "./UserProfileMenu";
@@ -25,7 +26,8 @@ type Route =
   | { view: "playground" }
   | { view: "users" }
   | { view: "search" }
-  | { view: "review-log" };
+  | { view: "review-log" }
+  | { view: "llm-cost" };
 
 function parseMode(raw: string | null): OutputMode {
   return raw === "imaging" ? "imaging" : "ocr";
@@ -51,6 +53,9 @@ function parsePath(pathname: string, search: string): Route {
   }
   if (pathname === "/search" || pathname === "/search/") {
     return { view: "search" };
+  }
+  if (pathname === "/llm-cost" || pathname === "/llm-cost/") {
+    return { view: "llm-cost" };
   }
   if (pathname === "/review-log" || pathname === "/review-log/") {
     return { view: "review-log" };
@@ -89,6 +94,7 @@ function pathFor(route: Route): string {
   if (route.view === "users") return "/users";
   if (route.view === "search") return "/search";
   if (route.view === "review-log") return "/review-log";
+  if (route.view === "llm-cost") return "/llm-cost";
   return "/";
 }
 
@@ -239,6 +245,7 @@ export default function App() {
             onOpenPlayground={isAdmin ? () => guardedNavigate({ view: "playground" }) : undefined}
             onOpenUsers={isAdmin ? () => guardedNavigate({ view: "users" }) : undefined}
             onOpenSearch={isAdmin ? () => guardedNavigate({ view: "search" }) : undefined}
+            onOpenLlmCost={isAdmin ? () => guardedNavigate({ view: "llm-cost" }) : undefined}
             onOpenReviewLog={() => guardedNavigate({ view: "review-log" })}
             showArchived={showArchived}
             onChangeShowArchived={
@@ -321,6 +328,17 @@ export default function App() {
             ) : (
               <PlaygroundView config={appConfig} onBack={() => navigate({ view: "landing" })} />
             )
+          ) : (
+            <div className="workspace">
+              <p className="accuracy-note">This page is for admins only.</p>
+            </div>
+          )
+        ) : route.view === "llm-cost" ? (
+          isAdmin ? (
+            <LlmCostView
+              onBack={() => navigate({ view: "landing" })}
+              chartHref={(folderId) => pathFor({ view: "folder", folderId, mode: "imaging" })}
+            />
           ) : (
             <div className="workspace">
               <p className="accuracy-note">This page is for admins only.</p>

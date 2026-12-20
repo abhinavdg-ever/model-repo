@@ -2529,6 +2529,27 @@ def insert_run_usage(conn: Any, row: dict[str, Any], columns: Sequence[str],
 
 
 @_dispatch
+def upsert_chart_llm_cost(conn: Any, row: dict[str, Any]) -> None:
+    """chart_llm_cost (2026-12-20, user): the chart's last run, its LLM cost by type and total, one row per chart."""
+    names = list(row)
+    conn.execute(
+        f"INSERT INTO chart_llm_cost ({', '.join(names)}) VALUES ({', '.join(['%s'] * len(names))}) "
+        f"ON CONFLICT (chart_id) DO UPDATE SET "
+        + ", ".join(f"{n} = EXCLUDED.{n}" for n in names if n != "chart_id"),
+        [row[n] for n in names],
+    )
+
+
+@_dispatch
+def list_chart_llm_cost(conn: Any, limit: int = 500) -> list[dict[str, Any]]:
+    """chart_llm_cost, the latest runs first."""
+    cur = conn.execute("SELECT * FROM chart_llm_cost ORDER BY last_run_completed_at DESC NULLS LAST LIMIT %s",
+                       (int(limit),))
+    names = [d[0] for d in cur.description]
+    return [r if isinstance(r, dict) else dict(zip(names, r)) for r in cur.fetchall()]
+
+
+@_dispatch
 def list_run_usage_daily(conn: Any, days: int = 14) -> list[dict[str, Any]]:
     """The last ``days`` days of v_run_usage_daily, newest first."""
     cur = conn.execute(

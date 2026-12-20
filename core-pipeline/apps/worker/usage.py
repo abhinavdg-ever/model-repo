@@ -113,6 +113,8 @@ def add_llm_call(chart_id: Optional[int], deployment: str, tokens: dict[str, int
         return
     call = {"deployment": deployment or "default", "page_id": page_id, "outcome": outcome or "ok",
             "modules": [m for m in modules if m in LLM_MODULES],
+            # 2026-12-20 (user): every type the call answered, for chart_llm_cost.
+            "types": [str(m) for m in modules if m],
             "cases": [str(c).split()[0] for c in cases if str(c).strip()],
             **{k: int((tokens or {}).get(k) or 0) for k in ("in", "cached_in", "out", "reasoning")}}
     with _LOCK:
@@ -254,10 +256,37 @@ COLUMNS = (
 )
 
 
+# chart_llm_cost's type columns (2026-12-20, user: "chart_name as row, types as columns"): a call's module -> column.
+COST_TYPES = ("rotation", "readability", "blank_junk", "page_type", "member", "signature", "dos", "encounter",
+              "duplicates", "other")
+_TYPE_OF = {"provider": "signature", "chart": "encounter", "encounter": "encounter", "llm_assist": "page_type"}
+
+
+def chart_cost_row(row: dict[str, Any], calls: list[dict[str, Any]]) -> dict[str, Any]:
+    """The chart_llm_cost row for one run: each call's cost split evenly over the types it answered."""
+    costs = {t: Decimal(0) for t in COST_TYPES}
+    for call in calls:
+        cost = llm_cost(call, call["deployment"])
+        kinds = [_TYPE_OF.get(t, t) for t in call.get("types") or call.get("modules") or ()]
+        kinds = [k if k in costs else "other" for k in kinds] or ["other"]
+        for kind in kinds:
+            costs[kind] += cost / len(kinds)
+    llm_total = sum(costs.values(), Decimal(0))
+    docintel = Decimal(str(row.get("docintel_cost") or 0))
+    return {"chart_id": row.get("chart_id"), "chart_name": row.get("chart_name") or "",
+            "last_run_started_at": row.get("started_at"), "last_run_completed_at": row.get("completed_at"),
+            "last_run_status": row.get("status"), "last_run_seconds": row.get("seconds"),
+            "pages": int(row.get("pages") or 0), "llm_calls": len(calls),
+            **{f"{t}_cost": _money(v, "0.000001") for t, v in costs.items()},
+            "llm_cost": _money(llm_total, "0.000001"), "docintel_cost": _money(docintel, "0.000001"),
+            "total_cost": _money(llm_total + docintel, "0.000001"), "currency": row.get("currency") or "USD"}
+
+
 def write(run: dict[str, Any], results: dict[str, Any]) -> Optional[dict[str, Any]]:
     """Build and insert this run's rows. Never raises; returns the run row (None on failure)."""
+    calls = take_llm(run.get("chart_id"))
     try:
-        row = build(run, results, take_llm(run.get("chart_id")))
+        row = build(run, results, calls)
     except Exception as exc:  # noqa: BLE001
         logger.warning("run usage not built: %s", exc)
         return None
@@ -268,6 +297,14 @@ def write(run: dict[str, Any], results: dict[str, Any]) -> Optional[dict[str, An
             return row
         with connect() as conn:
             insert_run_usage(conn, row, COLUMNS, page_columns=PAGE_COLUMNS)
+        if row.get("chart_id") is not None:
+            from common.db import upsert_chart_llm_cost
+
+            try:
+                with connect() as conn:
+                    upsert_chart_llm_cost(conn, chart_cost_row(row, calls))
+            except Exception as exc:  # noqa: BLE001 - a database without migrations/2026-12-20.sql
+                _warn_once("chart_llm_cost", f"chart_llm_cost not written (run schema/migrate.sql): {exc}")
     except Exception as exc:  # noqa: BLE001 - monitoring never fails a run
         if "usage" in str(exc) and "does not exist" in str(exc):
             _warn_once("table", "run_usage / page_usage table missing: run schema/migrate.sql to record usage")

@@ -606,6 +606,15 @@ class MemoryStore(StoreBackend):
                                       for p in row.get("page_usage") or []]
             self.run_usage.append(kept)
 
+    def upsert_chart_llm_cost(self, row: dict[str, Any]) -> None:
+        with self._lock:
+            self.__dict__.setdefault("chart_llm_cost", {})[row["chart_id"]] = copy.deepcopy(row)
+
+    def list_chart_llm_cost(self, limit: int = 500) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = list(self.__dict__.get("chart_llm_cost", {}).values())
+        return [copy.deepcopy(r) for r in rows][:limit]
+
     def list_run_usage_daily(self, days: int = 14) -> list[dict[str, Any]]:
         """No daily view in memory: the rows are in ``self.run_usage``."""
         return []

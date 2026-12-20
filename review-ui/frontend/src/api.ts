@@ -1435,6 +1435,14 @@ export function getReviewLog(opts: { userId?: number | null; allUsers?: boolean;
 }
 
 
+/** Admins (2026-12-20): chart_llm_cost, one row per chart's last run (cost by type as `<type>_cost`). */
+export type LlmCostResponse = { types: string[]; items: Record<string, string | number | null>[]; missing_table?: boolean };
+
+export function getLlmCost(): Promise<LlmCostResponse> {
+  return api(`/api/llm-cost`);
+}
+
+
 /** Admins (2026-12-16): every chart tag, its chart count and whether it is archived. */
 export type AdminTag = { tag: string; charts: number; archived: boolean };
 

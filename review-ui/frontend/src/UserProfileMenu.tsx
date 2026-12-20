@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Archive, Bot, ClipboardList, Database, FlaskConical, Keyboard, LogOut, Search, Users } from "lucide-react";
+import { Archive, Bot, ClipboardList, Database, DollarSign, FlaskConical, Keyboard, LogOut, Search, Users } from "lucide-react";
 import { KEYBOARD_SHORTCUTS } from "./shortcuts";
 import { type ExtractedMode } from "./extractedMode";
 import { type DbStore } from "./dbBackend";
@@ -10,13 +10,15 @@ type Props = {
   initials?: string;
   /** The signed-in user's role, shown under the name (Admin / Reviewer / Viewer). */
   role?: string;
-  currentView?: "landing" | "folder" | "accuracy" | "manual-review" | "playground" | "users" | "search" | "review-log";
+  currentView?: "landing" | "folder" | "accuracy" | "manual-review" | "playground" | "users" | "search" | "review-log" | "llm-cost";
   /** Admins only: given, the menu offers the Playground. */
   onOpenPlayground?: () => void;
   /** Admins only: given, the menu offers Users (create a user / reset a password). */
   onOpenUsers?: () => void;
   /** Admins only: given, the menu offers Search (a word in the Tesseract OCR). */
   onOpenSearch?: () => void;
+  /** Admins only (2026-12-20): given, the menu offers LLM Cost (cost by chart). */
+  onOpenLlmCost?: () => void;
   /** Every user: their own history of ground-truth saves. */
   onOpenReviewLog?: () => void;
   /** Admins only (2026-11-14): the store this browser reads, and the ones it can switch to. */
@@ -40,6 +42,7 @@ export default function UserProfileMenu({
   onOpenPlayground,
   onOpenUsers,
   onOpenSearch,
+  onOpenLlmCost,
   onOpenReviewLog,
   dbStore,
   dbStores = [],
@@ -220,6 +223,21 @@ export default function UserProfileMenu({
             >
               <Search size={14} aria-hidden="true" />
               Search
+            </button>
+          ) : null}
+
+          {onOpenLlmCost && currentView !== "llm-cost" ? (
+            <button
+              type="button"
+              className="user-menu-item"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onOpenLlmCost();
+              }}
+            >
+              <DollarSign size={14} aria-hidden="true" />
+              LLM Cost
             </button>
           ) : null}
 

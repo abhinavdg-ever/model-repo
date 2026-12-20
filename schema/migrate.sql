@@ -68,4 +68,6 @@ SET client_min_messages TO WARNING;
 \ir migrations/2026-12-17.sql
 \echo '2026-12-19  page_list.spanish_share; page sequencing before continuity (seq 86); chart_sequencing_results'
 \ir migrations/2026-12-19.sql
+\echo '2026-12-20  chart_llm_cost: last run per chart, LLM cost by type and total'
+\ir migrations/2026-12-20.sql
 \echo 'Done: the database matches schema/schema.sql.'

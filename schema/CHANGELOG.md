@@ -4,6 +4,9 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * chart_llm_cost (2026-12-20, user; migrations/2026-12-20.sql): one row per chart, rewritten at the end of every
+   run -- last run's times, status, pages, LLM calls, LLM cost by type (rotation, readability, blank_junk,
+   page_type, member, signature, dos, encounter, duplicates, other), llm_cost, docintel_cost, total_cost.
  * chart_sequencing_results (2026-12-19, user; migrations/2026-12-19.sql): the page_sequencing stage's chart
    summary, one row per chart (method v9 / scan, average and lowest page confidence, p_out_of_order, pages moved,
    Main pages; chart_name repeated). Shown in review-ui's Page Sequencing.
