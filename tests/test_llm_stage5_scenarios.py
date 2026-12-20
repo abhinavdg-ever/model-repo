@@ -208,3 +208,14 @@ def test_a_full_rerun_keeps_only_pages_and_ocr(tmp_path, monkeypatch):
     (root / "loose.json").write_text("{}", encoding="utf-8")
     assert runner._clear_working_folder("C") == 5
     assert sorted(p.name for p in root.iterdir()) == ["ocr", "pages"] and (root / "pages" / "f.txt").is_file()
+
+
+def test_a_spanish_page_is_not_gibberish():
+    """2026-12-20 (user: "Why this readability = No"): a Spanish questionnaire read R4 Sure No against English alone."""
+    from modules.ocr.readability import gibberish
+
+    text = ("Escala internacional de síntomas prostáticos Nombre del paciente Fecha de nacimiento Determine sus "
+            "síntomas Vaciado incompleto con qué frecuencia ha tenido la sensación de que su vejiga no se vació "
+            "completamente después de orinar Frecuencia durante la noche cuántas veces suele levantarse")
+    got = gibberish(text)
+    assert got["gibberish"] is False and got["dictionary_share"] > 0.7

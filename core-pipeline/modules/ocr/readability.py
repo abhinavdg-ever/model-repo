@@ -40,7 +40,9 @@ def _tokens(text: str) -> list[str]:
 
 
 def _shaped(token: str) -> bool:
-    return bool(re.fullmatch(r"[A-Za-z][a-z]+|[A-Z]{2,}", token) and re.search(r"[aeiouyAEIOUY]", token))
+    # 2026-12-20 (user: Spanish page read Not readable): accented Latin letters (síntomas, próstata) are word letters.
+    return bool(re.fullmatch(r"[A-Za-zÀ-ÖØ-öø-ÿ][a-zß-öø-ÿ]+|[A-ZÀ-ÖØ-Þ]{2,}", token)
+                and re.search(r"[aeiouyAEIOUYáéíóúÁÉÍÓÚ]", token))
 
 
 @lru_cache(maxsize=1)
@@ -78,6 +80,18 @@ def _english() -> Any:
         return None
 
 
+@lru_cache(maxsize=1)
+def _spanish() -> Any:
+    """2026-12-20 (user: "Why this readability = No"): a Spanish page (an IPSS questionnaire) read as gibberish
+    against English alone -- R4 Sure No. A Spanish word counts as known too."""
+    try:
+        from spellchecker import SpellChecker
+
+        return SpellChecker(language="es").word_frequency
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _known(token: str) -> bool:
     word = token.lower().strip("'-")
     if not word:
@@ -86,6 +100,9 @@ def _known(token: str) -> bool:
         return True
     english = _english()
     if english is not None and word in english:
+        return True
+    spanish = _spanish()
+    if spanish is not None and word in spanish:
         return True
     # Hyphenated words: every part known.
     parts = [p for p in word.split("-") if p]
