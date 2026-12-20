@@ -104,3 +104,14 @@ def test_hipaa_notice_and_notice_are_full_matches():
     assert _verdict("Notice", "Consent and Authorization", "HIPAA Notice & Consent") == "match"
     assert _verdict("HIPAA Notice", "Patient Communication", "Notice") == "match"
     assert _verdict("HIPAA and Privacy", "Patient Communication", "Notice") == "match"
+
+
+def test_a_misspelt_gt_label_finds_its_canon_entry():
+    """2026-12-20 (user: "spelling mistakes like referrel and all can match?")."""
+    from app.services.excel_compare.page_type_canon import canon_key
+
+    assert canon_key("referrel") == "referral"
+    assert canon_key("referelrequest") == "referralrequest"
+    assert canon_key("medicaton") == "medication"
+    assert canon_key("abcd") is None  # under 5 letters: no guess
+    assert canon_key("zzzzzzzzzzzz") is None

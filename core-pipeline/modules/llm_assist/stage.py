@@ -390,7 +390,8 @@ def _keyless(date: str, numbered: list[dict[str, Any]]) -> bool:
 
 
 def dos_answer(found: Optional[dict[str, Any]], own_from: Optional[str], own_to: Optional[str],
-               module: Optional[float], numbered: list[dict[str, Any]], page_text: str) -> Optional[dict[str, Any]]:
+               module: Optional[float], numbered: list[dict[str, Any]], page_text: str, *,
+               read_from_image: bool = False) -> Optional[dict[str, Any]]:
     """{from, to, candidate, confidence, agrees} or None. A date must be a date, and a numbered
     candidate's or printed on the page. Removing the Extracted DOS (null, 2026-12-09, user: "a wrong
     extracted date becomes Not Found") is {from: None, not_found: True, ...} only when the date sits
@@ -425,17 +426,19 @@ def dos_answer(found: Optional[dict[str, Any]], own_from: Optional[str], own_to:
         dos_to = dos_from
     if dos_from:
         known = {cases.iso(c.get("dos_from") or c.get("value")) for c in numbered} | {cases.iso(c.get("dos_to")) for c in numbered}
-        if dos_from not in known and dos_from != own_from and dos_from not in dates_on_page(page_text):
+        # 2026-12-20 (user): a handwritten page's date read off the image need not be in the OCR text.
+        if (dos_from not in known and dos_from != own_from and dos_from not in dates_on_page(page_text)
+                and not read_from_image):
             return None
     agrees = dos_from == own_from and (dos_to or None) == ((own_to or own_from) or None)
-    if dos_from and not agrees:
+    if dos_from and not agrees and not read_from_image:
         why = dos_proof_missing(found, dos_from, pick, page_text)
         if why:
             return {"no_proof": why}
     # 2026-12-09 (user: page 4, a Past Medical History date picked with no key and "agreed" with
     # proof "No Key Header"): agreeing with an Extracted date that no candidate holds beside a key
     # needs the same proof as a change -- a date-of-service key on the date's line.
-    if dos_from and agrees and _keyless(dos_from, numbered):
+    if dos_from and agrees and _keyless(dos_from, numbered) and not read_from_image:
         why = dos_proof_missing(found, dos_from, None, page_text)
         if why:
             return {"no_proof": f"agreed with a date that has no key: {why}"}

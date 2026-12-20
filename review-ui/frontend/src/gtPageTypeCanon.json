@@ -3122,6 +3122,21 @@
         "Provider Letter"
       ]
     },
+    "referralrequest": {
+      "label": "Referral Request",
+      "standard": "Referral Request",
+      "status": "mapped",
+      "full": [
+        "Consent and Authorization > Referral Authorization",
+        "Order and Requisition > Referral Order",
+        "Provider Letter > Referral Letter"
+      ],
+      "partial": [
+        "Consent and Authorization",
+        "Order and Requisition",
+        "Provider Letter"
+      ]
+    },
     "referralnote": {
       "label": "Referral note",
       "standard": "Referral Note",

@@ -29,6 +29,34 @@ def _canon() -> dict:
     return json.loads((DATA / "gtPageTypeCanon.json").read_text(encoding="utf-8"))["labels"]
 
 
+def _edit_distance(a: str, b: str) -> int:
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        row = [i]
+        for j, cb in enumerate(b, 1):
+            row.append(min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = row
+    return prev[-1]
+
+
+@lru_cache(maxsize=4096)
+def canon_key(key: str) -> Optional[str]:
+    """2026-12-20 (user: "spelling mistakes like referrel and all can match?"): the canon key for a GT label key --
+    itself, else the one closest canon label within 1 letter (2 for 9+ letters; none under 5 letters, none on a
+    tie). groundTruth.ts canonEntry does the same."""
+    canon = _canon()
+    if key in canon:
+        return key
+    if len(key) < 5:
+        return None
+    most = 2 if len(key) >= 9 else 1
+    near = sorted((_edit_distance(key, other), other) for other in canon if abs(len(other) - len(key)) <= most)
+    near = [(d, other) for d, other in near if d <= most]
+    if not near or (len(near) > 1 and near[0][0] == near[1][0]):
+        return None
+    return near[0][1]
+
+
 @lru_cache(maxsize=1)
 def _taxonomy() -> tuple[dict[str, str], dict[str, list[str]]]:
     """Our L1s (key -> name, Others left out) and each L1's L2 keys."""
@@ -93,6 +121,7 @@ def verdict(label: str, page_type: str, page_subtype: str) -> Optional[str]:
     if len(path) > 1 and any(k in path[1:] for k in keys):
         return "match"
     canon = _canon()
+    keys = [canon_key(k) or k for k in keys]
     if not all(k in canon for k in keys):
         return None
     marks = []

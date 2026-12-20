@@ -497,13 +497,26 @@ def dos_source_reasons(final_row: dict[str, Any], dos_rows: list[dict[str, Any]]
     return out
 
 
+READ_FROM_IMAGE_KINDS = ("handwritten", "visual", "uncertain")
+DIAGNOSTIC_STUDY = "Lab Report > Diagnostic Study"
+
+
+def dos_from_image(kind: str, final_row: dict[str, Any]) -> bool:
+    """2026-12-20 (user: "For EKG and all - please ensure Date is fetched from the chart ... for visual charts
+    shouldn't happen"): a visual / handwritten / uncertain page, or a Diagnostic Study (EKG, echo, ...), takes the
+    LLM's DOS read off the page without a date-of-service key beside it (a tracing's date has none)."""
+    page_type = str(final_row.get("page_type") or "")
+    return kind.strip().lower() in READ_FROM_IMAGE_KINDS or page_type.startswith(DIAGNOSTIC_STUDY)
+
+
 def _hw_share(final_row: dict[str, Any]) -> Optional[float]:
     return cases.number(final_row.get("handwritten_area_pct"))
 
 
 def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list[str]], *, encounter_first: bool,
                      closes_document: bool, dos_rows: Optional[list[dict[str, Any]]] = None,
-                     credential_rows: Optional[list[dict[str, Any]]] = None, page_text: str = "") -> dict[str, list[str]]:
+                     credential_rows: Optional[list[dict[str, Any]]] = None, page_text: str = "",
+                     page_kind: str = "") -> dict[str, list[str]]:
     """{metric: [scenario id, ...]} for one page: the old reasons mapped, plus the design's new triggers (M4 a missed
     first page, M6 a handwritten page with no name / DOB, S2 a handwritten closing page, D3 a list page with a DOS).
     S7 (a signature on a Non-Codable page) is Skip: never sent."""
@@ -512,7 +525,11 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
     out: dict[str, list[str]] = {}
     sig = [SIG_REASON[r] for r in blocks.get("signature") or () if r in SIG_REASON]
     hw = _hw_share(final_row)
-    if hw is not None and hw > HANDWRITTEN_OVER and closes_document and not non_codable(final_row):
+    # 2026-12-20 (user: "Handwritten page DOS not found -> LLM not sent? ... same with provider and member"): any
+    # handwritten page with no provider signature (was only a closing page), no DOS, or no name or no DOB.
+    # 2026-12-20 (user: "Handwriten % > 25 or Visual/Handwritten/Uncertain pages"): the page kind counts too.
+    handwritten = (hw is not None and hw > HANDWRITTEN_OVER) or page_kind.strip().lower() in READ_FROM_IMAGE_KINDS
+    if handwritten and not non_codable(final_row) and (closes_document or not final_row.get("signature_present")):
         sig.append("sig.handwritten")
     if closes_document and not non_codable(final_row) and weak_credential(final_row, credential_rows or []):
         sig.append("sig.weak_credential")
@@ -526,11 +543,13 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
     kind = " ".join(str(final_row.get(k) or "") for k in ("page_type", "page_subtype")).casefold()
     if final_row.get("dos_from") and any(t in kind for t in LIST_PAGE_TYPES):
         dos.append("dos.list_page")
+    if handwritten and not final_row.get("dos_from") and not non_codable(final_row):
+        dos.append("dos.handwritten")
     mem = [MEMBER_CODE.get(str(c), "mem.low_name") for c in blocks.get("member") or ()]
     no_name, no_dob = not final_row.get("member_name"), not final_row.get("member_dob")
     if encounter_first and (no_name or no_dob):
         mem.append("mem.missed_first")
-    if hw is not None and hw > HANDWRITTEN_OVER and no_name and no_dob:
+    if handwritten and (no_name or no_dob):
         mem.append("mem.scan_name")
     for metric, found in (("signature", sig), ("dos", dos), ("member", mem)):
         found = [f for f in dict.fromkeys(found) if sc.sendable(sc.scenario(f))]
@@ -584,7 +603,8 @@ def ask_scenarios(chart_id: int, chart_name: str, chosen: dict[str, list[Any]], 
     return out
 
 
-def check_dos(found: Any, final_row: dict[str, Any], page_text: str, numbered: list[dict[str, Any]]) -> dict[str, Any]:
+def check_dos(found: Any, final_row: dict[str, Any], page_text: str, numbered: list[dict[str, Any]], *,
+              read_from_image: bool = False) -> dict[str, Any]:
     """{method, from, to, confidence, reason}: method llm (a date), not_found, or rejected (Final stands)."""
     from modules import confidence as conf
     from modules.llm_assist.stage import dos_answer
@@ -593,7 +613,8 @@ def check_dos(found: Any, final_row: dict[str, Any], page_text: str, numbered: l
         return {"method": "rejected", "reason": "no dos answer"}
     adapted = {**found, "dos_from": None if found.get("not_found") else found.get("dos_from")}
     own_from, own_to = cases.iso(final_row.get("dos_from")), cases.iso(final_row.get("dos_to"))
-    got = dos_answer(adapted, own_from, own_to, _conf(final_row, "dos"), numbered, page_text)
+    got = dos_answer(adapted, own_from, own_to, _conf(final_row, "dos"), numbered, page_text,
+                     read_from_image=read_from_image)
     reason = str(found.get("reason") or "")[:300]
     if got is None or "refused" in got or "no_proof" in got:
         return {"method": "rejected", "reason": (got or {}).get("refused") or (got or {}).get("no_proof") or "not a date on the page"}
@@ -715,7 +736,7 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
 
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     from modules.extraction import staging as extraction_staging
-    from modules.llm_assist.page_type_stage import _image_instead
+    from modules.llm_assist.page_type_stage import _image_instead, page_kind
     from modules.llm_assist.stage import _canon_value, status
 
     with stage_run(chart_id, STAGE, force=force) as ctx:
@@ -765,7 +786,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                      closes_document=doc[-1] == pid or bool((cont.get(pid) or {}).get("is_note_end")),
                                      dos_rows=list(sp.rows("dos")) if sp is not None else [],
                                      credential_rows=list(sp.rows("provider_credentials")) if sp is not None else [],
-                                     page_text=texts.get(pid) or "")
+                                     page_text=texts.get(pid) or "",
+                                     page_kind=page_kind(quality.get(pid) or {}))
             if found:
                 reasons[pid] = found
         chosen: dict[str, list[Any]] = {}
@@ -837,7 +859,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 if after is not None and after.is_file():
                     images["next"] = after
             text = texts.get(pid)
-            as_image = metric != "dos" or _image_instead(quality.get(pid) or final_row, bool((text or "").strip()))
+            as_image = metric != "dos" or sid == "dos.handwritten" or _image_instead(quality.get(pid) or final_row, bool((text or "").strip()))
             if as_image and "this" not in images:
                 return None
             return batch.Item(page_id=pid, asked=[sid], facts={sid: values}, text=None if as_image else text,
@@ -861,7 +883,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             sent_b = {b: v for b, v in blocks.items() if b in sent_blocks.get(pid, set())}
             unsent = {b: v for b, v in blocks.items() if b not in sent_b}
             values, detail = _apply(pid, p, finals[pid], sent_b, answers.get(pid) if sent_b else None,
-                                    texts.get(pid) or "", members.get(pid) or {}, staged_rows(p), check_rows, not_sent=None)
+                                    texts.get(pid) or "", members.get(pid) or {}, staged_rows(p), check_rows, not_sent=None,
+                                    image_page=dos_from_image(page_kind(quality.get(pid) or {}), finals[pid]))
             if unsent:
                 _v, held_detail = _apply(pid, p, finals[pid], unsent, None, texts.get(pid) or "", members.get(pid) or {},
                                          staged_rows(p), check_rows,
@@ -907,7 +930,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
 def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: dict[str, list[str]],
            got: Optional[dict[str, Any]], page_text: str, member_row: dict[str, Any], staged_rows: Any,
-           check_rows: list[dict[str, Any]], *, not_sent: Optional[str]) -> tuple[dict[str, Any], dict[str, Any]]:
+           check_rows: list[dict[str, Any]], *, not_sent: Optional[str],
+           image_page: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
     """The page's Final (LLM) values and detail; a row per question in ``check_rows`` with the LLM's whole answer for that question (2026-12-12, user: no
     output reduced -- names, DOBs and signers included, as the member and DOS rows carry them)."""
     from modules.llm_assist.stage import candidates
@@ -936,7 +960,8 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
         part = whole.get(b) if "error" not in got else None
         if b == "dos":
             numbered = candidates(staged_rows("dos"), "key", "tier", "sentence", "value", "dos_from", "dos_to")
-            res = check_dos(part, final_row, page_text, numbered)
+            res = check_dos(part, final_row, page_text, numbered,
+                            read_from_image=image_page or "dos.handwritten" in (blocks.get(b) or []))
             if res["method"] in ("llm", "not_found"):
                 values["dos_from"], values["dos_to"] = res.get("from"), res.get("to")
             kept = {"method": res["method"], "from": res.get("from"), "to": res.get("to")}

@@ -1177,11 +1177,11 @@
    "metric": "member",
    "call_group": 5,
    "order": 28,
-   "trigger": "A handwritten page with no name or DOB key / value read",
+   "trigger": "A handwritten page (over 25% handwriting) with no name or no DOB read (2026-12-20, user: either missing, was both)",
    "sends": "image",
    "input": "full_image",
    "cap": "always",
-   "status": "Dormant",
+   "status": "New",
    "decision": "send",
    "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: This handwritten page has no name or DOB field read. Read the\npatient's handwritten name and DOB, if any.\nYOU GET: per item, this page's image.\nDECIDE:\n1. Read only a name or DOB written in a patient field (Name, Patient, Pt,\n   DOB) or the page's patient label.\n2. A letter you cannot read: \"?\" in its place; never guess a whole word.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
    "user": "FACTS: handwriting share {hw_share}%; page type {page_type}.\nIMAGE: {k}",
@@ -1288,13 +1288,13 @@
    "metric": "signature",
    "call_group": 6,
    "order": 31,
-   "trigger": "A handwritten page (over 25% handwriting) that is its encounter’s note-end or last page, or a Handwritten Signature row with no signer name",
+   "trigger": "A handwritten page (over 25% handwriting) with no Final provider signature (2026-12-20, user: any such page, was only its encounter's note-end or last page), or a Handwritten Signature row with no signer name",
    "sends": "full page",
    "input": "full_image",
    "cap": "always",
    "status": "New",
    "decision": "send",
-   "system": "<<CORE>>\n<<SIGNER>>\nQUESTION: This handwritten page closes its note, or carries a handwritten\nsignature mark with no name. Is it signed by a provider, and who?\nYOU GET: per item, this page's full image.\nDECIDE:\n1. A handwritten signature or initials over or beside a provider name,\n   credential or signature line: signed yes.\n2. The signer's printed name sits below, right of or above the mark: take\n   the nearest.\n3. A line for the patient, guardian, witness or POA, or a blank\n   signature line: signed no.\n4. A mark with no readable name: signed yes, provider null; \"?\" for a\n   letter you cannot read, never a guessed word.\nANSWER per item: {\"id\": \"...\", \"signed\": \"yes\" | \"no\",\n \"provider_name\": \"...\" | null, \"credentials\": \"...\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "system": "<<CORE>>\n<<SIGNER>>\nQUESTION: This handwritten page has no provider signature read. Is it\nsigned by a provider, and who?\nYOU GET: per item, this page's full image.\nDECIDE:\n1. A handwritten signature or initials over or beside a provider name,\n   credential or signature line: signed yes.\n2. The signer's printed name sits below, right of or above the mark: take\n   the nearest.\n3. A line for the patient, guardian, witness or POA, or a blank\n   signature line: signed no.\n4. A mark with no readable name: signed yes, provider null; \"?\" for a\n   letter you cannot read, never a guessed word.\nANSWER per item: {\"id\": \"...\", \"signed\": \"yes\" | \"no\",\n \"provider_name\": \"...\" | null, \"credentials\": \"...\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
    "user": "FACTS: handwriting share {hw_share}%; signature rows read {sig_rows};\nmark at y={mark_y}.\nIMAGE: {k}",
    "image_px": 1536,
    "answer": {
@@ -2182,11 +2182,69 @@
    }
   },
   {
+   "id": "dos.handwritten",
+   "case": "D11",
+   "metric": "dos",
+   "call_group": 7,
+   "order": 48,
+   "trigger": "A handwritten page (over 25% handwriting) with no Final DOS (2026-12-20, user: \"Handwritten page DOS not found -> LLM not sent? Should be there\")",
+   "sends": "image",
+   "input": "full_image",
+   "cap": "always",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: This handwritten page has no date of service read. What is its\ndate of service?\nYOU GET: per item, this page's image.\nDECIDE:\n1. The date written beside a date-of-service key (Date, DOS, Visit,\n   Fecha) or in the note's header.\n2. A digit you cannot read: not_found; never guess a date.\n3. A birth, signature, fax or print date is never the DOS.\n4. No such date: not_found.",
+   "user": "FACTS: handwriting share {hw_share}%; page type {page_type}.\nIMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "dos_from": {
+     "type": "date",
+     "null": true
+    },
+    "dos_to": {
+     "type": "date",
+     "null": true
+    },
+    "not_found": {
+     "type": "bool"
+    },
+    "wrong_because": {
+     "type": "enum",
+     "values": [
+      "dob",
+      "print_stamp",
+      "fax_stamp",
+      "signature_date",
+      "future_or_next_visit",
+      "list_date",
+      "table_date",
+      "header_mismatch",
+      "admit_discharge_header",
+      "not_explicit",
+      "before_2015",
+      "not_on_page",
+      "other"
+     ],
+     "null": true
+    },
+    "proof": {
+     "type": "proof",
+     "null": true
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "reason": {
+     "type": "string"
+    }
+   }
+  },
+  {
    "id": "chart.type_consistency",
    "case": null,
    "metric": "chart",
    "call_group": 8,
-   "order": 48,
+   "order": 49,
    "trigger": "Every chart",
    "sends": "the page list",
    "input": "page_list",
@@ -2207,7 +2265,7 @@
    "case": "DU1",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 49,
+   "order": 50,
    "trigger": "An exact or 0.99+ match stopped only by the date / number or signature block, where every differing word is within 2 characters of its pair (a likely OCR misread)",
    "sends": "both pages, 1536 px",
    "input": "image_pair",
@@ -2250,7 +2308,7 @@
    "case": "DU2",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 50,
+   "order": 51,
    "trigger": "A match stopped by the image block on a form or handwritten page, with 75-90% of the ink overlapping",
    "sends": "both pages, 1536 px",
    "input": "image_pair",
@@ -2293,7 +2351,7 @@
    "case": "DU3",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 51,
+   "order": 52,
    "trigger": "A score of 0.95-0.99 with no block and a length ratio of 0.90 or more: a standalone pair, an encounter page pair, or two pages of one encounter",
    "sends": "both pages, 1536 px",
    "input": "image_pair",
@@ -2336,7 +2394,7 @@
    "case": "DU4",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 52,
+   "order": 53,
    "trigger": "Containment of 0.95-0.99, or 0.99 or more with one date or number of the shorter page missing from the longer",
    "sends": "both pages, 1536 px",
    "input": "image_pair",
@@ -2379,7 +2437,7 @@
    "case": "DU5",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 53,
+   "order": 54,
    "trigger": "A page matching 2 or more others, or 3 or more pages matching each other (today: review, “repeated content”)",
    "sends": "the group’s pages, up to 4, earliest first",
    "input": "image_pair",
@@ -2414,7 +2472,7 @@
    "case": "DU6",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 54,
+   "order": 55,
    "trigger": "Two encounters with the same Final DOS where only some pages map (today: review, “partial copy”)",
    "sends": "each mapped page pair",
    "input": "image_pair",

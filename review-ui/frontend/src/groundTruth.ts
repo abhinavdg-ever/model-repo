@@ -298,6 +298,35 @@ function pageTypeNames(value: string | null | undefined): string[] {
     .filter((part) => part.length > 0 && !missing(part));
 }
 
+const CANON_FUZZY = new Map<string, string | null>();
+
+/** 2026-12-20 (user: "spelling mistakes like referrel and all can match?"): a GT label's canon entry -- its
+ * own key, else the one closest canon label within 1 letter (2 for 9+ letters; none under 5 letters, and none
+ * when two labels are as close). page_type_canon.py canon_key does the same. */
+function canonEntry(name: string): GtCanonEntry | undefined {
+  const key = acceptKey(name);
+  if (GT_CANON[key]) return GT_CANON[key];
+  if (key.length < 5) return undefined;
+  if (!CANON_FUZZY.has(key)) {
+    const most = key.length >= 9 ? 2 : 1;
+    let best: string | null = null;
+    let bestD = most + 1;
+    let tie = false;
+    for (const other of Object.keys(GT_CANON)) {
+      if (Math.abs(other.length - key.length) > most) continue;
+      const d = editDistance(key, other);
+      if (d < bestD) {
+        best = other;
+        bestD = d;
+        tie = false;
+      } else if (d === bestD) tie = true;
+    }
+    CANON_FUZZY.set(key, best && !tie ? best : null);
+  }
+  const found = CANON_FUZZY.get(key);
+  return found ? GT_CANON[found] : undefined;
+}
+
 function acceptKey(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
@@ -487,10 +516,10 @@ function pageTypeMark(
   if (ownPath.length > 1 && names.some((name) => ownPath.slice(1).includes(acceptKey(name)))) {
     return bit(shown, "match");
   }
-  const mapped = names.filter((name) => GT_CANON[acceptKey(name)]);
+  const mapped = names.filter((name) => canonEntry(name));
   if (mapped.length === names.length) {
     const marks = mapped
-      .map((name) => canonMark(GT_CANON[acceptKey(name)], ownPath))
+      .map((name) => canonMark(canonEntry(name) as GtCanonEntry, ownPath))
       .filter((mark): mark is MatchMark => mark !== null);
     if (marks.length === 0) return [];
     return bit(shown, marks.reduce((best, mark) => (MARK_RANK[mark] > MARK_RANK[best] ? mark : best)));

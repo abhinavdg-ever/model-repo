@@ -347,3 +347,32 @@ def test_chart_llm_cost_splits_each_call_over_its_types():
     assert row["pages"] == 9 and row["llm_calls"] == 3
     assert row["dos_cost"] == row["page_type_cost"] == row["encounter_cost"] > 0
     assert row["llm_cost"] == row["dos_cost"] * 3 and row["total_cost"] == row["llm_cost"] + Decimal("0.01")
+
+
+def test_a_handwritten_page_with_no_dos_signature_or_dob_asks_the_llm():
+    """2026-12-20 (user: "Handwritten page DOS not found -> LLM not sent? ... same with provider and member")."""
+    import inspect
+
+    from modules.llm_assist import final_stage, stage
+
+    src = inspect.getsource(final_stage)
+    assert 'dos.append("dos.handwritten")' in src and "handwritten and (no_name or no_dob)" in src
+    assert "read_from_image" in inspect.signature(stage.dos_answer).parameters
+    # A date read off the image is kept though the OCR text does not hold it.
+    got = stage.dos_answer({"dos_from": "2024-03-15"}, None, None, None, [], "illegible scrawl",
+                           read_from_image=True)
+    assert got and got.get("from") == "2024-03-15"
+    assert stage.dos_answer({"dos_from": "2024-03-15"}, None, None, None, [], "illegible scrawl") is None
+
+
+def test_a_visual_or_diagnostic_study_page_keeps_a_dos_with_no_key():
+    """2026-12-20 (user: "For EKG and all - please ensure Date is fetched from the chart")."""
+    from modules.llm_assist import final_stage, stage
+
+    assert final_stage.dos_from_image("visual", {})
+    assert final_stage.dos_from_image("printed", {"page_type": "Lab Report > Diagnostic Study > Electrocardiogram (EKG/ECG) Report"})
+    assert not final_stage.dos_from_image("printed", {"page_type": "Progress Note"})
+    text = "Vent rate 72 bpm\n03/15/2024 10:42\nSinus rhythm"
+    kept = stage.dos_answer({"dos_from": "2024-03-15"}, None, None, None, [], text, read_from_image=True)
+    assert kept and kept.get("from") == "2024-03-15" and "no_proof" not in kept
+    assert "no_proof" in (stage.dos_answer({"dos_from": "2024-03-15"}, None, None, None, [], text) or {"no_proof": 1})
