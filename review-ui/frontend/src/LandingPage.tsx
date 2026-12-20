@@ -86,6 +86,8 @@ type LandingFilters = {
   confidenceFilter: ConfidenceFilter | null;
   /** QA Ground Truth Yes / No (2026-11-25, user): the testing user's column only. */
   qaFilter: string[];
+  /** 2026-12-20 (user: "remove spanish toggle in chart dropdown"): the Chart column's toggle; off by default. */
+  removeSpanish: boolean;
   sortKey: SortKey;
   sortDir: SortDir;
   page: number;
@@ -96,8 +98,10 @@ function columnParams(
   pagesRange: NumberRange | null,
   confidenceFilter: ConfidenceFilter | null,
   qaFilter: string[] = [],
+  removeSpanish = false,
 ): FolderListParams {
   return {
+    remove_spanish: removeSpanish,
     // Only the testing user sees (and so can set) the QA column's filter.
     qa: isQaUser() ? qaFilter : [],
     pages_min: pagesRange?.min ?? null,
@@ -170,7 +174,7 @@ export function savedHistoryListParams(): FolderListParams {
     batch: saved.batchFilter,
     ...saved.metaFilter,
     run_after: saved.runAfter,
-    ...columnParams(saved.pagesRange, saved.confidenceFilter, saved.qaFilter),
+    ...columnParams(saved.pagesRange, saved.confidenceFilter, saved.qaFilter, saved.removeSpanish),
     sort: saved.sortKey,
     sort_dir: saved.sortDir,
   };
@@ -192,6 +196,7 @@ export function clearLandingFilters(): void {
       pagesRange: null,
       confidenceFilter: null,
       qaFilter: [],
+      removeSpanish: false,
       page: 1,
     };
     sessionStorage.setItem(LANDING_FILTERS_KEY, JSON.stringify(cleared));
@@ -211,6 +216,7 @@ function readLandingFilters(): LandingFilters {
     pagesRange: null,
     confidenceFilter: null,
     qaFilter: [],
+    removeSpanish: false,
     // Newest run first.
     sortKey: "updated",
     sortDir: "desc",
@@ -241,6 +247,7 @@ function readLandingFilters(): LandingFilters {
       pagesRange: readRange(parsed.pagesRange),
       confidenceFilter: readConfidenceFilter(parsed.confidenceFilter),
       qaFilter: normalizeIdList(parsed.qaFilter).filter((v) => v === "Yes" || v === "No"),
+      removeSpanish: parsed.removeSpanish === true,
       sortKey,
       sortDir,
       page,
@@ -432,6 +439,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
   const [pagesRange, setPagesRange] = useState<NumberRange | null>(saved.pagesRange);
   const [confidenceFilter, setConfidenceFilter] = useState<ConfidenceFilter | null>(saved.confidenceFilter);
   const [qaFilter, setQaFilter] = useState<string[]>(saved.qaFilter);
+  const [removeSpanish, setRemoveSpanish] = useState<boolean>(saved.removeSpanish);
   const [metaFilter, setMetaFilter] = useState<MetaFilters>(saved.metaFilter);
   const [metaOptions, setMetaOptions] = useState<Record<string, string[]>>({});
   const isAdmin = readSession()?.user.role === "admin";
@@ -502,7 +510,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
         batch: batchFilter,
         ...metaFilter,
         run_after: runAfter,
-        ...columnParams(pagesRange, confidenceFilter, qaFilter),
+        ...columnParams(pagesRange, confidenceFilter, qaFilter, removeSpanish),
         sort: sortKey,
         sort_dir: sortDir,
       });
@@ -547,7 +555,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
     }, query.trim() ? 200 : 0);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: reload on list controls
-  }, [page, query, statusFilter, runFilter, batchFilter, metaFilter, runAfter, pagesRange, confidenceFilter, qaFilter, sortKey, sortDir]);
+  }, [page, query, statusFilter, runFilter, batchFilter, metaFilter, runAfter, pagesRange, confidenceFilter, qaFilter, removeSpanish, sortKey, sortDir]);
 
   useEffect(() => {
     try {
@@ -561,6 +569,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
         pagesRange,
         confidenceFilter,
         qaFilter,
+        removeSpanish,
         sortKey,
         sortDir,
         page,
@@ -569,14 +578,14 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
     } catch {
       /* ignore */
     }
-  }, [query, statusFilter, runFilter, batchFilter, metaFilter, runAfter, pagesRange, confidenceFilter, qaFilter, sortKey, sortDir, page]);
+  }, [query, statusFilter, runFilter, batchFilter, metaFilter, runAfter, pagesRange, confidenceFilter, qaFilter, removeSpanish, sortKey, sortDir, page]);
 
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   // Back to page 1 when a filter, the search or the sort really changes -- not on the first
   // render (the saved page stands, 2026-11-16, user), and not when React runs effects twice.
-  const filterKey = JSON.stringify([query, sortKey, sortDir, statusFilter, runFilter, batchFilter, metaFilter, runAfter, pagesRange, confidenceFilter, qaFilter]);
+  const filterKey = JSON.stringify([query, sortKey, sortDir, statusFilter, runFilter, batchFilter, metaFilter, runAfter, pagesRange, confidenceFilter, qaFilter, removeSpanish]);
   const lastFilterKey = useRef(filterKey);
   useEffect(() => {
     if (lastFilterKey.current === filterKey) return;
@@ -626,7 +635,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
   const filterCount =
     (statusFilter.length ? 1 : 0) + (runFilter.length ? 1 : 0) + (batchFilter.length ? 1 : 0) + (runAfter ? 1 : 0) +
     (rangeOn(pagesRange) ? 1 : 0) + (confidenceFilterOn(confidenceFilter) ? 1 : 0) +
-    (showQa && qaFilter.length ? 1 : 0) +
+    (showQa && qaFilter.length ? 1 : 0) + (removeSpanish ? 1 : 0) +
     metaFilterCount(metaFilter);
 
   function clearFilters() {
@@ -638,6 +647,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
     setPagesRange(null);
     setConfidenceFilter(null);
     setQaFilter([]);
+    setRemoveSpanish(false);
   }
 
   /** Admin: delete the chart's pipeline results after a confirmation naming it. */
@@ -778,7 +788,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
         batch: batchFilter,
         ...metaFilter,
         run_after: runAfter,
-        ...columnParams(pagesRange, confidenceFilter, qaFilter),
+        ...columnParams(pagesRange, confidenceFilter, qaFilter, removeSpanish),
         sort: sortKey,
         sort_dir: sortDir,
       });
@@ -947,14 +957,27 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
             <table className="landing-history-table">
               <thead>
                 <tr>
-                  <th>
-                    <button
-                      type="button"
-                      className={`th-sort${sortKey === "filename" ? " active" : ""}`}
-                      onClick={() => toggleSort("filename")}
-                    >
-                      Chart{sortIndicator("filename")}
-                    </button>
+                  <th className={removeSpanish ? "is-filtered" : undefined}>
+                    <span className="column-th">
+                      <button
+                        type="button"
+                        className={`th-sort${sortKey === "filename" ? " active" : ""}`}
+                        onClick={() => toggleSort("filename")}
+                      >
+                        Chart{sortIndicator("filename")}
+                      </button>
+                      {/* 2026-12-20 (user: "remove spanish toggle in chart dropdown"): chart_list.language. */}
+                      <ColumnFilterButton label="Chart" active={removeSpanish} icon={filterIcon}>
+                        {() => (
+                          <button type="button" role="switch" aria-checked={removeSpanish} className="report-switch"
+                                  onClick={() => setRemoveSpanish(!removeSpanish)}
+                                  title="Leave out charts whose language is Spanish (chart_list.language)">
+                            Remove Spanish
+                            <span className="report-switch-track" aria-hidden="true"><span className="report-switch-knob" /></span>
+                          </button>
+                        )}
+                      </ColumnFilterButton>
+                    </span>
                   </th>
                   <th className={runFilter.length ? "is-filtered" : undefined}>
                     <span className="column-th">
@@ -1173,6 +1196,10 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                     <tr key={folder.id}>
                       <td className="landing-col-name" title={folder.name}>
                         {folder.name}
+                        {/* 2026-12-20 (user: "history mode also add spanish"): the S badge Accuracy View shows. */}
+                        {(folder.language ?? "").toLowerCase() === "spanish" ? (
+                          <span className="chart-lang-badge" title="Spanish chart (chart_list.language)" aria-label="Spanish">S</span>
+                        ) : null}
                       </td>
                       <td className="landing-col-num">{formatRunLabel(folder.run_id)}</td>
                       <td className="landing-col-num">{formatBatchLabel(folder.batch_id)}</td>

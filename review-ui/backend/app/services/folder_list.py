@@ -138,6 +138,8 @@ class FolderListParams:
     confidence_max: Optional[int] = None
     # 2026-11-25 (user): the QA Ground Truth column (Yes / No), shown to the testing user.
     qa: list[str] = field(default_factory=list)
+    # 2026-12-20 (user: "remove spanish toggle in chart dropdown"): leave out charts whose chart_list.language is spanish.
+    remove_spanish: bool = False
     sort: SortKey = "updated"
     sort_dir: SortDir = "desc"
     limit: Optional[int] = None  # None / <=0 → return all matching
@@ -475,6 +477,8 @@ def filter_sort_page(
             continue
         if qa_set and (TRUTH_OPTIONS[0] if f.qa_ground_truth_available else TRUTH_OPTIONS[1]) not in qa_set:
             continue
+        if params.remove_spanish and (f.language or "").lower() == "spanish":
+            continue
         if params.pages_min is not None and (f.page_count or 0) < params.pages_min:
             continue
         if params.pages_max is not None and (f.page_count or 0) > params.pages_max:
@@ -592,6 +596,15 @@ def build_folder_list(
             logger.warning("chart_tag lookup failed: %s", exc)
             tags = {}
         merged = [row.model_copy(update={"tags": tags[row.name]}) if row.name in tags else row for row in merged]
+        try:
+            from app.services.chart_tags import chart_languages
+
+            languages = chart_languages(database_url, db_schema)
+        except Exception as exc:
+            logger.warning("chart language lookup failed: %s", exc)
+            languages = {}
+        merged = [row.model_copy(update={"language": languages[row.name]}) if row.name in languages else row
+                  for row in merged]
         return filter_sort_page(with_metadata(merged), params, _chart_confidence(database_url, db_schema))
 
     # No DB — use caller-provided full local scan (existing behaviour).

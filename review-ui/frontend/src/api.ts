@@ -44,6 +44,8 @@ export type FolderSummary = {
   tags?: string[];
   /** chart_list.chart_cluster (chart-clustering, 2026-11-15). */
   chart_cluster?: string | null;
+  /** chart_list.language: spanish / mixed / english / unknown (2026-12-20, History's S badge). */
+  language?: string | null;
 };
 
 export type FolderListParams = {
@@ -78,6 +80,8 @@ export type FolderListParams = {
   confidence_max?: number | null;
   /** QA Ground Truth: Yes / No (2026-11-25, the testing user's column). */
   qa?: string[];
+  /** 2026-12-20 (user: "remove spanish toggle in chart dropdown"): leave out Spanish charts. */
+  remove_spanish?: boolean;
   sort?: "filename" | "pages" | "updated";
   sort_dir?: "asc" | "desc";
 };
@@ -831,6 +835,7 @@ export function listFolders(params?: FolderListParams): Promise<FolderListRespon
   if (params?.confidence_min != null) sp.set("confidence_min", String(params.confidence_min));
   if (params?.confidence_max != null) sp.set("confidence_max", String(params.confidence_max));
   for (const s of params?.qa ?? []) sp.append("qa", s);
+  if (params?.remove_spanish) sp.set("remove_spanish", "true");
   if (params?.sort) sp.set("sort", params.sort);
   if (params?.sort_dir) sp.set("sort_dir", params.sort_dir);
   const qs = sp.toString();

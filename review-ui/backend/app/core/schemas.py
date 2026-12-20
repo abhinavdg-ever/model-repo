@@ -47,6 +47,9 @@ class FolderSummary(BaseModel):
     tags: list[str] = Field(default_factory=list)
     # 2026-11-15 (user): chart_list.chart_cluster, written by chart-clustering --write-db.
     chart_cluster: str | None = None
+    # 2026-12-20 (user: "history mode also add spanish"): chart_list.language, for History's S badge and its Chart
+    # column's Remove Spanish toggle.
+    language: str | None = None
 
 
 
