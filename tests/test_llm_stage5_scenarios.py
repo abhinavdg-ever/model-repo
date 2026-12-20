@@ -177,16 +177,34 @@ def test_chart_sequencing_reads_a_dict_row():
     assert any("INSERT INTO chart_sequencing_results" in s for s in conn.sql)
 
 
-def test_the_llm_cache_survives_parallel_writers(tmp_path, monkeypatch):
-    import threading
+def test_a_stage_starts_with_no_llm_rows_of_an_earlier_run(tmp_path, monkeypatch):
+    """2026-12-20 (user: "do we no longer delete the older files and write again?")."""
+    import common.config as config
+    from apps.worker import runner
+    from common import llm_answers, llm_checks
 
-    from common import llm_cache
+    monkeypatch.setattr(config, "staging_dir", lambda name: tmp_path / name)
+    page = {"id": 1, "page_name": "1.png", "page_number": 1}
+    llm_checks.record("C", "continuity", [llm_checks.row("continuity", page, "continuity", case="x", sent=True)])
+    llm_checks.record("C", "rotation", [llm_checks.row("rotation", page, "rotation", case="R1", sent=True)])
+    llm_answers.record("C", "duplicates", {1: {"x": 1}})
+    runner._clear_llm_records("C", "continuity")
+    runner._clear_llm_records("C", "duplicates")
+    from common.csv_file import read_rows
+    stages = {r.get("stage") for r in read_rows(llm_checks.path_for("C"))}
+    assert stages == {"rotation"} and llm_answers.read("C", "duplicates") == {}
 
-    monkeypatch.setattr(llm_cache, "path_for", lambda chart: tmp_path / "llm_cache.json")
-    threads = [threading.Thread(target=llm_cache.store, args=("C", {f"k{i}": {"json": {}, "version": "v"}}))
-               for i in range(20)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    assert len(llm_cache.load("C")) == 20 and not list(tmp_path.glob("*.tmp"))
+
+def test_a_full_rerun_keeps_only_pages_and_ocr(tmp_path, monkeypatch):
+    """2026-12-20 (user: "just pages and ocr survive?")."""
+    import common.config as config
+    from apps.worker import runner
+
+    monkeypatch.setattr(config, "chart_dir", lambda name: tmp_path / name)
+    root = tmp_path / "C"
+    for sub in ("pages", "ocr", "staging", "imaging", "corrected-pages", "debug"):
+        (root / sub).mkdir(parents=True)
+        (root / sub / "f.txt").write_text("x", encoding="utf-8")
+    (root / "loose.json").write_text("{}", encoding="utf-8")
+    assert runner._clear_working_folder("C") == 5
+    assert sorted(p.name for p in root.iterdir()) == ["ocr", "pages"] and (root / "pages" / "f.txt").is_file()

@@ -94,6 +94,21 @@ def _typed(row: dict[str, str]) -> dict[str, Any]:
     return out
 
 
+def drop_step(chart_name: str, step: str) -> None:
+    """2026-12-20 (user: "using the older values still"): remove every row of ``step`` (any module) before the stage
+    runs again, so a stage that no longer asks leaves nothing behind. Never raises."""
+    from common.csv_file import read_rows, write_rows
+
+    try:
+        path = path_for(chart_name)
+        if not path.is_file():
+            return
+        calls = [_typed(r) for r in read_rows(path) if r.get("page") != "OVERALL" and (r.get("step") or None) != step]
+        write_rows(path, COLUMNS, [{**r, "currency": "USD"} for r in calls + [_overall(calls)]])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("llm_usage.csv step %s not cleared for %s: %s", step, chart_name, exc)
+
+
 def record(chart_name: str, module: str, step: str, rows: Iterable[dict[str, Any]]) -> Optional[Path]:
     """Replace ``module`` / ``step``'s rows in the chart's llm_usage.csv with ``rows`` and
     recompute the overall row (the last). Never raises: usage is for people, not the run."""

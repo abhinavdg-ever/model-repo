@@ -105,9 +105,9 @@ def test_ask_items_checks_each_item_alone_and_caches(monkeypatch, tmp_path):
     got = b.ask_items(7, items, chart_id=1, chart_name="C")
     assert got[1]["dos.low"]["json"]["dos_from"] == "2024-03-01" and got[1]["dos.low"]["version"] == sc.version("dos.low")
     assert "error" in got[2]["dos.low"] and len(calls) == 1
-    again = b.ask_items(7, items, chart_id=1, chart_name="C")
-    assert again[1]["dos.low"]["cached"] and len(calls) == 2  # item 2 (rejected) asked again, item 1 from the cache
-    assert "SECRET-PAGE-TEXT" not in (tmp_path / "C" / "llm_cache.json").read_text(encoding="utf-8")  # no page text in staging
+    b.ask_items(7, items, chart_id=1, chart_name="C")
+    assert len(calls) == 2  # 2026-12-20 (user): no answer cache -- every run asks again
+    assert not (tmp_path / "C" / "llm_cache.json").exists()
 
 
 def test_a_failed_call_fails_every_item_apart_from_agreement(monkeypatch):
@@ -116,7 +116,7 @@ def test_a_failed_call_fails_every_item_apart_from_agreement(monkeypatch):
 
     monkeypatch.setattr(stage, "call", lambda *a, **k: {"error": "timeout", "failed": True})
     monkeypatch.setattr(llm_judge, "record_usage", lambda *a, **k: None)
-    got = b.ask_items(7, [_item(1, ["dos.low"], text="a")], chart_id=1, use_cache=False)
+    got = b.ask_items(7, [_item(1, ["dos.low"], text="a")], chart_id=1)
     assert got[1]["dos.low"]["failed"] and "json" not in got[1]["dos.low"]
 
 

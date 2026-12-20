@@ -9,14 +9,12 @@ FACTS, the page's layout text or its images) and sends them per call group at th
    wrapper (ITEMS, one block per item with ASK / FACTS / IMAGE / TEXT, ANSWER) and the images in item order.
 3. The answer is checked per item and per scenario (``scenarios.check_item``): a missing or bad entry fails that
    item's scenario only. Every answer carries its scenario's prompt version and the model.
-4. An unchanged page, prompt version and FACTS reuse the cached answer (``common/llm_cache.py``): no call.
+4. No answer cache (2026-12-20, user): every run asks.
 
 Never sent: the manifest member, any page text in logs. Usage goes to run_usage / page_usage per scenario.
 """
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
 import re
 from dataclasses import dataclass, field
@@ -163,63 +161,15 @@ def _image_parts(order: list[tuple[Item, str, Path]]) -> list[dict[str, Any]]:
 # --- the call -----------------------------------------------------------------------------------
 
 
-def content_hash(item: Item) -> str:
-    """The page as sent: its text, or its images' bytes."""
-    h = hashlib.sha256()
-    if item.text is not None and not item.as_image:
-        h.update(item.text.encode("utf-8"))
-    for role in ROLES:
-        path = item.images.get(role)
-        if path is not None and Path(path).is_file():
-            h.update(role.encode())
-            h.update(Path(path).read_bytes())
-    return h.hexdigest()
-
-
-def facts_hash(item: Item, sid: str) -> str:
-    return hashlib.sha256(json.dumps(item.facts.get(sid) or {}, sort_keys=True, default=str).encode()).hexdigest()
-
-
-def cache_version(group: int, sid: str) -> str:
-    """The prompt version plus the reasoning effort sent (2026-12-20): a changed effort asks again, not the cache."""
-    from modules.blank_junk.llm_judge import effort_for
-    from modules.llm_assist.stage import settings
-
-    s = settings()
-    return f"{sc.version(sid)}|{effort_for(s.get('deployment') or '', sc.group_effort(group) or s.get('reasoning_effort') or 'minimal')}"
-
-
 def ask_items(group: int, items: list[Item], *, chart_id: Optional[int], chart_name: Optional[str] = None,
-              leaves: Optional[tuple[str, ...]] = None, use_cache: bool = True) -> dict[int, dict[str, dict[str, Any]]]:
-    """Every item's answers: {page_id: {scenario id: {"json", "version", "model", "cached"?} or {"error",
-    "failed"?, "version"}}}. Cached answers are reused; the rest go in batches."""
-    from common import llm_cache
-
+              leaves: Optional[tuple[str, ...]] = None) -> dict[int, dict[str, dict[str, Any]]]:
+    """Every item's answers: {page_id: {scenario id: {"json", "version", "model"} or {"error", "failed"?,
+    "version"}}}, asked in batches. 2026-12-20 (user: "using the older values still"): no answer cache -- every run
+    asks the LLM (the 2026-12-12 rule); ``chart_name`` is kept for the callers."""
     out: dict[int, dict[str, dict[str, Any]]] = {}
-    todo: list[Item] = []
-    cache = llm_cache.load(chart_name) if (use_cache and chart_name) else {}
-    for item in items:
-        hit, left = {}, []
-        for sid in item.asked:
-            key = llm_cache.key(cache_version(group, sid), content_hash(item), facts_hash(item, sid))
-            if key in cache:
-                hit[sid] = {**cache[key], "cached": True}
-            else:
-                left.append(sid)
-        out[item.page_id] = hit
-        if left:
-            todo.append(Item(**{**item.__dict__, "asked": left}))
-    fresh: dict[tuple[int, str], dict[str, Any]] = {}
-    for batch in batches(todo):
+    for batch in batches(items):
         for pid, answers in ask_batch(group, batch, chart_id=chart_id, leaves=leaves).items():
             out.setdefault(pid, {}).update(answers)
-            for sid, answer in answers.items():
-                fresh[(pid, sid)] = answer
-    if chart_name and use_cache and fresh:
-        by_id = {i.page_id: i for i in todo}
-        llm_cache.store(chart_name, {
-            llm_cache.key(cache_version(group, sid), content_hash(by_id[pid]), facts_hash(by_id[pid], sid)): a
-            for (pid, sid), a in fresh.items() if "json" in a and "error" not in a})
     return out
 
 

@@ -191,6 +191,47 @@ def _clear_for_rerun(
     return {"db": db_rows, "files": files, "kept_ocr": keep_ocr}
 
 
+KEEP_ON_RERUN = ("pages", "ocr")
+
+
+def _clear_working_folder(chart_name: str) -> int:
+    """Delete everything in the chart's working folder except pages/ and ocr/. Returns the entries removed."""
+    import shutil
+
+    from common.config import chart_dir
+
+    folder = chart_dir(chart_name)
+    removed = 0
+    if not folder.is_dir():
+        return 0
+    for entry in folder.iterdir():
+        if entry.name in KEEP_ON_RERUN:
+            continue
+        try:
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+            removed += 1
+        except OSError as exc:
+            logger.warning("%s not removed for %s: %s", entry.name, chart_name, exc)
+    logger.info("Rerun chart %s: kept pages/ and ocr/, cleared %d other entr%s", chart_name, removed,
+                "y" if removed == 1 else "ies")
+    return removed
+
+
+def _clear_llm_records(chart_name: str, stage: str) -> None:
+    """Drop ``stage``'s rows from staging/llm_checks.csv (and llm_assist.csv), llm_answers.json and llm_usage.csv."""
+    from common import llm_answers, llm_checks, llm_usage
+
+    try:
+        llm_checks.record(chart_name, stage, [])
+        llm_answers.record(chart_name, stage, {})
+        llm_usage.drop_step(chart_name, stage)
+    except Exception as exc:  # noqa: BLE001 - housekeeping never stops a stage
+        logger.warning("old LLM records of %s not cleared for %s: %s", stage, chart_name, exc)
+
+
 def run_pipeline_for_chart(
     chart_id: int,
     *,
@@ -253,6 +294,14 @@ def run_pipeline_for_chart(
         first = next(((n, pno) for n, pno, _fn in STAGE_CHAIN if not only or n in only or f"{n}:{pno}" in only),
                      STAGE_CHAIN[0][:2])
         progress = refresh_chart_status(conn, chart_id, running=first)
+
+    # 2026-12-20 (user: "I want staging also to be cleared ... on rerun"; "just pages and ocr survive?"): a run of the
+    # whole chain keeps only the chart's pages/ and ocr/ folders; staging/, imaging/, corrected-pages/, debug/ and
+    # anything else an earlier run wrote are deleted, so nothing old is read or shown again (the rotation stage
+    # writes corrected pages before any OCR is reused). A run of chosen stages (``only``) keeps everything: those
+    # stages read the earlier stages' files; their own LLM rows are cleared as each starts (_clear_llm_records).
+    if not only:
+        _clear_working_folder(chart["chart_name"])
 
     from common.logging_setup import (
         reset_current_chart,
@@ -414,6 +463,10 @@ def run_pipeline_for_chart(
                 results["skipped_stages"].append(key)
                 continue
 
+            # 2026-12-20 (user: "do we no longer delete the older files and write again? ... using the older values
+            # still"): the stage's LLM checks, answers and usage from an earlier run are cleared before it runs, so
+            # what it does not ask this time (or no longer asks at all, like continuity) cannot linger.
+            _clear_llm_records(chart["chart_name"], name)
             label = stage_label(name, pass_no)
             stage_token = set_current_stage(label)
             stage_started = time.monotonic()

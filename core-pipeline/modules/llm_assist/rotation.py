@@ -96,4 +96,4 @@ def ask(path: Path, candidates: dict[str, Any], *, chart_id: Optional[int] = Non
         return {"error": "the answer was not a quarter turn"}
     right = got["json"].get("right")
     return {**checked, **({"right": right} if right else {}), "model": got.get("model"),
-            "prompt_version": got.get("version"), "scenario": SCENARIO, **({"cached": True} if got.get("cached") else {})}
+            "prompt_version": got.get("version"), "scenario": SCENARIO}
