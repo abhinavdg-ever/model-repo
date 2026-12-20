@@ -151,3 +151,42 @@ def test_dos_and_duplicates_reason_low_the_rest_use_the_env(monkeypatch):
     batch.ask_batch(7, [item], chart_id=None)
     batch.ask_batch(5, [batch.Item(page_id=1, asked=["mem.low_name"], images={})], chart_id=None)
     assert sent == ["low", None]
+
+
+def test_chart_sequencing_reads_a_dict_row():
+    """2026-12-20 (VM log "stage page_sequencing:1 failed ...: 0"): dict rows, no KeyError 0."""
+    from common.db import upsert_chart_sequencing
+
+    class Conn:
+        def __init__(self):
+            self.sql = []
+
+        def execute(self, sql, params=None):
+            self.sql.append(sql)
+            return self
+
+        def fetchone(self):
+            return {"present": True}
+
+    conn = Conn()
+    upsert_chart_sequencing.__wrapped__(conn, 1, chart_name="C", method="v9", confidence=0.9, min_confidence=0.5,
+                                        p_out_of_order=0.1, pages_moved=2, main_pages=10) \
+        if hasattr(upsert_chart_sequencing, "__wrapped__") else upsert_chart_sequencing(
+        conn, 1, chart_name="C", method="v9", confidence=0.9, min_confidence=0.5, p_out_of_order=0.1,
+        pages_moved=2, main_pages=10)
+    assert any("INSERT INTO chart_sequencing_results" in s for s in conn.sql)
+
+
+def test_the_llm_cache_survives_parallel_writers(tmp_path, monkeypatch):
+    import threading
+
+    from common import llm_cache
+
+    monkeypatch.setattr(llm_cache, "path_for", lambda chart: tmp_path / "llm_cache.json")
+    threads = [threading.Thread(target=llm_cache.store, args=("C", {f"k{i}": {"json": {}, "version": "v"}}))
+               for i in range(20)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(llm_cache.load("C")) == 20 and not list(tmp_path.glob("*.tmp"))

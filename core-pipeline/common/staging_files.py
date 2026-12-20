@@ -75,12 +75,29 @@ def with_summary(body: dict[str, Any], about: dict[str, Any], summary: list[dict
 
 def write_json(path: Path, body: dict[str, Any], indent: int = 1) -> Optional[Path]:
     """Atomic write (a temp file, then replace); None when the disk refuses."""
+    import os
+    import threading
+    import time
+
+    # 2026-12-20 (VM log: WinError 32): a temp name of its own per writer, and a short retry while Windows holds the
+    # target open (a reader, an antivirus scan).
+    tmp = path.with_suffix(f"{path.suffix}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(json.dumps(body, indent=indent, default=str), encoding="utf-8")
-        tmp.replace(path)
+        for attempt in range(5):
+            try:
+                tmp.replace(path)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.2 * (attempt + 1))
     except OSError as exc:
         logger.warning("could not write %s: %s", path, exc)
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
         return None
     return path

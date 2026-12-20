@@ -560,11 +560,12 @@ def run_pipeline_for_chart(
                 # left a later stage nothing to read) no longer stops the chain: the error is
                 # recorded, the later stages run (codability, final values), and the chart ends
                 # needs_review rather than failed.
-                logger.error("stage %s failed for chart %s: %s -- continuing with the next stage",
-                             key, chart["chart_name"], exc)
-                logger.debug(traceback.format_exc())
-                results.setdefault("stage_errors", {})[key] = str(exc)[:500]
-                results["stages"][key] = {"error": str(exc)[:500]}
+                # 2026-12-20 (VM log "failed ...: 0"): the exception's type and the traceback at ERROR level -- a bare
+                # KeyError printed only "0".
+                logger.error("stage %s failed for chart %s: %s: %s -- continuing with the next stage\n%s",
+                             key, chart["chart_name"], type(exc).__name__, exc, traceback.format_exc())
+                results.setdefault("stage_errors", {})[key] = f"{type(exc).__name__}: {exc}"[:500]
+                results["stages"][key] = {"error": f"{type(exc).__name__}: {exc}"[:500]}
                 with connect() as conn:
                     progress = refresh_chart_status(conn, chart_id, running=(name, pass_no))
                 results["progress"] = progress

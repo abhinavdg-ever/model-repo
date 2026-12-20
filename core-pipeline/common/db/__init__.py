@@ -442,7 +442,10 @@ def upsert_chart_sequencing(conn: Any, chart_id: int, *, chart_name: Optional[st
     """chart_sequencing_results (2026-12-19, user: "Chart level sequencing ... another table please"): the
     page_sequencing stage's chart summary, one row per chart. A database not migrated yet
     (migrations/2026-12-19.sql) is left alone."""
-    if not conn.execute("SELECT to_regclass('chart_sequencing_results') IS NOT NULL").fetchone()[0]:
+    # 2026-12-20 (VM log: "stage page_sequencing:1 failed ...: 0"): rows are dicts here, so the answer is read by its
+    # name (fetchone()[0] raised KeyError 0 after every page had been written).
+    found = conn.execute("SELECT to_regclass('chart_sequencing_results') IS NOT NULL AS present").fetchone()
+    if not (found.get("present") if isinstance(found, dict) else (found or [None])[0]):
         return
     conn.execute(
         """

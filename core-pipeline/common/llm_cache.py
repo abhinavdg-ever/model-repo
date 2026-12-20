@@ -9,12 +9,16 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
 from pathlib import Path
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
 FILE = "llm_cache.json"
+# 2026-12-20 (VM log: "WinError 32" on llm_cache.json): the rotation stage asks pages on parallel threads, each
+# storing its answer; one lock per process makes load + merge + write one step, so no answer is lost either.
+_LOCK = threading.Lock()
 
 
 def path_for(chart_name: str) -> Path:
@@ -43,9 +47,10 @@ def store(chart_name: str, answers: dict[str, dict[str, Any]]) -> Optional[Path]
 
     if not answers:
         return None
-    merged = {**load(chart_name), **{k: {f: v for f, v in a.items() if f in ("json", "version", "model")}
-                                      for k, a in answers.items()}}
-    written = write_json(path_for(chart_name), {"version": 1, "answers": merged})
+    with _LOCK:
+        merged = {**load(chart_name), **{k: {f: v for f, v in a.items() if f in ("json", "version", "model")}
+                                          for k, a in answers.items()}}
+        written = write_json(path_for(chart_name), {"version": 1, "answers": merged})
     if written is None:
         logger.warning("LLM cache for %s not written", chart_name)
     return written
