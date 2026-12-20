@@ -608,7 +608,8 @@ class MemoryStore(StoreBackend):
 
     def upsert_chart_llm_cost(self, row: dict[str, Any]) -> None:
         with self._lock:
-            self.__dict__.setdefault("chart_llm_cost", {})[row["chart_id"]] = copy.deepcopy(row)
+            self.__dict__.setdefault("chart_llm_cost", {})[row["chart_id"]] = {
+                k: v for k, v in copy.deepcopy(row).items() if k != "partial"}
 
     def list_chart_llm_cost(self, limit: int = 500) -> list[dict[str, Any]]:
         with self._lock:

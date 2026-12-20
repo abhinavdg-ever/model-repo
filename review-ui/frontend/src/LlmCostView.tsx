@@ -127,7 +127,7 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
 
       <section className="accuracy-section" aria-label="Cost overall">
         <div className="landing-history-scroll llm-cost-overall">
-          <table className="landing-history-table">
+          <table className="landing-history-table llm-cost-table">
             <thead>
               <tr>
                 <th>Charts</th>
@@ -186,8 +186,8 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
             {rows.length} chart{rows.length === 1 ? "" : "s"}
           </span>
         </div>
-        <div className="landing-history-scroll">
-          <table className="landing-history-table">
+        <div className="landing-history-scroll llm-cost-scroll">
+          <table className="landing-history-table llm-cost-table">
             <thead>
               <tr>
                 <th>Chart ID</th>

@@ -8040,3 +8040,45 @@ html[data-full-view] .topbar {
   flex: none;
   min-height: 0;
 }
+
+/* LLM Cost (2026-12-20, user: "color changes randomly in between"; "remove horizontal scroll... shrink to one
+   view"): one white for every cell, a light hover, the totals row grey; the table fits the page width. */
+.llm-cost-scroll {
+  overflow-x: auto; /* the compact table fits a laptop screen; a narrower window scrolls rather than cutting columns */
+}
+
+.llm-cost-table {
+  table-layout: auto;
+  width: 100%;
+  font-size: 0.72rem;
+}
+
+.llm-cost-table th,
+.llm-cost-table td {
+  padding: 0.28rem 0.4rem;
+}
+
+.llm-cost-table th {
+  white-space: normal;
+  line-height: 1.2;
+  font-size: 0.6rem;
+}
+
+.llm-cost-table td {
+  background: #fff;
+  white-space: nowrap;
+}
+
+.llm-cost-table tbody tr:hover td {
+  background: var(--neutral-50);
+}
+
+.llm-cost-table tfoot td {
+  background: var(--neutral-50);
+  border-top: 1px solid var(--border);
+}
+
+.llm-cost-table .landing-col-name {
+  max-width: 11rem;
+  text-overflow: ellipsis;
+}

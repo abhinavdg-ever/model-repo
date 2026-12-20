@@ -279,7 +279,8 @@ def chart_cost_row(row: dict[str, Any], calls: list[dict[str, Any]]) -> dict[str
             "pages": int(row.get("pages") or 0), "llm_calls": len(calls),
             **{f"{t}_cost": _money(v, "0.000001") for t, v in costs.items()},
             "llm_cost": _money(llm_total, "0.000001"), "docintel_cost": _money(docintel, "0.000001"),
-            "total_cost": _money(llm_total + docintel, "0.000001"), "currency": row.get("currency") or "USD"}
+            "total_cost": _money(llm_total + docintel, "0.000001"), "currency": row.get("currency") or "USD",
+            "partial": bool(row.get("partial"))}
 
 
 def write(run: dict[str, Any], results: dict[str, Any]) -> Optional[dict[str, Any]]:

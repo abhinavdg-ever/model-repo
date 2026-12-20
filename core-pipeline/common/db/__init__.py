@@ -2531,11 +2531,34 @@ def insert_run_usage(conn: Any, row: dict[str, Any], columns: Sequence[str],
 @_dispatch
 def upsert_chart_llm_cost(conn: Any, row: dict[str, Any]) -> None:
     """chart_llm_cost (2026-12-20, user): the chart's last run, its LLM cost by type and total, one row per chart."""
+    row = dict(row)
+    partial = bool(row.pop("partial", False))
     names = list(row)
+
+    def assign(n: str) -> str:
+        # 2026-12-20 (user: "doublecheck if llm_usage is correct and not undercounting"): a partial run (only /
+        # run_through) asked only some types; a type it did not ask keeps the chart's earlier cost, and the
+        # totals are summed again -- a full run replaces the row.
+        if partial and n.endswith("_cost") and n not in ("llm_cost", "docintel_cost", "total_cost"):
+            return f"{n} = CASE WHEN EXCLUDED.{n} > 0 THEN EXCLUDED.{n} ELSE chart_llm_cost.{n} END"
+        if partial and n == "llm_calls":
+            return "llm_calls = chart_llm_cost.llm_calls + EXCLUDED.llm_calls"
+        if partial and n in ("pages", "docintel_cost") :
+            return f"{n} = GREATEST(chart_llm_cost.{n}, EXCLUDED.{n})"
+        return f"{n} = EXCLUDED.{n}"
+
+    sets = [assign(n) for n in names if n != "chart_id" and n not in ("llm_cost", "total_cost")]
+    types = [n for n in names if n.endswith("_cost") and n not in ("llm_cost", "docintel_cost", "total_cost")]
+    if partial and types:
+        summed = " + ".join(f"(CASE WHEN EXCLUDED.{n} > 0 THEN EXCLUDED.{n} ELSE chart_llm_cost.{n} END)" for n in types)
+        sets.append(f"llm_cost = {summed}")
+        docintel = "GREATEST(chart_llm_cost.docintel_cost, EXCLUDED.docintel_cost)"
+        sets.append(f"total_cost = {summed} + {docintel}")
+    else:
+        sets += [f"{n} = EXCLUDED.{n}" for n in ("llm_cost", "total_cost") if n in names]
     conn.execute(
         f"INSERT INTO chart_llm_cost ({', '.join(names)}) VALUES ({', '.join(['%s'] * len(names))}) "
-        f"ON CONFLICT (chart_id) DO UPDATE SET "
-        + ", ".join(f"{n} = EXCLUDED.{n}" for n in names if n != "chart_id"),
+        f"ON CONFLICT (chart_id) DO UPDATE SET " + ", ".join(sets),
         [row[n] for n in names],
     )
 

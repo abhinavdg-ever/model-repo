@@ -377,3 +377,27 @@ def test_a_visual_or_diagnostic_study_page_keeps_a_dos_with_no_key():
     kept = stage.dos_answer({"dos_from": "2024-03-15"}, None, None, None, [], text, read_from_image=True)
     assert kept and kept.get("from") == "2024-03-15" and "no_proof" not in kept
     assert "no_proof" in (stage.dos_answer({"dos_from": "2024-03-15"}, None, None, None, [], text) or {"no_proof": 1})
+
+
+def test_a_partial_run_keeps_the_chart_cost_of_types_it_did_not_ask():
+    """2026-12-20 (user: "doublecheck if llm_usage is correct and not undercounting"): an only / run_through run
+    no longer replaces the chart's whole LLM cost with its own part."""
+    import common.db as db
+
+    seen = []
+
+    class Conn:
+        def execute(self, sql, params=None):
+            seen.append(sql)
+
+    row = {"chart_id": 1, "chart_name": "C", "pages": 9, "llm_calls": 2, "dos_cost": 0.1, "member_cost": 0.0,
+           "llm_cost": 0.1, "docintel_cost": 0.0, "total_cost": 0.1}
+    db.upsert_chart_llm_cost.__wrapped__(Conn(), {**row, "partial": True}) if hasattr(db.upsert_chart_llm_cost, "__wrapped__") \
+        else db.upsert_chart_llm_cost(Conn(), {**row, "partial": True})
+    sql = seen[-1]
+    assert "member_cost = CASE WHEN EXCLUDED.member_cost > 0" in sql and "llm_calls = chart_llm_cost.llm_calls +" in sql
+    assert "llm_cost = (CASE" in sql and "partial" not in sql.split("VALUES")[0]
+    seen.clear()
+    db.upsert_chart_llm_cost.__wrapped__(Conn(), dict(row)) if hasattr(db.upsert_chart_llm_cost, "__wrapped__") \
+        else db.upsert_chart_llm_cost(Conn(), dict(row))
+    assert "member_cost = EXCLUDED.member_cost" in seen[-1] and "llm_cost = EXCLUDED.llm_cost" in seen[-1]
