@@ -8034,3 +8034,9 @@ html[data-full-view] .topbar {
 .chart-sequence-line strong {
   color: #0f172a;
 }
+
+/* LLM Cost (2026-12-20, user: "unnecessary gap"): the one-row overall table takes its own height. */
+.landing-history-scroll.llm-cost-overall {
+  flex: none;
+  min-height: 0;
+}
