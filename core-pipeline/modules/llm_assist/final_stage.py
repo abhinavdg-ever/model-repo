@@ -549,7 +549,8 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
     no_name, no_dob = not final_row.get("member_name"), not final_row.get("member_dob")
     if encounter_first and (no_name or no_dob):
         mem.append("mem.missed_first")
-    if handwritten and (no_name or no_dob):
+    # 2026-12-20 (user: "handwritten page - member should also be called"): every handwritten page, found or not.
+    if handwritten:
         mem.append("mem.scan_name")
     for metric, found in (("signature", sig), ("dos", dos), ("member", mem)):
         found = [f for f in dict.fromkeys(found) if sc.sendable(sc.scenario(f))]

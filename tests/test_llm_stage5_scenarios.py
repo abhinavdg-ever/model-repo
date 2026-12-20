@@ -356,7 +356,7 @@ def test_a_handwritten_page_with_no_dos_signature_or_dob_asks_the_llm():
     from modules.llm_assist import final_stage, stage
 
     src = inspect.getsource(final_stage)
-    assert 'dos.append("dos.handwritten")' in src and "handwritten and (no_name or no_dob)" in src
+    assert 'dos.append("dos.handwritten")' in src and "    if handwritten:\n        mem.append(\"mem.scan_name\")" in src
     assert "read_from_image" in inspect.signature(stage.dos_answer).parameters
     # A date read off the image is kept though the OCR text does not hold it.
     got = stage.dos_answer({"dos_from": "2024-03-15"}, None, None, None, [], "illegible scrawl",
