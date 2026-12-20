@@ -4,6 +4,8 @@ import {
   ChevronRight,
   Download,
   Minimize2,
+  RotateCcw,
+  RotateCw,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -30,6 +32,9 @@ type Props = {
   chartName?: string;
   /** Screenshot of the page as shown, then a comment box (2026-12-08, user). */
   onScreenshot?: () => void;
+  /** View-only rotation of the page in degrees, and a turn by +-90 (2026-12-20, user). */
+  rotation?: number;
+  onRotate?: (by: number) => void;
 };
 
 /** Controls shown while the page stage is fullscreen: a small bar fixed at the bottom middle of the page
@@ -53,6 +58,8 @@ export default function FullscreenPageChrome({
   downloading = false,
   chartName,
   onScreenshot,
+  rotation = 0,
+  onRotate,
 }: Props) {
   return (
     <div className="fs-chrome" role="toolbar" aria-label="Fullscreen page controls">
@@ -96,6 +103,22 @@ export default function FullscreenPageChrome({
           <ChevronRight size={16} />
         </button>
       </div>
+
+      {onRotate ? (
+        <div className="fs-chrome-group">
+          <button type="button" onClick={() => onRotate(-90)} aria-label="Rotate left" title="Rotate left (view only)">
+            <RotateCcw size={16} />
+          </button>
+          {rotation ? (
+            <button type="button" className="zoom-reset" onClick={() => onRotate(-rotation)} title="Reset rotation">
+              {rotation}°
+            </button>
+          ) : null}
+          <button type="button" onClick={() => onRotate(90)} aria-label="Rotate right" title="Rotate right (view only)">
+            <RotateCw size={16} />
+          </button>
+        </div>
+      ) : null}
 
       {onScreenshot ? (
         <button

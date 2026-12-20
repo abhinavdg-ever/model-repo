@@ -377,19 +377,26 @@ export default function FolderViewer({
     return () => ro.disconnect();
   }, [folderId, outputExpanded, isFullscreen, fsResultsOpen]);
 
+  // 2026-12-20 (user: "in the full screen bar give option to rotate the image"): a view-only turn of the page
+  // (0 / 90 / 180 / 270), back to 0 on the next page; it changes nothing stored.
+  const [viewRotation, setViewRotation] = useState(0);
+  useEffect(() => setViewRotation(0), [pageIndex, folderId]);
+  const sideways = viewRotation % 180 !== 0;
+
   const fittedImageSize = useMemo(() => {
     if (!imageNaturalSize?.w || !imageNaturalSize?.h || !stageSize?.w || !stageSize?.h) {
       return null;
     }
+    // Turned a quarter: the page's width runs down the stage, so it fits on the swapped sides.
     const fit = Math.min(
-      stageSize.w / imageNaturalSize.w,
-      stageSize.h / imageNaturalSize.h,
+      stageSize.w / (sideways ? imageNaturalSize.h : imageNaturalSize.w),
+      stageSize.h / (sideways ? imageNaturalSize.w : imageNaturalSize.h),
     );
     return {
       w: Math.max(1, imageNaturalSize.w * fit),
       h: Math.max(1, imageNaturalSize.h * fit),
     };
-  }, [imageNaturalSize, stageSize]);
+  }, [imageNaturalSize, stageSize, sideways]);
 
   useEffect(() => {
     setOutputMode(initialMode);
@@ -1753,6 +1760,7 @@ export default function FolderViewer({
                         ? { width: fittedImageSize.w, height: fittedImageSize.h }
                         : { visibility: "hidden", width: 1, height: 1 }),
                       ...imageStyle,
+                      ...(viewRotation ? { transform: `${imageStyle.transform} rotate(${viewRotation}deg)` } : {}),
                     }}
                     onPointerDown={stageProps.onPointerDown}
                   >
@@ -1827,6 +1835,8 @@ export default function FolderViewer({
                   onExitFullscreen={exitFullscreen}
                   chartName={folderName}
                   onScreenshot={takeScreenshot}
+                  rotation={viewRotation}
+                  onRotate={(by) => setViewRotation((r) => (r + by + 360) % 360)}
                 />
               ) : null}
               {isFullscreen ? (
