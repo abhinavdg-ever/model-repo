@@ -43,7 +43,7 @@ def test_new_triggers_and_skip():
 def test_budgets_always_first_then_least_sure():
     cands = [caps.Candidate(1, "sig.note_end_unsigned", 0.9), caps.Candidate(2, "sig.low_conf", 0.2),
              caps.Candidate(3, "sig.low_conf", 0.5), caps.Candidate(4, "sig.low_conf", 0.1)]
-    sent, held = caps.choose("signature", cands, eligible=5)  # 40% of 5 -> 2
+    sent, held = caps.choose("signature", cands, eligible=4)  # 50% of 4 -> 2 (2026-12-20)
     assert [c.page_id for c in sent] == [1, 4] and {c.page_id for c, _ in held} == {2, 3}
 
 
@@ -272,7 +272,12 @@ def test_llm_assist_rows_show_the_needed_answer_both_confidences_and_flag_number
     member = llm_checks.row("llm_final", page, "member", sent=True, answer={"json": {"names": [], "dobs": ["1946-04-24"]}})
     assert member["llm_answer"] == "member_name=Not Found; member_dob=1946-04-24"
     got = llm_checks.assist_rows("C", [row])[0]
-    assert (got["llm_confidence"], got["final_confidence"]) == (0.93, 0.7) and got["flag_numbers"].startswith("D1")
+    assert (got["llm_confidence"], got["final_confidence"]) == (0.93, 0.7)
+    # 2026-12-20 (user: "#cases flagged and case as list"): the question's own cases only.
+    both = llm_checks.row("llm_final", page, "member", sent=True,
+                          case="dos: dos.low dos.sticky_header member: mem.missed_first mem.scan_name")
+    got = llm_checks.assist_rows("C", [both])[0]
+    assert (got["cases_flagged"], got["cases"]) == (2, "mem.missed_first, mem.scan_name")
 
 
 def test_the_word_signature_without_a_signature_asks_the_signature_llm():
@@ -312,3 +317,15 @@ def test_readability_answers_keep_their_tokens(tmp_path, monkeypatch):
                                                "model": "m", "tokens": {"in": 100, "out": 10}}}})
     got = readability_llm.ask_all(1, "C", {1: {"page_name": "1.png"}}, {1: {"code": "Q1", "match": 0.3}}, {1: {}})
     assert got[1]["tokens"] == {"in": 100, "out": 10}
+
+
+def test_the_member_name_is_shown_as_the_llm_read_it_without_added_words():
+    """2026-12-20 (user): "Wilson Clark" stays "Wilson Clark" against the manifest's "Sandra Wilson Clark"."""
+    from modules.llm_assist.final_stage import check_member
+
+    member = {"provided_name": "Sandra Wilson Clark"}
+    got = check_member({"names": ["Wilson Clark"], "dobs": [], "confidence": 0.9}, {}, member, "Patient: Wilson Clark")
+    assert got["match"] is True and got["name"] == "Wilson Clark"
+    fixed = check_member({"names": ["Clark, Sandra Wilson"], "dobs": [], "confidence": 0.9}, {}, member,
+                         "Patient: Clark, Sandra Wilson")
+    assert fixed["name"] == "Sandra Wilson Clark"

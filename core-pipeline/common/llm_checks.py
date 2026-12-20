@@ -129,45 +129,33 @@ def record(chart_name: str, stage: str, rows: Iterable[dict[str, Any]]) -> Optio
 # numbers from llm_flags.csv, then a SUMMARY row.
 ASSIST_FILE = "llm_assist.csv"
 # 2026-12-20 (user: "llm_confidence and the final confidence side by side").
-ASSIST_COLUMNS = ("page", "page_name", "question", "cases", "flag_numbers", "sent", "not_sent_why", "extracted",
+# 2026-12-20 (user: "can we just have #cases flagged and case as list"): cases_flagged + cases (this question's own).
+ASSIST_COLUMNS = ("page", "page_name", "question", "cases_flagged", "cases", "sent", "not_sent_why", "extracted",
                   "llm_answer", "llm_confidence", "final_confidence", "llm_reason", "kept", "method", "agrees",
                   "error", "image", "engine", "model", "input_tokens", "output_tokens", "stage", "prompt_version")
 
 
-# 2026-12-20 (user: "case number ... why that missing?"): the rows name scenarios (dos.low, mem.missed_first), the
-# flags file the stages' codes (D1, M2): the numbers are matched by page and the question's module instead.
-_FLAG_MODULE = {"dos": "dos", "member": "member", "signature": "provider", "page_type": "page_type",
-                "readability": "readability", "continuity": "continuity"}
+_PREFIX = {"member": "mem.", "dos": "dos.", "signature": "sig.", "page_type": "pt.", "readability": "read.",
+           "rotation": "rot.", "duplicates": "dup."}
 
 
-def _flag_numbers(chart_name: str) -> dict[tuple[str, str], str]:
-    """(page, module) -> "CODE: numbers | ..." from llm_flags.csv."""
-    from common import llm_flags
-    from common.csv_file import read_rows
-
-    out: dict[tuple[str, str], str] = {}
-    try:
-        for r in read_rows(llm_flags.path_for(chart_name)):
-            key = (str(r.get("page") or ""), str(r.get("module") or ""))
-            numbers = str(r.get("numbers") or "")
-            conf = r.get("confidence")
-            one = f"{r.get('code')}: " + (numbers or (f"confidence {conf}" if conf not in (None, "") else ""))
-            out[key] = " | ".join(x for x in (out.get(key), one.strip()) if x)
-    except Exception:  # noqa: BLE001 - numbers are a nicety
-        pass
-    return out
+def own_cases(check: str, case: str) -> list[str]:
+    """The question's own cases from a row's case text ("dos: dos.low member: mem.missed_first" -> the member row's
+    ["mem.missed_first"]); "metric:" labels dropped, order kept, no repeats."""
+    words = [w.strip(",;") for w in case.replace(",", " ").split()]
+    words = [w for w in words if w and not w.endswith(":")]
+    prefix = _PREFIX.get(check)
+    own = [w for w in words if prefix and w.startswith(prefix)]
+    return list(dict.fromkeys(own or words))
 
 
 def assist_rows(chart_name: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    numbers = _flag_numbers(chart_name)
     out = []
     for r in rows:
-        codes = [c for c in str(r.get("case") or "").replace(",", " ").split() if c]
+        codes = own_cases(str(r.get("check") or ""), str(r.get("case") or ""))
         out.append({
             "page": r.get("page"), "page_name": r.get("page_name"), "question": r.get("check"),
-            "cases": " ".join(codes),
-            "flag_numbers": numbers.get((str(r.get("page") or ""),
-                                         _FLAG_MODULE.get(str(r.get("check") or ""), str(r.get("check") or ""))), ""),
+            "cases_flagged": len(codes), "cases": ", ".join(codes),
             "sent": r.get("sent"), "not_sent_why": r.get("not_sent_why"), "extracted": r.get("extracted"),
             "llm_answer": r.get("llm_answer"), "llm_confidence": r.get("llm_confidence"),
             "final_confidence": r.get("confidence"), "llm_reason": r.get("llm_reason"), "kept": r.get("kept"),

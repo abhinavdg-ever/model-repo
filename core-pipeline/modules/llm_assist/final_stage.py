@@ -624,6 +624,11 @@ def check_signature(found: Any, final_row: dict[str, Any], page_text: str) -> di
             "agrees": signed == bool(final_row.get("signature_present")), "reason": str(found.get("reason") or "")[:300]}
 
 
+def _name_words(name: str) -> int:
+    """How many words a name has, initials ("A", "B.") not counted."""
+    return sum(1 for w in cases.clean_name(name).replace(",", " ").split() if len(w.strip(".")) > 1)
+
+
 def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, Any], page_text: str, *,
                  read_from_image: bool = False) -> dict[str, Any]:
     """The member match: Yes only when the LLM says so AND a patient name on the page is the member's,
@@ -688,7 +693,12 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     name = next((n for n in names if member_name and not names_conflict(n, member_name)), names[0] if names else None)
     # 2026-12-14 (user: "if the member name given is similar to the manifest - convert to the manifest name and
     # show"): the member's own name is shown as the manifest has it (was Final's spelling, 2026-12-13).
-    if name and member_name and not names_conflict(name, member_name):
+    # 2026-12-20 (user: "If LLM gives Wilson Clark and manifest has Sandra Wilson Clark - Still show Wilson Clark ...
+    # minor changes can be made to match names which are close. Dont add surnames"): the manifest's spelling only when
+    # both names have as many words, initials aside (a spelling or order fix); a shorter or longer name stays as the LLM
+    # read it.
+    if (name and member_name and not names_conflict(name, member_name)
+            and _name_words(name) == _name_words(member_name)):
         name = member_name
     # The other people, as the LLM read them (shown beside the member's name as No).
     others = [n for n in names if not member_name or names_conflict(n, member_name)]

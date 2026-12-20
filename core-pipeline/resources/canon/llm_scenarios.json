@@ -19,24 +19,25 @@
   },
   "page_type": {
    "call_group": 4,
-   "budget_pct": 40,
+   "budget_pct": 50,
    "switch": "LLM_PAGE_TYPE"
   },
   "member": {
    "call_group": 5,
-   "budget_pct": 40,
+   "budget_pct": 50,
    "switch": "LLM_MEMBER"
   },
   "signature": {
    "call_group": 6,
-   "budget_pct": 40,
+   "budget_pct": 50,
    "switch": "LLM_SIGNATURE"
   },
   "dos": {
    "call_group": 7,
-   "budget_pct": 60,
+   "budget_pct": 75,
    "switch": "LLM_DOS",
-   "reasoning_effort": "low"
+   "reasoning_effort": "low",
+   "budget_note": "2026-12-20 (user: \"put budget cut off at 50%\"; \"DOS at 75\"): page type, member and signature send at most 50% of the eligible pages (were 40), DOS 75% (was 60)."
   },
   "chart": {
    "call_group": 8,

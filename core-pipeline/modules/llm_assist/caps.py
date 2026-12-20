@@ -2,7 +2,7 @@
 
 * One reason per page per metric: the first scenario in check order that opened on it.
 * Rotation, readability and blank / junk are not capped: every page that fires goes.
-* Page type, member, signature (40%) and DOS (60%): at most ``budget_pct`` of the metric's eligible pages,
+* Page type, member, signature (50%) and DOS (75%; 2026-12-20): at most ``budget_pct`` of the metric's eligible pages,
   rounded up (1 when any page qualifies). Always pages go first, whatever the budget, and count against it;
   Budget pages fill what is left, least sure first.
 * A page more than ``spanish_share_full_budget`` (80%) Spanish: its metrics' budget is 100% -- it always goes.

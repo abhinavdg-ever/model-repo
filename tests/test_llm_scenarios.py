@@ -125,10 +125,10 @@ def test_caps_one_reason_always_first_budget_least_sure_and_spanish_full():
     C = caps.Candidate
     cands = [C(1, "dos.low", 0.5), C(1, "dos.split_page", 0.5),  # page 1: split_page (D1) wins
              C(2, "dos.low", 0.2), C(3, "dos.low", 0.1), C(4, "dos.low", 0.3), C(5, "dos.final_vs_extracted", 0.9)]
-    sent, held = caps.choose("dos", cands, eligible=5)  # 60% of 5 = 3
+    sent, held = caps.choose("dos", cands, eligible=4)  # 75% of 4 = 3 (2026-12-20)
     assert {c.page_id for c in sent} == {1, 5, 3} and {c.page_id for c, _ in held} == {2, 4}
     assert next(c for c in sent if c.page_id == 1).scenario == "dos.split_page"
-    sent, _ = caps.choose("dos", cands, eligible=5, spanish={4: 0.95})
+    sent, _ = caps.choose("dos", cands, eligible=4, spanish={4: 0.95})
     assert 4 in {c.page_id for c in sent}
     assert len(caps.choose("blank_junk", [C(i, "bj.card") for i in range(30)], eligible=30)[0]) == 30  # uncapped
     assert caps.limit(1, 40) == 1 and caps.limit(0, 40) == 0 and caps.limit(10, 40) == 4
