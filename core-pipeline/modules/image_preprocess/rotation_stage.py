@@ -610,6 +610,10 @@ def _record_llm_checks(chart_name: str, pages: list[dict[str, Any]], measured: l
                 confidence=(got or {}).get("confidence") if usable else None,
                 agrees=(int(got["rotation"]) % 360 == int(stage_turn or 0) % 360) if usable else None))
         llm_checks.record(chart_name, "rotation", rows)
+        # 2026-12-20 (user: "llm_usage also doesn't seem correct"): the rotation calls' tokens too.
+        from common import llm_usage
+
+        llm_usage.record(chart_name, "rotation", "rotation", llm_checks.usage_rows(rows, "rotation", "rotation"))
     except Exception as exc:  # noqa: BLE001 - the file is for people, not the run
         logger.warning("rotation llm_checks rows not written for %s: %s", chart_name, exc)
 

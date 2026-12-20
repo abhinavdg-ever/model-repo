@@ -888,6 +888,25 @@ def ask_llm(chart_id: int, chart_name: str, found: Plan, page_number: dict[int, 
                      "confidence": j.get("confidence"), "model": a.get("model"), "prompt_version": a.get("version"),
                      **({"error": a["error"]} if "error" in a else {}), **({"cached": True} if a.get("cached") else {})}
     llm_answers.record(chart_name, "duplicates", kept)
+    # 2026-12-20 (user: "llm_usage also doesn't seem correct"): the duplicate questions in llm_checks.csv /
+    # llm_assist.csv and their tokens in llm_usage.csv, as every other LLM stage. A dicey pair ends No without the
+    # LLM, so "agrees" = the LLM found no duplicate.
+    from common import llm_checks, llm_usage
+
+    rows = []
+    for key, a in answers.items():
+        ask = found.asks[key]
+        j = a.get("json") if isinstance(a.get("json"), dict) else {}
+        said_yes = bool(j.get("duplicate")) or bool(j.get("copies"))
+        original = getattr(getattr(ask, "verdict", None), "original", None)
+        rows.append(llm_checks.row(
+            "duplicates", {"page_number": page_number.get(key), "page_name": ""}, "duplicates", case=ask.case, sent=True,
+            extracted={"original_page": page_number.get(original) if original is not None else None,
+                       "group": [page_number.get(g) for g in (getattr(ask, "group", None) or [])] or None},
+            answer={**a, "prompt_version": a.get("version")}, method="rejected" if "error" in a else "llm",
+            agrees=None if "error" in a else not said_yes))
+    llm_checks.record(chart_name, "duplicates", rows)
+    llm_usage.record(chart_name, "duplicates", "duplicates", llm_checks.usage_rows(rows, "duplicates", "duplicates"))
     return answers, summary
 
 

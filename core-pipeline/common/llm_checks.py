@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 FILE = "llm_checks.csv"
 COLUMNS = ("stage", "page", "page_name", "check", "case", "sent", "not_sent_why", "extracted", "llm_answer",
            "llm_reason", "kept", "method", "confidence", "agrees", "error", "model", "prompt_version",
-           "input_tokens", "output_tokens")
+           "input_tokens", "output_tokens", "llm_confidence")
 
 
 def path_for(chart_name: str) -> Path:
@@ -35,6 +35,51 @@ def _text(value: Any) -> str:
     return str(value)
 
 
+NOT_FOUND = "Not Found"
+_NOISE = ("reason", "confidence", "proof", "scenario", "encounter_confidence", "wrong_because", "id")
+
+
+def _found(value: Any) -> str:
+    if isinstance(value, (list, tuple)):
+        items = [str(v.get("value") if isinstance(v, dict) else v) for v in value if v not in (None, "")]
+        return ", ".join(items) if items else NOT_FOUND
+    if value in (None, ""):
+        return NOT_FOUND
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    return str(value)
+
+
+def needed_answer(check: str, found: dict[str, Any]) -> str:
+    """The answer a question needs, as field=value (2026-12-20, user)."""
+    if not found:
+        return ""
+    name = check.lower()
+    if name == "dos":
+        if found.get("not_found") or not found.get("dos_from"):
+            return f"dos={NOT_FOUND}"
+        return f"dos_from={found.get('dos_from')}; dos_to={found.get('dos_to') or found.get('dos_from')}"
+    if name == "member":
+        return f"member_name={_found(found.get('names'))}; member_dob={_found(found.get('dobs'))}"
+    if name == "signature":
+        return (f"signed={_found(found.get('signed'))}; provider_name={_found(found.get('provider_name'))}; "
+                f"credentials={_found(found.get('credentials'))}")
+    if name == "page_type":
+        out = f"page_type={_found(found.get('leaf') or found.get('path'))}"
+        return out + (f"; encounter_type={found['encounter_type']}" if found.get("encounter_type") else "")
+    if name == "readability":
+        if found.get("blank") is True:
+            return "readable=Blank"
+        return f"readable={_found(found.get('readable'))}"
+    if name == "rotation":
+        return f"turn={_found(found.get('rotation', found.get('turn')))}"
+    if name.startswith(("bj", "blank_junk")):
+        verdict = found.get("verdict") or found.get("flag")
+        sub = found.get("junk_subtype")
+        return f"verdict={_found(verdict)}" + (f"; junk_subtype={sub}" if sub and str(verdict) == "junk" else "")
+    return _text({k: v for k, v in found.items() if k not in _NOISE})
+
+
 def row(stage: str, page: dict[str, Any], check: str, *, case: str = "", sent: bool, not_sent_why: str = "",
         extracted: Any = None, answer: Optional[dict[str, Any]] = None, kept: Any = None,
         method: Optional[str] = None, confidence: Optional[float] = None, agrees: Optional[bool] = None,
@@ -47,7 +92,11 @@ def row(stage: str, page: dict[str, Any], check: str, *, case: str = "", sent: b
         "stage": stage, "page": page.get("page_number"), "page_name": page.get("page_name"), "check": check,
         "case": case, "sent": "yes" if sent else "no", "not_sent_why": not_sent_why,
         "extracted": _text(extracted),
-        "llm_answer": _text({k: v for k, v in (found or {}).items() if k != "reason"}),
+        # 2026-12-20 (user: "llm_answer should show the answer we need. Not found should come in answer"): the
+        # field values the question asks for, Not Found when the LLM found none; its confidence has its own column.
+        "llm_answer": needed_answer(check, found or {}),
+        "llm_confidence": "" if not isinstance((found or {}).get("confidence"), (int, float))
+        else round(float(found["confidence"]), 4),
         "llm_reason": str((found or {}).get("reason") or "")[:200],
         "kept": _text(kept), "method": method or "",
         "confidence": "" if confidence is None else round(float(confidence), 4),
@@ -79,21 +128,31 @@ def record(chart_name: str, stage: str, rows: Iterable[dict[str, Any]]) -> Optio
 # time one records -- one row per page and question (``stage`` says which stage asked), the case's
 # numbers from llm_flags.csv, then a SUMMARY row.
 ASSIST_FILE = "llm_assist.csv"
+# 2026-12-20 (user: "llm_confidence and the final confidence side by side").
 ASSIST_COLUMNS = ("page", "page_name", "question", "cases", "flag_numbers", "sent", "not_sent_why", "extracted",
-                  "llm_answer", "llm_reason", "kept", "method", "agrees", "error", "image", "engine", "model",
-                  "input_tokens", "output_tokens", "stage", "confidence", "prompt_version")
+                  "llm_answer", "llm_confidence", "final_confidence", "llm_reason", "kept", "method", "agrees",
+                  "error", "image", "engine", "model", "input_tokens", "output_tokens", "stage", "prompt_version")
+
+
+# 2026-12-20 (user: "case number ... why that missing?"): the rows name scenarios (dos.low, mem.missed_first), the
+# flags file the stages' codes (D1, M2): the numbers are matched by page and the question's module instead.
+_FLAG_MODULE = {"dos": "dos", "member": "member", "signature": "provider", "page_type": "page_type",
+                "readability": "readability", "continuity": "continuity"}
 
 
 def _flag_numbers(chart_name: str) -> dict[tuple[str, str], str]:
-    """(page, case code) -> the numbers that tripped it, from llm_flags.csv."""
+    """(page, module) -> "CODE: numbers | ..." from llm_flags.csv."""
     from common import llm_flags
     from common.csv_file import read_rows
 
     out: dict[tuple[str, str], str] = {}
     try:
         for r in read_rows(llm_flags.path_for(chart_name)):
-            key = (str(r.get("page") or ""), str(r.get("code") or ""))
-            out[key] = " | ".join(x for x in (out.get(key), str(r.get("numbers") or "")) if x)
+            key = (str(r.get("page") or ""), str(r.get("module") or ""))
+            numbers = str(r.get("numbers") or "")
+            conf = r.get("confidence")
+            one = f"{r.get('code')}: " + (numbers or (f"confidence {conf}" if conf not in (None, "") else ""))
+            out[key] = " | ".join(x for x in (out.get(key), one.strip()) if x)
     except Exception:  # noqa: BLE001 - numbers are a nicety
         pass
     return out
@@ -106,14 +165,16 @@ def assist_rows(chart_name: str, rows: list[dict[str, Any]]) -> list[dict[str, A
         codes = [c for c in str(r.get("case") or "").replace(",", " ").split() if c]
         out.append({
             "page": r.get("page"), "page_name": r.get("page_name"), "question": r.get("check"),
-            "cases": " ".join(codes), "flag_numbers": " | ".join(
-                numbers[(str(r.get("page") or ""), c)] for c in codes if (str(r.get("page") or ""), c) in numbers),
+            "cases": " ".join(codes),
+            "flag_numbers": numbers.get((str(r.get("page") or ""),
+                                         _FLAG_MODULE.get(str(r.get("check") or ""), str(r.get("check") or ""))), ""),
             "sent": r.get("sent"), "not_sent_why": r.get("not_sent_why"), "extracted": r.get("extracted"),
-            "llm_answer": r.get("llm_answer"), "llm_reason": r.get("llm_reason"), "kept": r.get("kept"),
+            "llm_answer": r.get("llm_answer"), "llm_confidence": r.get("llm_confidence"),
+            "final_confidence": r.get("confidence"), "llm_reason": r.get("llm_reason"), "kept": r.get("kept"),
             "method": r.get("method"), "agrees": r.get("agrees"), "error": r.get("error"),
             "image": "", "engine": "", "model": r.get("model"),
             "input_tokens": r.get("input_tokens"), "output_tokens": r.get("output_tokens"),
-            "stage": r.get("stage"), "confidence": r.get("confidence"), "prompt_version": r.get("prompt_version"),
+            "stage": r.get("stage"), "prompt_version": r.get("prompt_version"),
         })
     sent = [r for r in rows if r.get("sent") == "yes"]
     answered = [r for r in sent if r.get("agrees") in ("yes", "no")]
