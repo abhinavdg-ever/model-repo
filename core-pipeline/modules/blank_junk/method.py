@@ -1617,13 +1617,17 @@ def placeholder_line(text: str) -> Optional[str]:
 EMR_COVER_POINTER = re.compile(r"(?i)\bcontents?\s+(?:is\s+|are\s+)?on\s+(?:the\s+)?(?:following|next)\s+pages?\b")
 EMR_COVER_FIELDS = re.compile(r"(?i)\b(?:document\s+type|service\s+date\s*/\s*time|result\s+status|document\s+subject|"
                               r"sign\s+information)\s*:")
-EMR_COVER_TITLE = re.compile(r"(?im)^\W*scanned\s+documents?\W*$")
+# 2026-12-20 (user: "They have Consents, Graph, Notes or words like that as headers"): the EMR's category bar.
+EMR_COVER_TITLE = re.compile(r"(?i)^\W*(?:scanned\s+)?(?:documents?|consents?|graphs?|notes?|forms?|correspondence|media|"
+                             r"images?|results?|reports?|scanned\s+documents?)\W*$")
+EMR_COVER_TITLE_TAIL = 4  # the bar is among the page's last lines: nothing but the footer below it
 EMR_COVER_MAX_WORDS = 150
 
 
 def emr_document_cover(text: str) -> Optional[str]:
     """Why the page is an EMR's cover over a scanned document (at most EMR_COVER_MAX_WORDS words, no ICD-10 code),
-    else None: a "content on the following page" pointer, 2+ of its document fields, or a "Scanned Documents" bar."""
+    else None: a "content on the following page" pointer, 2+ of its document fields, or a category bar (Consents,
+    Graph, Notes, Scanned Documents ...) with nothing but the footer below it."""
     if not text or _word_count(text) > EMR_COVER_MAX_WORDS or ICD10_CODE.search(text):
         return None
     pointer = EMR_COVER_POINTER.search(text)
@@ -1632,8 +1636,10 @@ def emr_document_cover(text: str) -> Optional[str]:
     fields = {" ".join(m.group(0).lower().split()) for m in EMR_COVER_FIELDS.finditer(text)}
     if len(fields) >= 2:
         return "fields " + ", ".join(sorted(fields))
-    if EMR_COVER_TITLE.search(text):
-        return "a 'Scanned Documents' bar"
+    lines = [line for line in text.splitlines() if line.strip()]
+    for i, line in enumerate(lines):
+        if EMR_COVER_TITLE.match(line.strip().strip("#*|").strip()) and i >= len(lines) - EMR_COVER_TITLE_TAIL:
+            return f"a '{line.strip().strip('#*|').strip()[:30]}' bar with nothing below it"
     return None
 
 

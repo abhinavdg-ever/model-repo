@@ -78,3 +78,12 @@ def test_an_emr_document_cover_is_found():
     note = "Progress Note\nAssessment: E11.9 diabetes\nDocument Type: Office Visit\nResult Status: Final"
     assert method.emr_document_cover(note) is None  # an ICD-10 code: clinical
     assert method.emr_document_cover("Office visit\n" + "history exam plan " * 60) is None
+
+
+def test_an_emr_category_bar_with_nothing_below_is_a_cover():
+    """2026-12-20 (user: "They have Consents, Graph, Notes or words like that as headers")."""
+    for title in ("Consents", "Graph", "Notes", "Scanned Documents"):
+        page = f"Clinic\nPatient: Placeholder\nAdmit: 4/7/2026\n{title}\nReport Request ID: 0\nPage 1 of 10"
+        assert method.emr_document_cover(page), title
+    short_note = "Clinic\nNotes\nPatient seen today for cough\nLungs clear\nPlan rest and fluids\nPage 1 of 1"
+    assert method.emr_document_cover(short_note) is None  # the bar has the note under it
