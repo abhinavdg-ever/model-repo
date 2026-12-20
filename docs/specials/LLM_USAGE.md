@@ -42,7 +42,7 @@ keep the algorithm's turn and confidence; Final (LLM) takes the LLM's (`llm_fina
 | Item | Value |
 |---|---|
 | Provider | Azure OpenAI only (the client's tenant): `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_KEY`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_API_VERSION` (default `2025-04-01-preview`) |
-| Model | The deployment named in `AZURE_OPENAI_DEPLOYMENT`: `gpt-6-luna` since 2026-12-19 (was `gpt-5-mini`; any gpt-5 or later deployment gets the reasoning parameters); `AZURE_OPENAI_REASONING_EFFORT` default `minimal` |
+| Model | The deployment named in `AZURE_OPENAI_DEPLOYMENT`: `gpt-6-luna` since 2026-12-19 (was `gpt-5-mini`; any gpt-5 or later deployment gets the reasoning parameters); `AZURE_OPENAI_REASONING_EFFORT` default `minimal`. Per call group (2026-12-20, user): `reasoning_effort` on a metric in `llm_scenarios.json` overrides it -- DOS (7) and duplicates (9) reason `low`, the rest use the `.env` effort (gpt-6-luna has no `minimal`: sent as `none`). |
 | One caller | `core-pipeline/modules/llm_assist/caller.py` `ask()`: every stage goes through it |
 | System message | `shared` in `llm_prompts.json`: the same text on every call, so the provider caches it |
 | User message | The task block(s) `tasks.<name>` with their `{placeholders}` filled by the stage, then the page text **or** the page image(s), never both for one page |

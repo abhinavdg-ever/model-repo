@@ -64,6 +64,15 @@ def metric_settings(metric: str) -> dict[str, Any]:
     return dict((registry().get("metrics") or {}).get(metric) or {})
 
 
+def group_effort(group: Optional[int]) -> Optional[str]:
+    """2026-12-20 (user: "per-group effort, low for duplicates and DOS"): the call group's ``reasoning_effort`` from
+    its metric in llm_scenarios.json; None = AZURE_OPENAI_REASONING_EFFORT."""
+    for m in (registry().get("metrics") or {}).values():
+        if isinstance(m, dict) and m.get("call_group") == group and m.get("reasoning_effort"):
+            return str(m["reasoning_effort"])
+    return None
+
+
 # --- prompts ------------------------------------------------------------------------------------
 
 

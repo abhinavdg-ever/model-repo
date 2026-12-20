@@ -180,6 +180,15 @@ def facts_hash(item: Item, sid: str) -> str:
     return hashlib.sha256(json.dumps(item.facts.get(sid) or {}, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def cache_version(group: int, sid: str) -> str:
+    """The prompt version plus the reasoning effort sent (2026-12-20): a changed effort asks again, not the cache."""
+    from modules.blank_junk.llm_judge import effort_for
+    from modules.llm_assist.stage import settings
+
+    s = settings()
+    return f"{sc.version(sid)}|{effort_for(s.get('deployment') or '', sc.group_effort(group) or s.get('reasoning_effort') or 'minimal')}"
+
+
 def ask_items(group: int, items: list[Item], *, chart_id: Optional[int], chart_name: Optional[str] = None,
               leaves: Optional[tuple[str, ...]] = None, use_cache: bool = True) -> dict[int, dict[str, dict[str, Any]]]:
     """Every item's answers: {page_id: {scenario id: {"json", "version", "model", "cached"?} or {"error",
@@ -192,7 +201,7 @@ def ask_items(group: int, items: list[Item], *, chart_id: Optional[int], chart_n
     for item in items:
         hit, left = {}, []
         for sid in item.asked:
-            key = llm_cache.key(sc.version(sid), content_hash(item), facts_hash(item, sid))
+            key = llm_cache.key(cache_version(group, sid), content_hash(item), facts_hash(item, sid))
             if key in cache:
                 hit[sid] = {**cache[key], "cached": True}
             else:
@@ -209,7 +218,7 @@ def ask_items(group: int, items: list[Item], *, chart_id: Optional[int], chart_n
     if chart_name and use_cache and fresh:
         by_id = {i.page_id: i for i in todo}
         llm_cache.store(chart_name, {
-            llm_cache.key(a["version"], content_hash(by_id[pid]), facts_hash(by_id[pid], sid)): a
+            llm_cache.key(cache_version(group, sid), content_hash(by_id[pid]), facts_hash(by_id[pid], sid)): a
             for (pid, sid), a in fresh.items() if "json" in a and "error" not in a})
     return out
 
@@ -224,7 +233,7 @@ def ask_batch(group: int, batch: list[Item], *, chart_id: Optional[int],
     parts, order = user_message(batch)
     parts += _image_parts(order)
     messages = [{"role": "system", "content": sc.group_system_prompt(group)}, {"role": "user", "content": parts}]
-    got = call(messages, chart_id, len(batch), schema=sc.batch_model(asked, leaves))
+    got = call(messages, chart_id, len(batch), schema=sc.batch_model(asked, leaves), effort=sc.group_effort(group))
     model = str(got.get("model") or settings().get("deployment") or "")
     raw = got.get("raw_json") if isinstance(got.get("raw_json"), dict) else got.get("json")
     entries = {str(e.get("id")): e for e in ((raw or {}).get("items") or []) if isinstance(e, dict)}

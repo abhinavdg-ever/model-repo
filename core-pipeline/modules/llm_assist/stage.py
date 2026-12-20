@@ -89,14 +89,14 @@ def status(module: Optional[str] = None) -> dict[str, Any]:
 
 
 def call(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers: int = 1,
-         schema: Any = None) -> dict[str, Any]:
+         schema: Any = None, effort: Optional[str] = None) -> dict[str, Any]:
     """One chat call, always asked (2026-12-12, user: no answer cache, every run asks the LLM):
     {"json", "tokens", "model"} or {"error"}. ``schema``: the answer's Pydantic model (schemas.model_for)."""
-    return _ask(messages, chart_id, answers, schema)
+    return _ask(messages, chart_id, answers, schema, effort)
 
 
 def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers: int = 1,
-         schema: Any = None) -> dict[str, Any]:
+         schema: Any = None, effort: Optional[str] = None) -> dict[str, Any]:
     """One chat call (retried as the blank / junk judge does): {"json", "tokens", "model"} or {"error"}.
     2026-12-15 (user): with ``schema`` the call sends it as the strict response schema and validates the answer
     against it; a provider that refuses the schema (HTTP 400) is asked once more for plain JSON."""
@@ -107,7 +107,8 @@ def _ask(messages: list[dict[str, Any]], chart_id: Optional[int] = None, answers
 
     s = settings()
     url = f"{s['endpoint']}/openai/deployments/{s['deployment']}/chat/completions?api-version={s['api_version']}"
-    body = llm_judge.request_body(messages, s["deployment"], s.get("reasoning_effort") or "minimal")  # type: ignore[arg-type]
+    # ``effort``: the call group's own (scenarios.group_effort, 2026-12-20), else the .env one.
+    body = llm_judge.request_body(messages, s["deployment"], effort or s.get("reasoning_effort") or "minimal")  # type: ignore[arg-type]
     if not llm_judge.reasoning_model(s["deployment"]):
         body["max_tokens"] = 300 * max(1, answers)
     from modules.llm_assist import schemas

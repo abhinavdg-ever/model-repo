@@ -94,7 +94,7 @@ def test_ask_items_checks_each_item_alone_and_caches(monkeypatch, tmp_path):
     good = {"dos_from": "2024-03-01", "dos_to": "2024-03-01", "not_found": False, "wrong_because": None,
             "proof": None, "confidence": 0.9, "reason": "printed"}
 
-    def fake_call(messages, chart_id, answers, schema=None):
+    def fake_call(messages, chart_id, answers, schema=None, effort=None):
         calls.append(messages)
         return {"raw_json": {"items": [{"id": "1", "dos.low": good}, {"id": "2", "dos.low": {"bad": 1}}]},
                 "tokens": {"in": 10, "out": 5}, "model": "gpt-6-luna"}

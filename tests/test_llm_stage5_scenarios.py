@@ -137,3 +137,17 @@ def test_a_spanish_page_always_goes():
     assert [c.page_id for c in sent] == [1]
     sent, _ = caps.choose("signature", cands, eligible=2, spanish={2: 0.95})
     assert 2 in {c.page_id for c in sent}  # goes whatever its confidence (and, like Always, uses the slot)
+
+
+def test_dos_and_duplicates_reason_low_the_rest_use_the_env(monkeypatch):
+    from modules.llm_assist import scenarios as sc, stage
+
+    assert sc.group_effort(7) == "low" and sc.group_effort(9) == "low"
+    assert sc.group_effort(5) is None and sc.group_effort(1) is None
+    sent = []
+    monkeypatch.setattr(stage, "call", lambda messages, chart_id, answers=1, schema=None, effort=None:
+                        sent.append(effort) or {"json": {"items": []}, "model": "m"})
+    item = batch.Item(page_id=1, asked=["dos.low"], text="x")
+    batch.ask_batch(7, [item], chart_id=None)
+    batch.ask_batch(5, [batch.Item(page_id=1, asked=["mem.low_name"], images={})], chart_id=None)
+    assert sent == ["low", None]

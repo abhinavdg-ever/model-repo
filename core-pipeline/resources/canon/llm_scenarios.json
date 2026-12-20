@@ -35,7 +35,8 @@
   "dos": {
    "call_group": 7,
    "budget_pct": 60,
-   "switch": "LLM_DOS"
+   "switch": "LLM_DOS",
+   "reasoning_effort": "low"
   },
   "chart": {
    "call_group": 8,
@@ -45,7 +46,8 @@
   "duplicates": {
    "call_group": 9,
    "budget_pct": null,
-   "switch": "LLM_DUPLICATES"
+   "switch": "LLM_DUPLICATES",
+   "reasoning_effort": "low"
   }
  },
  "spanish_share_full_budget": 0.8,
