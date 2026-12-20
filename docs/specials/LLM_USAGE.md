@@ -130,7 +130,7 @@ A switched-off check keeps the stage's own value. `curl localhost:8001/health` n
 * **When:** flag T1 (page type confidence under 60%, `flags.T1.confidence_below`) or T2 (page type Others). Never a Blank / Junk page.
 * **Sends:** the page's layout text and section headers, **or** its image instead when it is handwritten, mixed, a form, visual or read Low; the top leaves with probabilities, the taxonomy leaf list, the previous and next pages' types, the previous page's encounter type and the encounter model's.
 * **Answer:** `leaf` (a taxonomy leaf), `encounter_type`, `encounter_confidence`, confidence, reason.
-* **Use:** kept in `staging/llm_answers.json`; `llm_final` writes it on `imaging_final_llm`. Continuity and Final still read the model's page type.
+* **Use:** kept in `staging/llm_answers.json`. Since 2026-12-20 **Final** takes it (`imaging_final` stage, `apply_llm_page_types`: placed in its encounter, a one-type multi-page document keeps its type, `continuation_rule = llm_page_type`; Final's Progress Note / Consent keep rules still have the last word), and `llm_final` applies the same answer on `imaging_final_llm` (grey there). Continuity reads only the LLM's encounter type. The encounter check (`llm_encounter`) changes Final (LLM) only.
 
 ### 2.5 Continuity: no LLM (removed 2026-12-20)
 

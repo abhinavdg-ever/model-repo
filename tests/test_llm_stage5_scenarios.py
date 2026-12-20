@@ -233,3 +233,24 @@ def test_final_llm_lists_only_the_used_answers():
                            detail={"dos": {"method": "llm", "confidence": 0.9},
                                    "member": {"method": "rejected", "confidence": 0.3}})
     assert got["used"] == ["dos"] and got["sent"] == ["member"]
+
+
+def test_final_takes_the_page_type_llm_answer(tmp_path, monkeypatch):
+    """2026-12-20 (user: "build it"): the page type LLM's answer is Final's; a one-type encounter keeps its type."""
+    import common.config as config
+    from common import llm_answers
+    from modules.imaging_final.stage import apply_llm_page_types
+
+    monkeypatch.setattr(config, "staging_dir", lambda name: tmp_path / name)
+    llm_answers.record("C", "llm_page_type", {
+        1: {"method": "llm", "page_type": "Medication Record", "page_subtype": "Prescription Page"},
+        2: {"method": "llm", "page_type": "Lab Report", "page_subtype": "Others"},
+    })
+    rows = {1: {"page_type": "Referral Order", "page_subtype": "Others", "blank_junk_flag": "not_blank_junk"},
+            2: {"page_type": "Discharge Summary", "page_subtype": "Others", "blank_junk_flag": "not_blank_junk"},
+            3: {"page_type": "Discharge Summary", "page_subtype": "Others", "blank_junk_flag": "not_blank_junk"}}
+    cont = {1: {"document_seq": 1}, 2: {"document_seq": 2}, 3: {"document_seq": 2}}
+    assert apply_llm_page_types("C", rows, cont) == 1
+    assert (rows[1]["page_type"], rows[1]["page_subtype"], rows[1]["continuation_rule"]) == \
+        ("Medication Record", "Prescription Page", "llm_page_type")
+    assert rows[2]["page_type"] == "Discharge Summary"

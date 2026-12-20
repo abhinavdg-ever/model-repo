@@ -562,6 +562,40 @@ def _page_layouts(chart_name: str, pages: list[dict[str, Any]]) -> dict[int, tup
     return out
 
 
+def apply_llm_page_types(chart_name: str, rows: dict[int, dict[str, Any]],
+                         continuity: Optional[dict[int, dict[str, Any]]]) -> int:
+    """Final takes the page type LLM's answers (2026-12-20); returns the pages whose type changed."""
+    from common import llm_answers
+    from modules.llm_assist.encounter_stage import codability_of
+    from modules.llm_assist.final_stage import page_type_change, page_type_groups
+
+    answers = llm_answers.read(chart_name, "llm_page_type")
+    if not answers:
+        return 0
+    groups = page_type_groups(rows, continuity)
+    changed = 0
+    for page_id, row in rows.items():
+        values, _entry = page_type_change(page_id, row, answers.get(page_id),
+                                          str(row.get("blank_junk_flag") or ""), continuity, groups)
+        if not values.get("page_type"):
+            continue
+        before = (row.get("page_type"), row.get("page_subtype"))
+        row.update(values)
+        row.update(codability_of(str(values["page_type"]), str(values.get("page_subtype") or "")))
+        # As Final (LLM): a type with a fixed specialty takes it (type_specialty.py).
+        from modules.page_classify.type_specialty import fixed_specialty
+
+        fixed = fixed_specialty(values.get("page_subtype"), values.get("page_type"))
+        if fixed:
+            row["specialty"] = fixed
+        if (row.get("page_type"), row.get("page_subtype")) != before:
+            # page_type_source has a CHECK (page / continuation / ...): the page's own type, set by the LLM.
+            row["page_type_source"] = "page"
+            row["continuation_rule"] = "llm_page_type"
+            changed += 1
+    return changed
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
@@ -950,6 +984,13 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         carried_short = carry_short_pages(rows, ctx.pages, short_pages(ctx.chart_name), classification)
         if carried_short:
             logger.info("short pages typed as the page before: %d", carried_short)
+
+        # 2026-12-20 (user: "build it"; LLM design 2026-12-19 "page type LLM into Final"): the page type LLM's answer
+        # (llm_page_type) is Final's, placed in its encounter as Final (LLM) places it; a page whose multi-page
+        # document has one type keeps it. The rules below (a Progress Note stays one) still have the last word.
+        llm_typed = apply_llm_page_types(ctx.chart_name, rows, continuity)
+        if llm_typed:
+            logger.info("page type from the LLM: %d", llm_typed)
 
         # 2026-12-16 (user: "Progress Note in Extracted can't become Demographics.. it will retain"): the last word on
         # the type -- a page Extracted as Progress Note keeps it whatever a step above turned it into.

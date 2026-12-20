@@ -134,22 +134,7 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
     # the encounter is not consistent"): a page in a multi-page document whose pages all share one
     # Final type (L1) keeps that type -- the LLM's answer changes only the sub-type under it, and an
     # answer of another type is kept in detail only. A document whose pages disagree takes the answer.
-    doc_size: dict[Any, int] = {}
-    doc_types: dict[Any, set[str]] = {}
-    doc_types_list: dict[Any, list[str]] = {}
-    # 2026-12-13 (user): the encounter is its Main section; Additional pages (after the note's
-    # signature, pn_section 'additional') can take their own type. A page not known to be Additional
-    # counts as Main (the grouping holds).
-    def additional(c: dict[str, Any]) -> bool:
-        return str(c.get("pn_section") or "") == "additional"
-
-    for pid_, c in (cont or {}).items():
-        if c.get("document_seq") is not None and c.get("segment_kind", "main") == "main" and not additional(c):
-            doc_size[c["document_seq"]] = doc_size.get(c["document_seq"], 0) + 1
-            other = finals.get(pid_) or {}
-            if str(other.get("blank_junk_flag") or "") not in SET_ASIDE and str(other.get("page_type") or "").strip():
-                doc_types.setdefault(c["document_seq"], set()).add(str(other["page_type"]).strip())
-                doc_types_list.setdefault(c["document_seq"], []).append(str(other["page_type"]).strip())
+    groups = page_type_groups(finals, cont)
     out: dict[int, tuple[dict[str, Any], dict[str, Any]]] = {}
     for pid, row in finals.items():
         values: dict[str, Any] = {}
@@ -231,45 +216,86 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
             flag = new
         if bj:
             detail["blank_junk"] = {"method": "llm", **bj, "agrees": bj.get("flag") == row.get("blank_junk_flag")}
-        pt = page_type.get(pid)
-        if pt and pt.get("method") == "rejected":
-            detail["page_type"] = {"method": "rejected", "error": (pt.get("detail") or {}).get("error")}
-            pt = None
-        seq = ((cont or {}).get(pid) or {}).get("document_seq")
-        if additional((cont or {}).get(pid) or {}):
-            seq = None  # an Additional page: the LLM's answer as given
-        final_l1 = str(row.get("page_type") or "").strip()
-        # 2026-12-13 (user: "a medication list or problem list under a progress note also becomes a
-        # subtype"): an answer of another type is placed in its encounter as Final places pages
-        # (final_placement: Medication Record -> Progress Note > Medication List, Problem List ->
-        # Problem List, Lab Report -> Lab and Imaging Results).
-        encounter_l1 = _encounter_type(doc_types_list.get(seq) or [])
-        if pt and encounter_l1 and doc_size.get(seq, 0) > 1 and str(pt.get("page_type") or "").strip() != encounter_l1:
-            from modules.page_classify.arbitration import _placement
-
-            placed = _placement(encounter_l1, str(pt.get("page_type") or "").strip())
-            # Only a real sub-type: an "Others" placement would drop Final's own (header) sub-type.
-            if placed and placed != "Others":
-                from modules.llm_assist.stage import _CATEGORY
-                from modules.page_classify.arbitration import final_tag
-
-                pt = {**pt, "page_type": encounter_l1, "page_subtype": placed, "placed_from": pt.get("page_type"),
-                      "classification_category": _CATEGORY.get(final_tag(encounter_l1, placed) or "",
-                                                               pt.get("classification_category"))}
-        if (pt and flag not in SET_ASIDE and final_l1 and doc_size.get(seq, 0) > 1
-                and doc_types.get(seq) == {final_l1} and str(pt.get("page_type") or "").strip() != final_l1):
-            detail["page_type"] = {"method": "rejected", "error": f"keeps its encounter's type ({final_l1})",
-                                   **{k: v for k, v in pt.items() if k not in ("detail", "method")}}
-            pt = None
-        if pt and flag not in SET_ASIDE:
-            values.update(page_type=pt.get("page_type"), page_subtype=pt.get("page_subtype"))
-            if pt.get("classification_category"):
-                values["classification_category"] = pt["classification_category"]
-            detail["page_type"] = {"method": "llm", **{k: v for k, v in pt.items() if k != "detail"},
-                                   **(pt.get("detail") or {})}
+        changed, entry = page_type_change(pid, row, page_type.get(pid), flag, cont, groups)
+        values.update(changed)
+        if entry:
+            detail["page_type"] = entry
         if values or detail:
             out[pid] = (values, detail)
     return out
+
+
+def page_type_groups(finals: dict[int, dict[str, Any]], cont: Optional[dict[int, dict[str, Any]]]) -> tuple[Any, Any, Any]:
+    """Each Main document's size and its pages' Final types (L1), as a set and as a list (Additional pages,
+    pn_section 'additional', and set-aside pages left out)."""
+    doc_size: dict[Any, int] = {}
+    doc_types: dict[Any, set[str]] = {}
+    doc_types_list: dict[Any, list[str]] = {}
+    # 2026-12-13 (user): the encounter is its Main section; Additional pages (after the note's
+    # signature, pn_section 'additional') can take their own type. A page not known to be Additional
+    # counts as Main (the grouping holds).
+    def additional(c: dict[str, Any]) -> bool:
+        return str(c.get("pn_section") or "") == "additional"
+
+    for pid_, c in (cont or {}).items():
+        if c.get("document_seq") is not None and c.get("segment_kind", "main") == "main" and not additional(c):
+            doc_size[c["document_seq"]] = doc_size.get(c["document_seq"], 0) + 1
+            other = finals.get(pid_) or {}
+            if str(other.get("blank_junk_flag") or "") not in SET_ASIDE and str(other.get("page_type") or "").strip():
+                doc_types.setdefault(c["document_seq"], set()).add(str(other["page_type"]).strip())
+                doc_types_list.setdefault(c["document_seq"], []).append(str(other["page_type"]).strip())
+    return doc_size, doc_types, doc_types_list
+
+
+def page_type_change(pid: int, row: dict[str, Any], pt: Optional[dict[str, Any]], flag: str,
+                     cont: Optional[dict[int, dict[str, Any]]], groups: tuple[Any, Any, Any],
+                     ) -> tuple[dict[str, Any], Optional[dict[str, Any]]]:
+    """The page type LLM's answer as a change to the page's row: (values, llm_detail.page_type or None). An answer of
+    another type is placed in its encounter; a page whose multi-page document has one type keeps it. Used by Final
+    (imaging_final, 2026-12-20) and Final (LLM)."""
+    doc_size, doc_types, doc_types_list = groups
+    values: dict[str, Any] = {}
+    entry: Optional[dict[str, Any]] = None
+
+    def additional(c: dict[str, Any]) -> bool:
+        return str(c.get("pn_section") or "") == "additional"
+
+    if pt and pt.get("method") == "rejected":
+        entry = {"method": "rejected", "error": (pt.get("detail") or {}).get("error")}
+        pt = None
+    seq = ((cont or {}).get(pid) or {}).get("document_seq")
+    if additional((cont or {}).get(pid) or {}):
+        seq = None  # an Additional page: the LLM's answer as given
+    final_l1 = str(row.get("page_type") or "").strip()
+    # 2026-12-13 (user: "a medication list or problem list under a progress note also becomes a
+    # subtype"): an answer of another type is placed in its encounter as Final places pages
+    # (final_placement: Medication Record -> Progress Note > Medication List, Problem List ->
+    # Problem List, Lab Report -> Lab and Imaging Results).
+    encounter_l1 = _encounter_type(doc_types_list.get(seq) or [])
+    if pt and encounter_l1 and doc_size.get(seq, 0) > 1 and str(pt.get("page_type") or "").strip() != encounter_l1:
+        from modules.page_classify.arbitration import _placement
+
+        placed = _placement(encounter_l1, str(pt.get("page_type") or "").strip())
+        # Only a real sub-type: an "Others" placement would drop Final's own (header) sub-type.
+        if placed and placed != "Others":
+            from modules.llm_assist.stage import _CATEGORY
+            from modules.page_classify.arbitration import final_tag
+
+            pt = {**pt, "page_type": encounter_l1, "page_subtype": placed, "placed_from": pt.get("page_type"),
+                  "classification_category": _CATEGORY.get(final_tag(encounter_l1, placed) or "",
+                                                           pt.get("classification_category"))}
+    if (pt and flag not in SET_ASIDE and final_l1 and doc_size.get(seq, 0) > 1
+            and doc_types.get(seq) == {final_l1} and str(pt.get("page_type") or "").strip() != final_l1):
+        entry = {"method": "rejected", "error": f"keeps its encounter's type ({final_l1})",
+                               **{k: v for k, v in pt.items() if k not in ("detail", "method")}}
+        pt = None
+    if pt and flag not in SET_ASIDE:
+        values.update(page_type=pt.get("page_type"), page_subtype=pt.get("page_subtype"))
+        if pt.get("classification_category"):
+            values["classification_category"] = pt["classification_category"]
+        entry = {"method": "llm", **{k: v for k, v in pt.items() if k != "detail"},
+                               **(pt.get("detail") or {})}
+    return values, entry
 
 
 def settings() -> dict[str, Any]:
