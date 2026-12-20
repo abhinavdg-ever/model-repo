@@ -503,7 +503,7 @@ def _hw_share(final_row: dict[str, Any]) -> Optional[float]:
 
 def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list[str]], *, encounter_first: bool,
                      closes_document: bool, dos_rows: Optional[list[dict[str, Any]]] = None,
-                     credential_rows: Optional[list[dict[str, Any]]] = None) -> dict[str, list[str]]:
+                     credential_rows: Optional[list[dict[str, Any]]] = None, page_text: str = "") -> dict[str, list[str]]:
     """{metric: [scenario id, ...]} for one page: the old reasons mapped, plus the design's new triggers (M4 a missed
     first page, M6 a handwritten page with no name / DOB, S2 a handwritten closing page, D3 a list page with a DOS).
     S7 (a signature on a Non-Codable page) is Skip: never sent."""
@@ -516,6 +516,11 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
         sig.append("sig.handwritten")
     if closes_document and not non_codable(final_row) and weak_credential(final_row, credential_rows or []):
         sig.append("sig.weak_credential")
+    # 2026-12-20 (user: "If you find the word Signature in the page but no electronic signature derived - another
+    # case for Provider signature llm"): S8.
+    if (not final_row.get("signature_present") and not non_codable(final_row)
+            and re.search(r"\bsignature\b", page_text or "", re.IGNORECASE)):
+        sig.append("sig.word_no_sig")
     dos = [DOS_REASON[r] for r in blocks.get("dos") or () if r in DOS_REASON]
     dos += list(dos_source_reasons(final_row, dos_rows or []))
     kind = " ".join(str(final_row.get(k) or "") for k in ("page_type", "page_subtype")).casefold()
@@ -619,7 +624,8 @@ def check_signature(found: Any, final_row: dict[str, Any], page_text: str) -> di
             "agrees": signed == bool(final_row.get("signature_present")), "reason": str(found.get("reason") or "")[:300]}
 
 
-def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, Any], page_text: str) -> dict[str, Any]:
+def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, Any], page_text: str, *,
+                 read_from_image: bool = False) -> dict[str, Any]:
     """The member match: Yes only when the LLM says so AND a patient name on the page is the member's,
     the page's DOB (when it shows one) is the member's, and no second patient name / DOB is given
     (two -> No). Names that sound the same are one
@@ -647,12 +653,16 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
         wide = cases.full_name_on_page(n, page_text)
         return n if provided and not names_conflict(n, provided) and names_conflict(wide, provided) else wide
 
-    names = [widened(n) for n in names if n and cases.name_on_page(n, page_text)]
+    # 2026-12-20 (user: "Member changes/suggestions not reflecting"; page 8, handwritten "Wilson Clark", DOB "Jul. 14 -
+    # 47"): on a page the OCR cannot read (handwritten, mixed, scanned for a name) the LLM reads the image, so its
+    # name and DOB are not required to be in the OCR text.
+    names = [n if read_from_image and not cases.name_on_page(n, page_text) else widened(n)
+             for n in names if n and (read_from_image or cases.name_on_page(n, page_text))]
     names = list(dict.fromkeys(names))
     dobs = {cases.iso(_text(d)) for d in found.get("dobs") or [] if isinstance(d, (dict, str))}
     dobs.discard(None)
     # 2026-12-15 (user; 65247466_55368226 page 7: "Picking up DOB not in text"): a DOB counts only when printed.
-    dobs = {d for d in dobs if cases.date_on_page(d, page_text)}
+    dobs = {d for d in dobs if read_from_image or cases.date_on_page(d, page_text)}
     member_name, member_dob = member_row.get("provided_name") or "", cases.iso(member_row.get("provided_dob"))
     # 2026-12-14 (user; 52745170_48221115 page 9: "Legal name is not needed"): a name printed as the patient's
     # legal name / AKA / preferred / maiden / former name is the same patient, never another one.
@@ -744,7 +754,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             found = scenario_reasons(pid, finals[pid], asked.get(pid) or {}, encounter_first=doc[0] == pid,
                                      closes_document=doc[-1] == pid or bool((cont.get(pid) or {}).get("is_note_end")),
                                      dos_rows=list(sp.rows("dos")) if sp is not None else [],
-                                     credential_rows=list(sp.rows("provider_credentials")) if sp is not None else [])
+                                     credential_rows=list(sp.rows("provider_credentials")) if sp is not None else [],
+                                     page_text=texts.get(pid) or "")
             if found:
                 reasons[pid] = found
         chosen: dict[str, list[Any]] = {}
@@ -933,7 +944,10 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
             extracted = {"final_signed": bool(final_row.get("signature_present")),
                          "final_provider": final_row.get("provider_name")}
         else:
-            res = check_member(part, final_row, member_row, page_text)
+            hw = _hw_share(final_row)
+            res = check_member(part, final_row, member_row, page_text,
+                               read_from_image=(hw is not None and hw > 10.0) or "mem.scan_name" in (blocks.get(b) or [])
+                               or (got.get("scenarios") or {}).get(b) == "mem.scan_name")
             # 2026-12-15 (user: "For failure it should be Final's"): a failed or rejected answer keeps Final's values.
             if res["method"] == "llm":
                 # 2026-12-15 (user: "If list is empty it is Not Found no?"): what the LLM gave stands -- no patient
