@@ -297,3 +297,18 @@ def test_a_handwritten_page_keeps_the_member_the_llm_read_off_the_image():
     assert check_member(found, {}, member, text)["names"] == 0
     got = check_member(found, {}, member, text, read_from_image=True)
     assert got["names"] == 1 and got["dob"] == "1947-07-14"
+
+
+def test_readability_answers_keep_their_tokens(tmp_path, monkeypatch):
+    """2026-12-20 (user: "readability llm cost still not logged")."""
+    from modules.llm_assist import batch
+    from modules.ocr import readability_llm
+
+    image = tmp_path / "1.png"
+    image.write_bytes(b"x")
+    monkeypatch.setattr("common.config.page_image_path", lambda chart, name: image)
+    monkeypatch.setattr(batch, "ask_items", lambda group, items, **k: {
+        items[0].page_id: {items[0].asked[0]: {"json": {"readable": True, "confidence": 0.9}, "version": "v",
+                                               "model": "m", "tokens": {"in": 100, "out": 10}}}})
+    got = readability_llm.ask_all(1, "C", {1: {"page_name": "1.png"}}, {1: {"code": "Q1", "match": 0.3}}, {1: {}})
+    assert got[1]["tokens"] == {"in": 100, "out": 10}

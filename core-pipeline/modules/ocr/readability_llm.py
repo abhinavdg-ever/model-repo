@@ -167,7 +167,9 @@ def ask_all(chart_id: int, chart_name: str, pages: dict[int, dict[str, Any]], ca
     out: dict[int, dict[str, Any]] = {pid: {"error": "page image not read"} for pid in cases}
     for item in items:
         got = (found.get(item.page_id) or {}).get(item.asked[0]) or {"error": "no answer"}
-        base = {"model": got.get("model"), "prompt_version": got.get("version"), "scenario": item.asked[0]}
+        # 2026-12-20 (user: "readability llm cost still not logged"): the answer's share of the call's tokens too.
+        base = {"model": got.get("model"), "prompt_version": got.get("version"), "scenario": item.asked[0],
+                **({"tokens": got["tokens"]} if got.get("tokens") else {})}
         out[item.page_id] = ({**base, "json": got["json"]} if "error" not in got and isinstance(got.get("json"), dict)
                              else {**base, "error": str(got.get("error") or "no answer")})
     return out
