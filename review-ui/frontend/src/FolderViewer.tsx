@@ -552,8 +552,9 @@ export default function FolderViewer({
     if (next === current) return;
     const move = () => {
       setPageIndex(next);
-      // Outside fullscreen, new pages open at 100%. In fullscreen, keep the zoom.
-      if (!isFullscreen) resetZoom();
+      // 2026-12-21 (user: "zoom done should carry over to next page in both mode"): the zoom carries to the next
+      // page in and out of full screen (the pan starts afresh on each page).
+      resetPan();
     };
     saveThenLeave(move);
   }
