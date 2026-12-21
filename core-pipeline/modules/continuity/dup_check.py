@@ -71,6 +71,7 @@ ENCOUNTER_MATCH, ENCOUNTER_CONTAINMENT = "encounter match", "encounter containme
 PARTIAL_ENCOUNTER = "partial encounter copy"  # E3
 WITHIN = "within encounter"  # E4, E5
 REPEATED = "repeated content"
+SHORT_RUN = "short page in a duplicate run"  # 2026-12-21 (user)
 PARTIAL = "partial copy of document"
 DU1, DU2, DU3, DU4, DU5, DU6, DU7 = "DU1", "DU2", "DU3", "DU4", "DU5", "DU6", "DU7"
 # DU7 (2026-12-21, user: "Any identified duplicates go to LLM for verification"): a sure pair (exact, 0.99+, sure
@@ -372,6 +373,9 @@ class Plan:
     judged: dict[int, list[Verdict]]  # every page's verdicts (for its closest page, Copy of N, No confidence)
     review: dict[int, str]
     log: list[dict[str, Any]]
+    # 2026-12-21 (user: "Short page with 100% match - check if previous page is duplicate if it is mark it as duplicate
+    # also. else no and send to LLM"): a short standalone page (R1) that matches an earlier page exactly.
+    short_pairs: list[Verdict] = field(default_factory=list)
 
 
 def _component_groups(nodes: list[int], edges: list[tuple[int, int]]) -> list[list[int]]:
@@ -529,7 +533,28 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
         sure = [(v.original, v.copy) for v in page_edges if v.band == YES and v.original in g and v.copy in g]
         if g[-1] not in asks:
             asks[g[-1]] = Ask(DU5, g[-1], group=g, sure_pairs=sure)
-    return Plan(c, units, one_to_one, groups, edges, asks, judged, review, log)
+    # A short standalone page (R1) with a 100% match to an earlier page: a duplicate when the page before it is one,
+    # else the LLM decides (DU7) -- settled in decide (2026-12-21, user).
+    short_pairs: list[Verdict] = []
+    first_of: dict[Any, int] = {}
+    for p in sorted(pages, key=lambda q: pos[q.page_id]):
+        engine = SCORE_ENGINE if (p.texts.get(SCORE_ENGINE) or "").strip() else next(
+            (e for e in ENGINES if (p.texts.get(e) or "").strip()), None)
+        key = c.body(p.page_id, engine).exact_key if engine else None
+        if not key:
+            continue
+        x = first_of.setdefault((engine, key), p.page_id)
+        if p.page_id not in short or x == p.page_id or (c.by_id[x].dos and p.dos and c.by_id[x].dos != p.dos):
+            continue
+        v = Verdict(x, p.page_id, LLM, SHORT_RUN, score=1.0, length_ratio=1.0, exact=True, engine=engine)
+        v.case = DU7
+        short_pairs.append(v)
+        judged[x].append(v)
+        judged[p.page_id].append(v)
+        log.append(v.log())
+        if p.page_id not in asks:
+            asks[p.page_id] = Ask(DU7, p.page_id, verdict=v)
+    return Plan(c, units, one_to_one, groups, edges, asks, judged, review, log, short_pairs)
 
 
 def _encounter_edge(judge: Callable[[int, int], Optional[Verdict]], a: Unit, b: Unit, c: Comparer) -> Optional[EncounterEdge]:
@@ -720,6 +745,25 @@ def decide(p: Plan, answers: Optional[dict[int, Any]] = None) -> dict[int, Any]:
         by = "llm" if any(b == "llm" for _v, _ok, _b, b in settled) else "code"
         for (x, y), (v, _ok, _base, _by) in zip(pairs, settled):
             dup[y] = (x, e.rule, confidence, by, v.case, v.strength)
+
+    # Short standalone pages with a 100% match (2026-12-21, user): in page order, a duplicate when the Main page just
+    # before is one; else the LLM's yes (DU7); no answer -> No.
+    at_position = {page.position: pid for pid, page in c.by_id.items()}
+    for v in sorted(p.short_pairs, key=lambda q: pos[q.copy]):
+        if v.copy in dup:
+            continue
+        before = at_position.get(pos[v.copy] - 1)
+        if before is not None and before in dup:
+            dup[v.copy] = (v.original, SHORT_RUN, max(0.30, conf.duplicate_match(1.0) * factor(v.original, v.copy)),
+                           "code", "", 1.0)
+            continue
+        asked = p.asks.get(v.copy)
+        found, confidence = _answer(answers, v.copy, cfg) if asked is not None and asked.verdict is v else (None, None)
+        if found is not None and confidence is not None and confidence >= llm_min:
+            if str(found.get("duplicate")) == "yes":
+                dup[v.copy] = (v.original, SHORT_RUN, max(0.30, confidence * factor(v.original, v.copy)), "llm", DU7, 1.0)
+            else:
+                said_no[v.copy] = (confidence, DU7)
 
     def root(pid: int) -> int:
         seen: set[int] = set()

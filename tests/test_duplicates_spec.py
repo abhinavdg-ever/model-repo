@@ -271,3 +271,18 @@ def test_a_far_shorter_contained_page_is_no_duplicate():
     pages = [page(1, 0, 1, body(0, n=200)), page(2, 1, 2, body(0, n=300))]
     assert not run(pages)[1].is_duplicate
     assert 1 not in asks(pages)
+
+
+def test_a_short_page_with_a_100_percent_match_follows_the_page_before_else_the_llm():
+    """2026-12-21 (user: "Short page with 100% match - check if previous page is duplicate if it is mark it as duplicate
+    also. else no and send to LLM")."""
+    short = " ".join(WORDS[:40])
+    pages = [page(1, 0, 1, short), page(2, 1, 2, body(0)), page(3, 2, 3, short)]
+    assert asks(pages)[3].case == dup_check.DU7
+    assert not run(pages)[3].is_duplicate  # page 2 is no duplicate, no LLM answer: No
+    out = run(pages, {3: yes(0.95)})[3]
+    assert out.is_duplicate and out.decided_by == "llm" and out.original == 1
+    # the page before is a duplicate: the short page is one too, in code
+    pages = [page(1, 0, 1, short), page(2, 1, 2, body(0)), page(4, 2, 4, body(0)), page(3, 3, 3, short)]
+    out = run(pages)
+    assert out[4].is_duplicate and out[3].is_duplicate and out[3].decided_by == "code"

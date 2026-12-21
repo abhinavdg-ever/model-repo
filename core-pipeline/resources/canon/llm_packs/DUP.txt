@@ -9,6 +9,11 @@ NOT duplicates:
 - an addendum, an amended or corrected version, a later print with added
   lines;
 - a list or section a note repeats on another of its own pages.
+- a Progress Note page whose text carries over from an earlier visit (a
+  copied-forward history, plan, problem or medication list): the same
+  words can be a new visit's note. Unless the visit date, provider and
+  the whole page are plainly the same print, answer no, or give a lower
+  confidence (2026-12-21, user).
 Ignore: fax and print stamps, page numbers, header and footer banners,
 scan quality, skew, rotation, a cut edge, and OCR misreadings you can see
 on the images (the same characters on both).
