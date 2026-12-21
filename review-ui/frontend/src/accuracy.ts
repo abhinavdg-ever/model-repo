@@ -299,7 +299,10 @@ function addExtra(extra: ExtraCounts, page: ImagingPageResult): void {
   else if (gt) extra.invoice.gtOnly += 1;
   else if (algo) extra.invoice.algoOnly += 1;
   else extra.invoice.neither += 1;
-  const dupTruth = gtDuplicate(page.groundTruth?.isDuplicate);
+  // 2026-12-21 (user: "I mean both sides agree ones"): a page both sides call Blank / Junk is not scored for Duplicate.
+  const bjBoth = (page.groundTruth ? (blankJunkTruth(page.groundTruth) ?? "") : "").toLowerCase().startsWith("yes")
+    && page.isDuplicate !== true && (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
+  const dupTruth = bjBoth ? null : gtDuplicate(page.groundTruth?.isDuplicate);
   // 2026-12-21 (user: "match partial with both Yes, no and partial. else match yes with yes and no with no"): a
   // ground-truth Partial matches whatever the pipeline says (scored as the pipeline's own side); the pipeline's
   // Copy of N is No.
@@ -971,7 +974,9 @@ function pageScores(
   const gtNonVisit = [page.groundTruth?.dosFrom, page.groundTruth?.dosTo].some((v) => text(v).startsWith(NON_VISIT_DOS));
   const dos = dosSkipped ? null : gtNonVisit ? "yes" : dosCall.verdict;
   // Duplicate (2026-11-14, user): Yes and Partial are both a duplicate.
-  const dupTruth = gtDuplicate(page.groundTruth?.isDuplicate);
+  // 2026-12-21 (user: "Blank Junk pages dont consider for duplicate ... in calculation"; "both sides agree"): a page both sides call
+  // Blank / Junk is not scored for Duplicate -- both sides ("I mean both sides agree ones").
+  const dupTruth = blankOrJunk && pipelineBlankJunk ? null : gtDuplicate(page.groundTruth?.isDuplicate);
   const dupAlgo = algoDuplicate(page);
   // DOS Stats (2026-11-14, user): each labelled field (From / To) as Match (the Final or the
   // Extracted date equals it), No Match (another date), Not Found (no date); and per page with
