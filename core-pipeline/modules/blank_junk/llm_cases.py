@@ -44,7 +44,8 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 MODULE = "blank_junk"
-SUBTYPES = ("Cards", "Continuation", "Cover Page", "Letter/Fax", "Record Request/Transmittal", "Invoice", "Others")
+# No "Invoice" (2026-12-21, user): an invoice is Main, never a junk sub-type.
+SUBTYPES = ("Cards", "Continuation", "Cover Page", "Letter/Fax", "Record Request/Transmittal", "Others")
 # Short-page rules that junk a page because its text is on the previous / next page (stage.short_verdict).
 SPILL_RULES = ("S5", "SR", "S17", "S18")
 # 2026-12-13 (user; 65242907_55368110 page 52 "Care Timeline", 65240069_55025546 page 10 "Flu-like
@@ -368,8 +369,12 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     if flag == "junk" and row.get("subtype") != "Cards":
         from modules.blank_junk.method import invoice_signs
 
+        from modules.blank_junk.method import PageInputs, terms_page
+
         signs = invoice_signs(text)
-        if signs:
+        # A payment terms page (a release-of-information vendor's "Payment Terms and Conditions") is not an invoice:
+        # Junk / Others, not asked (2026-12-21, user).
+        if signs and not terms_page(PageInputs(text=text, pass_no=2)):
             return Case("bj_invoice", ("this",), {"invoice_signs": signs})
     # 4) Removed 2026-12-16 (user: "please remove that middle page condition"; 57589924_48953552 p8): a kept page
     # with an empty middle is no longer sent (it was bj_header_only, 53f757a0).

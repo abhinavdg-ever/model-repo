@@ -109,7 +109,10 @@ JUNK_CSV_COLS = [
 
 # classify.py's label -> the constrained junk_subtype values in schema v7.
 SUBTYPE_DB = {
-    "invoice": "Invoice",
+    # 2026-12-21 (user: "All Junk Invoice - please verify - make them either Junk with category or Main"): there is
+    # no Junk / Invoice -- an invoice is Main (Page Type Invoice, the invoice step / bj_invoice); anything still
+    # junked as an invoice (the LLM's subtype, a code the invoice step did not see) is Junk / Others.
+    "invoice": "Others",
     "cover": "Cover Page",
     "cover page": "Cover Page",
     "cover_page": "Cover Page",

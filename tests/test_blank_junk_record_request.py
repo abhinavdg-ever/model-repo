@@ -59,3 +59,18 @@ def test_a_junked_page_with_invoice_wording_goes_to_the_llm():
     assert llm_cases.checked("bj_invoice", {"verdict": "invoice", "confidence": 0.95})["flag"] == "not_blank_junk"
     assert llm_cases.checked("bj_invoice", {"verdict": "not_invoice", "confidence": 0.95})["flag"] == "junk"
     assert method.invoice_signs("Progress Note\nAssessment: copay collected today.") is None
+
+
+def test_there_is_no_junk_invoice_and_a_terms_page_is_not_asked():
+    """2026-12-21 (user: a VitalChart "Payment Terms and Conditions" page; "make them either Junk with category or
+    Main"). Made-up text."""
+    from modules.blank_junk import llm_cases
+    from modules.blank_junk.stage import SUBTYPE_DB
+
+    assert SUBTYPE_DB["invoice"] == "Others" and "Invoice" not in llm_cases.SUBTYPES
+    terms = ("IMPORTANT NOTICE!\nPayment Terms and Conditions\nPayment is expected upon receipt of this invoice.\n"
+             "Please remit to the address listed above. Amount due within 30 days. A $25 Cancellation Fee applies.\n"
+             "Invoice Date: see above\n")
+    row = {"flag": "junk", "subtype": "Others", "confidence": 0.95, "reason": "model", "votes": {"stats": {}}}
+    assert llm_cases.detect(row, text=terms, layout=None, previous_row=None, previous_layout=None, next_row=None,
+                            headers=()) is None
