@@ -94,7 +94,7 @@ def invoice_note(page_flags: Optional[list[dict[str, Any]]]) -> str:
         return "none"
     said = "the rules typed this page an Invoice" if found.get("invoice_typed") else "this page has invoice wording"
     return (f"{said}: answer {INVOICE_LEAF} only when the page is a bill (charges, line items with prices, amount or "
-            "balance due, bill to, invoice number); otherwise its real leaf (a tracing, a form, an authorization, "
+            "balance due, bill to, invoice number) or a payment receipt (a card slip, a sale amount); otherwise its real leaf (a tracing, a form, an authorization, "
             "payment terms, a clinical page)")
 
 
