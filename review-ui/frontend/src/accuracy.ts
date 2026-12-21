@@ -300,8 +300,10 @@ function addExtra(extra: ExtraCounts, page: ImagingPageResult): void {
   else if (algo) extra.invoice.algoOnly += 1;
   else extra.invoice.neither += 1;
   const dupTruth = gtDuplicate(page.groundTruth?.isDuplicate);
-  if (dupTruth) {
-    const key = `${dupTruth}|${algoDuplicate(page)}`;
+  // 2026-12-21 (user: "Remove partial"): a ground-truth Partial is not scored here either (as the Confidence
+  // Analysis); the pipeline's Copy of N is No.
+  if (dupTruth && dupTruth !== "partial") {
+    const key = `${dupTruth}|${algoDuplicate(page) === "yes" ? "yes" : "no"}`;
     extra.duplicate[key] = (extra.duplicate[key] ?? 0) + 1;
   }
 }
