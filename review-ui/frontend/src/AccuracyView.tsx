@@ -1139,6 +1139,9 @@ function bandsFrom(lows: number[]): [string, number][] {
   return out;
 }
 
+/** Page Type, Codability, Provider Signature and Invoice (2026-12-21, user: "Invoice follow same as the page classification"). */
+const PAGE_TYPE_BANDS = bandsFrom([95, 90, 85, 80, 70, 60, 50, 40]);
+
 /** 2026-12-21 (user: "for member <50% combined; for DOS 60-80% combined; 40-60% combine, <40%; for blank junk <50%"). */
 function metricBandSet(id: MetricId, values: number[]): [string, number][] {
   if (!values.length) return BANDS;
@@ -1146,7 +1149,7 @@ function metricBandSet(id: MetricId, values: number[]): [string, number][] {
   // 2026-12-21 (user: "Oritentaion 80-90 combine; 70-80, 50-70; <50%").
   if (id === "orientation") return bandsFrom([99, 98, 97, 96, 95, 90, 80, 70, 50]);
   // 2026-12-21 (user: "page type - 70-80 combine; <30% not needed"; "same for codabiity"; "providersignature also same").
-  if (id === "pageType" || id === "codeable" || id === "signature") return bandsFrom([95, 90, 85, 80, 70, 60, 50, 40]);
+  if (id === "pageType" || id === "codeable" || id === "signature") return PAGE_TYPE_BANDS;
   if (id === "member" || id === "blankJunk") return distributionBands(values, 10, 6, 50);
   return distributionBands(values);
 }
@@ -1259,12 +1262,13 @@ function YesNoSummary({ rows, title, pick }: {
   );
 }
 
-function CallsByConfidence({ rows, title, pick, rule }: {
+function CallsByConfidence({ rows, title, pick, rule, fixedBands }: {
   rows: ChartAccuracy[]; title: string; rule: string; pick: (page: PageAccuracy) => PageCall | null | undefined;
+  fixedBands?: [string, number][];
 }) {
   type Cell = { tp: number; fp: number; fn: number; tn: number };
   const empty = (): Cell => ({ tp: 0, fp: 0, fn: 0, tn: 0 });
-  const BANDS = distributionBands(rows.flatMap((c) => c.pages.map((p) => pick(p)?.confidence)).filter((x): x is number => x != null));
+  const BANDS = fixedBands ?? distributionBands(rows.flatMap((c) => c.pages.map((p) => pick(p)?.confidence)).filter((x): x is number => x != null));
   const bands = BANDS.map(empty);
   const total = empty();
   for (const chart of rows) {
@@ -1600,7 +1604,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                 </div>
                 {tab === "report" ? <ConfidenceReport rows={rows} tagRows={clusterRows} />
                   : tab === "sequencing" ? <SequencingReport rows={rows} />
-                  : tab === "invoice" ? <CallsByConfidence rows={rows} title="Invoice" pick={(p) => p.invoiceCall}
+                  : tab === "invoice" ? <CallsByConfidence rows={rows} title="Invoice" pick={(p) => p.invoiceCall} fixedBands={PAGE_TYPE_BANDS}
                       rule="Every scored page. Yes = Invoice: ground truth Is Invoice = Yes or an Invoice page type; pipeline: its Final page type is Invoice. Confidence: the page type's." />
                   : tab === "duplicate" ? <CallsByConfidence rows={rows} title="Duplicate" pick={(p) => p.duplicateCall}
                       rule="Pages with a ground-truth Is Duplicate. Yes = Duplicate (Partial counts as No on both sides). Confidence: the duplicate check's own (duplicate_confidence)." />
