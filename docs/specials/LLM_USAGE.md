@@ -118,7 +118,7 @@ A switched-off check keeps the stage's own value. `curl localhost:8001/health` n
 | `bj_contents` | A contents / index page (R4d) the model kept | this page |
 | `bj_title_cover` | A title box over a blank page junked by short rule S21 | this page |
 | `bj_spill_over` | A short page junked as a continuation of its neighbour | this + previous page |
-| `bj_invoice` | A junked page (not Cards) with invoice wording the invoice step did not keep (2026-12-21); invoice -> Main, Final (LLM) Page Type Invoice / Invoice Page | this page |
+| `bj_invoice` | A JUNKED page (not Cards, not payment terms) with invoice wording (2026-12-21); invoice -> Main, Final (LLM) Page Type Invoice / Invoice Page; junk keeps its category; main -> Main. Kept pages and pages typed Invoice go to the page type LLM (flag T3) instead | this page |
 
   The prompts `bj_blank_with_text`, `bj_header_only`, `bj_fax_cover`, `bj_placeholder` and `bj_overturned` still exist (Part 3) but nothing sends them since 2026-12-16.
 * **Answer:** `verdict` (main / junk / blank, or card_front / card_back / not_card, cover / not_cover, contents / not_contents), `junk_subtype`, `continues_note`, confidence, reason.
@@ -170,3 +170,4 @@ Not copied here any more: read them where they live. Each scenario's prompt is i
 call group's system prompt is `scenarios.group_system_prompt(group)`. Page type's is `shared` + `tasks.page_type` in
 `llm_prompts.json`.
 
+**Invoice check in the page type LLM (flag T3, 2026-12-21, user).** A page typed Invoice (blank / junk's invoice step) or a kept page with invoice wording goes to `llm_page_type` whatever its confidence, with an INVOICE CHECK fact. `Administrative > Billing & Invoices` keeps an Invoice page Invoice / Invoice Page; any other leaf replaces the type in Final and Final (LLM) (not placed in or held to its encounter); the answer's `junk` (Cover Page, Letter/Fax, Record Request/Transmittal, Instructions, Others) junks the page in Final and Final (LLM).

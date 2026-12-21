@@ -696,7 +696,7 @@
    "metric": "blank_junk",
    "call_group": 3,
    "order": 15,
-   "trigger": "Every page (not blank, not a card) the rules kept as an invoice (O2) or, junked or kept, with invoice wording (an Invoice / statement title, a dollar table, Amount / Balance Due, Bill To, fees); a payment terms page is not sent (2026-12-21, user)",
+   "trigger": "A JUNKED page (not a card) with invoice wording (an Invoice / statement title, a dollar table, Amount / Balance Due, Bill To, fees); not a payment terms page. Kept pages and pages typed Invoice go to the page type LLM instead (flag T3) (2026-12-21, user)",
    "sends": "this page, 1024 px",
    "input": "small_image",
    "cap": "uncapped",

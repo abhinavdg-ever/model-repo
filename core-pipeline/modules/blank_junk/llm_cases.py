@@ -335,18 +335,16 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # 2026-12-16 (user: "Note not Downloaded and p(junk) > 50% you can't unjunk"): R4g's placeholder is never sent.
     if "placeholder for a note not in the chart" in str(row.get("reason") or "") and str(row.get("flag") or "") == "junk":
         return None
-    # 2026-12-21 (user: "Junked or unjunked. anything with invoice keywords or marked invoice"): every page the
-    # invoice step kept (O2, Page Type Invoice) and every page, junked or kept, with invoice wording (not a card, a
-    # blank page or a payment terms page) is asked: invoice (Main, Page Type Invoice), junk (with its category) or
-    # Main (the page goes on through the later stages). (Was 2026-12-14: an O2 page never went.)
-    if flag != "blank" and row.get("subtype") != "Cards":
+    # 2026-12-14 (user: "Invoice page - please dont junk or send to LLM"): a page the invoice step kept (O2, Page Type
+    # Invoice) is not a blank / junk question -- 2026-12-21 (user: "For page classification it should be the check"):
+    # it, and every kept page with invoice wording, goes to the page type LLM (flag T3), which may junk it.
+    if votes.get("rule") == "O2" or votes.get("invoice_evidence"):
+        return None
+    # 2026-12-21 (user): a JUNKED page with invoice wording (not a card or a payment terms page) is asked: invoice
+    # (Main, Page Type Invoice), junk (with its category) or main.
+    if flag == "junk" and row.get("subtype") != "Cards":
         from modules.blank_junk.method import PageInputs, invoice_signs, terms_page
 
-        if votes.get("rule") == "O2" or votes.get("invoice_evidence"):
-            found = votes.get("invoice_evidence") if isinstance(votes.get("invoice_evidence"), dict) else {}
-            marked = ", ".join(str(found[k]) for k in ("title", "table") if found.get(k)) or "invoice wording"
-            return Case("bj_invoice", ("this",), {"invoice_signs": f"kept as an invoice by the rules ({marked})",
-                                                  "marked_invoice": True})
         signs = invoice_signs(text)
         # A payment terms page (a release-of-information vendor's "Payment Terms and Conditions") is not an invoice.
         if signs and not terms_page(PageInputs(text=text, pass_no=2)):
@@ -555,9 +553,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         # only a placeholder / retrieval answer may junk it.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
                 and not (row.get("votes") or {}).get("is_short") and cases[pid].task != "bj_placeholder"
-                and not cases[pid].values.get("empty_body") and cases[pid].task != "bj_contents"
-                # 2026-12-21 (user): a page the rules kept as an invoice may be junked by the invoice check.
-                and not cases[pid].values.get("marked_invoice")):
+                and not cases[pid].values.get("empty_body") and cases[pid].task != "bj_contents"):
             got = {**got, "error": "a long kept page is junked only as a placeholder / retrieval sheet"}
             value = None
         # 2026-12-15 (user: "Visit diagnosis continuation LLM made it junk in like 10 cases"): a short page the rules

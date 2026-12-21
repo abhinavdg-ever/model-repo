@@ -182,8 +182,6 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         # title over nothing, 2026-12-15, user).
         if (bj and str(bj.get("flag") or "") in ("blank", "junk") and flag not in ("blank", "junk", "duplicate")
                 and bj.get("task") not in ("bj_placeholder", "bj_card", "bj_contents") and not bj.get("empty_body")
-                # 2026-12-21 (user): the invoice check may junk a page kept only as an Invoice (not a signed one).
-                and not (bj.get("task") == "bj_invoice" and row.get("page_type") == "Invoice" and not row.get("signature_present"))
                 and _signed_or_sign_page(row, kinds.get(pid))):
             detail["blank_junk"] = {"method": "rejected", "task": bj.get("task"), "flag": bj.get("flag"),
                                     "error": "a signed / Progress Note Signature / Demographics / Invoice page is never junked"}
@@ -229,34 +227,6 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
                                   dos_from=cases.iso(date_row.get("date_of_service_from")),
                                   dos_to=cases.iso(date_row.get("date_of_service_to")))
             flag = new
-        elif bj and bj.get("task") == "bj_invoice" and flag not in ("blank", "junk", "duplicate") and "invoice" in bj:
-            # 2026-12-21 (user: "Junked or unjunked ... marked invoice"): a kept page the LLM calls an invoice is the
-            # Invoice page; a kept Invoice page it calls Main (not an invoice) takes the previous Main page's Final
-            # values, as an unjunked page, else Others.
-            from apps.worker.stages._support import INVOICE_PAGE_SUBTYPE, INVOICE_PAGE_TYPE
-
-            # A page blank / junk kept Main is not made Invoice (2026-12-21, user: "main can't make a page Invoice"):
-            # Administrative / Billing & Invoices.
-            if bj["invoice"] and row.get("page_type") not in (INVOICE_PAGE_TYPE, "Administrative"):
-                from apps.worker.stages._support import BILLING_PAGE_SUBTYPE, BILLING_PAGE_TYPE
-
-                values.update(page_type=BILLING_PAGE_TYPE, page_subtype=BILLING_PAGE_SUBTYPE, codability="Non-Codable",
-                              classification_category=CATEGORY.get("Non-Codable"), dos_from=None, dos_to=None,
-                              encounter_type=None, specialty=None)
-            elif not bj["invoice"] and row.get("page_type") == INVOICE_PAGE_TYPE:
-                from apps.worker.stages._support import not_invoice
-
-                previous = _previous_main(pid, order or [], finals)
-                prev = finals[previous] if previous is not None else {}
-                prev_type, subtype = not_invoice(prev.get("page_type"), prev.get("page_subtype"))
-                values.update(page_type=prev_type or "Others",
-                              page_subtype=("Others" if str(subtype or "").casefold() == "signature" else subtype) or "Others",
-                              codability=prev.get("codability") or "Non-Codable",
-                              classification_category=CATEGORY.get(prev.get("codability") or "Non-Codable"),
-                              encounter_type=prev.get("encounter_type"), dos_from=prev.get("dos_from"),
-                              dos_to=prev.get("dos_to"), specialty=prev.get("specialty"))
-                if previous is not None:
-                    detail["unjunked_from_page_id"] = previous
         if bj:
             detail["blank_junk"] = {"method": "llm", **bj, "agrees": bj.get("flag") == row.get("blank_junk_flag")}
         changed, entry = page_type_change(pid, row, page_type.get(pid), flag, cont, groups)
@@ -306,6 +276,14 @@ def page_type_change(pid: int, row: dict[str, Any], pt: Optional[dict[str, Any]]
     if pt and pt.get("method") == "rejected":
         entry = {"method": "rejected", "error": (pt.get("detail") or {}).get("error")}
         pt = None
+    # 2026-12-21 (user: "It can make a page junk also!"): the invoice check's junk -- as Final's own junk pages.
+    if pt and pt.get("junk") and flag not in SET_ASIDE:
+        values.update(blank_junk_flag="junk", page_type="Others", page_subtype="Others", codability="Non-Codable",
+                      classification_category=CATEGORY.get("Non-Codable"), dos_from=None, dos_to=None,
+                      encounter_type=None, specialty=None)
+        entry = {"method": "llm", "junk": pt["junk"], **{k: v for k, v in pt.items() if k not in ("detail", "junk")},
+                 **(pt.get("detail") or {})}
+        return values, entry
     seq = ((cont or {}).get(pid) or {}).get("document_seq")
     if additional((cont or {}).get(pid) or {}):
         seq = None  # an Additional page: the LLM's answer as given
@@ -314,6 +292,9 @@ def page_type_change(pid: int, row: dict[str, Any], pt: Optional[dict[str, Any]]
     # subtype"): an answer of another type is placed in its encounter as Final places pages
     # (final_placement: Medication Record -> Progress Note > Medication List, Problem List ->
     # Problem List, Lab Report -> Lab and Imaging Results).
+    # The invoice check's answer is the page's own (2026-12-21, user): not placed in its encounter, not held to it.
+    if pt and pt.get("invoice_check"):
+        seq = None
     encounter_l1 = _encounter_type(doc_types_list.get(seq) or [])
     if pt and encounter_l1 and doc_size.get(seq, 0) > 1 and str(pt.get("page_type") or "").strip() != encounter_l1:
         from modules.page_classify.arbitration import _placement

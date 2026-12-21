@@ -22,10 +22,15 @@ class _Judged(_Answer):
     reason: str
 
 
+# 2026-12-21 (user: "It can make a page junk also!"): the invoice check (flag T3) may call the page junk.
+JUNK_ANSWERS = ("Cover Page", "Letter/Fax", "Record Request/Transmittal", "Instructions", "Others")
+
+
 class PageType(_Judged):
     leaf: str
     encounter_type: Optional[str]
     encounter_confidence: Optional[float]
+    junk: Optional[str] = None  # a reply without it validates (the provider's schema still asks for it)
 
 
 TASKS: dict[str, Type[BaseModel]] = {"page_type": PageType}
@@ -70,7 +75,8 @@ def page_type_model() -> Type[BaseModel]:
     if key not in _PAGE_TYPE_CACHE:
         encounter: Any = Optional[Literal[encounters]] if encounters else Optional[str]  # type: ignore[valid-type]
         _PAGE_TYPE_CACHE[key] = create_model("PageType", __base__=_Judged, leaf=(Literal[paths], ...),  # type: ignore[valid-type]
-                                             encounter_type=(encounter, ...), encounter_confidence=(Optional[float], ...))
+                                             encounter_type=(encounter, ...), encounter_confidence=(Optional[float], ...),
+                                             junk=(Optional[Literal[JUNK_ANSWERS]], None))  # type: ignore[valid-type]
     return _PAGE_TYPE_CACHE[key]
 
 

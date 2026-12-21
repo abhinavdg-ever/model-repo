@@ -83,8 +83,23 @@ def encounter_of(kind: dict[str, Any]) -> Optional[dict[str, Any]]:
     return encounter.model_answer(page_result.stored(kind))
 
 
+INVOICE_LEAF = "Administrative > Billing & Invoices"
+
+
+def invoice_note(page_flags: Optional[list[dict[str, Any]]]) -> str:
+    """The prompt's INVOICE CHECK (flag T3, 2026-12-21, user)."""
+    found = next((f for f in page_flags or [] if f.get("code") == "T3"), None)
+    if found is None:
+        return "none"
+    said = "the rules typed this page an Invoice" if found.get("invoice_typed") else "this page has invoice wording"
+    return (f"{said}: answer {INVOICE_LEAF} only when the page is a bill (charges, line items with prices, amount or "
+            "balance due, bill to, invoice number); otherwise its real leaf (a tracing, a form, an authorization, "
+            "payment terms, a clinical page)")
+
+
 def values(kind: dict[str, Any], *, headers: tuple[str, ...], previous: Optional[dict[str, Any]],
-           following: Optional[dict[str, Any]], page_kind: str = "unknown") -> dict[str, Any]:
+           following: Optional[dict[str, Any]], page_kind: str = "unknown",
+           page_flags: Optional[list[dict[str, Any]]] = None) -> dict[str, Any]:
     """The prompt's FACTS for one page."""
     from modules.llm_assist import prompts
     from modules.llm_assist.stage import page_type_candidates, page_type_path
@@ -103,6 +118,7 @@ def values(kind: dict[str, Any], *, headers: tuple[str, ...], previous: Optional
         "encounter_conf": model.get("p") if model.get("p") is not None else "none",
         "leaf_list": "\n" + "\n".join(prompts.page_type_paths()),
         "encounter_types": encounter_types(),
+        "invoice_check": invoice_note(page_flags),
     }
 
 
@@ -160,7 +176,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             previous = kinds.get(content[i - 1]["id"]) if i > 0 else None
             following = kinds.get(content[i + 1]["id"]) if i + 1 < len(content) else None
             facts = values(kinds[pid], headers=tuple(headers.get(page["page_name"]) or ()), previous=previous,
-                           following=following, page_kind=page_kind(quality.get(pid) or {}))
+                           following=following, page_kind=page_kind(quality.get(pid) or {}), page_flags=flagged[pid])
             text = layout.layout_text(page_raws(pid))[0]
             if _image_instead(quality.get(pid) or {}, bool((text or "").strip())):
                 return caller.ask(TASK, facts, module=MODULE, images=[("this page", caller.page_image(ctx.chart_name, page["page_name"]))],
@@ -174,6 +190,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             i = at[pid]
             previous = kinds.get(content[i - 1]["id"]) if i > 0 else None
             following = kinds.get(content[i + 1]["id"]) if i + 1 < len(content) else None
+            # An invoice check (T3) is always asked (2026-12-21, user).
+            if any(f.get("code") == "T3" for f in flagged.get(pid) or []):
+                return False
             return keeps_progress_note(page_kind(quality.get(pid) or {}), kinds.get(pid), previous, following)
 
         visual_held = {pid for pid in flagged if held(pid)}
@@ -237,10 +256,25 @@ def _page_type_answer(page: dict[str, Any], kind: dict[str, Any], page_flags: Op
         rows.append(llm_checks.row(STAGE, page, "page_type", case=codes, sent=True, answer=got, extracted=own,
                                    method="rejected", error=detail["error"]))
         return 0
+    # 2026-12-21 (user): a page typed Invoice that the LLM files under Billing & Invoices stays Invoice / Invoice Page.
+    if kind.get("page_type") == "Invoice" and checked["path"] == INVOICE_LEAF:
+        from apps.worker.stages._support import INVOICE_PAGE_SUBTYPE, INVOICE_PAGE_TYPE
+
+        checked.update(page_type=INVOICE_PAGE_TYPE, page_subtype=INVOICE_PAGE_SUBTYPE, agrees=True)
     detail.update(answer={"path": checked["path"]}, agrees=checked["agrees"])
     kept[pid] = {"page_type": checked["page_type"], "page_subtype": checked["page_subtype"],
                  "classification_category": checked["category"], "confidence": checked["confidence"],
                  "encounter": checked.get("encounter"), "detail": detail}
+    # 2026-12-21 (user): the invoice check (T3) is answered by its leaf, and may junk the page ("It can make a page junk
+    # also!"); only on a T3 page.
+    if any(f.get("code") == "T3" for f in page_flags):
+        from modules.llm_assist.schemas import JUNK_ANSWERS
+
+        kept[pid]["invoice_check"] = True
+        junk = (got.get("json") or {}).get("junk")
+        if junk in JUNK_ANSWERS:
+            kept[pid]["junk"] = junk
+            checked["agrees"] = False
     rows.append(llm_checks.row(STAGE, page, "page_type", case=codes, sent=True, answer=got, extracted=own,
                                kept={"path": checked["path"], "encounter": (checked.get("encounter") or {}).get("class")},
                                method="llm", confidence=checked["confidence"], agrees=checked["agrees"]))

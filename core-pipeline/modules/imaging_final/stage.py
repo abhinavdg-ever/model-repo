@@ -585,6 +585,12 @@ def apply_llm_page_types(chart_name: str, rows: dict[int, dict[str, Any]],
                                           str(row.get("blank_junk_flag") or ""), continuity, groups)
         if not values.get("page_type"):
             continue
+        if values.get("blank_junk_flag") == "junk":
+            # The invoice check junked the page (2026-12-21, user): as Final's own junk pages.
+            row.update(values)
+            row["continuation_rule"] = "llm_page_type"
+            changed += 1
+            continue
         before = (row.get("page_type"), row.get("page_subtype"))
         row.update(values)
         row.update(codability_of(str(values["page_type"]), str(values.get("page_subtype") or "")))

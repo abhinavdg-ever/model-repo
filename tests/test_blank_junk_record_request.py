@@ -61,13 +61,14 @@ def test_a_junked_page_with_invoice_wording_goes_to_the_llm():
     junk = llm_cases.checked("bj_invoice", {"verdict": "junk", "junk_subtype": "Instructions", "confidence": 0.95})
     assert junk["flag"] == "junk" and junk["junk_subtype"] == "Instructions" and junk["invoice"] is False
     assert llm_cases.checked("bj_invoice", {"verdict": "main", "confidence": 0.95})["flag"] == "not_blank_junk"
-    # 2026-12-21 (user: "Junked or unjunked ... or marked invoice"): a kept page with the wording, and an O2 page.
+    # 2026-12-21 (user: "For page classification it should be the check"): a kept page and an O2 page are not blank /
+    # junk questions -- they go to the page type LLM (T3).
     kept = {"flag": "not_blank_junk", "subtype": None, "confidence": 0.9, "reason": "model", "votes": {"stats": {}}}
     assert llm_cases.detect(kept, text=text, layout=None, previous_row=None, previous_layout=None, next_row=None,
-                            headers=()).task == "bj_invoice"
+                            headers=()) is None
     marked = {**kept, "votes": {"rule": "O2", "stats": {}}}
-    case = llm_cases.detect(marked, text="", layout=None, previous_row=None, previous_layout=None, next_row=None, headers=())
-    assert case.task == "bj_invoice" and case.values.get("marked_invoice")
+    assert llm_cases.detect(marked, text="", layout=None, previous_row=None, previous_layout=None, next_row=None,
+                            headers=()) is None
     assert method.invoice_signs("Progress Note\nAssessment: copay collected today.") is None
 
 
@@ -100,12 +101,23 @@ def test_only_blank_junk_makes_a_page_invoice():
     assert carry_short_pages(rows, pages, {"2.png"}, {}) == 0 and rows[2]["page_type"] == "Others"
 
 
-def test_the_invoice_llm_saying_no_rules_the_invoice_out_of_page_classification():
-    """2026-12-21 (user: an EKG graph kept as Invoice; the LLM said not an invoice, "Can it not rule out from future?")."""
-    from modules.page_classify.stage import llm_not_invoice
+def test_invoice_pages_and_invoice_wording_go_to_the_page_type_llm():
+    """2026-12-21 (user: "For page classification it should be the check ... if we get invoice related keywords or
+    where the final type is invoice"; "It can make a page junk also!")."""
+    from modules.llm_assist import final_stage
+    from modules.llm_assist.page_type_stage import INVOICE_LEAF, invoice_note
+    from modules.page_classify.stage import invoice_flag
 
-    assert llm_not_invoice({"task": "bj_invoice", "flag": "not_blank_junk", "invoice": False})
-    assert llm_not_invoice({"task": "bj_invoice", "flag": "junk", "invoice": False})
-    assert not llm_not_invoice({"task": "bj_invoice", "flag": "not_blank_junk", "invoice": True})
-    assert not llm_not_invoice({"task": "bj_invoice", "method": "rejected", "error": "x"})
-    assert not llm_not_invoice({"task": "bj_card", "invoice": False}) and not llm_not_invoice(None)
+    assert invoice_flag({"page_type": "Invoice", "confidence": 0.3}, False)[0]["code"] == "T3"
+    assert invoice_flag({"page_type": "Progress Note", "confidence": 0.9}, True)[0]["code"] == "T3"
+    assert invoice_flag({"page_type": "Progress Note", "confidence": 0.9}, False) == []
+    assert invoice_note([{"code": "T3", "invoice_typed": True}]).startswith("the rules typed") and INVOICE_LEAF in invoice_note(
+        [{"code": "T3"}])
+    assert invoice_note([{"code": "T1"}]) == "none"
+    groups = ({}, {}, {})
+    values, entry = final_stage.page_type_change(1, {"page_type": "Invoice"}, {"page_type": "Others", "junk": "Others",
+                                                 "invoice_check": True}, "not_blank_junk", {}, groups)
+    assert values["blank_junk_flag"] == "junk" and values["page_type"] == "Others" and entry["junk"] == "Others"
+    values, _ = final_stage.page_type_change(1, {"page_type": "Invoice"}, {"page_type": "Lab Report",
+                                             "page_subtype": "Diagnostic Study", "invoice_check": True}, "not_blank_junk", {}, groups)
+    assert values["page_type"] == "Lab Report" and "blank_junk_flag" not in values
