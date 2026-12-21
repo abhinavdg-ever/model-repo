@@ -1120,17 +1120,31 @@ function bandIndex(value: number, bands: [string, number][] = BANDS): number {
  * be in 1s or in 5s"): 10 bands, top first. Half the pages or more at 95%+: 1% bands 99-100 .. 95-96, then 5% bands;
  * else 5% bands from 95-100. The last band is everything below. Empty bands at the bottom are merged into it (6 kept).
  * No values: BANDS. */
-function distributionBands(values: number[], max = 10, min = 6): [string, number][] {
+function distributionBands(values: number[], max = 10, min = 6, floor?: number): [string, number][] {
   const v = values.filter((x) => Number.isFinite(x));
   if (!v.length) return BANDS;
   const top = v.filter((x) => x >= 0.95).length * 2 >= v.length;
   const lows: number[] = top ? [99, 98, 97, 96, 95] : [95];
-  while (lows.length < max - 1) lows.push(lows[lows.length - 1] - 5);
+  // floor (2026-12-21, user): 5% bands down to it, then "<floor" -- however many bands that makes.
+  while (floor != null ? lows[lows.length - 1] > floor : lows.length < max - 1) lows.push(lows[lows.length - 1] - 5);
   // An empty bottom band ("<X") goes: the band above becomes the bottom one ("<Y"), 6 bands kept.
   while (lows.length + 1 > min && !v.some((x) => x * 100 < lows[lows.length - 1] - 1e-9)) lows.pop();
+  return bandsFrom(lows);
+}
+
+/** Bands from their lower edges in % (top first), the last band everything below. */
+function bandsFrom(lows: number[]): [string, number][] {
   const out: [string, number][] = lows.map((lo, i) => [`${lo}-${i === 0 ? 100 : lows[i - 1]}%`, lo / 100]);
   out.push([`<${lows[lows.length - 1]}%`, 0]);
   return out;
+}
+
+/** 2026-12-21 (user: "for member <50% combined; for DOS 60-80% combined; 40-60% combine, <40%; for blank junk <50%"). */
+function metricBandSet(id: MetricId, values: number[]): [string, number][] {
+  if (!values.length) return BANDS;
+  if (id === "dos") return bandsFrom([95, 90, 85, 80, 60, 40]);
+  if (id === "member" || id === "blankJunk") return distributionBands(values, 10, 6, 50);
+  return distributionBands(values);
 }
 
 function metricBands(id: MetricId): [string, number][] {
@@ -1437,7 +1451,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
           if (page.scores[metric.id] != null && value != null) values.push(value);
         }
       }
-      bandSets.set(metric.id, distributionBands(values));
+      bandSets.set(metric.id, metricBandSet(metric.id, values));
     }
     const metricBands = (id: MetricId) => bandSets.get(id)!;
     const deciles = new Map<MetricId, LevelScore[]>();
