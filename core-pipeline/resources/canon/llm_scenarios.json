@@ -696,13 +696,13 @@
    "metric": "blank_junk",
    "call_group": 3,
    "order": 15,
-   "trigger": "A page junked by the rules or the model that shows invoice signs (an Invoice / statement title, a dollar table, Amount / Balance Due, Bill To, copy or records fees) but was not kept as an Invoice (2026-12-21, user)",
+   "trigger": "Every page (not blank, not a card) the rules kept as an invoice (O2) or, junked or kept, with invoice wording (an Invoice / statement title, a dollar table, Amount / Balance Due, Bill To, fees); a payment terms page is not sent (2026-12-21, user)",
    "sends": "this page, 1024 px",
    "input": "small_image",
    "cap": "uncapped",
    "status": "In work",
    "decision": "send",
-   "system": "<<CORE>>\nQUESTION: Is this page an invoice or bill?\nYOU GET: per item, this page's image (1024 px).\nDECIDE:\n1. Invoice signs: the word Invoice or Statement as a title; an invoice\n   number or date; Bill To / Remit To; line items with prices; Subtotal,\n   Total, Amount Due or Balance Due; payment terms or \"make checks payable\".\n2. A release-of-information or copy-service invoice for medical records\n   (fees per page, records release, shipping) is an invoice.\n3. A letter that only asks for records, with no charges, is not an invoice.\n3a. A payment terms and conditions page (how and when to pay, fees, credit\n   hold) with no billed lines is not an invoice.\n4. A clinical page that mentions a charge or copay in passing is not an\n   invoice.\nANSWER per item: {\"id\": \"...\",\n \"verdict\": \"invoice\" | \"not_invoice\",\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "system": "<<CORE>>\nQUESTION: Is this page an invoice, a junk page, or a page of the medical record?\nYOU GET: per item, this page's image (1024 px).\nDECIDE:\n1. invoice: a bill -- the word Invoice or Statement as a title; an invoice\n   number or date; Bill To / Remit To; line items with prices; Subtotal,\n   Total, Amount Due or Balance Due. A release-of-information or copy-service\n   invoice for medical records (fees per page, records release) is an invoice.\n2. junk: not an invoice and not part of the medical record -- payment terms\n   and conditions, a records request letter, a cover or fax sheet, a\n   transmittal, instructions. Give its junk_subtype.\n3. main: a page of the medical record (a clinical note, report, result,\n   form, demographics) that mentions a charge, copay or total in passing.\nANSWER per item: {\"id\": \"...\",\n \"verdict\": \"invoice\" | \"junk\" | \"main\",\n \"junk_subtype\": \"Cover Page\" | \"Letter/Fax\" | \"Record Request/Transmittal\" |\n   \"Instructions\" | \"Others\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
    "user": "FACTS: invoice signs {invoice_signs}; current verdict {verdict}.\nIMAGE: {k}",
    "image_px": 1024,
    "answer": {
@@ -710,9 +710,14 @@
      "type": "enum",
      "values": [
       "invoice",
-      "not_invoice"
+      "junk",
+      "main"
      ],
      "null": false
+    },
+    "junk_subtype": {
+     "type": "string",
+     "null": true
     },
     "confidence": {
      "type": "number",

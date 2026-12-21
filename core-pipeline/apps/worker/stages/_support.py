@@ -43,6 +43,19 @@ INVOICE_MARK = "invoice_page_kept"
 INVOICE_PAGE_TYPE = "Invoice"
 INVOICE_PAGE_SUBTYPE = "Invoice Page"
 INVOICE_DECIDED_BY = "invoice_page"
+# 2026-12-21 (user: "Page classification - main can't make a page Invoice. It can do Billing and Invoices but not
+# Invoice"): only blank / junk's invoice step (and its LLM check on a junked page) makes Page Type Invoice; a page
+# typed any other way -- a carried type, the LLM calling a kept page an invoice -- is Administrative / Billing &
+# Invoices.
+BILLING_PAGE_TYPE = "Administrative"
+BILLING_PAGE_SUBTYPE = "Billing & Invoices"
+
+
+def not_invoice(page_type: Any, page_subtype: Any) -> tuple[Any, Any]:
+    """(page_type, page_subtype) with Invoice / Invoice Page turned into Administrative / Billing & Invoices."""
+    if str(page_type or "") == INVOICE_PAGE_TYPE:
+        return BILLING_PAGE_TYPE, BILLING_PAGE_SUBTYPE
+    return page_type, page_subtype
 # 2026-11-28 (user): a page headed "Signature Log" with Medium or High handwriting (>= 20%,
 # the review UI's Medium band) is not junk: Main, Page Type Signature Page / Signature Log
 # (2026-11-28, user; Accuracy scores it as Progress Note > Signature, the ground truth's

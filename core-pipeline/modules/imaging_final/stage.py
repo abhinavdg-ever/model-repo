@@ -454,10 +454,16 @@ def carry_short_pages(rows: dict[int, dict[str, Any]], pages: list[dict[str, Any
         kind = classification.get(page["id"]) or {}
         own_kind = kind.get("decided_by") in (INVOICE_DECIDED_BY, SIGNATURE_LOG_DECIDED_BY)
         same_document = previous is not None and previous.get("document_seq") == row.get("document_seq")
+        # 2026-12-21 (user: "Invoice pages have no continue logic"): nothing is carried from an Invoice page.
+        from_invoice = previous is not None and str(previous.get("page_type") or "") == INVOICE_PAGE_TYPE
         if (page["page_name"] in short_names and previous is not None and same_document and not own_kind
-                and previous.get("page_type")):
+                and not from_invoice and previous.get("page_type")):
+            from apps.worker.stages._support import not_invoice
+
             subtype = previous.get("page_subtype")
-            new = {"page_type": previous.get("page_type"),
+            # 2026-12-21 (user): an Invoice page's type is not carried as Invoice (Billing & Invoices).
+            carried_type, subtype = not_invoice(previous.get("page_type"), subtype)
+            new = {"page_type": carried_type,
                    "page_subtype": "Others" if str(subtype or "").casefold() == "signature" else subtype,
                    "codability": previous.get("codability"),
                    "classification_category": previous.get("classification_category")}
@@ -740,9 +746,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # A stand-alone non-visit document (dos_default): each page its own date, or none
             # (2026-12-01, user; was 2222-02-22).
             dates = own[page_id] if not document or document.get("dos_default") else document
-            # 2026-12-03 (user): an Invoice page keeps its own date (Key/Value Extract's selected one).
-            if (kind.get("decided_by") == INVOICE_DECIDED_BY or str(kind.get("page_type") or "") == "Invoice") \
-                    and own[page_id]["dos_from"]:
+            # 2026-12-03 (user): an Invoice page keeps its own date (Key/Value Extract's selected one); 2026-12-21
+            # (user: "Invoice pages have no continue logic"): its own or none, never its document's.
+            if kind.get("decided_by") == INVOICE_DECIDED_BY or str(kind.get("page_type") or "") == "Invoice":
                 dates = own[page_id]
             dos_origin = "document" if dates is document else "page"
             with_specialty = has_specialty(verdict.page_type, verdict.page_subtype) and not signature_log

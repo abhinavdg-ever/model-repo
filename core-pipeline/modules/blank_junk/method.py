@@ -1403,7 +1403,9 @@ def invoice_signs(text: str) -> Optional[str]:
     lines = [" ".join(m.group(0).lower().split()) for line in (text or "").splitlines() for m in [INVOICE_LINE.search(line)] if m]
     priced = re.search(_DOLLAR, text or "")
     found = ([title.group(0).strip().lower()] if title else []) + sorted(set(lines))
-    if not found or not (title or priced) or (not title and len(set(lines)) < 2):
+    # A title needs a $ amount or an invoice line with it (a note's "Statement:" line alone is not one); without a
+    # title, two different invoice lines and a $ amount.
+    if not found or (title and not (priced or lines)) or (not title and (len(set(lines)) < 2 or not priced)):
         return None
     return ", ".join(found[:4])
 

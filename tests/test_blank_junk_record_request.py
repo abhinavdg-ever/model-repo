@@ -57,7 +57,17 @@ def test_a_junked_page_with_invoice_wording_goes_to_the_llm():
     case = llm_cases.detect(row, text=text, layout=None, previous_row=None, previous_layout=None, next_row=None, headers=())
     assert case is not None and case.task == "bj_invoice"
     assert llm_cases.checked("bj_invoice", {"verdict": "invoice", "confidence": 0.95})["flag"] == "not_blank_junk"
-    assert llm_cases.checked("bj_invoice", {"verdict": "not_invoice", "confidence": 0.95})["flag"] == "junk"
+    assert llm_cases.checked("bj_invoice", {"verdict": "invoice", "confidence": 0.95})["invoice"] is True
+    junk = llm_cases.checked("bj_invoice", {"verdict": "junk", "junk_subtype": "Instructions", "confidence": 0.95})
+    assert junk["flag"] == "junk" and junk["junk_subtype"] == "Instructions" and junk["invoice"] is False
+    assert llm_cases.checked("bj_invoice", {"verdict": "main", "confidence": 0.95})["flag"] == "not_blank_junk"
+    # 2026-12-21 (user: "Junked or unjunked ... or marked invoice"): a kept page with the wording, and an O2 page.
+    kept = {"flag": "not_blank_junk", "subtype": None, "confidence": 0.9, "reason": "model", "votes": {"stats": {}}}
+    assert llm_cases.detect(kept, text=text, layout=None, previous_row=None, previous_layout=None, next_row=None,
+                            headers=()).task == "bj_invoice"
+    marked = {**kept, "votes": {"rule": "O2", "stats": {}}}
+    case = llm_cases.detect(marked, text="", layout=None, previous_row=None, previous_layout=None, next_row=None, headers=())
+    assert case.task == "bj_invoice" and case.values.get("marked_invoice")
     assert method.invoice_signs("Progress Note\nAssessment: copay collected today.") is None
 
 
@@ -74,3 +84,17 @@ def test_there_is_no_junk_invoice_and_a_terms_page_is_not_asked():
     row = {"flag": "junk", "subtype": "Others", "confidence": 0.95, "reason": "model", "votes": {"stats": {}}}
     assert llm_cases.detect(row, text=terms, layout=None, previous_row=None, previous_layout=None, next_row=None,
                             headers=()) is None
+
+
+def test_only_blank_junk_makes_a_page_invoice():
+    """2026-12-21 (user: "main can't make a page Invoice. It can do Billing and Invoices but not Invoice")."""
+    from apps.worker.stages._support import not_invoice
+    from modules.imaging_final.stage import carry_short_pages
+
+    assert not_invoice("Invoice", "Invoice Page") == ("Administrative", "Billing & Invoices")
+    assert not_invoice("Progress Note", "Summary") == ("Progress Note", "Summary")
+    rows = {1: {"page_type": "Invoice", "page_subtype": "Invoice Page", "codability": "Non-Codable", "document_seq": 1},
+            2: {"page_type": "Others", "page_subtype": "Others", "codability": "Non-Codable", "document_seq": 1}}
+    pages = [{"id": 1, "page_name": "1.png", "page_number": 1}, {"id": 2, "page_name": "2.png", "page_number": 2}]
+    # 2026-12-21 (user: "Invoice pages have no continue logic"): nothing is carried from an Invoice page.
+    assert carry_short_pages(rows, pages, {"2.png"}, {}) == 0 and rows[2]["page_type"] == "Others"

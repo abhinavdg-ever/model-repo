@@ -42,12 +42,13 @@ def test_an_invoice_page_keeps_main(monkeypatch):
     assert "blank_junk_flag" not in values and detail["blank_junk"]["method"] == "rejected"
 
 
-def test_an_invoice_page_is_not_sent():
+def test_an_invoice_page_is_sent_to_the_invoice_check():
+    """2026-12-21 (user: "Junked or unjunked ... or marked invoice"); was 2026-12-14: never sent."""
     from modules.blank_junk import llm_cases
 
     row = {"flag": "not_blank_junk", "confidence": 0.5, "votes": {"rule": "O2", "is_short": True, "p_junk": 0.6}}
     assert llm_cases.detect(row, text="Invoice\nAmount due $40", layout=None, previous_row=None,
-                            previous_layout=None, next_row=None, headers=()) is None
+                            previous_layout=None, next_row=None, headers=()).task == "bj_invoice"
 
 
 def test_a_signature_line_is_never_a_fax_cover_case():
