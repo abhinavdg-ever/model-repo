@@ -310,6 +310,12 @@ def _blank_junk_row(flag: str, junk_subtype: Optional[str], confidence: Any) -> 
     }
 
 
+def llm_not_invoice(answer: Any) -> bool:
+    """The blank / junk invoice LLM check answered "not an invoice" (main or junk) for the page (2026-12-21, user)."""
+    return (isinstance(answer, dict) and answer.get("task") == "bj_invoice" and answer.get("method") != "rejected"
+            and answer.get("invoice") is False)
+
+
 def _invoice_row(confidence: Any) -> dict[str, Any]:
     """A page blank / junk's INVOICE rule kept (Junk / Invoice -> Main): Invoice / Invoice Page,
     non_codeable."""
@@ -525,6 +531,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # original can come later in the chart.
         built: dict[int, tuple[dict[str, Any], Any, str]] = {}
         encounter_texts: dict[int, str] = {}
+        # 2026-12-21 (user: "it is marking No. But page type is still invoice. Can it not rule out from future?"): the
+        # blank / junk stage's invoice LLM check (bj_invoice) ran before this stage; a page it says is not an invoice
+        # is classified as any page, so Extracted, Final and Final (LLM) all drop the Invoice type.
+        from common import llm_answers
+
+        bj_llm = llm_answers.read(ctx.chart_name, "blank_junk")
         for page in ctx.pages:
             page_id = page["id"]
             bj = bj_rows.get(page_id) or {}
@@ -535,7 +547,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 row = _blank_junk_row(flag, bj.get("junk_subtype"), bj.get("confidence"))
                 counts["blank_junk"] += 1
                 source = ""
-            elif is_invoice_page(bj.get("reason")):
+            elif is_invoice_page(bj.get("reason")) and not llm_not_invoice(bj_llm.get(page_id)):
                 # 2026-11-05 (user): a page blank / junk kept as an invoice is Invoice /
                 # Invoice Page, not classified again.
                 row = _invoice_row(bj.get("confidence"))

@@ -98,3 +98,14 @@ def test_only_blank_junk_makes_a_page_invoice():
     pages = [{"id": 1, "page_name": "1.png", "page_number": 1}, {"id": 2, "page_name": "2.png", "page_number": 2}]
     # 2026-12-21 (user: "Invoice pages have no continue logic"): nothing is carried from an Invoice page.
     assert carry_short_pages(rows, pages, {"2.png"}, {}) == 0 and rows[2]["page_type"] == "Others"
+
+
+def test_the_invoice_llm_saying_no_rules_the_invoice_out_of_page_classification():
+    """2026-12-21 (user: an EKG graph kept as Invoice; the LLM said not an invoice, "Can it not rule out from future?")."""
+    from modules.page_classify.stage import llm_not_invoice
+
+    assert llm_not_invoice({"task": "bj_invoice", "flag": "not_blank_junk", "invoice": False})
+    assert llm_not_invoice({"task": "bj_invoice", "flag": "junk", "invoice": False})
+    assert not llm_not_invoice({"task": "bj_invoice", "flag": "not_blank_junk", "invoice": True})
+    assert not llm_not_invoice({"task": "bj_invoice", "method": "rejected", "error": "x"})
+    assert not llm_not_invoice({"task": "bj_card", "invoice": False}) and not llm_not_invoice(None)
