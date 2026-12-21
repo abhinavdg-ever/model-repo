@@ -1183,10 +1183,8 @@ type ConfidenceTab = "overview" | "invoice" | "duplicate" | "sequencing" | "repo
 /** 2026-12-19 (user: "Can the Invoice and Duplicate by confidence be part of the confidence analysis?"): one
  * yes / no call by the pipeline's confidence band (a page with none is in the lowest band). Yes accuracy = both Yes /
  * Yes on either side (as the Accuracy view's Invoice / Duplicate Match); accuracy = every page. */
-function CallsByConfidence({ rows, title, pick, rule, prfOnly = false }: {
+function CallsByConfidence({ rows, title, pick, rule }: {
   rows: ChartAccuracy[]; title: string; rule: string; pick: (page: PageAccuracy) => PageCall | null | undefined;
-  /** 2026-12-21 (user: "In invoice give Precision, Recall, F-score only"). */
-  prfOnly?: boolean;
 }) {
   type Cell = { tp: number; fp: number; fn: number; tn: number };
   const empty = (): Cell => ({ tp: 0, fp: 0, fn: 0, tn: 0 });
@@ -1202,30 +1200,17 @@ function CallsByConfidence({ rows, title, pick, rule, prfOnly = false }: {
     }
   }
   const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)}%` : "—");
-  const line = (label: string, c: Cell, className?: string) => {
-    const pages = c.tp + c.fp + c.fn + c.tn;
-    if (prfOnly) {
-      const f = 2 * c.tp + c.fp + c.fn;
-      return (
-        <tr key={label} className={className}>
-          <td>{label}</td>
-          <td className="num">{pct(c.tp, c.tp + c.fp)}</td><td className="num">{pct(c.tp, c.tp + c.fn)}</td>
-          <td className="num">{pct(2 * c.tp, f)}</td>
-        </tr>
-      );
-    }
-    return (
-      <tr key={label} className={className}>
-        <td>{label}</td>
-        <td className="num">{pages.toLocaleString()}</td>
-        <td className="num">{c.tp}</td><td className="num">{c.fp}</td><td className="num">{c.fn}</td>
-        <td className="num">{c.tn.toLocaleString()}</td>
-        <td className="num">{pct(c.tp, c.tp + c.fp + c.fn)}</td>
-        <td className="num">{pct(c.tp, c.tp + c.fp)}</td><td className="num">{pct(c.tp, c.tp + c.fn)}</td>
-        <td className="num">{pct(c.tp + c.tn, pages)}</td>
-      </tr>
-    );
-  };
+  // 2026-12-21 (user: "For Invoice Pages and duplicate Both Yes, Pipeline Only, GT only, Both No, Precision, Recall,
+  // F-score (Yes Accuracy)").
+  const line = (label: string, c: Cell, className?: string) => (
+    <tr key={label} className={className}>
+      <td>{label}</td>
+      <td className="num">{c.tp.toLocaleString()}</td><td className="num">{c.fp.toLocaleString()}</td>
+      <td className="num">{c.fn.toLocaleString()}</td><td className="num">{c.tn.toLocaleString()}</td>
+      <td className="num">{pct(c.tp, c.tp + c.fp)}</td><td className="num">{pct(c.tp, c.tp + c.fn)}</td>
+      <td className="num">{pct(2 * c.tp, 2 * c.tp + c.fp + c.fn)}</td>
+    </tr>
+  );
   return (
     <section>
       <h3>
@@ -1235,16 +1220,11 @@ function CallsByConfidence({ rows, title, pick, rule, prfOnly = false }: {
       <p className="chart-details-note">{rule}</p>
       <table className="chart-details-table">
         <thead>
-          {prfOnly ? (
-            <tr><th>Confidence</th><th className="num">Precision</th><th className="num">Recall</th><th className="num">F-score (Accuracy)</th></tr>
-          ) : (
           <tr>
-            <th>Confidence</th><th className="num">Pages</th><th className="num">Both Yes</th>
-            <th className="num">Pipeline only</th><th className="num">GT only</th><th className="num">Both No</th>
-            <th className="num">Yes accuracy</th><th className="num">Precision</th><th className="num">Recall</th>
-            <th className="num">Accuracy</th>
+            <th>Confidence</th><th className="num">Both Yes</th><th className="num">Pipeline only</th>
+            <th className="num">GT only</th><th className="num">Both No</th><th className="num">Precision</th>
+            <th className="num">Recall</th><th className="num">F-score (Yes Accuracy)</th>
           </tr>
-          )}
         </thead>
         <tbody>
           {BANDS.map(([label], i) => (bands[i].tp + bands[i].fp + bands[i].fn + bands[i].tn ? line(label, bands[i]) : null))}
@@ -1496,7 +1476,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                 </div>
                 {tab === "report" ? <ConfidenceReport rows={rows} tagRows={clusterRows} />
                   : tab === "sequencing" ? <SequencingReport rows={rows} />
-                  : tab === "invoice" ? <CallsByConfidence rows={rows} title="Invoice" prfOnly pick={(p) => p.invoiceCall}
+                  : tab === "invoice" ? <CallsByConfidence rows={rows} title="Invoice" pick={(p) => p.invoiceCall}
                       rule="Every scored page. Yes = Invoice: ground truth Is Invoice = Yes or an Invoice page type; pipeline: its Final page type is Invoice. Confidence: the page type's." />
                   : tab === "duplicate" ? <CallsByConfidence rows={rows} title="Duplicate" pick={(p) => p.duplicateCall}
                       rule="Pages with a ground-truth Is Duplicate. Yes = Duplicate (Partial counts as No on both sides). Confidence: the duplicate check's own (duplicate_confidence)." />
@@ -1507,6 +1487,23 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                   const byScore = data.scoreBuckets.get(metric.id)!;
                   const partial = buckets.some((b) => b.maybe > 0);
                   const all = buckets.reduce((t, b) => ({ pages: t.pages + b.pages, yes: t.yes + b.yes, maybe: t.maybe + b.maybe, no: t.no + b.no }), emptyScore());
+                  // 2026-12-21 (user: "Orientation pages, Match, No Match, Non 0 Match, Non 0 No Match, Overall Accuracy,
+                  // Non Zero Recall"): the pages the ground truth turns (not 0°), by the same bands.
+                  const orient = metric.id === "orientation";
+                  const nonZero = metricBands(metric.id).map(() => ({ yes: 0, no: 0 }));
+                  if (orient) {
+                    for (const chart of rows) {
+                      for (const page of chart.pages) {
+                        const verdict = page.scores.orientation;
+                        const value = page.features?.[feature];
+                        const gt = String(page.values?.["GT_Orientation"] ?? "").trim();
+                        if (verdict == null || value == null || !gt || Number(gt) === 0) continue;
+                        nonZero[bandIndex(value, metricBands(metric.id))][verdict === "no" ? "no" : "yes"] += 1;
+                      }
+                    }
+                  }
+                  const nzAll = nonZero.reduce((t, b) => ({ yes: t.yes + b.yes, no: t.no + b.no }), { yes: 0, no: 0 });
+                  const nzPct = (b: { yes: number; no: number }) => (b.yes + b.no ? `${Math.round((100 * b.yes) / (b.yes + b.no))}%` : "—");
                   return (
                     <section>
                       <h3>
@@ -1524,7 +1521,10 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                             <th>Confidence</th>
                             <th className="num">Pages</th><th className="num">Match</th>
                             {partial ? <th className="num">Partial</th> : null}
-                            <th className="num">No Match</th><th className="num">Accuracy</th>
+                            <th className="num">No Match</th>
+                            {orient ? <><th className="num">Non-0 Match</th><th className="num">Non-0 No Match</th></> : null}
+                            <th className="num">{orient ? "Overall Accuracy" : "Accuracy"}</th>
+                            {orient ? <th className="num">Non-Zero Recall</th> : null}
                           </tr>
                         </thead>
                         <tbody>
@@ -1538,7 +1538,9 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                                 <td className="num">{b.yes.toLocaleString()}</td>
                                 {partial ? <td className="num">{b.maybe.toLocaleString()}</td> : null}
                                 <td className="num">{b.no.toLocaleString()}</td>
+                                {orient ? <><td className="num">{nonZero[i].yes.toLocaleString()}</td><td className="num">{nonZero[i].no.toLocaleString()}</td></> : null}
                                 <td className="num">{scorePct(b)}</td>
+                                {orient ? <td className="num">{nzPct(nonZero[i])}</td> : null}
                               </tr>
                             );
                           })}
@@ -1547,7 +1549,9 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                             <td className="num">{all.yes.toLocaleString()}</td>
                             {partial ? <td className="num">{all.maybe.toLocaleString()}</td> : null}
                             <td className="num">{all.no.toLocaleString()}</td>
+                            {orient ? <><td className="num">{nzAll.yes.toLocaleString()}</td><td className="num">{nzAll.no.toLocaleString()}</td></> : null}
                             <td className="num">{scorePct(all)}</td>
+                            {orient ? <td className="num">{nzPct(nzAll)}</td> : null}
                           </tr>
                         </tbody>
                       </table>
@@ -1656,7 +1660,7 @@ const REPORT_GROUPS: { title: string; color: string; columns: { key: string; lab
     { key: "orientation", label: "Orientation" }] },
   { title: "Other metrics", color: "#ede9fe", columns: [
     { key: "dos", label: "DOS" }, { key: "pageType", label: "Page Type" }, { key: "codeable", label: "Codability" },
-    { key: "signature", label: "Provider Signature" }] },
+    { key: "signature", label: "Provider Signature" }, { key: "invoice", label: "Invoice" }] },
   // 2026-12-14 (user: "name and dob as separate member detail").
   { title: "Member detail", color: "#fce7f3", columns: [
     { key: "memberName", label: "Member Name" }, { key: "memberDob", label: "Member DOB" }] },
@@ -1671,6 +1675,13 @@ const BJ_GROUPS: typeof REPORT_GROUPS = [
   { title: "Blank / Junk · Orientation", color: "#dbeafe", columns: [
     { key: "blankJunk", label: "Blank / Junk" }, { key: "orientation", label: "Orientation" }] },
   { title: "Overall", color: "#dcfce7", columns: [{ key: "overall2", label: "Overall (2)" }] },
+];
+/** 2026-12-21 (user: "In Invoice Page - Page Classification, DOS (if part of the metric) and Orientation will be
+ * considered"): the pages the algorithm tagged Invoice. */
+const INVOICE_GROUPS: typeof REPORT_GROUPS = [
+  { title: "Page Type · DOS · Orientation", color: "#dbeafe", columns: [
+    { key: "pageType", label: "Page Type" }, { key: "dos", label: "DOS" }, { key: "orientation", label: "Orientation" }] },
+  { title: "Overall", color: "#dcfce7", columns: [{ key: "overallInvoice", label: "Overall (3)" }] },
 ];
 /** The same colours, lighter, for the rows (2026-12-14, user: "rows ... light of the color their column headers are"). */
 const REPORT_TINT: Record<string, string> = { "#dbeafe": "#eff6ff", "#ede9fe": "#f5f3ff", "#fef3c7": "#fffbeb", "#dcfce7": "#f0fdf4",
@@ -1755,6 +1766,11 @@ function pageVerdicts(page: PageAccuracy): Record<string, Verdict | null> {
   if (page.invoiceCall) out.invoice = page.invoiceCall.expected === page.invoiceCall.predicted ? "yes" : "no";
   out.overall7 = fullOverall(page.overall);
   out.overall2 = out.blankJunk == null ? null : out.blankJunk !== "no" && out.orientation !== "no" ? "yes" : "no";
+  // 2026-12-21 (user): an Invoice page's Overall -- Page Type, DOS (when scored) and Orientation all match.
+  {
+    const parts = [out.pageType, out.dos, out.orientation].filter((x): x is Verdict => x != null);
+    out.overallInvoice = parts.length ? (parts.every((x) => x !== "no") ? "yes" : "no") : null;
+  }
   // 2026-12-17 (user: "Not scored should count as match"): on a page both sides call Blank / Junk, a field the
   // accuracy leaves unscored (Member, DOS, Provider Signature ...) is a Match -- every column on the same pages.
   if (page.blankJunkCall?.expected && page.blankJunkCall.predicted && page.overall) {
@@ -1771,14 +1787,23 @@ function reportCells(scores: LevelScore[]): string[] {
 /** 2026-12-17 (user: "Algo Tagged Non Blank Junk ... 7 metrics, ... Algo Tagged Blank Junk ... 2 metrics"): every
  * table of the report twice -- the pages the algorithm did not tag Blank / Junk on their metrics, the pages it tagged
  * Blank / Junk on Blank / Junk and Orientation. */
-type ReportSubset = "main" | "bj" | "total";
+type ReportSubset = "main" | "bj" | "invoice" | "total";
 
 function algoCalledBlankJunk(page: PageAccuracy): boolean {
   return page.blankJunkCall?.predicted === true;
 }
 
+/** 2026-12-21 (user): a page the algorithm tagged Invoice (its Final page type), not Blank / Junk. */
+function algoCalledInvoice(page: PageAccuracy): boolean {
+  return !algoCalledBlankJunk(page) && page.invoiceCall?.predicted === true;
+}
+
+function subsetOf(page: PageAccuracy): Exclude<ReportSubset, "total"> {
+  return algoCalledBlankJunk(page) ? "bj" : algoCalledInvoice(page) ? "invoice" : "main";
+}
+
 function inSubset(page: PageAccuracy, subset: ReportSubset): boolean {
-  return subset === "total" || algoCalledBlankJunk(page) === (subset === "bj");
+  return subset === "total" || subsetOf(page) === subset;
 }
 
 /** A page's verdicts in a subset. Total (2026-12-17, user: "Total (Weighted Average)"): a page the algorithm tagged
@@ -1786,13 +1811,17 @@ function inSubset(page: PageAccuracy, subset: ReportSubset): boolean {
  * so each Total cell is the two tables' accuracies weighted by their pages. */
 function subsetVerdicts(page: PageAccuracy, subset: ReportSubset): Record<string, Verdict | null> {
   const v = pageVerdicts(page);
-  if (subset !== "total" || !algoCalledBlankJunk(page)) return v;
-  return { blankJunk: v.blankJunk, orientation: v.orientation, overall7: v.overall2, overall2: v.overall2 };
+  if (subset !== "total" || subsetOf(page) === "main") return v;
+  if (algoCalledBlankJunk(page)) return { blankJunk: v.blankJunk, orientation: v.orientation, overall7: v.overall2, overall2: v.overall2 };
+  // An Invoice page on Page Type, DOS and Orientation only.
+  return { pageType: v.pageType, dos: v.dos, orientation: v.orientation, dosFrom: v.dosFrom, dosTo: v.dosTo,
+           dosYear: v.dosYear, dosDetail: v.dosDetail, overall7: v.overallInvoice, overallInvoice: v.overallInvoice };
 }
 
 const REPORT_SUBSETS: { subset: ReportSubset; title: string; tab: string; columns: ReturnType<typeof columnsOf> }[] = [
-  { subset: "main", title: "Algo Tagged NOT Blank / Junk", tab: " · Non BJ", columns: columnsOf(REPORT_GROUPS) },
+  { subset: "main", title: "Algo Tagged NOT Blank / Junk & Invoice", tab: " · Non BJ", columns: columnsOf(REPORT_GROUPS) },
   { subset: "bj", title: "Algo Tagged Blank / Junk", tab: " · BJ", columns: columnsOf(BJ_GROUPS) },
+  { subset: "invoice", title: "Algo Tagged Invoice", tab: " · Inv", columns: columnsOf(INVOICE_GROUPS) },
   { subset: "total", title: "Total (Weighted Average)", tab: " · Total", columns: columnsOf(REPORT_GROUPS) },
 ];
 
@@ -1838,6 +1867,11 @@ const CONFIDENCE_LABEL: Record<string, string> = Object.fromEntries(CONFIDENCE_F
 /** A use case on one subset: its own metrics on the pages the algorithm did not tag Blank / Junk, Blank / Junk and
  * Orientation (and their confidences for the band) on the pages it tagged Blank / Junk. */
 function useCaseOn(use: (typeof USE_CASES)[number], subset: ReportSubset): (typeof USE_CASES)[number] {
+  if (subset === "invoice") {
+    // 2026-12-21 (user): Page Type, DOS (when the set has it) and Orientation.
+    return { ...use, metrics: use.metrics.filter((m) => m.key === "pageType" || m.key.startsWith("dos") || m.key === "orientation"),
+      confidence: use.confidence.filter((k) => k === "page_type" || k === "dos" || k === "orientation") };
+  }
   return subset !== "bj" ? use : { ...use, metrics: use.metrics.filter((m) => m.key === "blankJunk" || m.key === "orientation"),
     confidence: use.confidence.filter((k) => k === "blank_junk" || k === "orientation") };
 }
@@ -1854,7 +1888,7 @@ function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number],
       if (!inSubset(page, subset)) continue;
       const verdicts = pageVerdicts(page);
       // Total: a page the algorithm tagged Blank / Junk on Blank / Junk and Orientation (and their confidences) only.
-      const own = subset === "total" ? useCaseOn(whole, algoCalledBlankJunk(page) ? "bj" : "main") : use;
+      const own = subset === "total" ? useCaseOn(whole, subsetOf(page)) : use;
       const counted = new Set(own.metrics.map((m) => m.key));
       // 2026-12-15 (user: "same approach ... use 5, 4, 3 and then scale up to 100"): as the page confidence --
       // each metric's confidence to its 1-5 score (metricScore), the points over 5 x the metrics. Every metric
@@ -1901,7 +1935,7 @@ function UseCaseTable({ whole, subset, title, rows, paired = false }: { whole: (
   const header = useCaseHeader(whole, subset);
   const body = useMemo(() => useCaseRows(rows, whole, subset, paired), [rows, whole, subset, paired]);
   const note = `Banded by the score of ${use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}${subset === "total"
-    ? " (Blank / Junk and Orientation on a page the algorithm tagged Blank / Junk)" : ""}: each confidence to its 1–5 score, `
+    ? " (Blank / Junk and Orientation on a page the algorithm tagged Blank / Junk; Page Type, DOS and Orientation on one it tagged Invoice)" : ""}: each confidence to its 1–5 score, `
     + "the points over the maximum, scaled to 100. Accuracy: every scored metric of the set matches.";
   return (
     <section>
@@ -1942,9 +1976,13 @@ function UseCaseReport({ rows, only }: { rows: ChartAccuracy[]; only: string }) 
     <>
       {USE_CASES.filter((u) => u.id === only).map((whole) => (
         <ReportBox key={whole.id} title={whole.title}>
-          {/* 2026-12-17 (user): the two tagged tables side by side, the Total under them. */}
+          {/* 2026-12-21 (user: "Non table keep at top, the other 2 tables at one level below and weighted at the
+              bottom"). */}
+          {REPORT_SUBSETS.filter((x) => x.subset === "main").map(({ subset, title }) => (
+            <UseCaseTable key={subset} whole={whole} subset={subset} title={title} rows={rows} />
+          ))}
           <div className="confidence-report-pair">
-            {REPORT_SUBSETS.filter((x) => x.subset !== "total").map(({ subset, title }) => (
+            {REPORT_SUBSETS.filter((x) => x.subset === "bj" || x.subset === "invoice").map(({ subset, title }) => (
               <UseCaseTable key={subset} whole={whole} subset={subset} title={title} rows={rows} paired />
             ))}
           </div>
@@ -2324,7 +2362,15 @@ function ConfidenceReport({ rows: allRows, tagRows: allTagRows }: { rows: ChartA
       </div>
       {view === "all" ? (
         <ReportBox title="All Metrics">
-          {reports.map(({ set, report }) => <ReportTable key={set.subset} set={set} report={report} />)}
+          {/* 2026-12-21 (user): Non Blank / Junk & Invoice on top, Blank / Junk and Invoice side by side, the weighted
+              Total at the bottom. */}
+          {reports.filter(({ set }) => set.subset === "main").map(({ set, report }) => <ReportTable key={set.subset} set={set} report={report} />)}
+          <div className="confidence-report-pair">
+            {reports.filter(({ set }) => set.subset === "bj" || set.subset === "invoice").map(({ set, report }) => (
+              <ReportTable key={set.subset} set={set} report={report} />
+            ))}
+          </div>
+          {reports.filter(({ set }) => set.subset === "total").map(({ set, report }) => <ReportTable key={set.subset} set={set} report={report} />)}
         </ReportBox>
       ) : <UseCaseReport rows={rows} only={view} />}
     </section>
