@@ -1751,6 +1751,8 @@ function pageVerdicts(page: PageAccuracy): Record<string, Verdict | null> {
     out.memberName = side(v["GT_Member Name"]) === side(v["Algo_Member Name"]) ? "yes" : "no";
     out.memberDob = side(v["GT_Member DOB"]) === side(v["Algo_Member DOB"]) ? "yes" : "no";
   }
+  // 2026-12-21 (user): Invoice in the RR sets -- both sides agree on Invoice (Yes or No).
+  if (page.invoiceCall) out.invoice = page.invoiceCall.expected === page.invoiceCall.predicted ? "yes" : "no";
   out.overall7 = fullOverall(page.overall);
   out.overall2 = out.blankJunk == null ? null : out.blankJunk !== "no" && out.orientation !== "no" ? "yes" : "no";
   // 2026-12-17 (user: "Not scored should count as match"): on a page both sides call Blank / Junk, a field the
@@ -1807,20 +1809,27 @@ function reportScores(pages: PageAccuracy[], keys: string[], subset: ReportSubse
 /** 2026-12-15 (user): the three uses of a page, each scored on its own metrics and banded by the average of
  * those metrics' confidences only (sequencing, time frame and Provider Signature left out for now). Member is the
  * combined Member metric (Name + DOB, 2026-12-15, user). Accuracy = every scored metric of the set matches (a Page Type Partial counts). */
-const USE_CASES: { id: string; title: string; color: string; metrics: { key: string; label: string }[]; confidence: string[] }[] = [
-  { id: "rr", title: "RR", color: "#dbeafe",
-    metrics: [{ key: "member", label: "Member (Name + DOB)" }, { key: "blankJunk", label: "Blank / Junk" },
-      { key: "orientation", label: "Orientation" }],
-    confidence: ["member", "blank_junk", "orientation"] },
-  { id: "coding", title: "Coding (RR + Page Type + DOS Year)", color: "#ede9fe",
-    metrics: [{ key: "member", label: "Member (Name + DOB)" }, { key: "blankJunk", label: "Blank / Junk" },
-      { key: "orientation", label: "Orientation" }, { key: "pageType", label: "Page Type" }, { key: "dosYear", label: "DOS Year" }],
-    confidence: ["member", "blank_junk", "orientation", "page_type", "dos"] },
-  { id: "abstraction", title: "Abstraction (RR + Page Type + DOS)", color: "#fef3c7",
-    metrics: [{ key: "member", label: "Member (Name + DOB)" }, { key: "blankJunk", label: "Blank / Junk" },
-      { key: "orientation", label: "Orientation" }, { key: "pageType", label: "Page Type" },
-      { key: "dosDetail", label: "DOS (From + To)" }],
-    confidence: ["member", "blank_junk", "orientation", "page_type", "dos"] },
+// 2026-12-21 (user: "organize like this into 4. No need of sequencing, timeframe and duplicate for now"): RR Only,
+// RR + RADV (+ Provider Signature), Coding (RR + Page Type incl. invoice + DOS Year + Provider Signature), Abstraction
+// (RR + Page Type incl. invoice + DOS detail + Provider Signature). Each its own tab.
+const RR_METRICS = [{ key: "member", label: "Member (Name + DOB)" }, { key: "blankJunk", label: "Blank / Junk" },
+  { key: "orientation", label: "Orientation" }];
+const RR_CONFIDENCE = ["member", "blank_junk", "orientation"];
+const INVOICE = { key: "invoice", label: "Invoice" };
+const SIGNATURE = { key: "signature", label: "Provider Signature" };
+const PAGE_TYPE = { key: "pageType", label: "Page Type (incl. Invoice)" };
+const USE_CASES: { id: string; title: string; short: string; color: string; metrics: { key: string; label: string }[];
+  confidence: string[] }[] = [
+  { id: "rr", title: "RR Only", short: "RR", color: "#dbeafe",
+    metrics: [...RR_METRICS, INVOICE], confidence: [...RR_CONFIDENCE, "page_type"] },
+  { id: "radv", title: "RR + RADV", short: "RADV", color: "#dcfce7",
+    metrics: [...RR_METRICS, INVOICE, SIGNATURE], confidence: [...RR_CONFIDENCE, "page_type", "provider"] },
+  { id: "coding", title: "Coding (RR + Page Type + DOS Year + Provider Signature)", short: "Coding", color: "#ede9fe",
+    metrics: [...RR_METRICS, PAGE_TYPE, { key: "dosYear", label: "DOS Year" }, SIGNATURE],
+    confidence: [...RR_CONFIDENCE, "page_type", "dos", "provider"] },
+  { id: "abstraction", title: "Abstraction (RR + Page Type + DOS + Provider Signature)", short: "Abstraction", color: "#fef3c7",
+    metrics: [...RR_METRICS, PAGE_TYPE, { key: "dosDetail", label: "DOS (From + To)" }, SIGNATURE],
+    confidence: [...RR_CONFIDENCE, "page_type", "dos", "provider"] },
 ];
 
 const CONFIDENCE_LABEL: Record<string, string> = Object.fromEntries(CONFIDENCE_FIELDS);
@@ -1875,7 +1884,7 @@ function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number],
 
 function useCaseHeader(whole: (typeof USE_CASES)[number], subset: ReportSubset): string[] {
   const use = useCaseOn(whole, subset);
-  return subsetLabels([`${use.title.split(" ")[0]} confidence`, "Pages", "% of pages", ...use.metrics.map((m) => m.label),
+  return subsetLabels([`${use.short} confidence`, "Pages", "% of pages", ...use.metrics.map((m) => m.label),
     "Accuracy (all match)"], subset);
 }
 
@@ -1927,11 +1936,11 @@ function UseCaseTable({ whole, subset, title, rows, paired = false }: { whole: (
   );
 }
 
-/** 2026-12-17 (user): RR, Coding and Abstraction, a box each with the three tables. */
-function UseCaseReport({ rows }: { rows: ChartAccuracy[] }) {
+/** 2026-12-17 (user): a use case's box with the three tables. */
+function UseCaseReport({ rows, only }: { rows: ChartAccuracy[]; only: string }) {
   return (
     <>
-      {USE_CASES.map((whole) => (
+      {USE_CASES.filter((u) => u.id === only).map((whole) => (
         <ReportBox key={whole.id} title={whole.title}>
           {/* 2026-12-17 (user): the two tagged tables side by side, the Total under them. */}
           <div className="confidence-report-pair">
@@ -2237,6 +2246,7 @@ function ConfidenceReport({ rows: allRows, tagRows: allTagRows }: { rows: ChartA
   // 2026-12-18 (user: "Toggle by pages (Remove pages out of service) Yes/No ... the junk and all will still be
   // considered"): Yes leaves out the pages the algorithm puts out of the Service Window; every other page stays.
   const [dropOut, setDropOut] = useState(false);
+  const [view, setView] = useState("all");
   const rows = useMemo(() => (dropOut ? withoutOutOfService(allRows) : allRows), [allRows, dropOut]);
   const tagRows = useMemo(() => (dropOut ? withoutOutOfService(allTagRows) : allTagRows), [allTagRows, dropOut]);
   const removed = useMemo(() => allRows.reduce((sum, r) => sum + r.pages.filter((p) => p.service?.algo === "out").length, 0), [allRows]);
@@ -2269,7 +2279,7 @@ function ConfidenceReport({ rows: allRows, tagRows: allTagRows }: { rows: ChartA
       for (const whole of USE_CASES) {
         for (const set of REPORT_SUBSETS) {
           const head = useCaseHeader(whole, set.subset);
-          sheets.push({ name: `${whole.title.split(" ")[0]}${set.tab}`, header: head, rows: useCaseRows(rows, whole, set.subset),
+          sheets.push({ name: `${whole.short}${set.tab}`, header: head, rows: useCaseRows(rows, whole, set.subset),
             outline: [], header_colors: head.map((_, i) => (i >= 3 ? whole.color : "")), body_colors: head.map(() => "") });
         }
       }
@@ -2305,10 +2315,18 @@ function ConfidenceReport({ rows: allRows, tagRows: allTagRows }: { rows: ChartA
         </span>
       </h3>
       {error ? <p className="chart-details-note">{error}</p> : null}
-      <ReportBox title="All Metrics">
-        {reports.map(({ set, report }) => <ReportTable key={set.subset} set={set} report={report} />)}
-      </ReportBox>
-      <UseCaseReport rows={rows} />
+      {/* 2026-12-21 (user: "Keep them as separate tabs"): All Metrics and each use case on its own tab. */}
+      <div className="output-tabs confidence-tabs" role="tablist" aria-label="Confidence Report views">
+        {[["all", "All Metrics"], ...USE_CASES.map((u) => [u.id, u.title.split(" (")[0]])].map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={view === id}
+                  className={view === id ? "active" : undefined} onClick={() => setView(id)}>{label}</button>
+        ))}
+      </div>
+      {view === "all" ? (
+        <ReportBox title="All Metrics">
+          {reports.map(({ set, report }) => <ReportTable key={set.subset} set={set} report={report} />)}
+        </ReportBox>
+      ) : <UseCaseReport rows={rows} only={view} />}
     </section>
   );
 }
