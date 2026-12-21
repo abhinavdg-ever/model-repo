@@ -1236,7 +1236,7 @@ function CallsByConfidence({ rows, title, pick, rule, prfOnly = false }: {
       <table className="chart-details-table">
         <thead>
           {prfOnly ? (
-            <tr><th>Confidence</th><th className="num">Precision</th><th className="num">Recall</th><th className="num">F-score</th></tr>
+            <tr><th>Confidence</th><th className="num">Precision</th><th className="num">Recall</th><th className="num">F-score (Accuracy)</th></tr>
           ) : (
           <tr>
             <th>Confidence</th><th className="num">Pages</th><th className="num">Both Yes</th>
