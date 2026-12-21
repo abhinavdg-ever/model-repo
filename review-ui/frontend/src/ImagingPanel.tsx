@@ -2767,7 +2767,10 @@ function pageCompareRows(
           // Blank / Junk (2026-11-15, user): it is scored on the Is Duplicate row only.
           // 2026-12-10 (user): Final is imaging_final's, else the page's own (LLM, else Extracted).
           const final = page.finalBlankOrJunk ? fmtBlankOrJunk(page.finalBlankOrJunk, sections.junk) : row.processed;
-          return { ...row, processed: final, compare: blankJunkCompare(stored, stored) };
+          // 2026-12-21 (user: "Why no match?"; Final / Client Junk, ground truth Junk, ticked against Extracted's
+          // No): the tick is against the value the view shows (Final, Final (LLM) or Client), as the accuracy report
+          // scores it.
+          return { ...row, processed: final, compare: blankJunkCompare(stored, final) };
         })(),
         sameValue(fmtDuplicate(page.isDuplicate, page.pageTypeConfidence, sections.junk, page.duplicateOf, page.isPartialDuplicate, page.isDuplicateContent), fmtConfidence(duplicateDisplayConfidence(page.isDuplicate, page.pageTypeConfidence, page.isPartialDuplicate, page.duplicateConfidence, page.isDuplicateContent), sections.junk), {
           id: "duplicate",
