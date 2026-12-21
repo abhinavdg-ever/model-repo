@@ -3,8 +3,7 @@ imaging_final, Final_LLM -> imaging_final_llm"; "Now the Final will show the Fin
 
 * ``final``: imaging_final (rules only). The admin's Page Details Final and the Accuracy page's Final.
 * ``final_llm``: imaging_final_llm (Final with the LLM's answers). The Accuracy page's Final (LLM).
-* ``client``: Final with the LLM's DOS, Blank / Junk, page type and codability (2026-12-16, user; page type and
-  codability since 2026-12-17; ``_client_column``). The
+* ``client``: Final (LLM) with Final's provider signature (2026-12-21, user; ``_client_column``). The
   Accuracy page's Client, and the client's copy (CLIENT_VIEW=true) always.
 
 The browser sends ``X-Final: final | final_llm | client``; with no header the client's copy reads client and
@@ -50,7 +49,7 @@ def llm() -> bool:
 
 
 def client() -> bool:
-    """2026-12-16 (user: "one more Client in the toggle"): Final with the LLM's DOS, Blank / Junk, page type and codability."""
+    """2026-12-16 (user: "one more Client in the toggle"): Final (LLM) with Final's provider signature (2026-12-21)."""
     return mode() == "client"
 
 
@@ -108,9 +107,7 @@ def _source(cur: Any, client: bool = False) -> str:
         return ""
     final = ", ".join(f'x."{name}"' for name, _kind, _has in columns)
     if client:
-        # 2026-12-16 (user: "one more Client in the toggle which does this"): Client takes the LLM's DOS and Blank /
-        # Junk (and, on a page the LLM junked or unjunked, the values that go with that verdict) and their
-        # confidences; every other value and confidence is Final's.
+        # Client: Final (LLM) but the provider signature, which is Final's (_client_column, 2026-12-21, user).
         mixed = ", ".join(_client_column(name, has) for name, _kind, has in columns)
         return (f"(SELECT {mixed} FROM imaging_final_llm l JOIN imaging_final x ON x.page_id = l.page_id WHERE __L__ "
                 f"UNION ALL SELECT {final} FROM imaging_final x "
@@ -121,28 +118,23 @@ def _source(cur: Any, client: bool = False) -> str:
             "WHERE __X__ AND NOT EXISTS (SELECT 1 FROM imaging_final_llm y WHERE y.page_id = x.page_id))")
 
 
-# Client (2026-12-16, user): these from Final (LLM) -- page type and codability too since 2026-12-17 (user: "In client
-# view - cut over to LLM for Page Classification and Codability") ...
-CLIENT_LLM_COLUMNS = ("blank_junk_flag", "dos_from", "dos_to", "dos_source",
-                      "page_type", "page_subtype", "codability", "classification_category")
-# ... these too on a page whose Blank / Junk the LLM changed (Final (LLM) clears or carries them with the verdict) ...
-CLIENT_WITH_VERDICT = ("encounter_type", "specialty")
-# ... and these keys of ``confidences``; every other value is Final's.
-CLIENT_LLM_CONFIDENCES = ("blank_junk", "dos", "page_type", "codability")
+# Client (2026-12-21, user: "all parameters except Provider Signature from final LLM in client for now"): every value
+# and confidence is Final (LLM)'s but the provider signature's, which stay Final's. (Before: only DOS, Blank / Junk,
+# page type and codability were the LLM's, 2026-12-16 / 12-17.)
+CLIENT_FINAL_COLUMNS = ("provider_name", "provider_credentials", "signers", "provider_version", "provider_confidence",
+                        "signature_present")
+# ... and these keys of ``confidences``.
+CLIENT_FINAL_CONFIDENCES = ("provider", "signature")
 
 
 def _client_column(name: str, has: bool) -> str:
-    if not has:
+    if not has or name in CLIENT_FINAL_COLUMNS:
         return f'x."{name}"'
-    if name in CLIENT_LLM_COLUMNS:
-        return f'l."{name}"'
-    if name in CLIENT_WITH_VERDICT:
-        return (f'CASE WHEN l.blank_junk_flag IS DISTINCT FROM x.blank_junk_flag THEN l."{name}" ELSE x."{name}" END '
-                f'AS "{name}"')
     if name == "confidences":
-        keys = ", ".join(f"'{k}', l.confidences -> '{k}'" for k in CLIENT_LLM_CONFIDENCES)
-        return f'COALESCE(x.confidences, \'{{}}\'::jsonb) || jsonb_strip_nulls(jsonb_build_object({keys})) AS "confidences"'
-    return f'x."{name}"'
+        keys = ", ".join(f"'{k}', x.confidences -> '{k}'" for k in CLIENT_FINAL_CONFIDENCES)
+        return (f'COALESCE(l.confidences, x.confidences, \'{{}}\'::jsonb) - ARRAY[{", ".join(repr(k) for k in CLIENT_FINAL_CONFIDENCES)}] '
+                f'|| jsonb_strip_nulls(jsonb_build_object({keys})) AS "confidences"')
+    return f'l."{name}"'
 
 
 def _page_source(source: str, page: Optional[str]) -> str:
