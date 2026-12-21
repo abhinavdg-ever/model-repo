@@ -1176,6 +1176,14 @@ def decide(inputs: PageInputs) -> Verdict:
             return verdict
         if verdict.code in (CODE_MAIN, CODE_BLANK):
             return verdict
+        # 2026-12-21 (user: an MRO invoice for the records junked as a records request; a ChartRequest invoice
+        # junked): a tier-1 junk rule (financial heading, retrieval cover, contents / record cover, fax cover,
+        # records request, EMR cover) does not junk a page with invoice evidence -- it is the Invoice (Main, Page
+        # Type Invoice), as on the model's path. A card is never an invoice.
+        if tier == 1 and verdict.code != CODE_CARDS:
+            billed = invoice_evidence(verdict, inputs)
+            if billed is not verdict:
+                return billed
         if p_keep is not None and p_keep >= keep_veto_at():
             votes["vetoed_by_model"] = verdict.rule
             votes["review_required"] = True
@@ -1309,16 +1317,9 @@ def decide(inputs: PageInputs) -> Verdict:
     asked = record_request_letter(text)
     if asked is not None:
         votes["record_request_letter"] = asked
-        request = ruled(_junk_code("Record Request/Transmittal"), "RRQ",
-                        f"RRQ: medical records request letter ({asked}) -> Junk / Record Request/Transmittal",
-                        1.0, confidence=conf.pass1_rule())
-        # 2026-12-21 (user: 70082933_56512481 page 5, an MRO invoice for the records sent, junked as a request): a
-        # page with invoice evidence (a dollar table or an Invoice title with priced lines) is the Invoice, not
-        # the request -- the invoice step ran only after the model before.
-        billed = invoice_evidence(request, inputs)
-        if billed is not request:
-            return billed
-        return veto(request, 1)
+        return veto(ruled(_junk_code("Record Request/Transmittal"), "RRQ",
+                          f"RRQ: medical records request letter ({asked}) -> Junk / Record Request/Transmittal",
+                          1.0, confidence=conf.pass1_rule()), 1)
     step("R4i")
     covered = emr_document_cover(text)
     if covered is not None and not inputs.signed:
@@ -1393,6 +1394,18 @@ INVOICE_TITLE = re.compile(r"(?im)^\W*(?:invoice|itemi[sz]ed\s+statement|stateme
 INVOICE_LINE = re.compile(
     r"(?i)(?<![A-Za-z])(?:bill\s+to|remit\s+to|invoice\s+(?:number|no\.?|#|date)|due\s+date|amount\s+due|"
     r"balance\s+due|sub\s*-?\s*total|total|tax\s+id|copy\s+fee|per\s+page|records?\s+fee)(?![A-Za-z])")
+
+
+def invoice_signs(text: str) -> Optional[str]:
+    """2026-12-21 (user: "Invoice related also can it be sent to LLM?"): the invoice wording on a page (an invoice /
+    statement title, Amount / Balance Due, Bill To, fees ...) for the blank / junk LLM's invoice check, or None."""
+    title = INVOICE_TITLE.search(text or "")
+    lines = [" ".join(m.group(0).lower().split()) for line in (text or "").splitlines() for m in [INVOICE_LINE.search(line)] if m]
+    priced = re.search(_DOLLAR, text or "")
+    found = ([title.group(0).strip().lower()] if title else []) + sorted(set(lines))
+    if not found or not (title or priced) or (not title and len(set(lines)) < 2):
+        return None
+    return ", ".join(found[:4])
 
 
 def invoice_evidence(verdict: Verdict, inputs: PageInputs) -> Verdict:

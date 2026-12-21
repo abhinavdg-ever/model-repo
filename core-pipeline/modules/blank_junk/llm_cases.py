@@ -79,7 +79,7 @@ class Case:
 # 2026-12-19 (LLM design stage 4c): each live task's scenario (call group 3).
 GROUP = 3
 SCENARIOS = {"bj_card": "bj.card", "bj_low_confidence": "bj.visual_junked", "bj_contents": "bj.contents",
-             "bj_title_cover": "bj.short_header_end", "bj_spill_over": "bj.short_junked"}
+             "bj_title_cover": "bj.short_header_end", "bj_spill_over": "bj.short_junked", "bj_invoice": "bj.invoice"}
 ROLES = {"this": "this", "previous": "prev", "next": "next"}
 SCENARIO_IMAGES = {"bj.short_header_end": ("this", "next"), "bj.short_junked": ("previous", "this")}
 
@@ -103,6 +103,8 @@ def scenario_facts(case: Case, row: dict[str, Any], prev_row: Optional[dict[str,
     words = stats.get("words", stats.get("word_count", "unknown"))
     if sid == "bj.card":
         facts = {"card_clues": case.values.get("card_clues") or "card", "verdict": verdict}
+    elif sid == "bj.invoice":
+        facts = {"invoice_signs": case.values.get("invoice_signs") or "invoice wording", "verdict": verdict}
     elif sid == "bj.visual_junked":
         facts = {"subtype": row.get("subtype") or "junk", "confidence": round(float(row.get("confidence") or 0.0), 2),
                  "model_class": _model_class(row)}
@@ -361,6 +363,14 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     card = votes.get("card")
     if (card and flag != "junk") or (flag == "junk" and row.get("subtype") == "Cards"):
         return Case("bj_card", ("this",), {"card_clues": (card.get("type") if isinstance(card, dict) else card) or "card"})
+    # 7) 2026-12-21 (user: "Invoice related also can it be sent to LLM?"): a junked page with invoice wording that
+    # the invoice step did not keep (a card aside) is asked whether it is an invoice.
+    if flag == "junk" and row.get("subtype") != "Cards":
+        from modules.blank_junk.method import invoice_signs
+
+        signs = invoice_signs(text)
+        if signs:
+            return Case("bj_invoice", ("this",), {"invoice_signs": signs})
     # 4) Removed 2026-12-16 (user: "please remove that middle page condition"; 57589924_48953552 p8): a kept page
     # with an empty middle is no longer sent (it was bj_header_only, 53f757a0).
     # 5) 2026-12-16 (user: "headerbox with Operative Note or Office Note and header and then blank. Marked as Junk ->
@@ -403,6 +413,10 @@ def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[s
     if task == "bj_card":
         verdict = {"card_front": "junk", "card_back": "junk", "not_card": "main"}.get(verdict, "")
         subtype = "Cards" if verdict == "junk" else None
+    elif task == "bj_invoice":
+        # Not an invoice: the junk verdict stands (its own sub-type, set by the caller).
+        verdict = {"invoice": "main", "not_invoice": "junk"}.get(verdict, "")
+        subtype = "Others" if verdict == "junk" else None
     elif task == "bj_contents":
         verdict = {"contents": "junk", "not_contents": "main"}.get(verdict, "")
         subtype = "Others" if verdict == "junk" else None
@@ -521,6 +535,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         got = answers[pid]
         value = (checked(cases[pid].task, got.get("json"), cases[pid].values.get("prev_verdict"))
                      if "error" not in got else None)
+        if value is not None and cases[pid].task == "bj_invoice" and value["flag"] == "junk":
+            value["junk_subtype"] = row.get("subtype") or value["junk_subtype"]
         # 2026-12-14 (user: "Tell the LLM not to change decision unless very sure"): an answer that turns the
         # verdict round stands only at the LLM's own confidence of SURE_TO_CHANGE or more.
         # 2026-12-14 (user; 52784559_46399797 page 1, a full face sheet junked): on a long page the rules keep,

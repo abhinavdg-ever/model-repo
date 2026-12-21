@@ -194,6 +194,14 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
                 values.update(codability="Non-Codable", classification_category=CATEGORY.get("Non-Codable"),
                               page_type="Others", page_subtype="Others", dos_from=None,
                               dos_to=None, encounter_type=None, specialty=None)
+            elif flag in ("blank", "junk") and bj.get("task") == "bj_invoice":
+                # 2026-12-21 (user: "Invoice related also can it be sent to LLM?"): the LLM's invoice is the
+                # Invoice page Final's invoice step makes -- Page Type Invoice / Invoice Page, Non-Codable.
+                from apps.worker.stages._support import INVOICE_PAGE_SUBTYPE, INVOICE_PAGE_TYPE
+
+                values.update(page_type=INVOICE_PAGE_TYPE, page_subtype=INVOICE_PAGE_SUBTYPE, codability="Non-Codable",
+                              classification_category=CATEGORY.get("Non-Codable"), dos_from=None, dos_to=None,
+                              encounter_type=None, specialty=None)
             elif flag in ("blank", "junk"):
                 previous = _previous_main(pid, order or [], finals)
                 if previous is not None:

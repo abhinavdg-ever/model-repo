@@ -46,3 +46,16 @@ def test_an_invoice_for_the_records_is_the_invoice_not_the_request():
     assert verdict.code == method.CODE_MAIN and method.INVOICE_MARK in verdict.reason
     letter = method.decide(method.PageInputs(text=LETTER, pass_no=2))
     assert letter.code != method.CODE_MAIN and "request letter" in letter.reason
+
+
+def test_a_junked_page_with_invoice_wording_goes_to_the_llm():
+    """2026-12-21 (user: "Invoice related also can it be sent to LLM?")."""
+    from modules.blank_junk import llm_cases
+
+    text = "ChartRequest\nInvoice\nInvoice Date 01/01/2026\nAmount Due $0.00\nSubtotal $29.37\n"
+    row = {"flag": "junk", "subtype": "Others", "confidence": 0.95, "reason": "R4b", "votes": {"stats": {}}}
+    case = llm_cases.detect(row, text=text, layout=None, previous_row=None, previous_layout=None, next_row=None, headers=())
+    assert case is not None and case.task == "bj_invoice"
+    assert llm_cases.checked("bj_invoice", {"verdict": "invoice", "confidence": 0.95})["flag"] == "not_blank_junk"
+    assert llm_cases.checked("bj_invoice", {"verdict": "not_invoice", "confidence": 0.95})["flag"] == "junk"
+    assert method.invoice_signs("Progress Note\nAssessment: copay collected today.") is None

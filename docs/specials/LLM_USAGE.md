@@ -31,7 +31,7 @@ page, M6 handwritten page with no name / DOB, S2 handwritten closing page, D3 li
 footer band, D5 admit-discharge range on a report page, D8 two or more weak dates, D9 weak / keyless key or score under
 0.30; S7 Skip; S3's
 `note_ends_here` stored, no regrouping; the checks on each answer unchanged), the chart call in `llm_encounter`
-(`chart.type_consistency`, group 8; a kept change also sets Final (LLM) codability), blank / junk (call group 3, the five live cases: `bj.card`, `bj.visual_junked`, `bj.contents`,
+(`chart.type_consistency`, group 8; a kept change also sets Final (LLM) codability), blank / junk (call group 3, the six live cases: `bj.card`, `bj.invoice`, `bj.visual_junked`, `bj.contents`,
 `bj.short_header_end` for the S21 title box, `bj.short_junked` for a spill-over; which pages go and the guards on
 the answer unchanged; Final (LLM) only), duplicates (new, call group 9: `dup.*` DU1-DU6 on the dicey pairs only, the yes / no at 0.90+;
 see DUPLICATE_LOGIC.md), readability (`read.edge_cut` Q2, `read.low_match` Q1, `read.handwritten_low` Q3 -- new: every page over 25%
@@ -118,6 +118,7 @@ A switched-off check keeps the stage's own value. `curl localhost:8001/health` n
 | `bj_contents` | A contents / index page (R4d) the model kept | this page |
 | `bj_title_cover` | A title box over a blank page junked by short rule S21 | this page |
 | `bj_spill_over` | A short page junked as a continuation of its neighbour | this + previous page |
+| `bj_invoice` | A junked page (not Cards) with invoice wording the invoice step did not keep (2026-12-21); invoice -> Main, Final (LLM) Page Type Invoice / Invoice Page | this page |
 
   The prompts `bj_blank_with_text`, `bj_header_only`, `bj_fax_cover`, `bj_placeholder` and `bj_overturned` still exist (Part 3) but nothing sends them since 2026-12-16.
 * **Answer:** `verdict` (main / junk / blank, or card_front / card_back / not_card, cover / not_cover, contents / not_contents), `junk_subtype`, `continues_note`, confidence, reason.
