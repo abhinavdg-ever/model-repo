@@ -48,14 +48,14 @@ def test_an_invoice_for_the_records_is_the_invoice_not_the_request():
     assert letter.code != method.CODE_MAIN and "request letter" in letter.reason
 
 
-def test_a_junked_page_with_invoice_wording_goes_to_the_llm():
-    """2026-12-21 (user: "Invoice related also can it be sent to LLM?")."""
+def test_a_junked_page_with_invoice_wording_is_not_a_blank_junk_question():
+    """2026-12-21 (user: "No double check please!"): bj_invoice is off."""
     from modules.blank_junk import llm_cases
 
     text = "ChartRequest\nInvoice\nInvoice Date 01/01/2026\nAmount Due $0.00\nSubtotal $29.37\n"
     row = {"flag": "junk", "subtype": "Others", "confidence": 0.95, "reason": "R4b", "votes": {"stats": {}}}
     case = llm_cases.detect(row, text=text, layout=None, previous_row=None, previous_layout=None, next_row=None, headers=())
-    assert case is not None and case.task == "bj_invoice"
+    assert case is None or case.task != "bj_invoice"
     assert llm_cases.checked("bj_invoice", {"verdict": "invoice", "confidence": 0.95})["flag"] == "not_blank_junk"
     assert llm_cases.checked("bj_invoice", {"verdict": "invoice", "confidence": 0.95})["invoice"] is True
     junk = llm_cases.checked("bj_invoice", {"verdict": "junk", "junk_subtype": "Instructions", "confidence": 0.95})
@@ -109,7 +109,6 @@ def test_invoice_pages_and_invoice_wording_go_to_the_page_type_llm():
     from modules.page_classify.stage import invoice_flag
 
     assert invoice_flag({"page_type": "Invoice", "confidence": 0.3}, False)[0]["code"] == "T3"
-    assert invoice_flag({"page_type": "Progress Note", "confidence": 0.9}, True)[0]["code"] == "T3"
     assert invoice_flag({"page_type": "Progress Note", "confidence": 0.9}, False) == []
     assert invoice_note([{"code": "T3", "invoice_typed": True}]).startswith("the rules typed") and INVOICE_LEAF in invoice_note(
         [{"code": "T3"}])
@@ -121,3 +120,15 @@ def test_invoice_pages_and_invoice_wording_go_to_the_page_type_llm():
     values, _ = final_stage.page_type_change(1, {"page_type": "Invoice"}, {"page_type": "Lab Report",
                                              "page_subtype": "Diagnostic Study", "invoice_check": True}, "not_blank_junk", {}, groups)
     assert values["page_type"] == "Lab Report" and "blank_junk_flag" not in values
+
+
+def test_a_page_junked_as_an_invoice_goes_to_the_junk_question():
+    """2026-12-21 (user: "a page junked by Junk - subtype invoice ... pass to Blank Junk LLM for check for junk")."""
+    from modules.blank_junk import llm_cases
+    from modules.blank_junk.classify import CODE_INVOICE
+
+    row = {"flag": "junk", "subtype": "Others", "code": CODE_INVOICE, "confidence": 0.9, "reason": "model",
+           "votes": {"stats": {}}}
+    case = llm_cases.detect(row, text="Patient demographics", layout=None, previous_row=None, previous_layout=None,
+                            next_row=None, headers=())
+    assert case is not None and case.task == "bj_low_confidence" and case.values["junk_invoice"] is True

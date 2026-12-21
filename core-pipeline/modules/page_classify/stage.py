@@ -541,11 +541,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # 2026-12-21 (user: "it is marking No. But page type is still invoice. Can it not rule out from future?"): the
         # blank / junk stage's invoice LLM check (bj_invoice) ran before this stage; a page it says is not an invoice
         # is classified as any page, so Extracted, Final and Final (LLM) all drop the Invoice type.
-        # 2026-12-21 (user: "For page classification it should be the check ... if we get invoice related keywords or
-        # where the final type is invoice"): those pages go to the page type LLM (flag T3).
-        from modules.blank_junk.method import invoice_signs
-
-        invoice_worded: set[int] = set()
+        invoice_worded: set[int] = set()  # 2026-12-21 (user: "No double check"): only a page typed Invoice is T3
         for page in ctx.pages:
             page_id = page["id"]
             bj = bj_rows.get(page_id) or {}
@@ -573,8 +569,6 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 # page-axes cascade was removed 2026-11-22, user).
                 page_axes = leaf.predict(text, headings)
                 encounter_texts[page_id] = text
-                if invoice_signs(text):
-                    invoice_worded.add(page_id)
                 row = _page_row(page_axes, conf.page_reasons(
                     text, (quality.get(page_id) or {}).get("printed_or_handwritten")))
                 if page_axes is not None:

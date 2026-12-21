@@ -340,15 +340,16 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # it, and every kept page with invoice wording, goes to the page type LLM (flag T3), which may junk it.
     if votes.get("rule") == "O2" or votes.get("invoice_evidence"):
         return None
-    # 2026-12-21 (user): a JUNKED page with invoice wording (not a card or a payment terms page) is asked: invoice
-    # (Main, Page Type Invoice), junk (with its category) or main.
-    if flag == "junk" and row.get("subtype") != "Cards":
-        from modules.blank_junk.method import PageInputs, invoice_signs, terms_page
-
-        signs = invoice_signs(text)
-        # A payment terms page (a release-of-information vendor's "Payment Terms and Conditions") is not an invoice.
-        if signs and not terms_page(PageInputs(text=text, pass_no=2)):
-            return Case("bj_invoice", ("this",), {"invoice_signs": signs})
+    # 2026-12-21 (user: "No double check please!"): no blank / junk invoice question (bj_invoice off); only the page
+    # type LLM checks a page typed Invoice.
+    # 2026-12-21 (user: "a page junked by Junk - subtype invoice ... pass to Blank Junk LLM for check for junk. if still
+    # retained then make it Junk - others. If demographics page unrole"): the model's Junk / Invoice goes to the junk
+    # question; junk -> Junk / Others, main -> Main.
+    if flag == "junk" and junked_as_invoice(row):
+        return Case("bj_low_confidence", ("this",),
+                    {"verdict": "junk / Others", "confidence": round(float(row.get("confidence") or 0.0), 2),
+                     "model_conf": "junked as an invoice", "reason": str(row.get("reason") or "")[:160],
+                     "prev_verdict": _verdict(previous_row), "subtypes": list(SUBTYPES), "junk_invoice": True})
     # 2026-12-15 (user: "skip llm check for Handwritten > 50%"): a page over half handwritten is never sent; the
     # rules' verdict stands.
     if handwritten(votes.get("stats") or {}):
@@ -394,6 +395,13 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
         return Case("bj_spill_over", ("this", "previous"),
                     {"prev_verdict": prev_verdict, "reason": str(row.get("reason") or "")[:160]})
     return None
+
+
+def junked_as_invoice(row: dict[str, Any]) -> bool:
+    """The rules' / model's Junk / Invoice (code CODE_INVOICE, stored Junk / Others since 2026-12-21)."""
+    from modules.blank_junk.classify import CODE_INVOICE
+
+    return row.get("code") == CODE_INVOICE
 
 
 # 2026-12-13 (user: "It has to unjunk in these cases"; 65242907_55368110 page 52, 65240069_55025546 page
@@ -543,6 +551,9 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         got = answers[pid]
         value = (checked(cases[pid].task, got.get("json"), cases[pid].values.get("prev_verdict"))
                      if "error" not in got else None)
+        # A page junked as an invoice that the LLM keeps junked is Junk / Others (2026-12-21, user).
+        if value is not None and cases[pid].values.get("junk_invoice") and value["flag"] == "junk":
+            value["junk_subtype"] = "Others"
         # bj_invoice: the LLM's category, else the page's own (a junked page the LLM keeps junked).
         if (value is not None and cases[pid].task == "bj_invoice" and value["flag"] == "junk"
                 and not str((got.get("json") or {}).get("junk_subtype") or "").strip() and row.get("subtype")):
