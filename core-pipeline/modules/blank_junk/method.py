@@ -1309,9 +1309,16 @@ def decide(inputs: PageInputs) -> Verdict:
     asked = record_request_letter(text)
     if asked is not None:
         votes["record_request_letter"] = asked
-        return veto(ruled(_junk_code("Record Request/Transmittal"), "RRQ",
-                          f"RRQ: medical records request letter ({asked}) -> Junk / Record Request/Transmittal",
-                          1.0, confidence=conf.pass1_rule()), 1)
+        request = ruled(_junk_code("Record Request/Transmittal"), "RRQ",
+                        f"RRQ: medical records request letter ({asked}) -> Junk / Record Request/Transmittal",
+                        1.0, confidence=conf.pass1_rule())
+        # 2026-12-21 (user: 70082933_56512481 page 5, an MRO invoice for the records sent, junked as a request): a
+        # page with invoice evidence (a dollar table or an Invoice title with priced lines) is the Invoice, not
+        # the request -- the invoice step ran only after the model before.
+        billed = invoice_evidence(request, inputs)
+        if billed is not request:
+            return billed
+        return veto(request, 1)
     step("R4i")
     covered = emr_document_cover(text)
     if covered is not None and not inputs.signed:

@@ -34,3 +34,15 @@ def test_a_note_not_downloaded_placeholder_is_found_even_signed():
     """2026-12-15 (user: "Note not downloaded in short page with electronic signature is also junk")."""
     assert method.note_not_here("Office Visit\nNote not downloaded\nElectronically signed by Placeholder MD")
     assert method.note_not_here("Lab results not available at time of visit. BP 120/80") is None
+
+
+def test_an_invoice_for_the_records_is_the_invoice_not_the_request():
+    """2026-12-21 (user: an MRO invoice for the records sent was junked as a request). Made-up text."""
+    invoice = ("Invoice\nInvoice Date: 01/01/2026\nRecords Department\nMedical record review for risk adjustment\n"
+               "We received your request for medical records and have sent the records.\n"
+               "| Description | Amount |\n| Basic fee | $15.00 |\n| Total | $15.00 |\nBalance Due $15.00\n")
+    assert method.record_request_letter(invoice)
+    verdict = method.decide(method.PageInputs(text=invoice, pass_no=2, final1_text=invoice))
+    assert verdict.code == method.CODE_MAIN and method.INVOICE_MARK in verdict.reason
+    letter = method.decide(method.PageInputs(text=LETTER, pass_no=2))
+    assert letter.code != method.CODE_MAIN and "request letter" in letter.reason
