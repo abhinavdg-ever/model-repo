@@ -141,7 +141,10 @@ def carry_diagnostic_study(rows: dict[int, dict[str, Any]], order: list[int]) ->
         if study is None:
             continue
         row["dos_from"], row["dos_to"] = study[0], study[1]
-        row["dos_source"] = "diagnostic_study"
+        # 2026-12-21: "page", not "diagnostic_study" -- dos_source is VARCHAR(10) with a CHECK of page / document /
+        # duplicate, so the longer value failed the chart's whole imaging_final write (rolled back, 32 charts);
+        # sequencing keeps dates only for "page". The 0.90 factor still marks the date as carried.
+        row["dos_source"] = "page"
         if study[2] is not None:
             row.setdefault("confidences", {})["dos"] = round(float(study[2]) * CARRIED_STUDY_FACTOR, 4)
         carried += 1

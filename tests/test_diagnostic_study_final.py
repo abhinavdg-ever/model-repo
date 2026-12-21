@@ -24,3 +24,6 @@ def test_a_diagnostic_study_page_carries_the_study_date():
     assert carry_diagnostic_study(rows, [1, 2, 3, 4, 5, 6]) == 2
     assert rows[2]["dos_from"] == rows[4]["dos_from"] == "2024-04-09" and rows[2]["confidences"]["dos"] == 0.81
     assert rows[3]["dos_from"] is None and rows[6]["dos_from"] is None
+    # 2026-12-21: dos_source is VARCHAR(10), CHECK page / document / duplicate -- anything else failed the whole
+    # chart's imaging_final write.
+    assert rows[2]["dos_source"] == rows[4]["dos_source"] == "page"
