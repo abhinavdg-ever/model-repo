@@ -187,6 +187,10 @@ def _blank_junk_ui(flag: str | None, subtype: str | None) -> tuple[str | None, b
         # A duplicate is not junk (2026-10-29, user): Blank / Junk No, Duplicate Yes.
         return "No", True, "Not Available"
     if f == "junk":
+        # 2026-12-21 (user: "Yes (Junk) Invoice make it Junk Others"): no junk sub-type Invoice since 2026-12-21;
+        # older rows show Others.
+        if (subtype or "").strip().lower() == "invoice":
+            subtype = "Others"
         return "Yes (Junk)", False, subtype or "Junk"
     if f == "not_blank_junk":
         return "No", False, "Not Available"
