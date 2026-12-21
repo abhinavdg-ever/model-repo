@@ -303,3 +303,12 @@ def test_an_earlier_page_duplicate_of_a_later_one_has_lower_confidence():
     out = run([page(1, 0, 1, body(0), readable=False, match_rate=0.5), page(2, 1, 2, body(0), readable=True, match_rate=0.99)])
     assert out[1].is_duplicate and out[1].original == 2 and out[1].confidence == dup_check.BACKWARD_FACTOR
     assert not out[2].is_duplicate
+
+
+def test_a_page_in_the_middle_of_a_progress_note_is_never_a_page_level_duplicate():
+    """2026-12-21 (user: "Middle of progress note never marked duplicate")."""
+    pn = dict(page_type="Progress Note")
+    pages = [page(1, 0, 1, body(0), **pn), page(2, 1, 1, body(150), **pn), page(3, 2, 1, body(150), **pn),
+             page(4, 3, 1, body(300), **pn)]
+    out = run(pages)
+    assert not out[2].is_duplicate and not out[3].is_duplicate

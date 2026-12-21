@@ -462,8 +462,17 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
         for i, y in enumerate(u.pages):
             for x in u.pages[:i]:
                 candidates.add((x, y))
+    # 2026-12-21 (user: "Middle of progress note never marked duplicate"): a page inside a Progress Note encounter (not
+    # its first or last page) is never a page-level duplicate; only a whole-encounter copy (E1-E3) takes it.
+    def pn_middle(pid: int) -> bool:
+        ordered = sorted(units[doc_of[pid]].pages, key=lambda q: pos[q])
+        return (len(ordered) > 2 and pid not in (ordered[0], ordered[-1])
+                and str(c.by_id[ordered[0]].page_type or "").strip() == "Progress Note")
+
     page_edges: list[Verdict] = []
     for x, y in sorted(candidates, key=lambda t: (pos[t[1]], pos[t[0]])):
+        if pn_middle(x) or pn_middle(y):
+            continue
         v = judge(x, y)
         if v is not None and v.band != NO:
             page_edges.append(v)
