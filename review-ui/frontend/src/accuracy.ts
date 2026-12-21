@@ -13,7 +13,6 @@ import {
   gtPageTypeLabel,
   gtSignature,
   hasGroundTruth,
-  invoiceFlag,
   type GtBit,
 } from "./groundTruth";
 import { DEFAULT_DOS, NON_VISIT_DOS, splitPageType } from "./ImagingPanel";
@@ -260,20 +259,22 @@ function algoDuplicate(page: ImagingPageResult): DupState {
   return "no";
 }
 
-const INVOICE = /invoice/i;
 
 /** The ground truth's invoice (2026-11-12, user): Is Invoice = Yes / 1, or Invoice as its
  * page type (Encounter Type, else the Page Type cell). */
 function gtInvoice(page: ImagingPageResult): boolean {
   const gt = page.groundTruth;
-  return Boolean(gt) && (invoiceFlag(gt?.isInvoice) || INVOICE.test(text(gt ? gtPageTypeLabel(gt) : null)));
+  // 2026-12-21 (user: "GT should have \"Invoice\" too"): only a ground-truth page type that is Invoice (not Billing &
+  // Invoices, not the Is Invoice flag).
+  return Boolean(gt) && /^\s*invoice\b/i.test(text(gt ? gtPageTypeLabel(gt) : null));
 }
 
 /** The pipeline's invoice (2026-11-12, user): its Final Page Type is Invoice
  * (imaging_final.page_type; shown as "Invoice (sub-type)"). */
 function algoInvoice(page: ImagingPageResult): boolean {
   // Invoice, Invoice (Invoice Page) or Invoice Page; the Final, else the Extracted type.
-  return /^\s*invoice\b/i.test(text(page.finalPageType) || text(page.pageType));
+  // 2026-12-21 (user: "Final page type = Invoice should be used"): the Final page type only, no Extracted fallback.
+  return /^\s*invoice\b/i.test(text(page.finalPageType));
 }
 
 function addExtra(extra: ExtraCounts, page: ImagingPageResult): void {
