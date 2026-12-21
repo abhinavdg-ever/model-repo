@@ -100,7 +100,7 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
   const pages = sum("pages");
   const llm = sum("llm_cost");
   const total = sum("total_cost");
-  const perChart = data?.pages_per_chart ?? 60;
+  const perChart = data?.pages_per_chart ?? 70;
 
   return (
     <div className="workspace accuracy-view review-log-view">

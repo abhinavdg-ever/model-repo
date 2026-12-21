@@ -20,7 +20,7 @@ COST_TYPES = ("rotation", "readability", "blank_junk", "page_type", "member", "s
 # 2026-12-20 (user: "For Doc Intel - even for rerun get the number of pages with finalocr2 - multiply by" ... "make it 0.6 per 1000 only"):
 # Doc Intel is the chart's pages Azure read (Final OCR 2 "sent": true) times this, whatever the last run spent.
 DOCINTEL_PER_PAGE = 0.0006  # $0.60 per 1000 pages (user, 2026-12-20: "make it 0.6 per 1000 only")
-PAGES_PER_CHART = 60  # the top row's cost per chart (user: "assuming 60 pages per chart")
+PAGES_PER_CHART = 70  # the top row's cost per chart (user: "assuming 60 pages per chart"; 70 since 2026-12-21)
 
 _ROWS = """
 SELECT k.*, c.run_id, c.batch_id, COALESCE(NULLIF(d.pages, 0), u.pages, 0) AS docintel_pages
