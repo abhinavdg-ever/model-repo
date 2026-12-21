@@ -1116,38 +1116,20 @@ function bandIndex(value: number, bands: [string, number][] = BANDS): number {
 }
 
 /** A metric's bands and the level of a band's lower edge (its row colour). */
-/** 2026-12-21 (user: "I want like 10 bands only for each.. basis the distribution. min 6 - max 10"): bands cut at
- * the values' deciles (whole percent, top first), merged where deciles repeat; then the fullest band is split at its
- * median until there are 10, as far as the values allow (6 at least where they can be split). No values: BANDS. */
-function distributionBands(values: number[], max = 10): [string, number][] {
-  const v = values.filter((x) => Number.isFinite(x)).map((x) => Math.max(0, Math.min(1, x))).sort((a, b) => a - b);
+/** 2026-12-21 (user: "I want like 10 bands only for each.. basis the distribution. min 6 - max 10"; "these should
+ * be in 1s or in 5s"): 10 bands, top first. Half the pages or more at 95%+: 1% bands 99-100 .. 95-96, then 5% bands;
+ * else 5% bands from 95-100. The last band is everything below. Empty bands at the bottom are merged into it (6 kept).
+ * No values: BANDS. */
+function distributionBands(values: number[], max = 10, min = 6): [string, number][] {
+  const v = values.filter((x) => Number.isFinite(x));
   if (!v.length) return BANDS;
-  const floor = (x: number) => Math.floor(x * 100 + 1e-9) / 100;
-  const lows = new Set<number>();
-  for (let k = 1; k < max; k++) lows.add(floor(v[Math.floor((k * v.length) / max)]));
-  lows.delete(0);
-  const sorted = () => [...lows].sort((a, b) => b - a);
-  while (lows.size + 1 < max) {
-    // The band holding the most values, split at the median of its values.
-    const edges = sorted();
-    let best: number[] = [];
-    for (let i = 0; i <= edges.length; i++) {
-      const hi = i === 0 ? Infinity : edges[i - 1];
-      const lo = i === edges.length ? 0 : edges[i];
-      const inside = v.filter((x) => x >= lo && x < hi);
-      const cut = inside.length ? floor(inside[Math.floor(inside.length / 2)]) : 0;
-      if (inside.length > best.length && cut > lo && !lows.has(cut)) best = [cut, inside.length];
-    }
-    if (!best.length) break;
-    lows.add(best[0]);
-  }
-  // No empty bottom band: the lowest edge goes while nothing lies under it.
-  for (let low = Math.min(...lows); lows.size && !v.some((x) => x < low); low = Math.min(...lows)) lows.delete(low);
-  const fmt = (x: number) => `${Math.round(x * 1000) / 10}`;
-  const edges = sorted();
-  const out: [string, number][] = edges.map((lo, i) =>
-    [i === 0 && lo >= 1 ? "100%" : `${fmt(lo)}-${i === 0 ? "100" : fmt(edges[i - 1])}%`, lo]);
-  out.push([edges.length ? `<${fmt(edges[edges.length - 1])}%` : "All", 0]);
+  const top = v.filter((x) => x >= 0.95).length * 2 >= v.length;
+  const lows: number[] = top ? [99, 98, 97, 96, 95] : [95];
+  while (lows.length < max - 1) lows.push(lows[lows.length - 1] - 5);
+  // An empty bottom band ("<X") goes: the band above becomes the bottom one ("<Y"), 6 bands kept.
+  while (lows.length + 1 > min && !v.some((x) => x * 100 < lows[lows.length - 1] - 1e-9)) lows.pop();
+  const out: [string, number][] = lows.map((lo, i) => [`${lo}-${i === 0 ? 100 : lows[i - 1]}%`, lo / 100]);
+  out.push([`<${lows[lows.length - 1]}%`, 0]);
   return out;
 }
 
