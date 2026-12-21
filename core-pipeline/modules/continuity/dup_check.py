@@ -949,6 +949,50 @@ def _reading(quality: dict[str, Any]) -> tuple[Optional[bool], Optional[float]]:
     return (readable if isinstance(readable, bool) else None), (None if rate is None else float(rate))
 
 
+def record_checks(chart_name: str, found: Plan, answers: dict[int, Any], page_number: dict[int, Any],
+                  outcomes: dict[int, Any]) -> None:
+    """The duplicate questions in llm_checks.csv / llm_assist.csv and their tokens in llm_usage.csv (2026-12-20), written
+    after the decision (2026-12-21, user: "DuplicateLLM seems off.. the extracted should show yes if that is what was
+    fed"): extracted = the pair the code fed (duplicate yes, its original page); kept = the page's final verdict;
+    agrees = the final verdict is the LLM's."""
+    from common import llm_checks, llm_usage
+
+    rows = []
+    for key, a in answers.items():
+        ask = found.asks[key]
+        j = a.get("json") if isinstance(a.get("json"), dict) else {}
+        said_yes = str(j.get("duplicate") or "").strip().lower() == "yes" or bool(j.get("copies"))
+        original = getattr(getattr(ask, "verdict", None), "original", None)
+        out = outcomes.get(key)
+        final_yes = bool(out is not None and out.is_duplicate)
+        if final_yes:
+            kept = f"duplicate of page {page_number.get(out.original)}"
+        elif said_yes:
+            kept = ("no: a page in the middle of its encounter (the encounter's earlier pages are no duplicates)"
+                    if key in _middle_of_encounter(found) else "no: the LLM's yes was not used (confidence or rules)")
+        else:
+            kept = "no"
+        rows.append(llm_checks.row(
+            "duplicates", {"page_number": page_number.get(key), "page_name": ""}, "duplicates", case=ask.case, sent=True,
+            extracted={"duplicate": "yes", "original_page": page_number.get(original) if original is not None else None,
+                       "group": [page_number.get(g) for g in (getattr(ask, "group", None) or [])] or None},
+            answer={**a, "prompt_version": a.get("version")}, kept=kept,
+            method="rejected" if "error" in a else "llm",
+            agrees=None if "error" in a else final_yes == said_yes))
+    llm_checks.record(chart_name, "duplicates", rows)
+    llm_usage.record(chart_name, "duplicates", "duplicates", llm_checks.usage_rows(rows, "duplicates", "duplicates"))
+
+
+def _middle_of_encounter(found: Plan) -> set[int]:
+    """Pages of a 2+ page encounter that are not its first page."""
+    pos = {pid: page.position for pid, page in found.comparer.by_id.items()}
+    out: set[int] = set()
+    for unit in found.units.values():
+        if not unit.standalone:
+            out.update(sorted(unit.pages, key=lambda q: pos[q])[1:])
+    return out
+
+
 def ask_llm(chart_id: int, chart_name: str, found: Plan, page_number: dict[int, Any],
             dos_text: Callable[[int], str]) -> tuple[dict[int, Any], dict[str, Any]]:
     """Step 10: call group 9 on the plan's dicey pairs. ({item key: answer}, a summary). Off or not configured:
@@ -977,25 +1021,6 @@ def ask_llm(chart_id: int, chart_name: str, found: Plan, page_number: dict[int, 
                      "confidence": j.get("confidence"), "model": a.get("model"), "prompt_version": a.get("version"),
                      **({"error": a["error"]} if "error" in a else {}), **({"cached": True} if a.get("cached") else {})}
     llm_answers.record(chart_name, "duplicates", kept)
-    # 2026-12-20 (user: "llm_usage also doesn't seem correct"): the duplicate questions in llm_checks.csv /
-    # llm_assist.csv and their tokens in llm_usage.csv, as every other LLM stage. A dicey pair ends No without the
-    # LLM, so "agrees" = the LLM found no duplicate.
-    from common import llm_checks, llm_usage
-
-    rows = []
-    for key, a in answers.items():
-        ask = found.asks[key]
-        j = a.get("json") if isinstance(a.get("json"), dict) else {}
-        said_yes = bool(j.get("duplicate")) or bool(j.get("copies"))
-        original = getattr(getattr(ask, "verdict", None), "original", None)
-        rows.append(llm_checks.row(
-            "duplicates", {"page_number": page_number.get(key), "page_name": ""}, "duplicates", case=ask.case, sent=True,
-            extracted={"original_page": page_number.get(original) if original is not None else None,
-                       "group": [page_number.get(g) for g in (getattr(ask, "group", None) or [])] or None},
-            answer={**a, "prompt_version": a.get("version")}, method="rejected" if "error" in a else "llm",
-            agrees=None if "error" in a else not said_yes))
-    llm_checks.record(chart_name, "duplicates", rows)
-    llm_usage.record(chart_name, "duplicates", "duplicates", llm_checks.usage_rows(rows, "duplicates", "duplicates"))
     return answers, summary
 
 
@@ -1016,7 +1041,6 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
     from modules.blank_junk import stage as bj_stage
     from modules.continuity.signature import signed_page_names
 
-    dup_rules = bj_stage.dup_rules
     method = bj_stage.method
     with connect() as conn:
         final1 = get_ocr_texts(conn, chart_id, "docling")
@@ -1070,6 +1094,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
         logger.exception("duplicate check chart=%s: LLM failed", chart_name)
         answers, llm_summary = {}, {"dicey": len(found.asks), "error": str(exc)[:200]}
     outcomes = decide(found, answers)
+    record_checks(chart_name, found, answers, number, outcomes)
 
     follows_junk = junk_copies([p["id"] for p in pages], {u.page_id for u in main_pages}, bj, texts, cfg,
                                images={p["id"]: page_image_path(chart_name, p["page_name"]) for p in pages})
