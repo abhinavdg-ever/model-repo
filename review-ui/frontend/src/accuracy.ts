@@ -278,6 +278,12 @@ function algoInvoice(page: ImagingPageResult): boolean {
   return /^\s*invoice\b/i.test(text(page.finalPageType));
 }
 
+/** Both the ground truth and the pipeline call the page Blank / Junk (a duplicate is not the pipeline's Blank / Junk). */
+function pageBothBlankJunk(page: ImagingPageResult): boolean {
+  const gt = (page.groundTruth ? (blankJunkTruth(page.groundTruth) ?? "") : "").toLowerCase().startsWith("yes");
+  return gt && page.isDuplicate !== true && (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
+}
+
 function addExtra(extra: ExtraCounts, page: ImagingPageResult): void {
   const truth = yesNo(page.groundTruth?.isVisible);
   if (truth) {
@@ -293,15 +299,17 @@ function addExtra(extra: ExtraCounts, page: ImagingPageResult): void {
       if (high === (truth === "yes")) extra.visibility.match += 1;
     }
   }
-  const gt = gtInvoice(page);
-  const algo = algoInvoice(page);
-  if (gt && algo) extra.invoice.both += 1;
-  else if (gt) extra.invoice.gtOnly += 1;
-  else if (algo) extra.invoice.algoOnly += 1;
-  else extra.invoice.neither += 1;
+  // 2026-12-21 (user: "both side marked junk - not to be used in invoice calculation").
+  const bjBoth = pageBothBlankJunk(page);
+  if (!bjBoth) {
+    const gt = gtInvoice(page);
+    const algo = algoInvoice(page);
+    if (gt && algo) extra.invoice.both += 1;
+    else if (gt) extra.invoice.gtOnly += 1;
+    else if (algo) extra.invoice.algoOnly += 1;
+    else extra.invoice.neither += 1;
+  }
   // 2026-12-21 (user: "I mean both sides agree ones"): a page both sides call Blank / Junk is not scored for Duplicate.
-  const bjBoth = (page.groundTruth ? (blankJunkTruth(page.groundTruth) ?? "") : "").toLowerCase().startsWith("yes")
-    && page.isDuplicate !== true && (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
   const dupTruth = bjBoth ? null : gtDuplicate(page.groundTruth?.isDuplicate);
   // 2026-12-21 (user: "match partial with both Yes, no and partial. else match yes with yes and no with no"): a
   // ground-truth Partial matches whatever the pipeline says (scored as the pipeline's own side); the pipeline's
@@ -1096,7 +1104,7 @@ function pageScores(
       // stage left alone. Equal angles = Match, else No Match.
       orientation: orientationTurns(page).expected === orientationTurns(page).actual ? "yes" : "no",
     },
-    invoiceCall: page.groundTruth ? { expected: gtInvoice(page), predicted: algoInvoice(page) } : null,
+    invoiceCall: page.groundTruth && !pageBothBlankJunk(page) ? { expected: gtInvoice(page), predicted: algoInvoice(page) } : null,
     // 2026-12-19 (user: "Duplicates: logic and LLM calls"): Yes / No only -- "Copy of N" scores as No, and a
     // ground-truth Partial is not scored (left out, not counted as No); the Duplicate Stats matrix is 2 x 2.
     // 2026-12-21 (user): a ground-truth Partial matches Yes, No or Partial -- scored as the pipeline's own side.
@@ -1357,7 +1365,8 @@ export function scoreChart(
   const calls = (raw: ImagingPageResult, dupCall: { expected: boolean; predicted: boolean } | null) => {
     const mark = seqMarks.get(raw.pageNumber);
     return {
-      invoiceCall: { expected: gtInvoice(raw), predicted: algoInvoice(raw), confidence: featureConfidences(raw).page_type ?? null },
+      invoiceCall: pageBothBlankJunk(raw) ? null
+        : { expected: gtInvoice(raw), predicted: algoInvoice(raw), confidence: featureConfidences(raw).page_type ?? null },
       duplicateCall: dupCall ? { ...dupCall, confidence: raw.duplicateConfidence ?? null } : null,
       sequenceCall: mark ? { ...mark, confidence: mark.algoJunk ? null : raw.sequenceConfidence ?? null } : null,
     };

@@ -1183,6 +1183,47 @@ type ConfidenceTab = "overview" | "invoice" | "duplicate" | "sequencing" | "repo
 /** 2026-12-19 (user: "Can the Invoice and Duplicate by confidence be part of the confidence analysis?"): one
  * yes / no call by the pipeline's confidence band (a page with none is in the lowest band). Yes accuracy = both Yes /
  * Yes on either side (as the Accuracy view's Invoice / Duplicate Match); accuracy = every page. */
+/** 2026-12-21 (user: "have another view on Precision, recall, fscore - not broken by confidence at the top. For
+ * Blank/Junk also"): one row over every scored page. */
+function YesNoSummary({ rows, title, pick }: {
+  rows: ChartAccuracy[]; title: string;
+  pick: (page: PageAccuracy) => { expected: boolean; predicted: boolean } | null | undefined;
+}) {
+  const c = { tp: 0, fp: 0, fn: 0, tn: 0 };
+  for (const chart of rows) {
+    for (const page of chart.pages) {
+      const call = pick(page);
+      if (!call) continue;
+      c[call.expected ? (call.predicted ? "tp" : "fn") : call.predicted ? "fp" : "tn"] += 1;
+    }
+  }
+  const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)}%` : "—");
+  const all = c.tp + c.fp + c.fn + c.tn;
+  return (
+    <section>
+      <h3>{title}: precision, recall, F-score<CopySectionTable /></h3>
+      <table className="chart-details-table">
+        <thead>
+          <tr>
+            <th className="num">Pages</th><th className="num">Both Yes</th><th className="num">Pipeline only</th>
+            <th className="num">GT only</th><th className="num">Both No</th><th className="num">Accuracy</th>
+            <th className="num">Precision</th><th className="num">Recall</th><th className="num">F-score (Yes Accuracy)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td className="num">{all.toLocaleString()}</td><td className="num">{c.tp.toLocaleString()}</td>
+            <td className="num">{c.fp.toLocaleString()}</td><td className="num">{c.fn.toLocaleString()}</td>
+            <td className="num">{c.tn.toLocaleString()}</td><td className="num">{pct(c.tp + c.tn, all)}</td>
+            <td className="num">{pct(c.tp, c.tp + c.fp)}</td><td className="num">{pct(c.tp, c.tp + c.fn)}</td>
+            <td className="num">{pct(2 * c.tp, 2 * c.tp + c.fp + c.fn)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 function CallsByConfidence({ rows, title, pick, rule }: {
   rows: ChartAccuracy[]; title: string; rule: string; pick: (page: PageAccuracy) => PageCall | null | undefined;
 }) {
@@ -1211,7 +1252,39 @@ function CallsByConfidence({ rows, title, pick, rule }: {
       <td className="num">{pct(2 * c.tp, 2 * c.tp + c.fp + c.fn)}</td>
     </tr>
   );
+  // 2026-12-21 (user: "Show like of the pages marked as invoice - how many were match or no match like blank junk"):
+  // the pages the pipeline called Yes, by that call's confidence; Match = the ground truth says Yes too.
+  const called = (c: Cell) => ({ pages: c.tp + c.fp, match: c.tp, no: c.fp });
+  const calledLine = (label: string, c: Cell, className?: string) => {
+    const k = called(c);
+    return (
+      <tr key={label} className={className}>
+        <td>{label}</td><td className="num">{k.pages.toLocaleString()}</td><td className="num">{k.match.toLocaleString()}</td>
+        <td className="num">{k.no.toLocaleString()}</td><td className="num">{pct(k.match, k.pages)}</td>
+      </tr>
+    );
+  };
   return (
+    <>
+    <YesNoSummary rows={rows} title={title} pick={pick} />
+    <section>
+      <h3>{title}: pages called {title}, accuracy by confidence<CopySectionTable /></h3>
+      <p className="chart-details-note">
+        Only the pages the pipeline called {title}, by that call's confidence. Match: the ground truth agrees.
+      </p>
+      <table className="chart-details-table">
+        <thead>
+          <tr>
+            <th>Confidence</th><th className="num">Pages</th><th className="num">Match</th>
+            <th className="num">No Match</th><th className="num">Accuracy</th>
+          </tr>
+        </thead>
+        <tbody>
+          {BANDS.map(([label], i) => (bands[i].tp + bands[i].fp ? calledLine(label, bands[i]) : null))}
+          {calledLine("Total", total, "chart-details-total")}
+        </tbody>
+      </table>
+    </section>
     <section>
       <h3>
         {title}: accuracy by confidence band
@@ -1232,6 +1305,7 @@ function CallsByConfidence({ rows, title, pick, rule }: {
         </tbody>
       </table>
     </section>
+    </>
   );
 }
 
@@ -1505,6 +1579,8 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                   const nzAll = nonZero.reduce((t, b) => ({ yes: t.yes + b.yes, no: t.no + b.no }), { yes: 0, no: 0 });
                   const nzPct = (b: { yes: number; no: number }) => (b.yes + b.no ? `${Math.round((100 * b.yes) / (b.yes + b.no))}%` : "—");
                   return (
+                    <>
+                    {metric.id === "blankJunk" ? <YesNoSummary rows={rows} title="Blank / Junk" pick={(p) => p.blankJunkCall} /> : null}
                     <section>
                       <h3>
                         {metric.label}: accuracy by confidence band
@@ -1625,6 +1701,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                         </tbody>
                       </table>
                     </section>
+                    </>
                   );
                 })() : (
                 <>
