@@ -140,10 +140,18 @@ class FolderListParams:
     qa: list[str] = field(default_factory=list)
     # 2026-12-20 (user: "remove spanish toggle in chart dropdown"): leave out charts whose chart_list.language is spanish.
     remove_spanish: bool = False
+    # 2026-12-21 (user: "same as that of Accuracy View"): the Chart column's Language filter (language_label).
+    language: list[str] = field(default_factory=list)
     sort: SortKey = "updated"
     sort_dir: SortDir = "desc"
     limit: Optional[int] = None  # None / <=0 → return all matching
     offset: int = 0
+
+
+def language_label(value: Optional[str]) -> str:
+    """chart_list.language as the filter shows it (Accuracy View's languageOf): "spanish" -> "Spanish"; none = English."""
+    v = (value or "").strip().lower()
+    return v[:1].upper() + v[1:] if v else "English"
 
 
 @dataclass
@@ -169,6 +177,7 @@ class FolderListResult:
     truth_options: list[str] = field(default_factory=list)
     tag_options: list[str] = field(default_factory=list)
     cluster_options: list[str] = field(default_factory=list)
+    language_options: list[str] = field(default_factory=list)
 
 
 def quick_page_count(folder_dir: Path) -> int:
@@ -434,6 +443,9 @@ def filter_sort_page(
         [BLANK_OPTION] if any(not f.tags for f in active) else []
     )
 
+    language_set = {s for s in params.language if s}
+    language_options = sorted({language_label(f.language) for f in active}, key=lambda s: s.casefold())
+
     # Batch options are locked to selected run(s).
     # Reviewed / Ground Truth (2026-11-05, user): two fixed options each.
     reviewed_set = {s for s in params.reviewed if s}
@@ -478,6 +490,8 @@ def filter_sort_page(
         if qa_set and (TRUTH_OPTIONS[0] if f.qa_ground_truth_available else TRUTH_OPTIONS[1]) not in qa_set:
             continue
         if params.remove_spanish and (f.language or "").lower() == "spanish":
+            continue
+        if language_set and language_label(f.language) not in language_set:
             continue
         if params.pages_min is not None and (f.page_count or 0) < params.pages_min:
             continue
@@ -532,6 +546,7 @@ def filter_sort_page(
         truth_options=TRUTH_OPTIONS,
         tag_options=tag_options,
         cluster_options=metadata_options["chart_cluster"],
+        language_options=language_options,
         limit=eff_limit,
         offset=offset,
     )

@@ -22,3 +22,13 @@ def test_remove_spanish_leaves_out_only_spanish_charts():
     assert [r.name for r in off.items] == ["a", "b", "c"] and off.items[0].language == "spanish"
     on = filter_sort_page(_rows(), FolderListParams(remove_spanish=True, sort="filename", sort_dir="asc"))
     assert [r.name for r in on.items] == ["b", "c"]
+
+
+def test_the_language_filter_matches_accuracy_view():
+    """2026-12-21 (user: "same as that of Accuracy View"): a Language list; no language reads English."""
+    all_ = filter_sort_page(_rows(), FolderListParams(sort="filename", sort_dir="asc"))
+    assert all_.language_options == ["English", "Spanish"]
+    english = filter_sort_page(_rows(), FolderListParams(language=["English"], sort="filename", sort_dir="asc"))
+    assert [r.name for r in english.items] == ["b", "c"]
+    spanish = filter_sort_page(_rows(), FolderListParams(language=["Spanish"], sort="filename", sort_dir="asc"))
+    assert [r.name for r in spanish.items] == ["a"]

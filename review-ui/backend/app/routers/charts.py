@@ -100,6 +100,7 @@ def list_folders(
     confidence_max: int | None = Query(None, ge=0, le=100, description="Chart confidence at most this %"),
     qa: list[str] | None = Query(None, description="Repeatable QA Ground Truth filter (Yes / No)"),
     remove_spanish: bool = Query(False, description="Leave out Spanish charts (chart_list.language)"),
+    language: list[str] | None = Query(None, description="Repeatable chart language (chart_list.language; none = English)"),
 ) -> FolderListResponse:
     """Landing list: DB-backed summaries when DATABASE_URL is set; paginated."""
     params = FolderListParams(
@@ -123,6 +124,7 @@ def list_folders(
         confidence_max=confidence_max,
         qa=list(qa or []),
         remove_spanish=remove_spanish,
+        language=list(language or []),
         sort=sort,  # type: ignore[arg-type]
         sort_dir=sort_dir,  # type: ignore[arg-type]
         limit=limit,
@@ -162,6 +164,7 @@ def list_folders(
         truth_options=result.truth_options,
         tag_options=result.tag_options,
         cluster_options=result.cluster_options,
+        language_options=result.language_options,
         limit=result.limit,
         offset=result.offset,
     )

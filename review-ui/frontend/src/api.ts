@@ -82,6 +82,8 @@ export type FolderListParams = {
   qa?: string[];
   /** 2026-12-20 (user: "remove spanish toggle in chart dropdown"): leave out Spanish charts. */
   remove_spanish?: boolean;
+  /** 2026-12-21: the Chart column's Language filter (none = every language). */
+  language?: string[];
   sort?: "filename" | "pages" | "updated";
   sort_dir?: "asc" | "desc";
 };
@@ -103,6 +105,7 @@ export type FolderListResponse = {
   retrieval_options?: string[];
   tag_options?: string[];
   cluster_options?: string[];
+  language_options?: string[];
   reviewed_options?: string[];
   truth_options?: string[];
   limit: number | null;
@@ -841,6 +844,7 @@ export function listFolders(params?: FolderListParams): Promise<FolderListRespon
   if (params?.confidence_max != null) sp.set("confidence_max", String(params.confidence_max));
   for (const s of params?.qa ?? []) sp.append("qa", s);
   if (params?.remove_spanish) sp.set("remove_spanish", "true");
+  for (const s of params?.language ?? []) sp.append("language", s);
   if (params?.sort) sp.set("sort", params.sort);
   if (params?.sort_dir) sp.set("sort_dir", params.sort_dir);
   const qs = sp.toString();

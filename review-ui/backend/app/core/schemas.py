@@ -75,6 +75,7 @@ class FolderListResponse(BaseModel):
     retrieval_options: list[str] = Field(default_factory=list)
     tag_options: list[str] = Field(default_factory=list)
     cluster_options: list[str] = Field(default_factory=list)
+    language_options: list[str] = Field(default_factory=list)
     reviewed_options: list[str] = Field(default_factory=list)
     truth_options: list[str] = Field(default_factory=list)
     limit: int | None = None
