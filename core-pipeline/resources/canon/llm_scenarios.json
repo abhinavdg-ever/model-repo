@@ -2548,6 +2548,49 @@
      "null": false
     }
    }
+  },
+  {
+   "id": "dup.sure",
+   "case": "DU7",
+   "metric": "duplicates",
+   "call_group": 9,
+   "order": 57,
+   "trigger": "Every sure duplicate the rules found (exact, 0.99+ with no block, sure containment), verified (2026-12-21, user: \"Any identified duplicates go to LLM for verification\"); no -> the page stays Main, no answer -> the rules' yes stands",
+   "sends": "both pages, 1536 px",
+   "input": "image_pair",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DUP>>\nQUESTION: The rules found page B to be a copy of page A (the same or\nnearly the same words). Verify: is page B page A printed again?\nYOU GET: per item, page A, page B, and a known copy of A when there is one.\nDECIDE:\n1. Set aside stamps, page numbers, headers, footers and a cut edge.\n2. Body lines added or missing, or a changed value: no.\n3. The same body with words misread or cut at an edge: yes.\n4. The same form or template filled for another patient, date or visit:\n   no.\n5. Two pages of one visit (FACTS: same encounter) that only repeat a\n   list or section: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: score {score}; length ratio {length_ratio}; Final DOS A {dos_a},\nB {dos_b}; same encounter {same_encounter}; pages {page_a}, {page_b}.\nIMAGE: {k_a}, {k_b}{k_ref_opt}",
+   "image_px": 1536,
+   "answer": {
+    "duplicate": {
+     "type": "enum",
+     "values": [
+      "yes",
+      "no"
+     ],
+     "null": false
+    },
+    "original": {
+     "type": "string",
+     "null": true
+    },
+    "differs": {
+     "type": "list",
+     "items": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
   }
  ],
  "answer_types_note": "answer: the item's fields -> type (enum / enum_int with values, number 0-1, bool, string, date YYYY-MM-DD, list of items, leaf = a taxonomy path, proof = {key, line}, changes = [{page, to, reason}]); null true lets it be null. modules/llm_assist/scenarios.py builds the strict response schema from it.",

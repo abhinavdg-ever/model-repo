@@ -95,8 +95,19 @@ def test_the_distance_factor():
 
 
 def test_r5_a_sure_pair_is_decided_in_code():
+    """With no LLM answer the rules' yes stands."""
     out = run([page(1, 0, 1, body(0)), page(2, 1, 2, body(0))])[2]
     assert out.is_duplicate and out.rule == "R5" and out.decided_by == "code" and out.confidence == 1.0
+
+
+def test_du7_every_sure_duplicate_is_verified_by_the_llm():
+    """2026-12-21 (user: "Any identified duplicates go to LLM for verification")."""
+    pages = [page(1, 0, 1, body(0)), page(2, 1, 2, body(0))]
+    assert asks(pages)[2].case == dup_check.DU7
+    said_no = run(pages, {2: no(0.95)})[2]
+    assert not said_no.is_duplicate and said_no.decided_by == "llm"
+    said_yes = run(pages, {2: yes(0.95)})[2]
+    assert said_yes.is_duplicate and said_yes.decided_by == "llm"
 
 
 def test_r1_a_short_standalone_page_never_but_pages_of_an_encounter_do():

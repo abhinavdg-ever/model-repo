@@ -171,3 +171,5 @@ call group's system prompt is `scenarios.group_system_prompt(group)`. Page type'
 `llm_prompts.json`.
 
 **Invoice check in the page type LLM (flag T3, 2026-12-21, user).** A page typed Invoice (blank / junk's invoice step; only these, no other invoice question) goes to `llm_page_type` whatever its confidence, with an INVOICE CHECK fact. `Administrative > Billing & Invoices` keeps an Invoice page Invoice / Invoice Page; any other leaf replaces the type in Final and Final (LLM) (not placed in or held to its encounter); the answer's `junk` (Cover Page, Letter/Fax, Record Request/Transmittal, Instructions, Others) junks the page in Final and Final (LLM).
+
+**Every identified duplicate is verified (DU7 `dup.sure`, 2026-12-21, user).** A sure pair (exact, 0.99+ with no block, sure containment) goes to the duplicate LLM too, with both page images (never text). Its no (at `llm_min` or more) keeps the page Main; its yes or no answer keeps the rules' yes.

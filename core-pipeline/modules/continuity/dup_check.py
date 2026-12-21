@@ -72,9 +72,11 @@ PARTIAL_ENCOUNTER = "partial encounter copy"  # E3
 WITHIN = "within encounter"  # E4, E5
 REPEATED = "repeated content"
 PARTIAL = "partial copy of document"
-DU1, DU2, DU3, DU4, DU5, DU6 = "DU1", "DU2", "DU3", "DU4", "DU5", "DU6"
+DU1, DU2, DU3, DU4, DU5, DU6, DU7 = "DU1", "DU2", "DU3", "DU4", "DU5", "DU6", "DU7"
+# DU7 (2026-12-21, user: "Any identified duplicates go to LLM for verification"): a sure pair (exact, 0.99+, sure
+# containment) is asked too; the LLM's no keeps the page Main, no answer keeps the rules' yes.
 SCENARIOS = {DU1: "dup.block_misread", DU2: "dup.block_image", DU3: "dup.near", DU4: "dup.contain_near",
-             DU5: "dup.repeated_group", DU6: "dup.partial_encounter"}
+             DU5: "dup.repeated_group", DU6: "dup.partial_encounter", DU7: "dup.sure"}
 GROUP = 9
 GROUP_MAX = 4  # DU5: up to 4 pages, earliest first
 LETTERS = "ABCD"
@@ -516,9 +518,13 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
                 queue(v, DU6, encounter=(dup_doc.index(v.copy) + 1 if v.copy in dup_doc else k + 1, len(dup_doc)))
             elif v.band == LLM:
                 queue(v, v.case)
+            elif v.band == YES:
+                queue(v, DU7)
     for v in one_to_one:
         if v.band == LLM:
             queue(v, v.case)
+        elif v.band == YES:
+            queue(v, DU7)
     for g in groups:
         sure = [(v.original, v.copy) for v in page_edges if v.band == YES and v.original in g and v.copy in g]
         if g[-1] not in asks:
@@ -597,7 +603,7 @@ def llm_items(p: Plan, *, page_number: Callable[[int], Any], dos_text: Callable[
                  "k_in_encounter": (ask.encounter or (1, 1))[0], "encounter_pages": (ask.encounter or (1, 1))[1]}
         images = {"a": a.image, "b": b.image}
         if ask.ref is not None and by_id.get(ask.ref) is not None and by_id[ask.ref].image is not None \
-                and ask.case in (DU1, DU2, DU3):
+                and ask.case in (DU1, DU2, DU3, DU7):
             images["ref"] = by_id[ask.ref].image
         items.append(batch.Item(page_id=key, asked=[sid], facts={sid: facts}, images=images, as_image=True))
     return items
@@ -636,6 +642,16 @@ def decide(p: Plan, answers: Optional[dict[int, Any]] = None) -> dict[int, Any]:
     def settle(v: Verdict) -> tuple[bool, Optional[float], str]:
         """(duplicate?, base confidence, decided by) for one pair."""
         if v.band == YES:
+            # DU7 (2026-12-21, user): the LLM verifies a sure pair; its no (sure enough) keeps the page Main.
+            asked = p.asks.get(v.copy)
+            if asked is not None and asked.case == DU7 and asked.verdict is v:
+                found, confidence = _answer(answers, v.copy, cfg)
+                if found is not None and confidence is not None and confidence >= llm_min:
+                    if str(found.get("duplicate")) == "no":
+                        said_no[v.copy] = (confidence, DU7)
+                        return False, None, "llm"
+                    if str(found.get("duplicate")) == "yes":
+                        return True, max(confidence, conf.duplicate_match(v.strength)), "llm"
             return True, conf.duplicate_match(v.strength), "code"
         if v.band == LLM:
             asked = p.asks.get(v.copy)
