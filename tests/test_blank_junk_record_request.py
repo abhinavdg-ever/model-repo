@@ -132,3 +132,18 @@ def test_a_page_junked_as_an_invoice_goes_to_the_junk_question():
     case = llm_cases.detect(row, text="Patient demographics", layout=None, previous_row=None, previous_layout=None,
                             next_row=None, headers=())
     assert case is not None and case.task == "bj_low_confidence" and case.values["junk_invoice"] is True
+
+
+def test_a_one_page_encounter_retyped_to_a_non_visit_page_loses_its_encounter_type():
+    """2026-12-21 (user: "encounter not changing"): Discharge Summary -> Consent: no encounter type."""
+    from modules.llm_assist import final_stage
+
+    groups = ({1: 1}, {1: {"Discharge Summary"}}, {1: ["Discharge Summary"]})
+    cont = {7: {"document_seq": 1, "position": "single"}}
+    row = {"page_type": "Discharge Summary", "encounter_type": "inpatient"}
+    pt = {"page_type": "Consent and Authorization", "page_subtype": "HIPAA Notice & Consent"}
+    values, _ = final_stage.page_type_change(7, row, pt, "not_blank_junk", cont, groups)
+    assert values["page_type"] == "Consent and Authorization" and values["encounter_type"] is None
+    values, _ = final_stage.page_type_change(7, row, {"page_type": "Progress Note", "page_subtype": "Summary"},
+                                             "not_blank_junk", cont, groups)
+    assert "encounter_type" not in values

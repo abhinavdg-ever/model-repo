@@ -238,6 +238,12 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
     return out
 
 
+def _encounter_families() -> tuple[str, ...]:
+    from modules.continuity import encounter
+
+    return tuple(encounter.canon().get("families") or ())
+
+
 def page_type_groups(finals: dict[int, dict[str, Any]], cont: Optional[dict[int, dict[str, Any]]]) -> tuple[Any, Any, Any]:
     """Each Main document's size and its pages' Final types (L1), as a set and as a list (Additional pages,
     pn_section 'additional', and set-aside pages left out)."""
@@ -315,6 +321,11 @@ def page_type_change(pid: int, row: dict[str, Any], pt: Optional[dict[str, Any]]
         pt = None
     if pt and flag not in SET_ASIDE:
         values.update(page_type=pt.get("page_type"), page_subtype=pt.get("page_subtype"))
+        # 2026-12-21 (user: "encounter not changing"): a one-page encounter the LLM re-types follows the encounter rule
+        # (continuity/encounter.py): only a Progress Note or Discharge Summary carries an encounter type.
+        if ((cont or {}).get(pid) or {}).get("position") == "single" and str(pt.get("page_type") or "").strip() \
+                not in _encounter_families() and str(pt.get("page_type") or "").strip() != final_l1:
+            values["encounter_type"] = None
         if pt.get("classification_category"):
             values["classification_category"] = pt["classification_category"]
         entry = {"method": "llm", **{k: v for k, v in pt.items() if k != "detail"},

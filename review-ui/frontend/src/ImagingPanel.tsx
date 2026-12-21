@@ -4012,10 +4012,14 @@ function documentRows(pages: ImagingPageResult[], encounters: StagedEncounter[] 
       endPage: members[members.length - 1].pageNumber,
       // The main type only, no "(Subtype)" (2026-10-27, user).
       pageType: text(splitPageType(text(first.finalPageType) ?? text(first.pageType)).family),
+      // 2026-12-21 (user: "encounter not changing"): the Final (LLM) encounter type when Final (LLM) gave one (a
+      // page it re-typed to a non-visit page has none), else continuity's label.
       encounterType:
-        text(staged.get(seq)?.encounter_label)
-        ?? members.map((page) => text(page.encounterType)).find(Boolean)
-        ?? null,
+        first.finalLlm?.encounterType !== undefined
+          ? text(first.encounterType)
+          : text(staged.get(seq)?.encounter_label)
+            ?? members.map((page) => text(page.encounterType)).find(Boolean)
+            ?? null,
       dosFrom: text(first.finalDosFrom),
       dosTo: text(first.finalDosTo),
       junk: members.every((page) => lastBlankOrJunk(page).trim().toLowerCase().startsWith("yes (junk)")),
@@ -4442,6 +4446,7 @@ export default function ImagingPanel({
   }
 
   if (tab === "encounter") {
+    const encounterPages = document.pages.map((page) => (page.finalLlm ? finalLlmView(page) : page));
     // One row per encounter (continuity document); staged encounters first. The
     // reviewer's encounters below, starting from a copy of these.
     return (
@@ -4451,7 +4456,8 @@ export default function ImagingPanel({
         <EncounterIdentification
           key={document.folder_id}
           folderId={document.folder_id}
-          pages={document.pages}
+          // 2026-12-21 (user: "encounter not changing"): the encounters as Final (LLM) / Client shows the pages.
+          pages={encounterPages}
           sections={sections}
           encounters={document.encounters ?? []}
         />
