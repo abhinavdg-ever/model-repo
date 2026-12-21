@@ -1143,6 +1143,8 @@ function bandsFrom(lows: number[]): [string, number][] {
 function metricBandSet(id: MetricId, values: number[]): [string, number][] {
   if (!values.length) return BANDS;
   if (id === "dos") return bandsFrom([95, 90, 85, 80, 60, 40]);
+  // 2026-12-21 (user: "Oritentaion 80-90 combine; 70-80, 50-70; <50%").
+  if (id === "orientation") return bandsFrom([99, 98, 97, 96, 95, 90, 80, 70, 50]);
   // 2026-12-21 (user: "page type - 70-80 combine; <30% not needed"; "same for codabiity"; "providersignature also same").
   if (id === "pageType" || id === "codeable" || id === "signature") return bandsFrom([95, 90, 85, 80, 70, 60, 50, 40]);
   if (id === "member" || id === "blankJunk") return distributionBands(values, 10, 6, 50);
