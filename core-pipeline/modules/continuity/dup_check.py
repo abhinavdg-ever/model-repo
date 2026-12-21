@@ -452,9 +452,12 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
                 same = doc_of[x] == doc_of[y]
                 if same or (units[doc_of[x]].standalone and units[doc_of[y]].standalone):
                     candidates.add((x, y))
-    # Pass B: standalone pages, every pair (the distance lowers the confidence, never the reach).
-    for i, y in enumerate(standalone):
-        for x in standalone[:i]:
+    # Pass B: every Main page against every other (2026-12-21, user: "first page and 15 page of a chart not compared";
+    # was standalone pages only), the distance lowering the confidence, never the reach. The Final DOS, length and
+    # middle-of-encounter rules still apply; a short standalone page (R1) only on a 100% match (short_pairs).
+    every = sorted((p.page_id for p in pages if p.page_id not in short), key=lambda pid: pos[pid])
+    for i, y in enumerate(every):
+        for x in every[:i]:
             candidates.add((x, y))
     # Within one encounter (E4, E5): each page against the others of its encounter.
     encounters = [u for u in units.values() if not u.standalone]
@@ -502,7 +505,10 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
     in_edge = {pid for e in edges for d in (e.original, e.duplicate) for pid in units[d].pages}
 
     # Page-level graph (standalone + within one encounter): two pages pair one-to-one; 3+ go to DU5.
-    page_edges = [v for v in page_edges if v.original not in in_edge and v.copy not in in_edge]
+    # An encounter matching 2+ others is no duplicate (2026-12-19): its pages do not pair page by page either.
+    multi = {d for d, n in count.items() if n > 1}
+    page_edges = [v for v in page_edges if v.original not in in_edge and v.copy not in in_edge
+                  and doc_of[v.original] not in multi and doc_of[v.copy] not in multi]
     nodes = sorted({pid for v in page_edges for pid in (v.original, v.copy)}, key=lambda pid: pos[pid])
     one_to_one: list[Verdict] = []
     groups: list[list[int]] = []

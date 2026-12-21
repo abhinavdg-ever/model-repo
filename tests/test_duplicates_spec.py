@@ -321,3 +321,13 @@ def test_a_duplicate_run_inside_an_encounter_starts_at_its_first_page():
              page(4, 3, 2, body(600)), page(5, 4, 2, body(150)), page(6, 5, 2, body(300 - 20))]
     out = run(pages, {5: yes(0.97), 6: yes(0.97)})
     assert not out[5].is_duplicate and not out[6].is_duplicate
+
+
+def test_every_main_page_is_compared_with_every_other():
+    """2026-12-21 (user: "first page and 15 page of a chart not compared"): an encounter's first page and a standalone
+    page far apart, a near match -> the LLM."""
+    pages = [page(1, 0, 1, body(0)), page(2, 1, 1, body(150))] + \
+        [page(10 + k, 2 + k, 10 + k, body(400 + 150 * k)) for k in range(12)] + \
+        [page(30, 14, 30, body(0, swap=(WORDS[150], "wzzzz")))]
+    found = asks(pages)
+    assert 30 in found and found[30].verdict.original == 1
