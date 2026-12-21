@@ -13,6 +13,7 @@ import {
   gtPageTypeLabel,
   gtSignature,
   hasGroundTruth,
+  invoiceFlag,
   type GtBit,
 } from "./groundTruth";
 import { DEFAULT_DOS, NON_VISIT_DOS, splitPageType } from "./ImagingPanel";
@@ -264,9 +265,9 @@ function algoDuplicate(page: ImagingPageResult): DupState {
  * page type (Encounter Type, else the Page Type cell). */
 function gtInvoice(page: ImagingPageResult): boolean {
   const gt = page.groundTruth;
-  // 2026-12-21 (user: "GT should have \"Invoice\" too"): only a ground-truth page type that is Invoice (not Billing &
-  // Invoices, not the Is Invoice flag).
-  return Boolean(gt) && /^\s*invoice\b/i.test(text(gt ? gtPageTypeLabel(gt) : null));
+  // 2026-12-21 (user: "GT should have \"Invoice\" too"; "invoice_flag is needed"): Is Invoice = Yes, or a ground-truth
+  // page type that is Invoice (not Billing & Invoices).
+  return Boolean(gt) && (invoiceFlag(gt?.isInvoice) || /^\s*invoice\b/i.test(text(gt ? gtPageTypeLabel(gt) : null)));
 }
 
 /** The pipeline's invoice (2026-11-12, user): its Final Page Type is Invoice
