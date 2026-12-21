@@ -300,10 +300,12 @@ function addExtra(extra: ExtraCounts, page: ImagingPageResult): void {
   else if (algo) extra.invoice.algoOnly += 1;
   else extra.invoice.neither += 1;
   const dupTruth = gtDuplicate(page.groundTruth?.isDuplicate);
-  // 2026-12-21 (user: "Remove partial"): a ground-truth Partial is not scored here either (as the Confidence
-  // Analysis); the pipeline's Copy of N is No.
-  if (dupTruth && dupTruth !== "partial") {
-    const key = `${dupTruth}|${algoDuplicate(page) === "yes" ? "yes" : "no"}`;
+  // 2026-12-21 (user: "match partial with both Yes, no and partial. else match yes with yes and no with no"): a
+  // ground-truth Partial matches whatever the pipeline says (scored as the pipeline's own side); the pipeline's
+  // Copy of N is No.
+  if (dupTruth) {
+    const algo = algoDuplicate(page) === "yes" ? "yes" : "no";
+    const key = `${dupTruth === "partial" ? algo : dupTruth}|${algo}`;
     extra.duplicate[key] = (extra.duplicate[key] ?? 0) + 1;
   }
 }
@@ -1092,8 +1094,9 @@ function pageScores(
     invoiceCall: page.groundTruth ? { expected: gtInvoice(page), predicted: algoInvoice(page) } : null,
     // 2026-12-19 (user: "Duplicates: logic and LLM calls"): Yes / No only -- "Copy of N" scores as No, and a
     // ground-truth Partial is not scored (left out, not counted as No); the Duplicate Stats matrix is 2 x 2.
-    dupCell: dupTruth && dupTruth !== "partial" ? `dup|${dupTruth}|${dupAlgo === "yes" ? "yes" : "no"}` : null,
-    dupCall: dupTruth && dupTruth !== "partial" ? { expected: dupTruth === "yes", predicted: dupAlgo === "yes" } : null,
+    // 2026-12-21 (user): a ground-truth Partial matches Yes, No or Partial -- scored as the pipeline's own side.
+    dupCell: dupTruth ? `dup|${dupTruth === "partial" ? (dupAlgo === "yes" ? "yes" : "no") : dupTruth}|${dupAlgo === "yes" ? "yes" : "no"}` : null,
+    dupCall: dupTruth ? { expected: dupTruth === "partial" ? dupAlgo === "yes" : dupTruth === "yes", predicted: dupAlgo === "yes" } : null,
     blankJunk: blankJunkCalls,
     rotation: bits.rotation,
     applicable: OVERALL_METRICS,

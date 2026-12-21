@@ -2785,6 +2785,8 @@ function pageCompareRows(
             const expected = duplicateSide(truth);
             const actual = duplicateSide(fmtDuplicate(page.isDuplicate, page.pageTypeConfidence, sections.junk, page.duplicateOf, page.isPartialDuplicate, page.isDuplicateContent));
             if (!expected || !actual) return null;
+            // 2026-12-21 (user): a ground-truth Partial matches Yes, No or Partial.
+            if (expected === "partial") return "match";
             return (expected === "yes") === (actual === "yes") ? "match" : "mismatch";
           },
         }),
