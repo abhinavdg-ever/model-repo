@@ -69,7 +69,7 @@ class FailedChart:
 
 
 def _page(row: tuple) -> ImagingPageResult:
-    from app.store.postgres.repository import DUPLICATE_CONTENT_MARK, _blank_junk_ui, _fmt_date
+    from app.store.postgres.repository import _blank_junk_ui, _fmt_date
     from app.services.accuracy_cache import _CODEABLE, _confidences, _text
     from app.services.imaging_overlays import compose_page_type, page_type_fields, signer_fields
 
@@ -115,8 +115,7 @@ def _page(row: tuple) -> ImagingPageResult:
         isDuplicate=duplicate,
         # "Copy of N" (2026-11-11, user); there are no Partials any more.
         isPartialDuplicate=False,
-        isDuplicateContent=_text(flag) in ("not_blank_junk", "junk") and bool(names_original)
-        and DUPLICATE_CONTENT_MARK in (_text(bj_reason) or ""),
+        isDuplicateContent=False,  # no Copy of N / Partial any more (2026-12-21, user)
         pageType=shown_type,
         isCodeable=codeable,
         currentSequence=int(current_seq) if sequenced and current_seq is not None else None,

@@ -921,7 +921,8 @@ def _build_report(settings: Settings, source: GroundTruthSource) -> AccuracyRepo
         if hit and hit[1]:
             page = page.model_copy(update={"isDuplicate": True, "duplicateOf": hit[0]})
         elif hit:
-            page = page.model_copy(update={"isDuplicateContent": True, "duplicateOf": hit[0]})
+            # 2026-12-21 (user: "I dont want any partial to appear any more"): a Copy of N reads plain No.
+            pass
         pages.setdefault(chart_name, []).append(page)
         sections[chart_name] = ImagingSectionsProcessed(
             member=bool(row[30]),

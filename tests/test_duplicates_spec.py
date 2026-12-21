@@ -142,14 +142,14 @@ def test_block_1_a_differing_number_and_block_2_a_signer():
     assert not numbers[2].is_duplicate and "dates and numbers" in numbers[2].closest["blocked_by"]
     signer = run([page(1, 0, 1, body(0), signed=True, signature=("peterhale", "2024-03-01")),
                   page(2, 1, 2, body(0), signed=True, signature=("annasmithson", "2024-03-01"))])
-    assert not signer[2].is_duplicate and signer[2].label == "copy"
+    assert not signer[2].is_duplicate and signer[2].label != "copy"  # the LLM's question (DU7); no answer -> No
 
 
 def test_block_4_ink_and_block_6_header_provider():
     form = [page(1, 0, 1, body(0), needs_image=True), page(2, 1, 2, body(0), needs_image=True)]
     assert not run(form, ink=lambda a, b: 0.5)[2].is_duplicate
     provider = run([page(1, 0, 1, body(0), provider="drlee"), page(2, 1, 2, body(0), provider="drkhan")])
-    assert not provider[2].is_duplicate and provider[2].label == "copy" and "provider" in provider[2].blocked_by
+    assert not provider[2].is_duplicate and provider[2].label != "copy" and "provider" in provider[2].closest["blocked_by"]
 
 
 def test_block_5_e9_other_final_dos_never_pairs_not_even_on_the_image_hash():
@@ -286,3 +286,20 @@ def test_a_short_page_with_a_100_percent_match_follows_the_page_before_else_the_
     pages = [page(1, 0, 1, short), page(2, 1, 2, body(0)), page(4, 2, 4, body(0)), page(3, 3, 3, short)]
     out = run(pages)
     assert out[4].is_duplicate and out[3].is_duplicate and out[3].decided_by == "code"
+
+
+def test_copy_of_n_is_on_one_page_of_a_pair_only():
+    """2026-12-21 (user: "For partial both were shown"): a containment pair whose shorter page comes first."""
+    long = body(0, n=200)
+    short = " ".join(long.split()[:185])
+    pages = [page(1, 0, 1, short), page(2, 1, 2, long)]
+    out = run(pages, {1: no(0.97), 2: no(0.97)})
+    assert not (out[1].label == "copy" and out[2].label == "copy")
+
+
+def test_an_earlier_page_duplicate_of_a_later_one_has_lower_confidence():
+    """2026-12-21 (user: "if an earlier page duplicate of latter then reduce confidence"): the later page reads
+    better, so the earlier is the duplicate, at 0.80 of the confidence."""
+    out = run([page(1, 0, 1, body(0), readable=False, match_rate=0.5), page(2, 1, 2, body(0), readable=True, match_rate=0.99)])
+    assert out[1].is_duplicate and out[1].original == 2 and out[1].confidence == dup_check.BACKWARD_FACTOR
+    assert not out[2].is_duplicate

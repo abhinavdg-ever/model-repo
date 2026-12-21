@@ -537,10 +537,9 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 blank, dup, page_type = _blank_junk_ui(flag, subtype)
                 fields["blankOrJunk"] = blank
                 fields["isDuplicate"] = dup
-                pointing = (flag or "").strip().lower() in ("not_blank_junk", "junk") and bool(duplicate_of)
                 # "Copy of N" (2026-11-11, user): a 100% text match a hard block kept from
                 # being a duplicate; a Main page. There are no Partials any more.
-                fields["isDuplicateContent"] = pointing and DUPLICATE_CONTENT_MARK in (reason or "")
+                fields["isDuplicateContent"] = False  # no Copy of N / Partial any more (2026-12-21, user)
                 fields["isPartialDuplicate"] = False
                 fields["pageType"] = page_type
                 if duplicate_of:

@@ -304,7 +304,8 @@ def test_database_algo_row_carries_document_type():
     assert database_algo._page(tuple(row)).isPartialDuplicate is False
     row[-4] = "duplicate_content_of_page_id:3 (...)"
     content = database_algo._page(tuple(row))
-    assert (content.isPartialDuplicate, content.isDuplicateContent) == (False, True)
+    # 2026-12-21 (user: "I dont want any partial to appear any more"): no Copy of N.
+    assert (content.isPartialDuplicate, content.isDuplicateContent) == (False, False)
     row[-4] = None
     row[8], row[-5] = "duplicate", True
     page = database_algo._page(tuple(row))

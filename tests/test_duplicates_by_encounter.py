@@ -59,10 +59,17 @@ def test_containment_makes_the_longer_page_the_original_whatever_the_order():
     assert not out[2].is_duplicate
 
 
-def test_a_differing_number_blocks_and_an_exact_blocked_copy_is_copy_of():
+def test_a_differing_number_blocks_and_an_exact_blocked_copy_goes_to_the_llm():
+    """2026-12-21 (user: no Partial any more): a blocked exact match is the LLM's question (DU7); no answer -> No."""
     blocked = run([page(1, 0, 1, body(0), signed=True, signature=("a", "")),
                    page(2, 1, 2, body(0), signed=True, signature=("b", ""))])
-    assert not blocked[2].is_duplicate and blocked[2].label == "copy" and blocked[2].original == 1
+    assert not blocked[2].is_duplicate and blocked[2].label != "copy"
+    pages = [page(1, 0, 1, body(0), signed=True, signature=("a", "")),
+             page(2, 1, 2, body(0), signed=True, signature=("b", ""))]
+    texts = {e: [p.texts.get(e, "") for p in pages] for e in dup_check.ENGINES}
+    said_yes = find_units(pages, texts, image_match=lambda a, b: True,
+                          answers={2: {"json": {"duplicate": "yes", "confidence": 0.95}}})
+    assert said_yes[2].is_duplicate and said_yes[2].original == 1
     numbers = run([page(1, 0, 1, body(0, extra=["12"])), page(2, 1, 2, body(0, extra=["13"]))])
     assert not numbers[2].is_duplicate
 

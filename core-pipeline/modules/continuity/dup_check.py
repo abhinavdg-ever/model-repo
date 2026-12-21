@@ -72,6 +72,7 @@ PARTIAL_ENCOUNTER = "partial encounter copy"  # E3
 WITHIN = "within encounter"  # E4, E5
 REPEATED = "repeated content"
 SHORT_RUN = "short page in a duplicate run"  # 2026-12-21 (user)
+BACKWARD_FACTOR = 0.80  # an earlier page made the duplicate of a later one (2026-12-21, user)
 PARTIAL = "partial copy of document"
 DU1, DU2, DU3, DU4, DU5, DU6, DU7 = "DU1", "DU2", "DU3", "DU4", "DU5", "DU6", "DU7"
 # DU7 (2026-12-21, user: "Any identified duplicates go to LLM for verification"): a sure pair (exact, 0.99+, sure
@@ -277,6 +278,11 @@ class Comparer:
                 return v
             if blocks == [r.BLOCK_IMAGE] and ink is not None and float(cfg["ink_dicey_low"]) <= ink < float(cfg["ink_match"]):
                 v.band, v.rule, v.case = LLM, "R4", DU2
+                return v
+            # 2026-12-21 (user: "I dont want any partial to appear any more.. partial greater than whatever should go to
+            # llm for check"): a sure match (exact or 0.99+) a hard block stopped goes to the LLM (DU7), no Copy of N.
+            if exact or s >= sure:
+                v.band, v.rule, v.case = LLM, "R4", DU7
                 return v
             v.rule = "R4"
         contained = self._containment(x, y, a, b, ba, bb, engine)
@@ -779,6 +785,9 @@ def decide(p: Plan, answers: Optional[dict[int, Any]] = None) -> dict[int, Any]:
         out = outcomes[pid]
         out.label, out.original, out.rule, out.score = "duplicate", root(original), rule, round(score, 4)
         out.distance = abs(pos[pid] - pos[out.original])
+        # 2026-12-21 (user: "if an earlier page duplicate of latter then reduce confidence"): x BACKWARD_FACTOR.
+        if pos[pid] < pos[out.original]:
+            confidence = max(0.30, confidence * BACKWARD_FACTOR)
         out.confidence, out.decided_by, out.case = round(confidence, 4), by, case
     for pid, out in outcomes.items():
         verdicts = sorted(p.judged.get(pid) or [], key=lambda v: -v.strength)
@@ -793,15 +802,8 @@ def decide(p: Plan, answers: Optional[dict[int, Any]] = None) -> dict[int, Any]:
             out.confidence, out.decided_by, out.case = round(said_no[pid][0], 4), "llm", said_no[pid][1]
         else:
             out.confidence, out.decided_by = conf.duplicate_no(verdicts[0].strength if verdicts else None), "code"
-        # "Copy of N": a page that ends No whose body matches page N at sure or more (a block or the LLM turned it down).
-        sure = float(cfg["sure"])
-        for v in verdicts:
-            other = v.copy if v.original == pid else v.original
-            if v.strength >= sure and other not in dup and v.blocks != (dup_rules.BLOCK_DOS,):
-                if pos[other] < pos[pid] or v.kind == CONTAINMENT and v.original == other:
-                    out.label, out.original, out.score = "copy", root(other), 1.0 if v.exact else round(v.strength, 4)
-                    out.blocked_by = ", ".join(v.blocks) or ("the LLM said no" if pid in said_no else v.rule)
-                    break
+        # No "Copy of N" (2026-12-21, user: "I dont want any partial to appear any more"): a blocked sure match went
+        # to the LLM (DU7); a page it did not make a duplicate is plainly No.
     return outcomes
 
 
