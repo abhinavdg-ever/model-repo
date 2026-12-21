@@ -1183,8 +1183,10 @@ type ConfidenceTab = "overview" | "invoice" | "duplicate" | "sequencing" | "repo
 /** 2026-12-19 (user: "Can the Invoice and Duplicate by confidence be part of the confidence analysis?"): one
  * yes / no call by the pipeline's confidence band (a page with none is in the lowest band). Yes accuracy = both Yes /
  * Yes on either side (as the Accuracy view's Invoice / Duplicate Match); accuracy = every page. */
-function CallsByConfidence({ rows, title, pick, rule }: {
+function CallsByConfidence({ rows, title, pick, rule, prfOnly = false }: {
   rows: ChartAccuracy[]; title: string; rule: string; pick: (page: PageAccuracy) => PageCall | null | undefined;
+  /** 2026-12-21 (user: "In invoice give Precision, Recall, F-score only"). */
+  prfOnly?: boolean;
 }) {
   type Cell = { tp: number; fp: number; fn: number; tn: number };
   const empty = (): Cell => ({ tp: 0, fp: 0, fn: 0, tn: 0 });
@@ -1202,6 +1204,16 @@ function CallsByConfidence({ rows, title, pick, rule }: {
   const pct = (n: number, d: number) => (d ? `${Math.round((100 * n) / d)}%` : "—");
   const line = (label: string, c: Cell, className?: string) => {
     const pages = c.tp + c.fp + c.fn + c.tn;
+    if (prfOnly) {
+      const f = 2 * c.tp + c.fp + c.fn;
+      return (
+        <tr key={label} className={className}>
+          <td>{label}</td>
+          <td className="num">{pct(c.tp, c.tp + c.fp)}</td><td className="num">{pct(c.tp, c.tp + c.fn)}</td>
+          <td className="num">{pct(2 * c.tp, f)}</td>
+        </tr>
+      );
+    }
     return (
       <tr key={label} className={className}>
         <td>{label}</td>
@@ -1223,12 +1235,16 @@ function CallsByConfidence({ rows, title, pick, rule }: {
       <p className="chart-details-note">{rule}</p>
       <table className="chart-details-table">
         <thead>
+          {prfOnly ? (
+            <tr><th>Confidence</th><th className="num">Precision</th><th className="num">Recall</th><th className="num">F-score</th></tr>
+          ) : (
           <tr>
             <th>Confidence</th><th className="num">Pages</th><th className="num">Both Yes</th>
             <th className="num">Pipeline only</th><th className="num">GT only</th><th className="num">Both No</th>
             <th className="num">Yes accuracy</th><th className="num">Precision</th><th className="num">Recall</th>
             <th className="num">Accuracy</th>
           </tr>
+          )}
         </thead>
         <tbody>
           {BANDS.map(([label], i) => (bands[i].tp + bands[i].fp + bands[i].fn + bands[i].tn ? line(label, bands[i]) : null))}
@@ -1480,7 +1496,7 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                 </div>
                 {tab === "report" ? <ConfidenceReport rows={rows} tagRows={clusterRows} />
                   : tab === "sequencing" ? <SequencingReport rows={rows} />
-                  : tab === "invoice" ? <CallsByConfidence rows={rows} title="Invoice" pick={(p) => p.invoiceCall}
+                  : tab === "invoice" ? <CallsByConfidence rows={rows} title="Invoice" prfOnly pick={(p) => p.invoiceCall}
                       rule="Every scored page. Yes = Invoice: ground truth Is Invoice = Yes or an Invoice page type; pipeline: its Final page type is Invoice. Confidence: the page type's." />
                   : tab === "duplicate" ? <CallsByConfidence rows={rows} title="Duplicate" pick={(p) => p.duplicateCall}
                       rule="Pages with a ground-truth Is Duplicate. Yes = Duplicate (Partial counts as No on both sides). Confidence: the duplicate check's own (duplicate_confidence)." />
