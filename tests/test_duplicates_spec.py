@@ -112,11 +112,11 @@ def test_du7_every_sure_duplicate_is_verified_by_the_llm():
 
 def test_r1_a_short_standalone_page_never_but_pages_of_an_encounter_do():
     assert not run([page(1, 0, 1, body(0, n=90)), page(2, 1, 2, body(0, n=90))])[2].is_duplicate
-    # E4: a page repeated inside its own encounter, short pages too
+    # E4: a page repeated inside its own encounter is no longer a duplicate (2026-12-21, user: "middle of encounter
+    # dont start marking duplicates")
     out = run([page(1, 0, 1, body(0, n=60)), page(2, 1, 1, body(100, n=80)), page(3, 2, 1, body(100, n=80)),
                page(4, 3, 1, body(250, n=60))])
-    assert out[3].is_duplicate and out[3].original == 2 and out[3].rule == dup_check.WITHIN
-    assert not out[2].is_duplicate
+    assert not out[3].is_duplicate and not out[2].is_duplicate
 
 
 def test_r3_r6_clear_non_pairs():
@@ -312,3 +312,12 @@ def test_a_page_in_the_middle_of_a_progress_note_is_never_a_page_level_duplicate
              page(4, 3, 1, body(300), **pn)]
     out = run(pages)
     assert not out[2].is_duplicate and not out[3].is_duplicate
+
+
+def test_a_duplicate_run_inside_an_encounter_starts_at_its_first_page():
+    """2026-12-21 (user: "middle of encounter dont start marking duplicates"): a partial-encounter match from the
+    middle, even with the LLM's yes, is undone."""
+    pages = [page(1, 0, 1, body(0)), page(2, 1, 1, body(150)), page(3, 2, 1, body(300 - 20)),
+             page(4, 3, 2, body(600)), page(5, 4, 2, body(150)), page(6, 5, 2, body(300 - 20))]
+    out = run(pages, {5: yes(0.97), 6: yes(0.97)})
+    assert not out[5].is_duplicate and not out[6].is_duplicate

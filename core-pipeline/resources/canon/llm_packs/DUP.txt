@@ -9,6 +9,10 @@ NOT duplicates:
 - an addendum, an amended or corrected version, a later print with added
   lines;
 - a list or section a note repeats on another of its own pages.
+- a page that is part of a Progress Note or another multi-page visit
+  note (not its first page): answer no unless the earlier pages of that
+  note are copies too -- only a whole note printed again is a duplicate,
+  never a page from its middle (2026-12-21, user);
 - a Progress Note page whose text carries over from an earlier visit (a
   copied-forward history, plan, problem or medication list): the same
   words can be a new visit's note. Unless the visit date, provider and

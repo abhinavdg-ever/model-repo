@@ -780,6 +780,19 @@ def decide(p: Plan, answers: Optional[dict[int, Any]] = None) -> dict[int, Any]:
             else:
                 said_no[v.copy] = (confidence, DU7)
 
+    # 2026-12-21 (user: "middle of encounter dont start marking duplicates"): in an encounter of 2+ pages a page is a
+    # duplicate only when every page before it in the encounter is one too -- the run starts at its first page; any
+    # other (a page-level, partial-encounter or LLM match in the middle) is undone.
+    for unit in p.units.values():
+        if unit.standalone:
+            continue
+        broken = False
+        for pid in sorted(unit.pages, key=lambda q: pos[q]):
+            if pid not in dup:
+                broken = True
+            elif broken:
+                del dup[pid]
+
     def root(pid: int) -> int:
         seen: set[int] = set()
         while pid in dup and pid not in seen:
