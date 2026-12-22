@@ -40,9 +40,9 @@ def _ensure_table(conn, database_url: str, db_schema: str) -> None:
     with _lock:
         if key in _ready:
             return
-        with conn.cursor() as cur:
-            cur.execute(_CREATE_TABLE)
-        conn.commit()
+        from app.services.db import quick_ddl
+
+        quick_ddl(conn, "chart_ground_truth table", lambda cur: cur.execute(_CREATE_TABLE))
         _ready.add(key)
 
 

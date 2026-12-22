@@ -533,20 +533,18 @@ def _ensure(conn, database_url: str, db_schema: str) -> None:
     with _ready_lock:
         if key in _ready:
             return
+        from app.services.db import quick_ddl
+
         with conn.cursor() as cur:
-            cur.execute("DROP TABLE IF EXISTS accuracy_snapshot")
             _table_columns[key] = {alias: _columns(cur, table) for alias, table in _TABLE_OF.items()}
-            view = resolve_reads(_VIEW, _table_columns[key])
-            _views[key] = view
-            # A view the database already has in a newer shape must not stop the report: the
-            # replace is tried inside a savepoint and the existing view kept when it fails.
-            cur.execute("SAVEPOINT accuracy_view")
-            try:
-                cur.execute(view)
-                cur.execute("RELEASE SAVEPOINT accuracy_view")
-            except Exception as exc:  # noqa: BLE001
-                cur.execute("ROLLBACK TO SAVEPOINT accuracy_view")
-                logger.warning("v_accuracy_page not replaced, the existing view is used: %s", str(exc)[:200])
+        view = resolve_reads(_VIEW, _table_columns[key])
+        _views[key] = view
+        # 2026-12-22 (user: "reviewui is causing db to be stuck on deployment"): the replace used to run inside the
+        # report's own transaction, holding an exclusive lock on the view until the report finished -- a deployment's
+        # migrate.sql queued behind it and every query behind that. Now: a 3 s lock timeout, committed at once; a
+        # view the database already has (newer, or locked) is kept when it fails.
+        quick_ddl(conn, "accuracy_snapshot drop", lambda cur: cur.execute("DROP TABLE IF EXISTS accuracy_snapshot"))
+        quick_ddl(conn, "v_accuracy_page replace", lambda cur: cur.execute(view))
         _ready.add(key)
 
 

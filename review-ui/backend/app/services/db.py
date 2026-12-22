@@ -189,3 +189,24 @@ def close_pools() -> None:
             except Exception:  # noqa: BLE001
                 logger.debug("pool close failed", exc_info=True)
         _pools.clear()
+
+
+# 2026-12-22 (user: "reviewui is causing db to be stuck on deployment"): review-ui's own schema statements (CREATE
+# ... IF NOT EXISTS, ALTER ... ADD COLUMN IF NOT EXISTS, CREATE OR REPLACE VIEW) take table locks. Each now waits at
+# most this long for a lock and is committed at once, so it never queues the database behind a long query or a
+# deployment's migrate.sql, and never holds a lock while a report runs. Skipped on a timeout (migrate.sql owns them).
+DDL_LOCK_TIMEOUT = "3s"
+
+
+def quick_ddl(conn, what: str, statements):
+    """Run ``statements(cursor)`` with a short lock timeout and commit; on any failure roll back, log, return None."""
+    try:
+        with conn.cursor() as cur:
+            cur.execute(f"SET LOCAL lock_timeout = '{DDL_LOCK_TIMEOUT}'")
+            out = statements(cur)
+        conn.commit()
+        return out
+    except Exception as exc:  # noqa: BLE001 - a held lock must not fail the request
+        conn.rollback()
+        logger.warning("%s skipped (lock busy or failed): %s", what, str(exc).splitlines()[0][:200])
+        return None

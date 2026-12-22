@@ -101,7 +101,9 @@ def _ensure_table(conn, database_url: str, db_schema: str) -> None:
     with _lock:
         if key in _ready:
             return
-        with conn.cursor() as cur:
+        from app.services.db import quick_ddl
+
+        def statements(cur):
             cur.execute(_CREATE_TABLE)
             cur.execute(_CREATE_ENTRY_TABLE)
             cur.execute(_SEED_REVIEWED)
@@ -109,7 +111,8 @@ def _ensure_table(conn, database_url: str, db_schema: str) -> None:
                 cur.execute("SELECT to_regclass(%s) IS NOT NULL", (table,))
                 if cur.fetchone()[0]:
                     cur.execute(seed)
-        conn.commit()
+
+        quick_ddl(conn, "chart_review tables", statements)
         _ready.add(key)
 
 

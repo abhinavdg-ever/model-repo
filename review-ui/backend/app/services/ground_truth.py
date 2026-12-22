@@ -105,10 +105,10 @@ def ensure_entries(conn, database_url: str, db_schema: str) -> None:
     with _entries_lock:
         if key in _entries_ready:
             return
-        with conn.cursor() as cur:
-            cur.execute(_ADD_ENTRY_TABLE)
-            cur.execute(_SEED_ENTRIES)
-        conn.commit()
+        from app.services.db import quick_ddl
+
+        quick_ddl(conn, "page_ground_truth_entry table", lambda cur: cur.execute(_ADD_ENTRY_TABLE))
+        quick_ddl(conn, "page_ground_truth_entry seed", lambda cur: cur.execute(_SEED_ENTRIES))
         _entries_ready.add(key)
 
 

@@ -50,11 +50,12 @@ def _ensure_table(conn, database_url: str, db_schema: str) -> bool:
     with _table_lock:
         if key in _table_ready:
             return _table_ready[key]
+        from app.services.db import quick_ddl
+
+        quick_ddl(conn, "encounter_review table", lambda cur: cur.execute(_CREATE_TABLE))
         with conn.cursor() as cur:
-            cur.execute(_CREATE_TABLE)
             cur.execute("SELECT to_regclass('users') IS NOT NULL")
             has_users = bool(cur.fetchone()[0])
-        conn.commit()
         _table_ready[key] = has_users
         return has_users
 
