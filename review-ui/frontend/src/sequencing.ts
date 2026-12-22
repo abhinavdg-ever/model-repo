@@ -75,6 +75,14 @@ export function gtJunkFlag(page: ImagingPageResult): string | null {
   return null;
 }
 
+/** The chart's ground truth is already in J / Main form: some page carries a J value. A reviewer's
+ * own sequence then stands as saved and the Page Details flags do not move pages into the J series;
+ * only the client's plain 1..N sheet is read through the flags. 2026-12-22 (user: J1-J4, 1-4 typed on
+ * a chart whose pages 5 and 6 say Duplicate = Yes would not stick). */
+export function inJMainForm(values: (string | null | undefined)[]): boolean {
+  return values.some((value) => /^J[1-9]\d*$/.test(normalizeSequence(value)));
+}
+
 /** The ground-truth sequence as shown, edited and compared. The client's sheet numbers
  * every page 1, 2, 3 …, junk included, so a page whose ground truth is blank, junk or an
  * invoice (blank_page / junk_page / is_invoice) becomes J1, J2 … and the Main pages are renumbered 1, 2, 3 …,
@@ -86,6 +94,7 @@ export function groundTruthSequences(pages: ImagingPageResult[]): Map<number, st
   // never interleave -- "1" sorted beside "J1" scrambled the J series (J1, J2 … then the held pages, in order).
   const main: [number, number, number][] = [];
   const junk: [number, number, number][] = [];
+  const explicit = inJMainForm(pages.map((page) => page.groundTruth?.pageSequence));
   for (const page of pages) {
     const value = normalizeSequence(page.groundTruth?.pageSequence);
     const j = /^J([1-9]\d*)$/.exec(value);
@@ -96,7 +105,7 @@ export function groundTruthSequences(pages: ImagingPageResult[]): Map<number, st
     }
     // 2026-12-19 (user: "Duplicate Pages - Skipped out of Page Sequence - Do that in Ground Truth also"): a page the
     // ground truth calls a Duplicate (Yes, not Partial) is in the J series, as the Algo.'s duplicates are.
-    const isJunk = Boolean(j) || gtJunkFlag(page) != null;
+    const isJunk = Boolean(j) || (!explicit && gtJunkFlag(page) != null);
     if (isJunk) junk.push([j ? 0 : 1, n, page.pageNumber]);
     else main.push([0, n, page.pageNumber]);
   }

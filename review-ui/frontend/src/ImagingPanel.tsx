@@ -59,7 +59,7 @@ import { memberDisplayName, properName } from "./properName";
 import { chartViewIsClient, ClientViewContext, isScoringAdmin, scoreExtractedOnly, scoreFinalOnly } from "./clientView";
 import { QaTruthContext, isQaUser, qaKey, type QaPage } from "./qaColumn";
 import { dobMatchesManifest, nameMatchesManifest } from "./memberMatch";
-import { SEQUENCE_VALUE, chartSequencing, groundTruthSequences, gtJunkFlag, isBlankJunkPage, isSkippedBlankPage, isJunkSequencePage, normalizeSequence, sequenceBreaks, sequenceNumber } from "./sequencing";
+import { SEQUENCE_VALUE, chartSequencing, groundTruthSequences, gtJunkFlag, inJMainForm, isBlankJunkPage, isSkippedBlankPage, isJunkSequencePage, normalizeSequence, sequenceBreaks, sequenceNumber } from "./sequencing";
 
 const DEFAULT_SECTIONS: ImagingSectionsProcessed = {
   member: false,
@@ -4710,7 +4710,8 @@ function SequencingTable({
   const changed = editing ? pages.filter((p) => drafted(p) !== stored(p) || drafted(p) !== shown(p)) : [];
   // A Main number typed for a page the ground truth keeps in the J series: Page Details has to change first.
   // Only while editing: the client's sheet numbers every page, junk included, so a stored number is normal.
-  const heldAsJunk = (editing ? pages : [])
+  // A draft in J / Main form stands as typed (inJMainForm), so the note is only for a plain 1..N draft.
+  const heldAsJunk = (editing && !inJMainForm(pages.map(drafted)) ? pages : [])
     .map((p) => {
       const value = drafted(p);
       const flag = gtJunkFlag(p);
