@@ -69,16 +69,23 @@ MATCH, CONTAINMENT = "match", "containment"
 SAME_SCAN = "same scan"
 ENCOUNTER_MATCH, ENCOUNTER_CONTAINMENT = "encounter match", "encounter containment"  # E1, E2
 PARTIAL_ENCOUNTER = "partial encounter copy"  # E3
+# 2026-12-22 (user: "Duplicate encounters but page match not there"): a visit printed again with other page breaks
+# (a new header, a signature line, a section more or less) -- no page matches its twin, the whole visit does.
+ENCOUNTER_TEXT = "encounter printed again"
+ENCOUNTER_TEXT_MIN = 0.90  # the shorter visit's body words found in the longer, in order
+ENCOUNTER_TEXT_LENGTH = 0.85  # the shorter visit's words at least this share of the longer's
+ENCOUNTER_TEXT_PAGE = 0.50  # a page maps to the original page holding at least this share of its words
 WITHIN = "within encounter"  # E4, E5
 REPEATED = "repeated content"
 SHORT_RUN = "short page in a duplicate run"  # 2026-12-21 (user)
 BACKWARD_FACTOR = 0.80  # an earlier page made the duplicate of a later one (2026-12-21, user)
 PARTIAL = "partial copy of document"
-DU1, DU2, DU3, DU4, DU5, DU6, DU7 = "DU1", "DU2", "DU3", "DU4", "DU5", "DU6", "DU7"
+DU1, DU2, DU3, DU4, DU5, DU6, DU7, DU8 = "DU1", "DU2", "DU3", "DU4", "DU5", "DU6", "DU7", "DU8"
 # DU7 (2026-12-21, user: "Any identified duplicates go to LLM for verification"): a sure pair (exact, 0.99+, sure
 # containment) is asked too; the LLM's no keeps the page Main, no answer keeps the rules' yes.
 SCENARIOS = {DU1: "dup.block_misread", DU2: "dup.block_image", DU3: "dup.near", DU4: "dup.contain_near",
-             DU5: "dup.repeated_group", DU6: "dup.partial_encounter", DU7: "dup.sure"}
+             DU5: "dup.repeated_group", DU6: "dup.partial_encounter", DU7: "dup.sure",
+             DU8: "dup.encounter_reprint"}
 GROUP = 9
 GROUP_MAX = 4  # DU5: up to 4 pages, earliest first
 LETTERS = "ABCD"
@@ -499,7 +506,7 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
         count[e.duplicate] = count.get(e.duplicate, 0) + 1
     edges = [e for e in edges if count[e.original] == 1 and count[e.duplicate] == 1]
     for e in edges:  # E3 until the LLM settles it pair by pair
-        if e.rule == PARTIAL_ENCOUNTER:
+        if e.rule in (PARTIAL_ENCOUNTER, ENCOUNTER_TEXT):
             for pid in units[e.duplicate].pages:
                 review.setdefault(pid, f"{PARTIAL} {e.original}")
     in_edge = {pid for e in edges for d in (e.original, e.duplicate) for pid in units[d].pages}
@@ -538,9 +545,12 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
 
     for e in edges:
         for k, v in enumerate(e.pairs):
+            dup_doc = units[e.duplicate].pages
+            where = (dup_doc.index(v.copy) + 1 if v.copy in dup_doc else k + 1, len(dup_doc))
             if e.rule == PARTIAL_ENCOUNTER:
-                dup_doc = units[e.duplicate].pages
-                queue(v, DU6, encounter=(dup_doc.index(v.copy) + 1 if v.copy in dup_doc else k + 1, len(dup_doc)))
+                queue(v, DU6, encounter=where)
+            elif e.rule == ENCOUNTER_TEXT:
+                queue(v, DU8, encounter=where)
             elif v.band == LLM:
                 queue(v, v.case)
             elif v.band == YES:
@@ -603,9 +613,77 @@ def _encounter_edge(judge: Callable[[int, int], Optional[Verdict]], a: Unit, b: 
             break
     if mapped and len(mapped) == len(shorter.pages):
         return EncounterEdge(longer.document, shorter.document, mapped, ENCOUNTER_CONTAINMENT)
+    reprint = _encounter_text_edge(a, b, c)
+    if reprint is not None and len(reprint.pairs) > len(mapped):
+        return reprint
     if mapped:
         return EncounterEdge(longer.document, shorter.document, mapped, PARTIAL_ENCOUNTER)
     return None
+
+
+def _encounter_engine(a: Unit, b: Unit, c: Comparer) -> Optional[str]:
+    """The one engine every page of both visits read (Docling first)."""
+    for engine in (SCORE_ENGINE, *ENGINES):
+        if all((c.by_id[pid].texts.get(engine) or "").strip() for pid in (*a.pages, *b.pages)):
+            return engine
+    return None
+
+
+def _encounter_text_edge(a: Unit, b: Unit, c: Comparer) -> Optional[EncounterEdge]:
+    """Visit ``b`` (later) is visit ``a`` printed again: the two visits' body words, end to end, match in order
+    (ENCOUNTER_TEXT_MIN) though the page breaks moved. Each page of ``b`` pairs with the page of ``a`` holding most
+    of its words; every pair is the LLM's question (DU8), and the run from b's first page decides (``decide``)."""
+    engine = _encounter_engine(a, b, c)
+    if engine is None:
+        return None
+    spans: dict[Any, list[tuple[int, int, int]]] = {}
+    stream: dict[Any, list[str]] = {}
+    for u in (a, b):
+        tokens: list[str] = []
+        spans[u.document] = []
+        for pid in u.pages:
+            body = c.body(pid, engine).tokens
+            spans[u.document].append((pid, len(tokens), len(tokens) + len(body)))
+            tokens += list(body)
+        stream[u.document] = tokens
+    ta, tb = stream[a.document], stream[b.document]
+    if not ta or not tb:
+        return None
+    small, big = sorted((len(ta), len(tb)))
+    if small / big < ENCOUNTER_TEXT_LENGTH:
+        return None
+    sa, sb = set(ta), set(tb)
+    if len(sa & sb) / min(len(sa), len(sb)) < ENCOUNTER_TEXT_MIN:  # cheap gate before the in-order match
+        return None
+    blocks = difflib.SequenceMatcher(None, ta, tb, autojunk=False).get_matching_blocks()
+    share = sum(m.size for m in blocks) / small
+    if share < ENCOUNTER_TEXT_MIN:
+        return None
+    owner_a = [0] * len(ta)  # token index in a -> page id
+    for pid, start, end in spans[a.document]:
+        for i in range(start, end):
+            owner_a[i] = pid
+    pairs: list[Verdict] = []
+    for pid, start, end in spans[b.document]:
+        if end <= start:
+            continue
+        votes: dict[int, int] = {}
+        for m in blocks:
+            lo, hi = max(start, m.b), min(end, m.b + m.size)
+            for j in range(lo, hi):
+                owner = owner_a[m.a + (j - m.b)]
+                votes[owner] = votes.get(owner, 0) + 1
+        if not votes:
+            continue
+        original, n = max(votes.items(), key=lambda t: (t[1], -c.by_id[t[0]].position))
+        if n / (end - start) < ENCOUNTER_TEXT_PAGE:
+            continue
+        pairs.append(Verdict(original, pid, LLM, ENCOUNTER_TEXT, case=DU8, score=round(share, 4),
+                             length_ratio=round(small / big, 4), containment=round(n / (end - start), 4),
+                             engine=engine))
+    if not pairs:
+        return None
+    return EncounterEdge(a.document, b.document, pairs, ENCOUNTER_TEXT)
 
 
 # --- the decision (step 10-12) ---------------------------------------------------------------------
@@ -739,6 +817,12 @@ def decide(p: Plan, answers: Optional[dict[int, Any]] = None) -> dict[int, Any]:
 
     for e in p.edges:  # encounters: all or nothing for E1 / E2; E3 pair by pair
         settled = [(v, *settle(v)) for v in e.pairs]
+        if e.rule == ENCOUNTER_TEXT:  # DU8: the LLM's yes per page; the run from the first page decides below
+            for v, ok, base, by in settled:
+                if ok and v.copy not in dup:
+                    dup[v.copy] = (v.original, ENCOUNTER_TEXT, max(0.30, float(base) * factor(v.original, v.copy)),
+                                   by, DU8, v.strength)
+            continue
         if e.rule == PARTIAL_ENCOUNTER:  # E3: only the LLM's yes (DU6) takes a page out, even on a sure pair
             for v, ok, base, by in settled:
                 if v.band == YES:

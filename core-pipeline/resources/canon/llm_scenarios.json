@@ -2591,6 +2591,49 @@
      "null": false
     }
    }
+  },
+  {
+   "id": "dup.encounter_reprint",
+   "case": "DU8",
+   "metric": "duplicates",
+   "call_group": 9,
+   "order": 58,
+   "trigger": "Two visits with the same Final DOS whose body words match end to end (90%+ in order) though no page matches its twin: the visit printed again with other page breaks, a new header or a signature line (2026-12-22, user: \"Duplicate encounters but page match not there\"). Each page of the later visit is paired with the earlier visit's page holding most of its words; the run from the visit's first page decides",
+   "sends": "each mapped page pair, 1536 px",
+   "input": "image_pair",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DUP>>\nQUESTION: The whole of visit B reads like visit A printed again, but the\npage breaks moved. Is page B part of visit A printed again?\nYOU GET: per item, page A (the page of visit A holding most of B's words),\npage B.\nDECIDE:\n1. Lines at the top or bottom of B may sit on the page before or after A,\n   and A's may sit on B's neighbours: that alone is no reason for no.\n2. Set aside headers, footers, print stamps, page numbers, and a signature\n   or \"electronically signed\" line added on the reprint.\n3. The same visit (patient, provider, date, findings, values) on the lines\n   both pages share: yes.\n4. A different visit, date, provider or a changed value: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: visit match {score}; share of page B's words on page A {containment}; page {k_in_encounter} of\n{encounter_pages} in B's visit; Final DOS {dos}; pages {page_a}, {page_b}.\nIMAGE: {k_a}, {k_b}",
+   "image_px": 1536,
+   "answer": {
+    "duplicate": {
+     "type": "enum",
+     "values": [
+      "yes",
+      "no"
+     ],
+     "null": false
+    },
+    "original": {
+     "type": "string",
+     "null": true
+    },
+    "differs": {
+     "type": "list",
+     "items": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
   }
  ],
  "answer_types_note": "answer: the item's fields -> type (enum / enum_int with values, number 0-1, bool, string, date YYYY-MM-DD, list of items, leaf = a taxonomy path, proof = {key, line}, changes = [{page, to, reason}]); null true lets it be null. modules/llm_assist/scenarios.py builds the strict response schema from it.",

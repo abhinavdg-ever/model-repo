@@ -112,3 +112,34 @@ def test_pages_are_compared_on_one_engine():
 def test_in_order_share():
     assert dup_check.in_order_share(["a", "b", "c"], ["a", "x", "b", "c"]) == 1.0
     assert dup_check.in_order_share(["c", "b", "a"], ["a", "b", "c"]) < 0.5
+
+
+def _reprint():
+    # Visit A: words 0-359 on pages of 120; visit B: the same words broken at 100 / 230, plus a signature line.
+    first = [page(1, 0, 1, body(0)), page(2, 1, 1, body(120)), page(3, 2, 1, body(240))]
+    filler = [page(10 + k, 3 + k, 10 + k, body(360 - k * 2, n=40)) for k in range(2)]
+    again = [page(21, 5, 2, body(0, n=100)), page(22, 6, 2, body(100, n=130)),
+             page(23, 7, 2, body(230, n=130, extra=("electronically", "signed", "by", "the", "provider")))]
+    return first + filler + again
+
+
+def test_a_visit_printed_again_with_other_page_breaks_is_found_and_asked_page_by_page():
+    # 2026-12-22 (user: "Duplicate encounters but page match not there"): no page matches its twin, the visit does.
+    pages = _reprint()
+    found = dup_check.plan(pages, {e: [p.texts.get(e, "") for p in pages] for e in dup_check.ENGINES},
+                           cfg=dup_check.settings(), image_match=lambda a, b: True)
+    edge = next(e for e in found.edges if e.rule == dup_check.ENCOUNTER_TEXT)
+    assert [(v.original, v.copy) for v in edge.pairs] == [(1, 21), (2, 22), (3, 23)]
+    assert all(found.asks[pid].case == dup_check.DU8 for pid in (21, 22, 23))
+    yes = {pid: {"json": {"duplicate": "yes", "confidence": 0.95}} for pid in (21, 22, 23)}
+    out = run_with(pages, yes)
+    assert all(out[pid].is_duplicate and out[pid].rule == dup_check.ENCOUNTER_TEXT for pid in (21, 22, 23))
+    assert [out[pid].original for pid in (21, 22, 23)] == [1, 2, 3]
+    assert not any(run_with(pages, None)[pid].is_duplicate for pid in (21, 22, 23))  # no LLM answer: no
+    no_first = {**yes, 21: {"json": {"duplicate": "no", "confidence": 0.95}}}
+    assert not any(run_with(pages, no_first)[pid].is_duplicate for pid in (21, 22, 23))  # the run starts at page 1
+
+
+def run_with(pages, answers):
+    texts = {e: [p.texts.get(e, "") for p in pages] for e in dup_check.ENGINES}
+    return find_units(pages, texts, image_match=lambda a, b: True, answers=answers)

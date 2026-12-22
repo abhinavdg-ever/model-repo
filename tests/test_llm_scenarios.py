@@ -19,7 +19,7 @@ def test_the_registry_is_whole():
     assert sc.problems() == []
     send = sc.scenarios()
     # 2026-12-19: P3, S3 Send; S7 Skip; DU1-DU6 added (user: "Duplicates: logic and LLM calls").
-    assert len(send) == 55 and len(sc.scenarios(only_send=False)) == 57  # 2026-12-21: + bj.invoice (Skip), + dup.sure
+    assert len(send) == 56 and len(sc.scenarios(only_send=False)) == 58  # 2026-12-21: + bj.invoice (Skip), + dup.sure; 12-22: + dup.encounter_reprint
     assert {s["metric"] for s in send} == {"rotation", "readability", "blank_junk", "page_type", "member",
                                            "signature", "dos", "chart", "duplicates"}
     orders = [s["order"] for s in sc.all_scenarios()]
