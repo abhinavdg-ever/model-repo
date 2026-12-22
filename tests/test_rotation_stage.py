@@ -56,7 +56,7 @@ def test_the_llm_turn_wins_and_its_confidence_is_capped(monkeypatch, tmp_path):
     assert out["orientation_confidence"] <= 0.90
     assert out["r1"]["answer"]["rotation"] == 270 and out["debug"]["r1"]["code"] == "R1"
     assert (seen["tesseract_deg"], seen["opencv_deg"]) == (90, 0)
-    assert set(seen) == {"tesseract_deg", "tesseract_conf", "opencv_deg", "opencv_conf"}
+    assert set(seen) == {"tesseract_deg", "tesseract_conf", "opencv_deg", "opencv_conf", "stage_turn"}
 
 
 def test_agreed_turns_are_checked_too(monkeypatch, tmp_path):

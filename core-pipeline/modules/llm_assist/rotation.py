@@ -77,6 +77,28 @@ def facts(candidates: dict[str, Any]) -> dict[str, Any]:
             "o_deg": candidates.get("opencv_deg", "no answer"), "o_conf": candidates.get("opencv_conf", "none")}
 
 
+def pre_turn(candidates: dict[str, Any]) -> int:
+    """The turn the page is sent with: the stage's own turn, else the first quarter turn a detector suggested."""
+    for key in ("stage_turn", "tesseract_deg", "opencv_deg"):
+        try:
+            turn = int(str(candidates.get(key)).split()[0]) % 360
+        except (TypeError, ValueError, IndexError):
+            continue
+        if turn in (90, 180, 270):
+            return turn
+    return 0
+
+
+def turned_copy(path: Path, turn: int, folder: Path) -> Path:
+    """A copy of the page turned ``turn`` degrees clockwise (PNG)."""
+    from PIL import Image
+
+    with Image.open(path) as image:
+        out = folder / f"{path.stem}_turned_{turn}.png"
+        image.rotate(-turn, expand=True).save(out)
+    return out
+
+
 def ask(path: Path, candidates: dict[str, Any], *, chart_id: Optional[int] = None,
         page_id: Optional[int] = None, chart_name: Optional[str] = None) -> dict[str, Any]:
     """One page: {rotation, confidence, reason, right, model, prompt_version, scenario} or {error}.
@@ -85,15 +107,30 @@ def ask(path: Path, candidates: dict[str, Any], *, chart_id: Optional[int] = Non
 
     if path is None or not Path(path).is_file():
         return {"error": "page image not read"}
-    item = batch.Item(page_id=int(page_id or 0), asked=[SCENARIO], facts={SCENARIO: facts(candidates)},
-                      images={"this": Path(path)})
-    got = (batch.ask_items(GROUP, [item], chart_id=chart_id, chart_name=chart_name).get(item.page_id) or {}).get(SCENARIO) or {}
+    # 2026-12-22 (user: "llm screwing up"): the LLM tells upright from upside down well but mixes up left and right
+    # on sideways text. So the page is sent already turned by the algorithm's suggestion (pre_turn): "top" confirms
+    # it, "bottom" means the opposite turn, left / right add their quarter turn.
+    pre = pre_turn(candidates)
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="rot_llm_") as tmp:
+        sent = Path(path)
+        if pre:
+            try:
+                sent = turned_copy(Path(path), pre, Path(tmp))
+            except Exception:  # noqa: BLE001 - an image PIL cannot turn goes as scanned
+                pre = 0
+        item = batch.Item(page_id=int(page_id or 0), asked=[SCENARIO], facts={SCENARIO: facts(candidates)},
+                          images={"this": sent})
+        got = (batch.ask_items(GROUP, [item], chart_id=chart_id, chart_name=chart_name).get(item.page_id) or {}).get(SCENARIO) or {}
     if "error" in got or not isinstance(got.get("json"), dict):
         return {"error": str(got.get("error") or "no answer"), "model": got.get("model"),
                 "prompt_version": got.get("version"), **({"tokens": got["tokens"]} if got.get("tokens") else {})}
     checked = answer(got["json"])
     if checked is None:
         return {"error": "the answer was not a quarter turn"}
+    checked = {**checked, "rotation": (int(checked["rotation"]) + pre) % 360, "pre_turn": pre,
+               "seen_turn": int(checked["rotation"])}
     right = got["json"].get("right")
     return {**checked, **({"right": right} if right else {}), "model": got.get("model"),
             "prompt_version": got.get("version"), "scenario": SCENARIO,

@@ -176,6 +176,8 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
                                    if osd_weak else "none"),
                 "opencv_deg": cv_turn if cv_turn is not None else (f"{cv_guess} (unsure)" if cv_guess is not None else "no answer"),
                 "opencv_conf": cv_detail.get("sideways_score" if cv_turn in (90, 270) else "flip_score", "none"),
+                # 2026-12-22: the turn the page is sent to the LLM with (llm_assist/rotation.pre_turn).
+                "stage_turn": int(orientation) % 360,
             }
             r1 = {"code": rotation_llm.CODE, "candidates": candidates, "asked": ask is not None,
                   "stage_turn": int(orientation) % 360}
