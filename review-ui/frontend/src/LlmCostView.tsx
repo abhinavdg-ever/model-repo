@@ -109,7 +109,7 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
   const perChart = data?.pages_per_chart ?? 70;
 
   return (
-    <div className="workspace accuracy-view review-log-view">
+    <div className="workspace accuracy-view review-log-view llm-cost-view">
       <div className="workspace-header">
         <div className="workspace-header-start">
           <button type="button" className="back-btn" onClick={onBack}>
