@@ -84,7 +84,8 @@ function pathFor(route: Route): string {
     // 2026-12-16 (user): a chart opened from the Accuracy page's Client view shows Client in place of Final (LLM).
     // 2026-12-20 (user: "in the URL have mode like view=Client"; "just client and llm_final"): every chart URL names
     // its view -- client, or llm_final (Extracted, Final and Final (LLM)).
-    params.set("view", route.client ? "client" : "llm_final");
+    // 2026-12-22 (user: "make it show view=client"): the client's copy is always view=client.
+    params.set("view", route.client || isClientCopy() ? "client" : "llm_final");
     const qs = params.toString();
     return qs ? `${base}?${qs}` : base;
   }
@@ -162,6 +163,10 @@ export default function App() {
       .then(([cfg]) => {
         if (cancelled) return;
         setScoreFinalOnly(Boolean(cfg.client_view));
+        if (cfg.client_view) {
+          const here = parsePath(window.location.pathname, window.location.search);
+          if (here.view === "folder" && !here.client) window.history.replaceState(null, "", pathFor({ ...here, client: true }));
+        }
         setAppConfig(cfg);
         setConfigReady(true);
       })

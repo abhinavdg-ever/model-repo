@@ -44,11 +44,11 @@ export const LLM_ASKED_ROWS: Record<string, string> = {
   blank_junk: "blank_junk", visibility: "readability", orientation: "rotation",
 };
 
-/** The questions the LLM answered on the page and Final (LLM) used; in Client only DOS and Blank / Junk (the answers
- * Client takes). */
+/** The questions the LLM answered on the page and Final (LLM) used; in Client all but the provider signature (the
+ * answers Client takes; 2026-12-21, user, as the backend's final_source.CLIENT_FINAL_COLUMNS). */
 export function llmUsed(page: ImagingPageResult, client = false): Set<string> {
   const used = page.finalLlm?.used ?? [];
-  return new Set(client ? used.filter((kind) => kind === "dos" || kind === "blank_junk") : used);
+  return new Set(client ? used.filter((kind) => kind !== "signature") : used);
 }
 
 /** A page as Final (LLM) shows it (2026-12-12, overhaul): its Final view with the LLM's answers on top;
@@ -115,22 +115,26 @@ export function finalLlmAnswered(page: ImagingPageResult): Set<string> {
   return out;
 }
 
-/** 2026-12-16 (user): Client -- the page's Final (LLM) answers cut to DOS and Blank / Junk (and, when the LLM changed
- * the Blank / Junk verdict, the values that go with it), as services/final_source.py's client mode reads them. */
+/** Client: the page's Final (LLM) answers without the provider signature, as services/final_source.py's client
+ * mode reads them. */
 export function clientLlm(page: ImagingPageResult): ImagingPageResult {
+  // 2026-12-22: Client = Final (LLM) but the provider signature, which stays Final's (2026-12-21, user: "all
+  // parameters except Provider Signature from final LLM in client for now"; the backend's _client_column). Was: only
+  // the LLM's DOS and Blank / Junk (2026-12-16 / 12-20).
   const llm = page.finalLlm;
   if (!llm) return page;
-  const ownJunk = /^\s*yes/i.test(String(page.finalBlankOrJunk ?? page.blankOrJunk ?? ""));
-  const changed = llm.blankOrJunk !== undefined && /^\s*yes/i.test(String(llm.blankOrJunk ?? "")) !== ownJunk;
-  const kept: NonNullable<ImagingPageResult["finalLlm"]> = {};
-  const keep = (key: keyof NonNullable<ImagingPageResult["finalLlm"]>) => {
-    if (Object.prototype.hasOwnProperty.call(llm, key)) (kept as Record<string, unknown>)[key] = llm[key];
+  const { providerSignature: _s, providerName: _n, providerCredentials: _c, ...kept } = llm;
+  const drop = (o?: Record<string, unknown>) =>
+    o ? Object.fromEntries(Object.entries(o).filter(([k]) => k !== "signature" && k !== "provider")) : o;
+  return {
+    ...page,
+    finalLlm: {
+      ...kept,
+      ...(llm.used ? { used: llm.used.filter((kind) => kind !== "signature") } : {}),
+      ...(llm.confidences ? { confidences: drop(llm.confidences) as Record<string, number> } : {}),
+      ...(llm.reasons ? { reasons: drop(llm.reasons) as Record<string, string> } : {}),
+    },
   };
-  (["blankOrJunk", "dosFrom", "dosTo"] as const).forEach(keep);
-  if (changed) (["pageType", "codeable", "specialty", "encounterType"] as const).forEach(keep);
-  // 2026-12-20 (user: "in client mode for the ones where LLM output is used"): Client greys only the answers it used.
-  const used = (llm.used ?? []).filter((kind) => kind === "dos" || kind === "blank_junk");
-  return { ...page, finalLlm: { ...kept, ...(llm.used ? { used } : {}) } };
 }
 
 /** The page's last Blank / Junk word (2026-12-13, user: "Still not totally fixed on Blank Junk"): Final (LLM)'s
