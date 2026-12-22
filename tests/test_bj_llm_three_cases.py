@@ -124,3 +124,14 @@ def test_an_emr_document_cover_goes_for_the_cover_check():
     """2026-12-20 (user: "Can the EMR cover sheet be sent to LLM also?")."""
     got = detect(row("junk", "Cover Page", emr_document_cover="a 'Scanned Documents' bar"))
     assert got is not None and got.task == "bj_title_cover" and got.images == ("this",)
+
+
+def test_a_visual_page_kept_or_blank_under_50_percent_goes():
+    # 2026-12-22 (user: "Visual Low probability Blank Junk also take to LLM - new use case"; "confidence < 50%").
+    assert detect(row("not_blank_junk", confidence=0.45, stats={"visual": True})).task == "bj_visual_unsure"
+    assert detect(row("blank", confidence=0.3, stats={"visual": True})).task == "bj_visual_unsure"
+    assert detect(row("not_blank_junk", confidence=0.5, stats={"visual": True})) is None
+    assert detect(row("not_blank_junk", confidence=0.3)) is None  # not visual
+    case = detect(row("not_blank_junk", confidence=0.4, stats={"visual": True}))
+    sid, facts, images = lc.scenario_facts(case, row("not_blank_junk", confidence=0.4, stats={"visual": True}), None, None)
+    assert sid == "bj.visual_unsure" and facts["confidence"] == 0.4 and images == ("this",)

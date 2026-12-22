@@ -63,6 +63,7 @@ HEADER_ONLY_MAX_LINES = 2
 TITLE_MAX_WORDS = 5
 UNSURE = (0.35, 0.65)
 LOW_CONFIDENCE = 0.90  # 2026-12-13 (user): a blank / junk confidence below 90% goes to the LLM
+VISUAL_UNSURE = 0.50  # 2026-12-22 (user: "Visual Low probability Blank Junk also take to LLM"; "confidence < 50%")
 # A provider's signature line ("Electronically signed by ...", "Signed by ...").
 SIGNATURE_LINE = re.compile(r"(?i)\b(?:electronically\s+signed|e-?signed|signed\s+by|digitally\s+signed)\b")
 _FAX_WORD = re.compile(r"\b(fax|cover)\b", re.IGNORECASE)
@@ -80,7 +81,8 @@ class Case:
 # 2026-12-19 (LLM design stage 4c): each live task's scenario (call group 3).
 GROUP = 3
 SCENARIOS = {"bj_card": "bj.card", "bj_low_confidence": "bj.visual_junked", "bj_contents": "bj.contents",
-             "bj_title_cover": "bj.short_header_end", "bj_spill_over": "bj.short_junked", "bj_invoice": "bj.invoice"}
+             "bj_title_cover": "bj.short_header_end", "bj_spill_over": "bj.short_junked", "bj_invoice": "bj.invoice",
+             "bj_visual_unsure": "bj.visual_unsure"}
 ROLES = {"this": "this", "previous": "prev", "next": "next"}
 SCENARIO_IMAGES = {"bj.short_header_end": ("this", "next"), "bj.short_junked": ("previous", "this")}
 
@@ -108,6 +110,9 @@ def scenario_facts(case: Case, row: dict[str, Any], prev_row: Optional[dict[str,
         facts = {"invoice_signs": case.values.get("invoice_signs") or "invoice wording", "verdict": verdict}
     elif sid == "bj.visual_junked":
         facts = {"subtype": row.get("subtype") or "junk", "confidence": round(float(row.get("confidence") or 0.0), 2),
+                 "model_class": _model_class(row)}
+    elif sid == "bj.visual_unsure":
+        facts = {"verdict": verdict, "confidence": round(float(row.get("confidence") or 0.0), 2),
                  "model_class": _model_class(row)}
     elif sid == "bj.contents":
         p_keep = votes.get("p_keep")
@@ -370,6 +375,15 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
                      "confidence": round(float(row.get("confidence") or 0.0), 2), "model_conf": "visual page",
                      "reason": str(row.get("reason") or "")[:160], "prev_verdict": prev_verdict,
                      "subtypes": list(SUBTYPES)})
+    # 1b) 2026-12-22 (user: "Visual Low probability Blank Junk also take to LLM - new use case"; "confidence < 50%"): a
+    # visual page kept or blanked with a blank / junk confidence under 50% goes alone too (a junked one went above).
+    if (bool(stats.get("visual")) or stats.get("document_type") == "visual") and flag in ("not_blank_junk", "blank"):
+        try:
+            unsure = float(row.get("confidence")) < VISUAL_UNSURE
+        except (TypeError, ValueError):
+            unsure = False
+        if unsure:
+            return Case("bj_visual_unsure", ("this",), {"confidence": round(float(row.get("confidence")), 2)})
     # 2) Card words found, but the page was not junked; and (2026-12-20, user: "another junked card not gone to
     # LLM") every page junked as a card, visual or not.
     card = votes.get("card")

@@ -75,17 +75,25 @@ ENCOUNTER_TEXT = "encounter printed again"
 ENCOUNTER_TEXT_MIN = 0.90  # the shorter visit's body words found in the longer, in order
 ENCOUNTER_TEXT_LENGTH = 0.85  # the shorter visit's words at least this share of the longer's
 ENCOUNTER_TEXT_PAGE = 0.50  # a page maps to the original page holding at least this share of its words
+# 2026-12-22 (user: "For duplicates in Progress Notes -> if the encounter is matching 100% no need of LLM validation. if
+# <90% then [no] match"; "if more than 2 pages of an encounter are doubtful ... send all together for check and apply
+# result to all pages").
+PN_ENCOUNTER_MIN = 0.90  # a Progress Note visit matching another under this is no duplicate (no LLM either)
+PN_ENCOUNTER_FULL = 0.995  # a Progress Note visit matching this much (100% as shown) is a duplicate without the LLM
+ENCOUNTER_GROUP_MIN = 3  # an encounter copy with this many page pairs or more is one LLM item (DU9)
+ENCOUNTER_GROUP_IMAGES = 4  # DU9 sends the first this-many page pairs (a/b, c/d, e/f, g/h); FACTS name the range
+PAIR_ROLES = (("a", "b"), ("c", "d"), ("e", "f"), ("g", "h"))
 WITHIN = "within encounter"  # E4, E5
 REPEATED = "repeated content"
 SHORT_RUN = "short page in a duplicate run"  # 2026-12-21 (user)
 BACKWARD_FACTOR = 0.80  # an earlier page made the duplicate of a later one (2026-12-21, user)
 PARTIAL = "partial copy of document"
-DU1, DU2, DU3, DU4, DU5, DU6, DU7, DU8 = "DU1", "DU2", "DU3", "DU4", "DU5", "DU6", "DU7", "DU8"
+DU1, DU2, DU3, DU4, DU5, DU6, DU7, DU8, DU9 = "DU1", "DU2", "DU3", "DU4", "DU5", "DU6", "DU7", "DU8", "DU9"
 # DU7 (2026-12-21, user: "Any identified duplicates go to LLM for verification"): a sure pair (exact, 0.99+, sure
 # containment) is asked too; the LLM's no keeps the page Main, no answer keeps the rules' yes.
 SCENARIOS = {DU1: "dup.block_misread", DU2: "dup.block_image", DU3: "dup.near", DU4: "dup.contain_near",
              DU5: "dup.repeated_group", DU6: "dup.partial_encounter", DU7: "dup.sure",
-             DU8: "dup.encounter_reprint"}
+             DU8: "dup.encounter_reprint", DU9: "dup.encounter_group"}
 GROUP = 9
 GROUP_MAX = 4  # DU5: up to 4 pages, earliest first
 LETTERS = "ABCD"
@@ -358,7 +366,9 @@ class EncounterEdge:
     original: Any  # document
     duplicate: Any  # document
     pairs: list[Verdict]
-    rule: str  # ENCOUNTER_MATCH (E1), ENCOUNTER_CONTAINMENT (E2), PARTIAL_ENCOUNTER (E3)
+    rule: str  # ENCOUNTER_MATCH (E1), ENCOUNTER_CONTAINMENT (E2), PARTIAL_ENCOUNTER (E3), ENCOUNTER_TEXT
+    match: float = 0.0  # the visit's match (0-1)
+    sure: bool = False  # a Progress Note visit matching 100%: a duplicate without the LLM
 
 
 @dataclass
@@ -373,6 +383,7 @@ class Ask:
     ref: Optional[int] = None
     same_encounter: bool = False
     encounter: Optional[tuple[int, int]] = None  # DU6: (page k, pages) in the copy's encounter
+    edge: Optional[EncounterEdge] = None  # DU9: the whole encounter copy, one answer for all its pages
 
 
 @dataclass
@@ -389,6 +400,7 @@ class Plan:
     # 2026-12-21 (user: "Short page with 100% match - check if previous page is duplicate if it is mark it as duplicate
     # also. else no and send to LLM"): a short standalone page (R1) that matches an earlier page exactly.
     short_pairs: list[Verdict] = field(default_factory=list)
+    encounter_match: dict[int, float] = field(default_factory=dict)  # page -> its encounter's best match (2026-12-22)
 
 
 def _component_groups(nodes: list[int], edges: list[tuple[int, int]]) -> list[list[int]]:
@@ -491,10 +503,15 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
     encounters.sort(key=lambda u: pos[u.pages[0]])
     edges: list[EncounterEdge] = []
     review: dict[int, str] = {}
+    visit_match: dict[int, float] = {}  # page -> its visit's best end-to-end match to another visit (2026-12-22)
     for i, u in enumerate(encounters):
         for v in encounters[:i]:
             if u.dos and v.dos and u.dos != v.dos:
                 continue  # E8 / E9
+            share = visit_share(v, u, c)
+            if share is not None:
+                for pid in (*u.pages, *v.pages):
+                    visit_match[pid] = max(visit_match.get(pid, 0.0), share)
             edge = _encounter_edge(judge, v, u, c)
             if edge is not None:
                 edges.append(edge)
@@ -504,12 +521,33 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
     for e in edges:
         count[e.original] = count.get(e.original, 0) + 1
         count[e.duplicate] = count.get(e.duplicate, 0) + 1
+    found_edges = list(edges)  # every encounter pair found, for encounter_match_score
     edges = [e for e in edges if count[e.original] == 1 and count[e.duplicate] == 1]
+    # Progress Note visits (2026-12-22, user): under 90% no duplicate; 100% a duplicate without the LLM.
+    held: set[int] = set()  # pages of a Progress Note visit pair under 90%: no page-level pairing either
+    kept_edges: list[EncounterEdge] = []
+    for e in edges:
+        e.match = _encounter_match(e, units)
+        if _progress_note(e, units, c):
+            if e.match < PN_ENCOUNTER_MIN:
+                held.update(pid for d in (e.original, e.duplicate) for pid in units[d].pages)
+                continue
+            if e.match >= PN_ENCOUNTER_FULL and e.rule != PARTIAL_ENCOUNTER:
+                e.sure = True
+                for v in e.pairs:
+                    v.band = YES
+        kept_edges.append(e)
+    edges = kept_edges
+    encounter_match: dict[int, float] = dict(visit_match)
+    for e in found_edges:
+        e.match = e.match or _encounter_match(e, units)
+        for pid in (*units[e.original].pages, *units[e.duplicate].pages):
+            encounter_match[pid] = max(encounter_match.get(pid, 0.0), e.match)
     for e in edges:  # E3 until the LLM settles it pair by pair
         if e.rule in (PARTIAL_ENCOUNTER, ENCOUNTER_TEXT):
             for pid in units[e.duplicate].pages:
                 review.setdefault(pid, f"{PARTIAL} {e.original}")
-    in_edge = {pid for e in edges for d in (e.original, e.duplicate) for pid in units[d].pages}
+    in_edge = {pid for e in edges for d in (e.original, e.duplicate) for pid in units[d].pages} | held
 
     # Page-level graph (standalone + within one encounter): two pages pair one-to-one; 3+ go to DU5.
     # An encounter matching 2+ others is no duplicate (2026-12-19): its pages do not pair page by page either.
@@ -544,6 +582,13 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
                            **extra)
 
     for e in edges:
+        if e.sure:
+            continue  # a Progress Note visit matching 100%: no LLM
+        if len(e.pairs) >= ENCOUNTER_GROUP_MIN:  # DU9: the whole copy in one item, its answer for every page
+            first = e.pairs[0].copy
+            if first not in asks:
+                asks[first] = Ask(DU9, first, edge=e)
+            continue
         for k, v in enumerate(e.pairs):
             dup_doc = units[e.duplicate].pages
             where = (dup_doc.index(v.copy) + 1 if v.copy in dup_doc else k + 1, len(dup_doc))
@@ -585,7 +630,7 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
         log.append(v.log())
         if p.page_id not in asks:
             asks[p.page_id] = Ask(DU7, p.page_id, verdict=v)
-    return Plan(c, units, one_to_one, groups, edges, asks, judged, review, log, short_pairs)
+    return Plan(c, units, one_to_one, groups, edges, asks, judged, review, log, short_pairs, encounter_match)
 
 
 def _encounter_edge(judge: Callable[[int, int], Optional[Verdict]], a: Unit, b: Unit, c: Comparer) -> Optional[EncounterEdge]:
@@ -621,12 +666,45 @@ def _encounter_edge(judge: Callable[[int, int], Optional[Verdict]], a: Unit, b: 
     return None
 
 
+def _encounter_match(e: EncounterEdge, units: dict[Any, Unit]) -> float:
+    """The visit's match: the end-to-end word match (ENCOUNTER_TEXT), else the page pairs' mean over the copy's pages."""
+    if not e.pairs:
+        return 0.0
+    if e.rule == ENCOUNTER_TEXT:
+        return e.pairs[0].score
+    pages = max(len(units[e.duplicate].pages), len(e.pairs))
+    return sum(v.strength for v in e.pairs) / pages
+
+
+def _progress_note(e: EncounterEdge, units: dict[Any, Unit], c: Comparer) -> bool:
+    """Either visit's first page is a Progress Note."""
+    return any(str(c.by_id[units[d].pages[0]].page_type or "").strip() == "Progress Note"
+               for d in (e.original, e.duplicate) if units[d].pages)
+
+
 def _encounter_engine(a: Unit, b: Unit, c: Comparer) -> Optional[str]:
     """The one engine every page of both visits read (Docling first)."""
     for engine in (SCORE_ENGINE, *ENGINES):
         if all((c.by_id[pid].texts.get(engine) or "").strip() for pid in (*a.pages, *b.pages)):
             return engine
     return None
+
+
+def visit_share(a: Unit, b: Unit, c: Comparer, gate: float = 0.5) -> Optional[float]:
+    """The two visits' end-to-end body word match: the shorter visit's words found in the longer, in order (0-1).
+    None when they share no engine, or under ``gate`` of distinct words in common (not worth the in-order match)."""
+    engine = _encounter_engine(a, b, c)
+    if engine is None:
+        return None
+    ta = [w for pid in a.pages for w in c.body(pid, engine).tokens]
+    tb = [w for pid in b.pages for w in c.body(pid, engine).tokens]
+    if not ta or not tb:
+        return None
+    sa, sb = set(ta), set(tb)
+    if len(sa & sb) / min(len(sa), len(sb)) < gate:
+        return None
+    blocks = difflib.SequenceMatcher(None, ta, tb, autojunk=False).get_matching_blocks()
+    return sum(m.size for m in blocks) / min(len(ta), len(tb))
 
 
 def _encounter_text_edge(a: Unit, b: Unit, c: Comparer) -> Optional[EncounterEdge]:
@@ -709,6 +787,26 @@ def llm_items(p: Plan, *, page_number: Callable[[int], Any], dos_text: Callable[
             images = {role: by_id[pid].image for role, pid in zip("abcd", ask.group) if by_id[pid].image is not None}
             if len(images) < len(ask.group):
                 continue
+            items.append(batch.Item(page_id=key, asked=[sid], facts={sid: facts}, images=images, as_image=True))
+            continue
+        if ask.case == DU9 and ask.edge is not None:
+            e = ask.edge
+            shown = e.pairs[:ENCOUNTER_GROUP_IMAGES]
+            images = {}
+            for (ra, rb), v in zip(PAIR_ROLES, shown):
+                if by_id[v.original].image is None or by_id[v.copy].image is None:
+                    break
+                images[ra], images[rb] = by_id[v.original].image, by_id[v.copy].image
+            if len(images) < 2 * len(shown):
+                continue
+            o = sorted(p.units[e.original].pages, key=lambda q: by_id[q].position)
+            d = sorted(p.units[e.duplicate].pages, key=lambda q: by_id[q].position)
+            facts = {"range_a": f"pages {page_number(o[0])}-{page_number(o[-1])}",
+                     "range_b": f"pages {page_number(d[0])}-{page_number(d[-1])}",
+                     "visit_match": f"{e.match:.2f}", "pairs": len(e.pairs), "shown": len(shown),
+                     "pair_scores": "; ".join(f"{page_number(v.original)}-{page_number(v.copy)} {v.strength:.2f}"
+                                              for v in e.pairs),
+                     "dos": dos_text(d[0])}
             items.append(batch.Item(page_id=key, asked=[sid], facts={sid: facts}, images=images, as_image=True))
             continue
         v = ask.verdict
@@ -816,6 +914,20 @@ def decide(p: Plan, answers: Optional[dict[int, Any]] = None) -> dict[int, Any]:
             dup[page] = (of, REPEATED, max(0.30, confidence * factor(of, page)), "llm", DU5, 1.0)
 
     for e in p.edges:  # encounters: all or nothing for E1 / E2; E3 pair by pair
+        group = p.asks.get(e.pairs[0].copy) if e.pairs else None
+        if group is not None and group.case == DU9 and group.edge is e:  # one answer for every page (2026-12-22)
+            found, confidence = _answer(answers, group.key, cfg)
+            if found is not None and confidence is not None and confidence >= llm_min:
+                if str(found.get("duplicate")) == "yes":
+                    first_o, first_d = e.pairs[0].original, e.pairs[0].copy
+                    for v in e.pairs:
+                        if v.copy not in dup:
+                            dup[v.copy] = (v.original, e.rule, max(0.30, confidence * factor(first_o, first_d)),
+                                           "llm", DU9, v.strength)
+                else:
+                    for v in e.pairs:
+                        said_no[v.copy] = (confidence, DU9)
+            continue
         settled = [(v, *settle(v)) for v in e.pairs]
         if e.rule == ENCOUNTER_TEXT:  # DU8: the LLM's yes per page; the run from the first page decides below
             for v, ok, base, by in settled:
@@ -907,6 +1019,8 @@ def decide(p: Plan, answers: Optional[dict[int, Any]] = None) -> dict[int, Any]:
                          "exact": v.exact, "blocked_by": ", ".join(v.blocks), "band": v.band, "rule": v.rule,
                          **({"case": v.case} if v.case else {})} for v in verdicts[:3]]
         out.closest = dict(out.compared[0]) if out.compared else None
+        out.page_match = verdicts[0].strength if verdicts else None
+        out.encounter_match = p.encounter_match.get(pid)
         if out.is_duplicate:
             continue
         out.review = p.review.get(pid, "")
@@ -1057,6 +1171,8 @@ def record_checks(chart_name: str, found: Plan, answers: dict[int, Any], page_nu
         j = a.get("json") if isinstance(a.get("json"), dict) else {}
         said_yes = str(j.get("duplicate") or "").strip().lower() == "yes" or bool(j.get("copies"))
         original = getattr(getattr(ask, "verdict", None), "original", None)
+        if original is None and getattr(ask, "edge", None) is not None and ask.edge.pairs:  # DU9: the visit's first page
+            original = ask.edge.pairs[0].original
         out = outcomes.get(key)
         final_yes = bool(out is not None and out.is_duplicate)
         if final_yes:
@@ -1069,7 +1185,9 @@ def record_checks(chart_name: str, found: Plan, answers: dict[int, Any], page_nu
         rows.append(llm_checks.row(
             "duplicates", {"page_number": page_number.get(key), "page_name": ""}, "duplicates", case=ask.case, sent=True,
             extracted={"duplicate": "yes", "original_page": page_number.get(original) if original is not None else None,
-                       "group": [page_number.get(g) for g in (getattr(ask, "group", None) or [])] or None},
+                       "group": [page_number.get(g) for g in (getattr(ask, "group", None) or [])]
+                       or [page_number.get(v.copy) for v in (ask.edge.pairs if getattr(ask, "edge", None) else [])]
+                       or None},
             answer={**a, "prompt_version": a.get("version")}, kept=kept,
             method="rejected" if "error" in a else "llm",
             agrees=None if "error" in a else final_yes == said_yes))
@@ -1203,7 +1321,10 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
             record = bj_stage.duplicate_record(out, page_by_id)
             record["checked"] = FOUND_AFTER
             record.update({k: v for k, v in (("decided_by", out.decided_by), ("case", out.case),
-                                             ("duplicate_confidence", out.confidence)) if v not in ("", None)})
+                                             ("duplicate_confidence", out.confidence),
+                                             ("page_match", out.page_match and round(out.page_match, 4)),
+                                             ("encounter_match", out.encounter_match and round(out.encounter_match, 4)))
+                           if v not in ("", None)})
             own_flag = str(final.get("raw_blank_junk_flag") or "") or "not_blank_junk"
             if own_flag == "duplicate":
                 own_flag = "not_blank_junk"
@@ -1240,6 +1361,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
                 ocr_source=_ocr_source(page_id, final2, final1, prelim), junk_subtype=subtype,
                 duplicate_of_page_id=original, confidence=confidence, reason=reason or None,
                 duplicate_confidence=out.confidence,
+                page_match_score=None if out.page_match is None else round(out.page_match, 4),
+                encounter_match_score=None if out.encounter_match is None else round(out.encounter_match, 4),
             )
             records[page["page_name"]] = {"record": record, "closest": out.closest and {
                 **out.closest, "page_name": (page_by_id.get(out.closest["page_id"]) or {}).get("page_name")},

@@ -730,6 +730,45 @@
    }
   },
   {
+   "id": "bj.visual_unsure",
+   "case": "B12",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 15.5,
+   "trigger": "A visual page (the page-tag model's visual) kept or blanked with a blank / junk confidence under 0.50 (2026-12-22, user: \"Visual Low probability Blank Junk also take to LLM - new use case\"; \"confidence < 50%\"); a junked visual page goes as B2",
+   "sends": "this page’s own image, 1024 px",
+   "input": "small_image",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<FRAME>>\n<<JUNK_BLANK>>\nQUESTION: The rules are unsure about this picture page. Is it main, junk or\nblank?\nYOU GET: per item, this page's own image (1024 px).\nDECIDE:\n1. A tracing, a wound or exam photo, a drawing, diagram or chart of\n   measurements about the patient: main.\n2. A scanner artefact (a dark or streaked page, a strip of ink along one\n   edge), a logo or a separator: junk, Others.\n3. A card: junk, Cards.\n4. Nothing on the page but specks or a faint edge: blank.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\" | \"blank\",\n \"junk_subtype\": string | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: verdict {verdict} ({confidence}); model said {model_class}.\nIMAGE: {k}",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "main",
+      "junk",
+      "blank"
+     ],
+     "null": false
+    },
+    "junk_subtype": {
+     "type": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
    "id": "pt.others",
    "case": "P1",
    "metric": "page_type",
@@ -2561,7 +2600,7 @@
    "cap": "uncapped",
    "status": "New",
    "decision": "send",
-   "system": "<<CORE>>\n<<DUP>>\nQUESTION: The rules found page B to be a copy of page A (the same or\nnearly the same words). Verify: is page B page A printed again?\nYOU GET: per item, page A, page B, and a known copy of A when there is one.\nDECIDE:\n1. Set aside stamps, page numbers, headers, footers and a cut edge.\n2. Body lines added or missing, or a changed value: no.\n3. The same body with words misread or cut at an edge: yes.\n4. The same form or template filled for another patient, date or visit:\n   no.\n5. FACTS block (not \"none\"): the rules saw a difference there (a date,\n   number, signature, provider or image); look at it on both images -- a\n   real difference: no; a misread or the same mark: yes.\n6. Two pages of one visit (FACTS: same encounter) that only repeat a\n   list or section: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
+   "system": "<<CORE>>\n<<DUP>>\nQUESTION: The rules found page B to be a copy of page A (the same or\nnearly the same words). Verify: is page B page A printed again?\nYOU GET: per item, page A, page B, and a known copy of A when there is one.\nDECIDE:\n1. Set aside stamps, page numbers, headers, footers and a cut edge.\n2. Body lines added or missing, or a changed value: no.\n3. The same body with words misread or cut at an edge: yes.\n4. The same form or template filled for another patient, date or visit:\n   no.\n5. FACTS block (not \"none\"): the rules saw a difference there (a date,\n   number, signature, provider or image); look at it on both images -- a\n   real difference: no; a misread or the same mark: yes.\n6. Two pages of one visit (FACTS: same encounter) that only repeat a\n   list or section: no.\n7. FACTS same encounter \"no\" only says the pages sit in different visits,\n   as every copy does: never a reason for no on its own.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
    "user": "FACTS: score {score}; block {block}; differing words {diffs}; length ratio {length_ratio}; Final DOS A {dos_a},\nB {dos_b}; same encounter {same_encounter}; pages {page_a}, {page_b}.\nIMAGE: {k_a}, {k_b}{k_ref_opt}",
    "image_px": 1536,
    "answer": {
@@ -2606,6 +2645,49 @@
    "decision": "send",
    "system": "<<CORE>>\n<<DUP>>\nQUESTION: The whole of visit B reads like visit A printed again, but the\npage breaks moved. Is page B part of visit A printed again?\nYOU GET: per item, page A (the page of visit A holding most of B's words),\npage B.\nDECIDE:\n1. Lines at the top or bottom of B may sit on the page before or after A,\n   and A's may sit on B's neighbours: that alone is no reason for no.\n2. Set aside headers, footers, print stamps, page numbers, and a signature\n   or \"electronically signed\" line added on the reprint.\n3. The same visit (patient, provider, date, findings, values) on the lines\n   both pages share: yes.\n4. A different visit, date, provider or a changed value: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
    "user": "FACTS: visit match {score}; share of page B's words on page A {containment}; page {k_in_encounter} of\n{encounter_pages} in B's visit; Final DOS {dos}; pages {page_a}, {page_b}.\nIMAGE: {k_a}, {k_b}",
+   "image_px": 1536,
+   "answer": {
+    "duplicate": {
+     "type": "enum",
+     "values": [
+      "yes",
+      "no"
+     ],
+     "null": false
+    },
+    "original": {
+     "type": "string",
+     "null": true
+    },
+    "differs": {
+     "type": "list",
+     "items": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "dup.encounter_group",
+   "case": "DU9",
+   "metric": "duplicates",
+   "call_group": 9,
+   "order": 59,
+   "trigger": "An encounter copy (E1 page match, E2 containment, E3 partial, or a visit printed again) with 3 or more page pairs to check (2026-12-22, user: \"if more than 2 pages of an encounter are doubtful to be duplicates to previous encounter - send all together for check and apply result to all pages\"): one item for the whole visit, its first 4 page pairs as images and every pair's score in FACTS; the answer applies to every page. A Progress Note visit matching 100% is a duplicate without it; under 90%, no duplicate",
+   "sends": "the visit's first 4 page pairs (A page, B page each), 1536 px",
+   "input": "image_pair",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DUP>>\nQUESTION: Is visit B (a run of pages) visit A printed again?\nYOU GET: per item, up to 4 page pairs, each an A page then the B page that\nmatches it; FACTS give both visits' page ranges and every pair's score.\nDECIDE:\n1. Judge the visit as a whole: the same patient, provider, date, findings\n   and values on the pairs shown: yes, for every page of B.\n2. Page breaks, headers, footers, print stamps and an added signature or\n   \"electronically signed\" line may differ: not a reason for no.\n3. A different visit, date, provider, or a changed value or finding: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: visit A {range_a}; visit B {range_b}; visit match {visit_match}; {pairs} page pairs\n({shown} shown): {pair_scores}; Final DOS {dos}.\nIMAGE: {k_a}, {k_b}{k_c_opt}{k_d_opt}{k_e_opt}{k_f_opt}{k_g_opt}{k_h_opt}",
    "image_px": 1536,
    "answer": {
     "duplicate": {

@@ -27,9 +27,11 @@ logger = logging.getLogger(__name__)
 
 # Image order inside an item: the previous page first. 2026-12-19 (duplicates, call group 9): pages A-D and a known
 # copy of A (ref); an optional image's number also fills ``{<key>_opt}`` as ", N" (empty when the item has none).
-ROLES = ("prev", "this", "next", "other", "first", "a", "b", "c", "d", "ref")
+# 2026-12-22: e-h for DU9 (a visit's page pairs in one item: a/b, c/d, e/f, g/h).
+ROLES = ("prev", "this", "next", "other", "first", "a", "b", "c", "d", "e", "f", "g", "h", "ref")
 _ROLE_KEY = {"this": "k", "prev": "k_prev", "next": "k_next", "other": "k_other", "first": "k_first",
-             "a": "k_a", "b": "k_b", "c": "k_c", "d": "k_d", "ref": "k_ref"}
+             "a": "k_a", "b": "k_b", "c": "k_c", "d": "k_d", "e": "k_e", "f": "k_f", "g": "k_g", "h": "k_h",
+             "ref": "k_ref"}
 IMAGE_KINDS = ("small_image", "full_image", "image_pair")
 
 

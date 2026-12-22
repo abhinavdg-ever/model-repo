@@ -1162,6 +1162,10 @@ def _ensure_columns(conn: Any, table: str, columns: Sequence[str], ddl: Sequence
 
 
 # Databases created before duplicate_confidence (2026-10-22) gain it on the first write.
+_ADD_MATCH_SCORES = (  # 2026-12-22 (migrations/2026-12-22.sql)
+    "ALTER TABLE blank_junk_classification ADD COLUMN IF NOT EXISTS page_match_score NUMERIC(5,4), "
+    "ADD COLUMN IF NOT EXISTS encounter_match_score NUMERIC(5,4)"
+)
 _ADD_DUPLICATE_CONFIDENCE = (
     "ALTER TABLE blank_junk_classification "
     "ADD COLUMN IF NOT EXISTS duplicate_confidence NUMERIC(5,4)"
@@ -1173,6 +1177,8 @@ def _blank_junk_columns_ready(conn: Any) -> None:
     global _duplicate_confidence_ready
     if not _duplicate_confidence_ready:
         _ensure_columns(conn, "blank_junk_classification", ("duplicate_confidence",), (_ADD_DUPLICATE_CONFIDENCE,))
+        _ensure_columns(conn, "blank_junk_classification", ("page_match_score", "encounter_match_score"),
+                        (_ADD_MATCH_SCORES,))
         _duplicate_confidence_ready = True
 
 
@@ -1191,6 +1197,8 @@ def upsert_blank_junk(
     reason: Optional[str] = None,
     is_final: bool = False,
     duplicate_confidence: Optional[float] = None,
+    page_match_score: Optional[float] = None,
+    encounter_match_score: Optional[float] = None,
 ) -> None:
     """Write one pass's verdict. `is_final` is set separately by mark_final()
     so that exactly one row per page carries it. ``duplicate_confidence`` is the
@@ -1201,8 +1209,8 @@ def upsert_blank_junk(
         INSERT INTO blank_junk_classification (
             chart_id, page_id, pass_no, blank_junk_flag, junk_subtype,
             duplicate_of_page_id, ocr_source, confidence, reason, is_final,
-            duplicate_confidence
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            duplicate_confidence, page_match_score, encounter_match_score
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (page_id, pass_no) DO UPDATE SET
             blank_junk_flag      = EXCLUDED.blank_junk_flag,
             junk_subtype         = EXCLUDED.junk_subtype,
@@ -1211,12 +1219,14 @@ def upsert_blank_junk(
             confidence           = EXCLUDED.confidence,
             reason               = EXCLUDED.reason,
             duplicate_confidence = EXCLUDED.duplicate_confidence,
+            page_match_score     = EXCLUDED.page_match_score,
+            encounter_match_score = EXCLUDED.encounter_match_score,
             updated_at           = now()
         """,
         (
             chart_id, page_id, pass_no, blank_junk_flag, junk_subtype,
             duplicate_of_page_id, ocr_source, confidence, reason, is_final,
-            duplicate_confidence,
+            duplicate_confidence, page_match_score, encounter_match_score,
         ),
     )
 

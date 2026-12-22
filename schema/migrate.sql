@@ -70,4 +70,6 @@ SET client_min_messages TO WARNING;
 \ir migrations/2026-12-19.sql
 \echo '2026-12-20  chart_llm_cost: last run per chart, LLM cost by type and total'
 \ir migrations/2026-12-20.sql
+\echo '2026-12-22  blank_junk_classification.page_match_score + encounter_match_score'
+\ir migrations/2026-12-22.sql
 \echo 'Done: the database matches schema/schema.sql.'

@@ -942,6 +942,8 @@ class MemoryStore(StoreBackend):
         reason: Optional[str] = None,
         is_final: bool = False,
         duplicate_confidence: Optional[float] = None,
+        page_match_score: Optional[float] = None,
+        encounter_match_score: Optional[float] = None,
     ) -> None:
         with self._lock:
             key = (page_id, pass_no)
@@ -960,6 +962,8 @@ class MemoryStore(StoreBackend):
                 "reason": reason,
                 "is_final": bool(is_final),
                 "duplicate_confidence": duplicate_confidence,
+                "page_match_score": page_match_score,
+                "encounter_match_score": encounter_match_score,
                 "updated_at": _now(),
             }
 

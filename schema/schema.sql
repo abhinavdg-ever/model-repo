@@ -741,6 +741,10 @@ CREATE TABLE blank_junk_classification (
     -- verdict (2026-10-22): review-ui turns it into the Duplicate confidence.
     -- NULL when the page was never compared (blank, or under 300 characters).
     duplicate_confidence NUMERIC(5,4),
+    -- The duplicate check's matches on its pass-3 row (2026-12-22, user: "store encounter level match and page level
+    -- match"): the page's best page-to-page match, and its encounter's best match to another encounter (NULL: none).
+    page_match_score      NUMERIC(5,4),
+    encounter_match_score NUMERIC(5,4),
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id, pass_no)

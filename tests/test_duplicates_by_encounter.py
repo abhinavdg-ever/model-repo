@@ -123,21 +123,31 @@ def _reprint():
     return first + filler + again
 
 
-def test_a_visit_printed_again_with_other_page_breaks_is_found_and_asked_page_by_page():
-    # 2026-12-22 (user: "Duplicate encounters but page match not there"): no page matches its twin, the visit does.
+def test_a_visit_printed_again_with_other_page_breaks_is_found_and_asked_as_one_visit():
+    # 2026-12-22 (user: "Duplicate encounters but page match not there"): no page matches its twin, the visit does;
+    # 3+ page pairs are one LLM item (DU9) whose answer applies to every page.
     pages = _reprint()
     found = dup_check.plan(pages, {e: [p.texts.get(e, "") for p in pages] for e in dup_check.ENGINES},
                            cfg=dup_check.settings(), image_match=lambda a, b: True)
     edge = next(e for e in found.edges if e.rule == dup_check.ENCOUNTER_TEXT)
     assert [(v.original, v.copy) for v in edge.pairs] == [(1, 21), (2, 22), (3, 23)]
-    assert all(found.asks[pid].case == dup_check.DU8 for pid in (21, 22, 23))
-    yes = {pid: {"json": {"duplicate": "yes", "confidence": 0.95}} for pid in (21, 22, 23)}
-    out = run_with(pages, yes)
+    assert found.asks[21].case == dup_check.DU9 and 22 not in found.asks and 23 not in found.asks
+    assert found.encounter_match[21] == found.encounter_match[1] and found.encounter_match[1] > 0.9
+    out = run_with(pages, {21: {"json": {"duplicate": "yes", "confidence": 0.95}}})
     assert all(out[pid].is_duplicate and out[pid].rule == dup_check.ENCOUNTER_TEXT for pid in (21, 22, 23))
     assert [out[pid].original for pid in (21, 22, 23)] == [1, 2, 3]
+    assert out[21].encounter_match is not None and out[21].page_match is not None
     assert not any(run_with(pages, None)[pid].is_duplicate for pid in (21, 22, 23))  # no LLM answer: no
-    no_first = {**yes, 21: {"json": {"duplicate": "no", "confidence": 0.95}}}
-    assert not any(run_with(pages, no_first)[pid].is_duplicate for pid in (21, 22, 23))  # the run starts at page 1
+    no = run_with(pages, {21: {"json": {"duplicate": "no", "confidence": 0.95}}})
+    assert not any(no[pid].is_duplicate for pid in (21, 22, 23)) and no[23].decided_by == "llm"
+
+
+def test_a_progress_note_visit_matching_fully_needs_no_llm_and_under_90_is_none():
+    # 2026-12-22 (user: "if the encounter is matching 100% no need of LLM validation. if <90% then [no] match").
+    first = [page(1, 0, 1, body(0), page_type="Progress Note"), page(2, 1, 1, body(120), page_type="Progress Note")]
+    again = [page(21, 4, 2, body(0), page_type="Progress Note"), page(22, 5, 2, body(120), page_type="Progress Note")]
+    out = run_with(first + again, None)
+    assert out[21].is_duplicate and out[22].is_duplicate and out[21].decided_by == "code"
 
 
 def run_with(pages, answers):

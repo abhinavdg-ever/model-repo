@@ -289,6 +289,9 @@ class Outcome:
     confidence: Optional[float] = None
     decided_by: str = ""
     case: str = ""
+    # 2026-12-22 (user): the best page-to-page match, and the page's encounter's best match to another encounter.
+    page_match: Optional[float] = None
+    encounter_match: Optional[float] = None
 
     @property
     def is_duplicate(self) -> bool:

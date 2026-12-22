@@ -4,6 +4,9 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * blank_junk_classification.page_match_score + encounter_match_score (2026-12-22, user; migrations/2026-12-22.sql):
+   the duplicate check's best page-to-page match and the page's encounter's best match to another encounter, on
+   its pass-3 row (0-1, NULL when none).
  * chart_llm_cost (2026-12-20, user; migrations/2026-12-20.sql): one row per chart, rewritten at the end of every
    run -- last run's times, status, pages, LLM calls, LLM cost by type (rotation, readability, blank_junk,
    page_type, member, signature, dos, encounter, duplicates, other), llm_cost, docintel_cost, total_cost.
