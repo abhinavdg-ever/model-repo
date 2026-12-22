@@ -1216,9 +1216,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     the next stage's (2026-12-12, user; overhaul doc 6a): an earlier run's duplicate verdicts
     (blank_junk_classification pass 3) are dropped first, so every Main page is grouped."""
     with stage_run(chart_id, STAGE, force=force) as ctx:
-        if dup_check.enabled():
-            with connect() as conn:
-                dup_check.clear(conn, chart_id, [page["id"] for page in ctx.pages])
+        with connect() as conn:
+            dup_check.clear(conn, chart_id, [page["id"] for page in ctx.pages])
         return build_documents(chart_id, ctx, check_duplicates=False)
 
 
@@ -1299,10 +1298,6 @@ def build_documents(chart_id: int, ctx: Any, *, check_duplicates: bool) -> dict[
     inputs, bj, classification = built["inputs"], built["bj"], built["classification"]
     own_texts, rules, sources = built["own_texts"], built["rules"], built["sources"]
     rows = assign(inputs, rules)
-    if not dup_check.enabled():
-        # DUPLICATE_CHECK_AT=blank_junk (2026-11-11, user): two Progress Note pages whose
-        # documents' Final DOS differ are never duplicates (Duplicate_Logic.md block 1).
-        rows = _review_duplicates(chart_id, ctx.chart_name, inputs, rows, own_texts, bj, rules)
     # The short page contained in a nearby page is junked in blank / junk pass 2 since
     # 2026-11-03 (user); continuity reads it as any junk page.
     # 2026-11-06 (user): a junk page inside a Progress Note that is not a short page is Main.

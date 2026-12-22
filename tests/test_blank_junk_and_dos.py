@@ -24,110 +24,6 @@ def _body(n: int = 6) -> str:
     return "Office visit note for the patient. Assessment and plan follow. " * n
 
 
-class TestDuplicateScope:
-    def test_duplicate_within_one_pass_is_found(self):
-        pages = [page(1, 1), page(2, 2)]
-        body = _body()
-        texts = {1: body, 2: body}
-        rows = _classify(pages, texts, {1, 2})
-        flags = {r["page_id"]: r["flag"] for r in rows}
-        assert flags[1] == "not_blank_junk"
-        assert flags[2] == "duplicate"
-        assert next(r for r in rows if r["page_id"] == 2)["duplicate_of"] == 1
-
-    def test_duplicate_of_a_page_judged_in_an_earlier_pass_is_found(self):
-        """Pass 2 can still match a neighbor that was main in pass 1."""
-        body = _body()
-        pages = [page(1, 1), page(2, 2)]
-        rows1 = _classify(pages, {1: body, 2: "x"}, {1})
-        assert rows1[0]["flag"] == "not_blank_junk"
-        rows2 = _classify(
-            pages, {1: body, 2: body}, {2}, prior_main_ids={1}
-        )
-        assert rows2[0]["flag"] == "duplicate"
-        assert rows2[0]["duplicate_of"] == 1
-
-    def test_a_page_is_never_a_duplicate_of_itself(self):
-        body = _body()
-        again = _classify([page(1, 1)], {1: body}, {1})
-        assert again[0]["flag"] == "not_blank_junk"
-
-    def test_the_window_grows_with_the_chart(self):
-        from modules.blank_junk.classify import duplicate_window
-
-        assert [duplicate_window(n) for n in (1, 10, 26, 100, 250, 251, 400, 1000)] == [0, 9, 25, 25, 25, 26, 40, 100]
-
-    def test_a_long_chart_compares_pages_ten_percent_apart(self):
-        # 300 pages: the window is 30, so pages 1 and 31 (30 apart) are compared.
-        pages = [page(i, i) for i in range(1, 301)]
-        texts = {i: f"Unrelated progress note number {i} with its own findings. " * 6 for i in range(1, 301)}
-        texts[1] = texts[31] = _body()
-        rows = _classify(pages, texts, set(range(1, 301)))
-        flags = {r["page_id"]: r["flag"] for r in rows}
-        assert flags[31] == "duplicate"
-
-    def test_pages_twenty_five_apart_are_compared(self):
-        pages = [page(i, i) for i in range(1, 27)]
-        body = _body()
-        texts = {i: f"Unrelated progress note number {i} with its own findings. " * 6 for i in range(2, 26)}
-        texts[1] = texts[26] = body
-        rows = _classify(pages, texts, set(range(1, 27)))
-        flags = {r["page_id"]: r["flag"] for r in rows}
-        assert "duplicate" in (flags[1], flags[26])
-
-    def test_pages_five_apart_are_compared(self):
-        pages = [page(i, i) for i in range(1, 7)]
-        body = _body()
-        texts = {i: f"Unrelated progress note number {i} with its own findings. " * 6 for i in range(2, 6)}
-        texts[1] = texts[6] = body
-        rows = _classify(pages, texts, set(range(1, 7)))
-        flags = {r["page_id"]: r["flag"] for r in rows}
-        assert flags[6] == "duplicate"
-
-    def test_similarity_below_threshold_is_not_duplicate(self):
-        pages = [page(1, 1), page(2, 2)]
-        a = ("Alpha clinical history. " * 20)
-        b = ("Beta surgical findings. " * 20)
-        rows = _classify(pages, {1: a, 2: b}, {1, 2})
-        # Blank/junk is the model's call; this test is only about duplicates.
-        for row in rows:
-            assert row["flag"] != "duplicate"
-            assert row["duplicate_of"] is None
-
-    def test_short_identical_pages_are_not_compared(self):
-        pages = [page(1, 1), page(2, 2)]
-        short = "Office visit note. Assessment and plan follow. " * 2
-        rows = _classify(pages, {1: short, 2: short}, {1, 2})
-        for row in rows:
-            assert row["flag"] != "duplicate"
-
-    def test_page_not_main_in_an_earlier_pass_is_not_compared(self):
-        """A prior-pass blank/junk page is never a duplicate original."""
-        body = _body()
-        pages = [page(1, 1), page(2, 2)]
-        rows = _classify(pages, {1: body, 2: body}, {2}, prior_main_ids=set())
-        assert rows[0]["flag"] != "duplicate"
-        assert rows[0]["duplicate_of"] is None
-
-    def test_blank_and_short_pages_are_not_compared(self):
-        pages = [page(1, 1), page(2, 2)]
-        body = _body()
-        rows = _classify(pages, {1: body, 2: "   "}, {1, 2})
-        by_id = {r["page_id"]: r for r in rows}
-        assert by_id[1]["flag"] == "not_blank_junk"
-        assert by_id[2]["flag"] == "blank"
-
-    def test_only_requested_pages_are_classified(self):
-        pages = [page(1, 1), page(2, 2)]
-        texts = {1: "alpha content here " * 10, 2: "beta content here " * 10}
-        rows = _classify(pages, texts, {2})
-        assert [r["page_id"] for r in rows] == [2]
-
-    def test_blank_page_is_flagged_blank(self):
-        rows = _classify([page(1, 1)], {1: "   "}, {1})
-        assert rows[0]["flag"] == "blank"
-
-
 class TestModelBridge:
     """DistilBERT's probabilities feed the vote; TF-IDF is not read."""
 
@@ -449,10 +345,11 @@ class TestOnlyMainPagesAreCompared:
         assert (by[1]["flag"], by[1]["duplicate_of"]) == ("not_blank_junk", None)
         assert (by[2]["flag"], by[2]["duplicate_of"]) == ("junk", None)
 
-    def test_two_main_pages_are(self, monkeypatch):
+    def test_two_main_pages_are_not_compared_here_either(self, monkeypatch):
+        """2026-12-23 (user: "one decider"): the duplicates stage alone marks duplicates."""
         body = " ".join(_prose(22))
         by = self._run(monkeypatch, {1: body, 2: body}, junk_ids=set())
-        assert (by[2]["flag"], by[2]["duplicate_of"]) == ("duplicate", 1)
+        assert by[2]["flag"] != "duplicate" and by[2]["duplicate_of"] is None
 
 
 class TestDuplicateConfidenceStored:
@@ -502,28 +399,6 @@ def _words(n: int = 100, *, swap: str = "") -> str:
     if swap:
         words[-1] = swap
     return " ".join(words)
-
-
-class TestSignedExactCopy:
-    """2026-10-27 (user): a page of more than 100 words with a signature, copied 100%, is
-    still a duplicate, even with a Main page between the two."""
-
-    def _rows(self, n_words: int):
-        signed = _words(n_words) + " electronically signed by"
-        other = " ".join(f"other{i}" for i in range(120))
-        texts = {1: signed, 2: other, 3: signed}
-        pages = [page(1, 1), page(2, 2), page(3, 3)]
-        return {r["page_id"]: r for r in _classify(pages, texts, {1, 2, 3}, signed_ids={1, 3})}
-
-    def test_an_exact_signed_copy_of_over_100_words_is_a_duplicate(self):
-        rows = self._rows(150)
-        assert rows[3]["flag"] == "duplicate" and rows[3]["duplicate_of"] == 1
-
-    def test_a_near_copy_of_a_signed_page_apart_is_not(self):
-        signed = _words(150) + " electronically signed by"
-        texts = {1: signed, 2: " ".join(f"other{i}" for i in range(120)), 3: signed.replace("term5 ", "changed ")}
-        rows = {r["page_id"]: r for r in _classify([page(1, 1), page(2, 2), page(3, 3)], texts, {1, 2, 3}, signed_ids={1, 3})}
-        assert rows[3]["duplicate_of"] is None
 
 
 class TestCardRule:

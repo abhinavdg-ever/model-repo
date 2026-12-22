@@ -133,6 +133,8 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
 
     blank_junk = llm_answers.read(chart_name, "blank_junk")
     page_type = llm_answers.read(chart_name, "llm_page_type")
+    # 2026-12-23 (user: "Duplicates: logic and LLM calls"): the duplicate LLM's verdicts change Final (LLM) only.
+    duplicates = llm_answers.read(chart_name, "duplicates")
     # 2026-12-13 (user: "the LLM is supposed to maintain the order"; "it can change if the page type of
     # the encounter is not consistent"): a page in a multi-page document whose pages all share one
     # Final type (L1) keeps that type -- the LLM's answer changes only the sub-type under it, and an
@@ -229,6 +231,21 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
             flag = new
         if bj:
             detail["blank_junk"] = {"method": "llm", **bj, "agrees": bj.get("flag") == row.get("blank_junk_flag")}
+        dup = duplicates.get(pid)
+        if dup:
+            original = dup.get("original")
+            if (dup.get("method") == "llm" and dup.get("duplicate") and original in finals
+                    and str(row.get("blank_junk_flag") or "") != "duplicate"):
+                # A page the LLM made a duplicate: Duplicate of N (or Junk, like a Junk original), its original's
+                # values copied in llm_final's run (``take_llm_original``).
+                new = str(dup.get("flag") or "duplicate")
+                values.update(blank_junk_flag=new, duplicate_of_page_id=original, is_duplicate=new == "duplicate")
+                if new == "junk":
+                    values.update(codability="Non-Codable", classification_category=CATEGORY.get("Non-Codable"),
+                                  page_type="Others", page_subtype="Others", dos_from=None, dos_to=None,
+                                  encounter_type=None, specialty=None)
+                flag = new
+            detail["duplicate"] = dict(dup)
         changed, entry = page_type_change(pid, row, page_type.get(pid), flag, cont, groups)
         values.update(changed)
         if entry:
@@ -945,6 +962,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     and view.get("codability") != "Codable"):
                 merged.update(codability="Codable", classification_category=CATEGORY.get("Codable"))
             pending[pid] = (merged, {**own_detail, **detail})
+        take_llm_original(pending, finals)
         with connect() as conn:
             for p in pages:
                 pid = p["id"]
@@ -963,6 +981,29 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                    "scenarios": {m: len(c) for m, c in chosen.items()}}
         logger.info("llm_final chart=%s %s", ctx.chart_name, summary)
         return summary
+
+
+def take_llm_original(pending: dict[int, tuple[dict[str, Any], dict[str, Any]]],
+                      finals: dict[int, dict[str, Any]]) -> None:
+    """2026-12-23 (user: "a page that is a duplicate only in Final (LLM) joins its original's encounter and takes its
+    values only in Final (LLM)"): each page the duplicate LLM made a duplicate takes its original's Final (LLM)
+    content values (imaging_final.COPIED_FROM_REFERENCE), as Final's duplicates take Final's."""
+    from modules.imaging_final.stage import COPIED_FROM_REFERENCE
+
+    for pid, (merged, detail) in pending.items():
+        dup = detail.get("duplicate") if isinstance(detail.get("duplicate"), dict) else {}
+        if not (dup.get("method") == "llm" and dup.get("duplicate") and merged.get("blank_junk_flag") == "duplicate"):
+            continue
+        original = dup.get("original")
+        if original not in finals:
+            continue
+        source = {**finals[original], **(pending.get(original) or ({}, {}))[0]}
+        merged.update({key: source.get(key) for key in COPIED_FROM_REFERENCE if key in source})
+        merged.update(page_type_source="duplicate" if source.get("page_type") else None,
+                      dos_source="duplicate" if source.get("dos_from") else None,
+                      duplicate_of_page_id=original, is_duplicate=True, blank_junk_flag="duplicate")
+        confidences = source.get("confidences") if isinstance(source.get("confidences"), dict) else {}
+        merged["confidences"] = {**confidences, "duplicate": dup.get("confidence")}
 
 
 def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: dict[str, list[str]],

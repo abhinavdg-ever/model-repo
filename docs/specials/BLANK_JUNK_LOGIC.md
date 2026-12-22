@@ -4,11 +4,11 @@
 
 > **2026-11-29:** pass 2 now runs only the v2 route + four-tier ladder ([`BLANK_JUNK_V2_LOGIC.md`](BLANK_JUNK_V2_LOGIC.md)); the pass-2 chain below is the old order, kept for its check descriptions. Pass 1: R2c (tiny page) moved to the Short route as S16, R2a (cover mark) is pass 1 only, R2b counts under 25 words, and R1e / R1f / R2a / R2b are skipped on visual, 5%+ handwritten, provider / credential / signed pages.
 
-As built on 2026-11-28. Code: `core-pipeline/modules/blank_junk/` (`method.py` the checks, `stage.py` the Short route, duplicates and the JSON file, `card_rules.py` cards). Thresholds: `resources/canon/blank_junk_context_canon.json`.
+As built on 2026-11-28. Code: `core-pipeline/modules/blank_junk/` (`method.py` the checks, `stage.py` the Short route and the JSON file, `card_rules.py` cards). Thresholds: `resources/canon/blank_junk_context_canon.json`.
 
 ## 1. Overview
 
-One verdict per page: **Main**, **Blank**, or **Junk / subtype** (Cover Page, Cards, Letter/Fax, Record Request, Instructions, Others). After the verdict, Main pages are checked for **duplicates**.
+One verdict per page: **Main**, **Blank**, or **Junk / subtype** (Cover Page, Cards, Letter/Fax, Record Request, Instructions, Others). Duplicates are the duplicates stage's (after continuity; [DUPLICATE_LOGIC.md](DUPLICATE_LOGIC.md)).
 
 Every check has an ID. Checks run in the order listed, and **the first one that fires decides**.
 
@@ -135,41 +135,12 @@ Any verdict on a short page reads **at most 90%** confidence.
 
 A page over 20 words filed Junk / Cover Page becomes Junk / Others.
 
-## 9. Duplicates (after the verdict, Main pages only)
+## 9. Duplicates
 
-**2026-12-19 (user: "Duplicates: logic and LLM calls"): the check is rewritten; [DUPLICATE_LOGIC.md](DUPLICATE_LOGIC.md)
-is the one description** (R1-R7, blocks 1-6 incl. the header provider and Final DOS for every page type, passes A/B/C
-at any distance, E1-E9, the dicey pairs to the LLM as DU1-DU6, no Partial). The text below is the earlier version.
-
-**Since 2026-12-06 (user; Overview stage 10), with `DUPLICATE_CHECK_AT=continuity` (the default): encounter
-against encounter, after continuity** (`modules/continuity/dup_check.py`, canon
-`duplicate_after_continuity`). Main pages only, compared on one engine (Doc Intel, else Docling, else
-Tesseract: the first engine both pages have), body text, the hard blocks below except the length block.
-Limits first: more than 100 body words (a standalone page; an encounter in total) and the shorter at
-least 90% of the longer. A standalone page (a one-Main-page document) vs the standalone pages within 5
-Main pages: exact or 98%+ (the earlier is the original), or containment (98%+ of the shorter page's
-words in the longer, in order, every date / number of the shorter on the longer: the longer is the
-original). An encounter (2+ Main pages) vs every earlier encounter with the same Final DOS: page k
-matches page k (the earlier is the original), or every page of the shorter matches or is contained in a
-page of the longer, in order (the longer is the original); some pages only: review "partial copy of
-document N". One-to-one only: a unit matching 2+, or a group of 3+, is no duplicate (review "repeated
-content, N pages"). Confidence: max(0.30, 1 - 10 x (1 - match)); an encounter, its weakest page pair.
-A single page is never compared with a page inside a multi-page encounter. Top-3-anywhere, Rule A,
-Rule B and the partial-match conflict are gone in this mode; the steps below are the blank / junk mode
-(`DUPLICATE_CHECK_AT=blank_junk`).
-
-1. **Compared on body text**: header / footer lines (print stamps, "Page x of y", lines repeated on 3+ pages) are left out.
-2. **Candidates**: each page against its 3 most similar earlier pages. The earlier one is the original.
-3. **Hard blocks — never a duplicate when:**
-   - the documents' DOS differ (Progress Notes);
-   - the lengths differ by > 10% or > 20 words;
-   - a differing word is a date, time or number;
-   - the signature blocks differ;
-   - a signed page has under 25 words;
-   - a page under 25 words, a form or a handwritten page doesn't match the other page's image.
-4. **Exact** at any distance; within 3 pages only exact counts. Runs further apart: **Rule A** (≥ 98% next to a duplicate), **Rule B** (3 in a row, average ≥ 95%, none < 90%).
-5. **Conflicts**: two partial matches to one original → neither is a duplicate (Review: Conflict).
-6. **Labels**: **Yes (to page N)** = duplicate (Blank/Junk "No", values copied from the original). **Partial (to page N)** = a 100% match that a block stopped (stays Main). Only Yes counts in accuracy.
+**Not decided here (2026-12-23, user: "Duplicates: logic and LLM calls" -- one decider).** The duplicates stage
+after continuity alone marks duplicates (Main and Junk pages; Blank pages never take part):
+[DUPLICATE_LOGIC.md](DUPLICATE_LOGIC.md) is the one description. The in-pass rules that stood here (exact within 3
+pages, top-3 candidates, Rules A / B, Review Conflict, Partial) are removed; `DUPLICATE_CHECK_AT` is no longer read.
 
 ## 10. After blank / junk
 
@@ -387,49 +358,8 @@ pass 1 text rules 95%.
 
 ## Duplicates (after the verdict)
 
-Built 2026-11-11 from the user's `Duplicate_Logic.md`. Code: `dup_rules.py` (the rules),
-`stage.py` (rows), `continuity/duplicates.py` (the date-of-service block). Settings: canon
-`duplicate_logic` (defaults in `dup_rules.DEFAULTS`). One chart at a time; Main pages only.
-
-1. **Prepare.** Header and footer lines are left out: print stamps, "Page x of y", fax lines,
-   and header / footer lines (first 4, last 3) found on 3 or more pages. Only the body is
-   compared. The score of a pair is the overlap of their distinct words.
-2. **Matches.** Each page against its 3 most similar earlier pages. The earlier page is the
-   original.
-3. **Hard blocks.** Nothing overrides them:
-
-| # | Block | Never a duplicate when |
-|---|---|---|
-| 1 | Date of service | both are Progress Note pages and their documents' Final DOS differ (applied in continuity) |
-| 2 | Length | word counts differ by more than 10% or more than 20 words |
-| 3 | Dates and numbers | any differing word is a date, time or number |
-| 4 | Signature | the signature blocks differ (signed vs not, or another signer / date) |
-| 5 | Short signed page | either page is signed with under 25 words (even if the images match) |
-| 6 | Image | either page has under 25 words, or is a form or handwritten, and the page images do not match |
-
-4. **Exact.** The same text (stray single letters and punctuation aside), at any distance.
-5. **Within 3 pages** only an exact match counts.
-6. **Runs, more than 3 pages apart, in the same order.** Rule A: a page next to a duplicate of
-   the run that matches ≥ 98% is a duplicate too, until the run stops growing. Rule B: three
-   pages in a row averaging ≥ 95%, none below 90%, are all duplicates.
-7. **Conflicts.** Two partial (not exact) matches to one original: neither is a duplicate,
-   both are flagged `Review: Conflict` (reason `duplicate_review: Conflict`). Several exact
-   copies are all duplicates.
-8. **Labels.** **Yes (to page N)** (flag duplicate); **Partial (to page N)** (stored as Copy of N,
-   reason `duplicate_content_of_page_id:N`, a normal Main page): **any 100% match that is not a
-   duplicate** -- word for word but stopped by a hard block, or the same distinct words not word
-   for word (2026-11-15). N is always the earliest copy and links to that page in review-ui.
-   "Page 8 out of 11" is pagination, stripped like "Page 8 of 11" (2026-11-15).
-
-Per page, `blank_junk.json` records label, duplicate, copy_of, rule (Exact / Rule A / Rule B),
-score, blocked_by and review.
-
-Pass 1 marks exact copies within 3 pages only (pages under 25 words wait for pass 2).
-Continuity applies block 1: a blocked exact duplicate becomes Copy of N, a blocked Rule A / B
-duplicate a plain Main page; a later continuity run restores it when the dates agree.
-
-Page images match when 90% of their ink (cropped to where the ink is, 96 x 96) lies on the
-other's, one pixel of give (`image_min_match`). Not yet calibrated on real charts.
+Replaced on 2026-12-23: see [DUPLICATE_LOGIC.md](DUPLICATE_LOGIC.md). The 2026-11-11 rules (`dup_rules.find`) are in
+git history.
 
 ## Continuity
 

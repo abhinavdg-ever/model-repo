@@ -303,6 +303,9 @@ export type ImagingPageResult = {
     /** A page the LLM made Main again (2026-12-13): the specialty and encounter type the pipeline gave it. */
     specialty?: string | null;
     encounterType?: string | null;
+    /** The duplicate LLM's verdict (2026-12-23): Final (LLM)'s own Is Duplicate and its original page file. */
+    isDuplicate?: boolean;
+    duplicateOf?: string | null;
     /** Fields sent to the LLM whose answer was not used (rejected, ambiguous, failed). */
     sent?: string[];
     /** The questions whose answer Final (LLM) used (llm_detail keys; encounter_page_type as page_type). */
@@ -332,8 +335,6 @@ export type ImagingPageResult = {
   duplicateConfidence?: number | null;
   /** Page file this page was marked a duplicate of, e.g. "4.png". */
   duplicateOf?: string | null;
-  /** The duplicate LLM decided the Is Duplicate verdict, yes or no (2026-12-22): greyed in Final (LLM) / Client. */
-  duplicateByLlm?: boolean | null;
   /** Blank/Main/Duplicate → Not Available; Invoice|Cover → type */
   pageType: string | null;
   pageTypeConfidence: number | null;

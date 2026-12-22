@@ -2339,19 +2339,19 @@
    }
   },
   {
-   "id": "dup.block_misread",
+   "id": "dup.near_copy",
    "case": "DU1",
    "metric": "duplicates",
    "call_group": 9,
    "order": 51,
-   "trigger": "An exact or 0.99+ match stopped only by the date / number or signature block, where every differing word is within 2 characters of its pair (a likely OCR misread)",
-   "sends": "both pages, 1536 px",
+   "trigger": "Case 4d near copy (2026-12-23, user: 'Duplicates: logic and LLM calls'): two encounters with the same Final DOS and the same page count (or one apart) whose page pairs are all 0.90+ but one is under 0.98 or hard-blocked; group score 0.90+. The answer applies to every page of the copy encounter",
+   "sends": "the first page of each encounter, then the mismatched pairs (up to 3), 1536 px",
    "input": "image_pair",
    "cap": "uncapped",
    "status": "New",
    "decision": "send",
-   "system": "<<CORE>>\n<<DUP>>\nQUESTION: These pages read the same except for a few words that look like\na misread date, number or signature. Is page B page A printed again?\nYOU GET: per item, page A (the original), page B, and a known copy of A\nwhen there is one.\nDECIDE:\n1. Find each differing word from FACTS on both images.\n2. The images show the same characters (the text was misread): same.\n3. The images show a different date, time, value or signer: no.\n4. Every difference the same and the rest of the page the same: yes.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: score {score}; block {block}; differing words {diffs}; Final DOS\nA {dos_a}, B {dos_b}; signed A {signed_a}, B {signed_b}; pages {page_a},\n{page_b}; same encounter {same_encounter}.\nIMAGE: {k_a}, {k_b}{k_ref_opt}",
+   "system": "<<CORE>>\n<<DUP>>\nQUESTION: Is visit B visit A printed again, page for page?\nYOU GET: per item, visit A's first page (a), visit B's first page (b), then\nthe page pairs that matched least (c/d, e/f, g/h: an A page, then its B page).\nDECIDE:\n1. The same patient, provider, date, findings and values on every pair shown:\n   yes, for every page of B.\n2. Headers, footers, print stamps, page numbers and a cut edge may differ.\n3. A pair FACTS marks blocked: look at that field on both images -- a misread\n   or the same mark: still yes; a real difference: no.\n4. A different visit, date, provider, or a changed value or finding: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: {shape}; visit A {range_a}, visit B {range_b}; group score {group_score};\n{pairs} page pairs: {pair_scores}; core section that differs {core}; other\ncandidates {candidates}; Final DOS A {dos_a}, B {dos_b}; signed A {signed_a}, B {signed_b}.\nIMAGE: {k_a}, {k_b}{k_c_opt}{k_d_opt}{k_e_opt}{k_f_opt}{k_g_opt}{k_h_opt}",
    "image_px": 1536,
    "answer": {
     "duplicate": {
@@ -2382,19 +2382,19 @@
    }
   },
   {
-   "id": "dup.block_image",
+   "id": "dup.contained",
    "case": "DU2",
    "metric": "duplicates",
    "call_group": 9,
    "order": 52,
-   "trigger": "A match stopped by the image block on a form or handwritten page, with 75-90% of the ink overlapping",
-   "sends": "both pages, 1536 px",
+   "trigger": "Case 4a / 4b (2026-12-23, user): the shorter encounter's body sits inside the longer, in order (4a, the longer adds pages), or the same visit printed with other page breaks (4b); group score (the shorter stream's 5-grams found in order in the longer) 0.90+. The longer encounter is the original; the answer applies to every page of the copy encounter",
+   "sends": "the first page of each encounter, then up to 3 mapped pairs (the Assessment / Plan page first), 1536 px",
    "input": "image_pair",
    "cap": "uncapped",
    "status": "New",
    "decision": "send",
-   "system": "<<CORE>>\n<<DUP>>\nQUESTION: The text of these form or handwritten pages matches, but the\nink only partly overlaps. Is page B page A scanned again?\nYOU GET: per item, page A, page B, and a known copy of A when there is one.\nDECIDE:\n1. Compare what is written or marked: every tick, circle, handwritten\n   word, number and signature.\n2. A shifted, skewed, lighter or darker scan of the same marks: yes.\n3. Any mark, tick, word or signature on one page and not the other: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: ink overlap {ink_overlap}%; page kind {page_kind}; Final DOS A\n{dos_a}, B {dos_b}; pages {page_a}, {page_b}.\nIMAGE: {k_a}, {k_b}{k_ref_opt}",
+   "system": "<<CORE>>\n<<DUP>>\nQUESTION: Is visit B the same visit as A, printed again or contained in A?\nYOU GET: per item, visit A's first page (a, the longer visit), visit B's first\npage (b), then pairs (c/d, e/f, g/h): an A page, then the B page whose words\nit holds.\nDECIDE:\n1. Page breaks, templates, page size, headers and footers may differ: no\n   reason for no on their own.\n2. The same patient, provider, date, history, exam and assessment / plan\n   values: yes, for every page of B. A may add an addendum or extra pages.\n3. FACTS core section names a section that differs in a date or value: look\n   at it -- a real change: no; a misread: yes.\n4. B carries a finding, value, date or signer that A does not: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: {shape}; visit A {range_a}, visit B {range_b}; group score {group_score};\n{pairs} mapped pages: {pair_scores}; core section that differs {core}; other\ncandidates {candidates}; Final DOS A {dos_a}, B {dos_b}; signed A {signed_a}, B {signed_b}.\nIMAGE: {k_a}, {k_b}{k_c_opt}{k_d_opt}{k_e_opt}{k_f_opt}{k_g_opt}{k_h_opt}",
    "image_px": 1536,
    "answer": {
     "duplicate": {
@@ -2425,19 +2425,19 @@
    }
   },
   {
-   "id": "dup.near",
+   "id": "dup.partial_copy",
    "case": "DU3",
    "metric": "duplicates",
    "call_group": 9,
    "order": 53,
-   "trigger": "A score of 0.95-0.99 with no block and a length ratio of 0.90 or more: a standalone pair, an encounter page pair, or two pages of one encounter",
-   "sends": "both pages, 1536 px",
+   "trigger": "Case 4c partial copy (2026-12-23, user): a run of 2+ pages of one encounter repeats inside another (each page 0.90+ of its words in order there, the run 0.90+). The answer applies to the pages in the run",
+   "sends": "the run's mapped pairs, up to 4 (a/b, c/d, e/f, g/h), 1536 px",
    "input": "image_pair",
    "cap": "uncapped",
    "status": "New",
    "decision": "send",
-   "system": "<<CORE>>\n<<DUP>>\nQUESTION: These pages share most but not all of their words. Is page B\npage A printed again?\nYOU GET: per item, page A, page B, and a known copy of A when there is one.\nDECIDE:\n1. Set aside stamps, page numbers, headers, footers and a cut edge.\n2. Body lines added or missing, or a changed value: no.\n3. The same body with words misread or cut at an edge: yes.\n4. Two pages of one visit (FACTS: same encounter) that only repeat a\n   list or section: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: score {score}; length ratio {length_ratio}; Final DOS A {dos_a},\nB {dos_b}; same encounter {same_encounter}; pages {page_a}, {page_b}.\nIMAGE: {k_a}, {k_b}{k_ref_opt}",
+   "system": "<<CORE>>\n<<DUP>>\nQUESTION: Is this run of B pages a copy of the A pages they match?\nYOU GET: per item, up to 4 pairs: an A page, then the B page whose words it\nholds.\nDECIDE:\n1. The same body, values, dates and signer on every pair: yes, for every B\n   page of the run, even when the rest of the two visits differ.\n2. Headers, footers, page numbers and print stamps may differ.\n3. A different value, date, provider, signer or body line on any pair: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: {shape}; visit A {range_a}, visit B {range_b}; run match {group_score};\n{pairs} pages: {pair_scores}; core section that differs {core}; Final DOS A {dos_a},\nB {dos_b}.\nIMAGE: {k_a}, {k_b}{k_c_opt}{k_d_opt}{k_e_opt}{k_f_opt}{k_g_opt}{k_h_opt}",
    "image_px": 1536,
    "answer": {
     "duplicate": {
@@ -2468,19 +2468,19 @@
    }
   },
   {
-   "id": "dup.contain_near",
+   "id": "dup.standalone_near",
    "case": "DU4",
    "metric": "duplicates",
    "call_group": 9,
    "order": 54,
-   "trigger": "Containment of 0.95-0.99, or 0.99 or more with one date or number of the shorter page missing from the longer",
+   "trigger": "Case 2 (2026-12-23, user): a standalone page (its own encounter) that matches another 0.95 to under 1.00; a short page (100 body words or fewer) at 100% whose previous page is a duplicate; a handwritten or poorly read page with ink 0.90+ and text 0.80+",
    "sends": "both pages, 1536 px",
    "input": "image_pair",
    "cap": "uncapped",
    "status": "New",
    "decision": "send",
-   "system": "<<CORE>>\n<<DUP>>\nQUESTION: Page B's words appear almost entirely inside page A, the\nlonger page. Is B a shorter print of A?\nYOU GET: per item, page A (longer), page B (shorter).\nDECIDE:\n1. B shows part of A (a cut page, an earlier part of the same print) with\n   the same values: yes, original A.\n2. B carries a date, number, line or signature that A does not: no.\n3. A is an amended or extended version of B: yes only if B adds\n   nothing; the original is A.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: containment {containment}; missing from A {missing_on_longer};\nFinal DOS A {dos_a}, B {dos_b}; pages {page_a}, {page_b}.\nIMAGE: {k_a}, {k_b}",
+   "system": "<<CORE>>\n<<DUP>>\nQUESTION: Is page B page A printed or scanned again?\nYOU GET: per item, page A, page B.\nDECIDE:\n1. Set aside stamps, page numbers, headers, footers, a cut edge and scan\n   quality (skew, lighter, darker).\n2. The same body, values, dates, marks and signature: yes.\n3. The same form or template filled for another date, value or visit: no.\n4. A short page (FACTS short yes): the same page in a copied run is yes; a\n   cover or separator that repeats by design with other details is no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: score {score}; short {short}; page kind {page_kind}; ink overlap\n{ink_overlap}%; differing words {diffs}; Final DOS A {dos_a}, B {dos_b}; signed\nA {signed_a}, B {signed_b}; pages {page_a}, {page_b}.\nIMAGE: {k_a}, {k_b}",
    "image_px": 1536,
    "answer": {
     "duplicate": {
@@ -2511,13 +2511,142 @@
    }
   },
   {
-   "id": "dup.repeated_group",
+   "id": "dup.junk_repeat",
    "case": "DU5",
    "metric": "duplicates",
    "call_group": 9,
    "order": 55,
-   "trigger": "A page matching 2 or more others, or 3 or more pages matching each other (today: review, “repeated content”)",
-   "sends": "the group’s pages, up to 4, earliest first",
+   "trigger": "Case 3 (2026-12-23, user): a Junk page repeating another Junk page, or a Main page copying one -- not short 0.95-0.98, or short (a cover, fax cover, separator) when its previous page is a duplicate",
+   "sends": "both pages and B's previous page, 1536 px",
+   "input": "image_pair",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DUP>>\nQUESTION: Is page B page A again (a repeated cover, fax or separator page in a\ncopied run)?\nYOU GET: per item, page A, page B and the page before B (prev).\nDECIDE:\n1. The same page with the same details (date, recipient, pages, sender):\n   yes.\n2. A cover or separator of the same template with other details: no.\n3. The page before B copied too (FACTS) makes a copied run likely; still\n   judge B on its own details.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: score {score}; short {short}; A {kind_a}, B {kind_b}; differing words\n{diffs}; pages {page_a}, {page_b}; previous page {prev_page}.\nIMAGE: {k_a}, {k_b}{k_prev_opt}",
+   "image_px": 1536,
+   "answer": {
+    "duplicate": {
+     "type": "enum",
+     "values": [
+      "yes",
+      "no"
+     ],
+     "null": false
+    },
+    "original": {
+     "type": "string",
+     "null": true
+    },
+    "differs": {
+     "type": "list",
+     "items": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "dup.loose_page",
+   "case": "DU6",
+   "metric": "duplicates",
+   "call_group": 9,
+   "order": 56,
+   "trigger": "Case 4e loose page (2026-12-23, user): a standalone page whose words sit 0.95+ in order inside one page of a multi-page encounter",
+   "sends": "both pages, 1536 px",
+   "input": "image_pair",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DUP>>\nQUESTION: Is page B (a page on its own) a copy of page A, a page of a visit?\nYOU GET: per item, page A (the visit's page), page B.\nDECIDE:\n1. B shows A's content (a cut or shorter print) with the same values,\n   dates and signer: yes.\n2. B carries a date, value, line or signature that A does not: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: containment {score}; length {length_ratio}; differing words {diffs}; Final\nDOS A {dos_a}, B {dos_b}; signed A {signed_a}, B {signed_b}; pages {page_a}, {page_b}.\nIMAGE: {k_a}, {k_b}",
+   "image_px": 1536,
+   "answer": {
+    "duplicate": {
+     "type": "enum",
+     "values": [
+      "yes",
+      "no"
+     ],
+     "null": false
+    },
+    "original": {
+     "type": "string",
+     "null": true
+    },
+    "differs": {
+     "type": "list",
+     "items": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "dup.blocked",
+   "case": "DU7",
+   "metric": "duplicates",
+   "call_group": 9,
+   "order": 57,
+   "trigger": "A hard block that may be an OCR misread (2026-12-23, user): a differing date / number 2 characters or fewer apart, the signer read differently, ink overlap 75-90% on a short / form / handwritten page, or the same image hash with other OCR text",
+   "sends": "both pages, 1536 px",
+   "input": "image_pair",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DUP>>\nQUESTION: The pages match but a check found a difference (FACTS block). Is\npage B page A printed or scanned again?\nYOU GET: per item, page A, page B.\nDECIDE:\n1. Find the blocking field on both images (the differing words in FACTS).\n2. The images show the same characters, signer or marks (the text was\n   misread, the scan shifted): yes.\n3. The images show a different date, value, signer or mark: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: block {block}; score {score}; differing words {diffs}; ink overlap\n{ink_overlap}%; page kind {page_kind}; Final DOS A {dos_a}, B {dos_b}; signed A\n{signed_a}, B {signed_b}; pages {page_a}, {page_b}.\nIMAGE: {k_a}, {k_b}",
+   "image_px": 1536,
+   "answer": {
+    "duplicate": {
+     "type": "enum",
+     "values": [
+      "yes",
+      "no"
+     ],
+     "null": false
+    },
+    "original": {
+     "type": "string",
+     "null": true
+    },
+    "differs": {
+     "type": "list",
+     "items": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "dup.group",
+   "case": "DU8",
+   "metric": "duplicates",
+   "call_group": 9,
+   "order": 58,
+   "trigger": "Case 2 (2026-12-23, user): 3 or more standalone pages that all match each other, one of the pairs not sure; one item says which pages copy which",
+   "sends": "the group's pages, up to 4, earliest first",
    "input": "image_pair",
    "cap": "uncapped",
    "status": "New",
@@ -2546,148 +2675,19 @@
    }
   },
   {
-   "id": "dup.partial_encounter",
-   "case": "DU6",
-   "metric": "duplicates",
-   "call_group": 9,
-   "order": 56,
-   "trigger": "Two encounters with the same Final DOS where only some pages map (today: review, “partial copy”)",
-   "sends": "each mapped page pair",
-   "input": "image_pair",
-   "cap": "uncapped",
-   "status": "New",
-   "decision": "send",
-   "system": "<<CORE>>\n<<DUP>>\nQUESTION: Two visits with the same date share some pages. For this pair,\nis page B page A printed again?\nYOU GET: per item, page A (from the earlier visit), page B.\nDECIDE:\n1. The same page with the same values: yes, even when the two visits'\n   other pages differ.\n2. A different provider, signer, value or body line: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: score {score}; page {k_in_encounter} of {encounter_pages} in B's\nencounter; Final DOS {dos}; pages {page_a}, {page_b}.\nIMAGE: {k_a}, {k_b}",
-   "image_px": 1536,
-   "answer": {
-    "duplicate": {
-     "type": "enum",
-     "values": [
-      "yes",
-      "no"
-     ],
-     "null": false
-    },
-    "original": {
-     "type": "string",
-     "null": true
-    },
-    "differs": {
-     "type": "list",
-     "items": "string",
-     "null": true
-    },
-    "confidence": {
-     "type": "number",
-     "null": false
-    },
-    "reason": {
-     "type": "string",
-     "null": false
-    }
-   }
-  },
-  {
-   "id": "dup.sure",
-   "case": "DU7",
-   "metric": "duplicates",
-   "call_group": 9,
-   "order": 57,
-   "trigger": "Every sure duplicate the rules found (exact, 0.99+ with no block, sure containment), verified (2026-12-21, user: \"Any identified duplicates go to LLM for verification\"); no -> the page stays Main, no answer -> the rules' yes stands; and (2026-12-21, user: no Partial any more) every exact / 0.99+ match a hard block (date / number, signature, provider, image) stopped -- FACTS name the block",
-   "sends": "both pages, 1536 px",
-   "input": "image_pair",
-   "cap": "uncapped",
-   "status": "New",
-   "decision": "send",
-   "system": "<<CORE>>\n<<DUP>>\nQUESTION: The rules found page B to be a copy of page A (the same or\nnearly the same words). Verify: is page B page A printed again?\nYOU GET: per item, page A, page B, and a known copy of A when there is one.\nDECIDE:\n1. Set aside stamps, page numbers, headers, footers and a cut edge.\n2. Body lines added or missing, or a changed value: no.\n3. The same body with words misread or cut at an edge: yes.\n4. The same form or template filled for another patient, date or visit:\n   no.\n5. FACTS block (not \"none\"): the rules saw a difference there (a date,\n   number, signature, provider or image); look at it on both images -- a\n   real difference: no; a misread or the same mark: yes.\n6. Two pages of one visit (FACTS: same encounter) that only repeat a\n   list or section: no.\n7. FACTS same encounter \"no\" only says the pages sit in different visits,\n   as every copy does: never a reason for no on its own.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: score {score}; block {block}; differing words {diffs}; length ratio {length_ratio}; Final DOS A {dos_a},\nB {dos_b}; same encounter {same_encounter}; pages {page_a}, {page_b}.\nIMAGE: {k_a}, {k_b}{k_ref_opt}",
-   "image_px": 1536,
-   "answer": {
-    "duplicate": {
-     "type": "enum",
-     "values": [
-      "yes",
-      "no"
-     ],
-     "null": false
-    },
-    "original": {
-     "type": "string",
-     "null": true
-    },
-    "differs": {
-     "type": "list",
-     "items": "string",
-     "null": true
-    },
-    "confidence": {
-     "type": "number",
-     "null": false
-    },
-    "reason": {
-     "type": "string",
-     "null": false
-    }
-   }
-  },
-  {
-   "id": "dup.encounter_reprint",
-   "case": "DU8",
-   "metric": "duplicates",
-   "call_group": 9,
-   "order": 58,
-   "trigger": "Two visits with the same Final DOS whose body words match like for like (90%+ in order, the shorter visit against the best run of as many pages in the longer) though no page matches its twin: the visit printed again with other page breaks, a new header or a signature line (2026-12-22, user: \"Duplicate encounters but page match not there\"). Each page of the later visit is paired with the earlier visit's page holding most of its words; the run from the visit's first page decides",
-   "sends": "each mapped page pair, 1536 px",
-   "input": "image_pair",
-   "cap": "uncapped",
-   "status": "New",
-   "decision": "send",
-   "system": "<<CORE>>\n<<DUP>>\nQUESTION: The whole of visit B reads like visit A printed again, but the\npage breaks moved. Is page B part of visit A printed again?\nYOU GET: per item, page A (the page of visit A holding most of B's words),\npage B.\nDECIDE:\n1. Lines at the top or bottom of B may sit on the page before or after A,\n   and A's may sit on B's neighbours: that alone is no reason for no.\n2. Set aside headers, footers, print stamps, page numbers, and a signature\n   or \"electronically signed\" line added on the reprint.\n3. The same visit (patient, provider, date, findings, values) on the lines\n   both pages share: yes.\n4. A different visit, date, provider or a changed value: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: visit match {score}; share of page B's words on page A {containment}; page {k_in_encounter} of\n{encounter_pages} in B's visit; Final DOS {dos}; pages {page_a}, {page_b}.\nIMAGE: {k_a}, {k_b}",
-   "image_px": 1536,
-   "answer": {
-    "duplicate": {
-     "type": "enum",
-     "values": [
-      "yes",
-      "no"
-     ],
-     "null": false
-    },
-    "original": {
-     "type": "string",
-     "null": true
-    },
-    "differs": {
-     "type": "list",
-     "items": "string",
-     "null": true
-    },
-    "confidence": {
-     "type": "number",
-     "null": false
-    },
-    "reason": {
-     "type": "string",
-     "null": false
-    }
-   }
-  },
-  {
-   "id": "dup.encounter_group",
+   "id": "dup.within_encounter",
    "case": "DU9",
    "metric": "duplicates",
    "call_group": 9,
    "order": 59,
-   "trigger": "An encounter copy (E1 page match, E2 containment, E3 partial, or a visit printed again) with 3 or more page pairs to check (2026-12-22, user: \"if more than 2 pages of an encounter are doubtful to be duplicates to previous encounter - send all together for check and apply result to all pages\"): one item for the whole visit, its first 4 page pairs as images and every pair's score in FACTS; the answer applies to every page. A Progress Note visit matching 100% is a duplicate without it; under 90%, no duplicate",
-   "sends": "the visit's first 4 page pairs (A page, B page each), 1536 px",
+   "trigger": "A page repeated inside its own encounter (scanned twice in one note) at 0.98+ (2026-12-23, user)",
+   "sends": "both pages and the encounter's first page, 1536 px",
    "input": "image_pair",
    "cap": "uncapped",
    "status": "New",
    "decision": "send",
-   "system": "<<CORE>>\n<<DUP>>\nQUESTION: Is visit B (a run of pages) visit A printed again?\nYOU GET: per item, up to 4 page pairs, each an A page then the B page that\nmatches it; FACTS give both visits' page ranges and every pair's score.\nDECIDE:\n1. Judge the visit as a whole: the same patient, provider, date, findings\n   and values on the pairs shown: yes, for every page of B.\n2. Page breaks, headers, footers, print stamps and an added signature or\n   \"electronically signed\" line may differ: not a reason for no.\n3. A different visit, date, provider, or a changed value or finding: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: visit A {range_a}; visit B {range_b}; visit match {visit_match}; {pairs} page pairs\n({shown} shown): {pair_scores}; Final DOS {dos}.\nIMAGE: {k_a}, {k_b}{k_c_opt}{k_d_opt}{k_e_opt}{k_f_opt}{k_g_opt}{k_h_opt}",
+   "system": "<<CORE>>\n<<DUP>>\nQUESTION: Page B repeats page A inside the same visit. Is B the same page\nscanned again?\nYOU GET: per item, page A, page B, and the visit's first page.\nDECIDE:\n1. The same page with the same values, marks and signature: yes.\n2. Two pages of the visit that only share a template, list or section, or\n   differ in a value, date or signature: no.\nANSWER per item: {\"id\": \"...\", \"duplicate\": \"yes\" | \"no\",\n \"original\": \"A\", \"differs\": [\"...\"], \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: score {score}; differing words {diffs}; signed A {signed_a}, B {signed_b};\npages {page_a}, {page_b}; visit's first page {first_page}.\nIMAGE: {k_a}, {k_b}{k_first_opt}",
    "image_px": 1536,
    "answer": {
     "duplicate": {

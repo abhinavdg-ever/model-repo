@@ -32,6 +32,8 @@ export const FINAL_LLM_ROWS: Record<string, string> = {
   orientation: "rotation", mirrored: "rotation",
   // 2026-12-13 (user): a page the LLM made Main again takes the previous Main page's values on these too.
   specialty: "unjunked", encounter: "unjunked",
+  // 2026-12-23 (user: "Duplicates: logic and LLM calls"): the duplicate LLM's verdict.
+  duplicate: "duplicate",
 };
 
 /** 2026-12-20 (user: "I just want the fields LLM was asked about the page in grey. not anything random"): the rows each
@@ -42,6 +44,7 @@ export const LLM_ASKED_ROWS: Record<string, string> = {
   electronic_signature: "signature", provider_name: "signature", provider_credentials: "signature",
   name: "member", dob: "member",
   blank_junk: "blank_junk", visibility: "readability", orientation: "rotation",
+  duplicate: "duplicate",
 };
 
 /** The questions the LLM answered on the page and Final (LLM) used; in Client all but the provider signature (the
@@ -63,6 +66,10 @@ export function finalLlmView(page: ImagingPageResult): ImagingPageResult {
     ...(llm.codeable ? { finalCodeable: llm.codeable } : {}),
     ...(llm.blankOrJunk !== undefined ? { finalBlankOrJunk: llm.blankOrJunk } : {}),
     ...(llm.readable !== undefined ? { finalReadable: llm.readable } : {}),
+    // 2026-12-23 (user): Final (LLM)'s own duplicate verdict (the duplicate LLM's), scored for this layer.
+    ...(llm.isDuplicate !== undefined
+      ? { isDuplicate: llm.isDuplicate, duplicateOf: llm.isDuplicate ? llm.duplicateOf ?? base.duplicateOf ?? null : null }
+      : {}),
     ...(llm.orientationAngle != null
       ? {
           orientationAngle: llm.orientationAngle,
@@ -109,6 +116,7 @@ export function finalLlmAnswered(page: ImagingPageResult): Set<string> {
   if (llm.blankOrJunk !== undefined) out.add("blank_junk");
   if (llm.readable !== undefined) out.add("readability");
   if (llm.orientationAngle != null) out.add("rotation");
+  if (llm.isDuplicate !== undefined) out.add("duplicate");
   // 2026-12-20 (user: "why only speciality was sent?"): Final (LLM) always carries the page's specialty (a rule may set
   // it), so it counts as an LLM answer only when the LLM made a junk page Main again.
   if (llm.blankOrJunk !== undefined && (llm.specialty !== undefined || llm.encounterType !== undefined)) out.add("unjunked");

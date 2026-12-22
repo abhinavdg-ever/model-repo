@@ -24,8 +24,9 @@ def _run(texts, signed=(), signatures=None):
 
 
 
-def test_pass_1_marks_an_exact_copy_within_3_pages_the_later_page(monkeypatch):
-    """2026-11-03 (user): pass 1 tags the second of two pages with the same distinct words."""
+def test_blank_junk_no_longer_marks_an_exact_copy(monkeypatch):
+    """2026-12-23 (user: "one decider"): the duplicates stage alone marks duplicates (was: pass 1 tagged the
+    second of two pages with the same distinct words, 2026-11-03)."""
     monkeypatch.setattr(stage, "model_scores", lambda text, docling=None: {"bert": {"p_keep": 0.5, "p_junk": 0.1}})
     page = HEADER + BODY + FOOTER
     texts = {1: page, 2: page, 3: HEADER + " other " + BODY,
@@ -34,9 +35,7 @@ def test_pass_1_marks_an_exact_copy_within_3_pages_the_later_page(monkeypatch):
     inputs = {i: method.PageInputs(text="", pass_no=1) for i in texts}
     rows = {r["page_id"]: r for r in stage._classify(pages, texts, set(texts), inputs=inputs,
                                                        find_duplicates=False, exact_near=True)}
-    assert rows[2]["flag"] == "duplicate" and rows[2]["duplicate_of"] == 1
-    assert rows[1]["flag"] != "duplicate" and rows[3]["flag"] != "duplicate"
-    assert rows[7]["flag"] != "duplicate"  # 6 places from page 1, 5 from page 2: not within 3
+    assert not any(r["flag"] == "duplicate" or r["duplicate_of"] for r in rows.values())
 
 
 
@@ -111,21 +110,20 @@ def test_a_contents_pages_next_page_carrying_its_list_is_junk(monkeypatch):
 
 def test_duplicate_record_lists_the_top_3_compared_pages_and_the_decision():
     """2026-12-05 (user): no similarity CSV; blank_junk.json shows each page's 3 most similar
-    earlier pages, what each comparison decided, and the duplicate decision."""
+    pages, what each comparison decided, and the duplicate decision (2026-12-23: the duplicates stage's Outcome)."""
     from modules.blank_junk import dup_rules
 
-    body = " ".join(f"word{i}" for i in range(40))
-    pages = [dup_rules.Page(page_id=i, position=i - 1, text=t) for i, t in
-             ((1, body), (2, body + " extra"), (3, "something else entirely " * 10), (4, body + " other"),
-              (5, body))]
-    outcomes = dup_rules.find(pages)
+    out = dup_rules.Outcome(5, label="duplicate", original=1, rule="Case 2 standalone page", score=1.0, distance=4)
+    out.compared = [{"page_id": 1, "similarity": 1.0, "exact": True, "blocked_by": ""},
+                    {"page_id": 2, "similarity": 0.97, "exact": False, "blocked_by": ""},
+                    {"page_id": 4, "similarity": 0.96, "exact": False, "blocked_by": ""}]
     page_by_id = {i: {"page_number": i, "page_name": f"{i}.jpg"} for i in range(1, 6)}
-    record = stage.duplicate_record(outcomes[5], page_by_id)
+    record = stage.duplicate_record(out, page_by_id)
     assert record["decision"].startswith("Duplicate of page 1")
     top = record["top_matches"]
     assert len(top) == 3 and top[0]["page_number"] == 1 and top[0]["exact"] and top[0]["result"].startswith("duplicate")
     assert [m["similarity"] for m in top] == sorted((m["similarity"] for m in top), reverse=True)
-    first = stage.duplicate_record(outcomes[1], page_by_id)
+    first = stage.duplicate_record(dup_rules.Outcome(1), page_by_id)
     assert first["top_matches"] == [] and first["decision"].startswith("Not compared")
 
 

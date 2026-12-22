@@ -549,9 +549,6 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     fields["blankJunkConfidence"] = float(conf)
                 if best is not None:
                     fields["duplicateConfidence"] = float(best)
-                # 2026-12-22 (user: duplicate in Final (LLM) / Client): the duplicate LLM decided the verdict (its yes
-                # or its no), as the duplicates stage's reason says -- greyed there like the other LLM answers.
-                fields["duplicateByLlm"] = bool(re.search(r"decided by the LLM \(DU\d\)", str(reason or "")))
 
         with _skip_on_error("member", folder_id):
             for page_name, name, dob, mid, conf, member_status, other_names in rows.get("member") or []:
@@ -850,6 +847,16 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
             out["encounterType"] = (_ENCOUNTER_DISPLAY.get(key, encounter_type) or None) if key else None
     if answered("readability"):
         out["readable"] = _truth(readable)
+    # 2026-12-23 (user: "Duplicates: logic and LLM calls"): the duplicate LLM's verdict, Final (LLM)'s own -- Yes
+    # (Duplicate of N, or Junk like a Junk original) or No; greyed where the LLM decided.
+    duplicate = detail.get("duplicate") if isinstance(detail.get("duplicate"), dict) else {}
+    if answered("duplicate"):
+        out["isDuplicate"] = bool(duplicate.get("duplicate")) and duplicate.get("flag") != "junk"
+        if duplicate.get("duplicate") and duplicate.get("original_page_name"):
+            out["duplicateOf"] = str(duplicate["original_page_name"])
+        if duplicate.get("duplicate") and duplicate.get("flag") == "junk":
+            out["blankOrJunk"] = _blank_junk_ui("junk", None)[0]
+            out["codeable"] = "Non-Codable"
     # 2026-12-20 (user: "why is the rotation LLM's answer not shown?"): the rotation LLM's turn (llm_detail.rotation,
     # written by llm_final from quality_detail.rotation.r1); a turned page is never mirrored in Final (LLM).
     rotation = detail.get("rotation") if isinstance(detail.get("rotation"), dict) else {}

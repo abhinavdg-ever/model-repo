@@ -149,48 +149,22 @@ class TestDownstream:
 
 
 class TestDuplicateCheckPlace:
-    def test_default_is_after_continuity(self):
-        from common import config
+    def test_one_decider_the_duplicates_stage(self):
+        """2026-12-23 (user: "Duplicates: logic and LLM calls" -- one decider): the blank / junk passes never
+        mark duplicates; the duplicates stage always does."""
         from modules.blank_junk.stage import duplicate_check_here
         from modules.continuity import dup_check
 
-        assert config.DUPLICATE_CHECK_AT == "continuity"
         assert dup_check.enabled() and not duplicate_check_here()
 
-    def test_blank_junk_compares_nothing_when_duplicates_are_left_to_continuity(self):
+    def test_blank_junk_compares_nothing(self):
         from modules.blank_junk.stage import _classify
 
         text = " ".join(f"word{i}" for i in range(60))
         pages = [{"id": 1, "page_name": "1.jpg", "page_number": 1}, {"id": 2, "page_name": "2.jpg", "page_number": 2}]
         texts = {1: text, 2: text}
-        on = _classify(pages, texts, set(), prior_main_ids={1, 2}, exact_near=True, find_duplicates=False)
-        off = _classify(pages, texts, set(), prior_main_ids={1, 2}, exact_near=True, find_duplicates=False,
-                        duplicates=False)
-        assert any(r["flag"] == "duplicate" for r in on)
-        assert not any(r["flag"] == "duplicate" for r in off)
-
-    def test_find_takes_the_callers_hard_block(self):
-        import sys
-
-        sys.path.insert(0, str(REPO / "core-pipeline" / "modules" / "blank_junk"))
-        import dup_rules
-
-        text = " ".join(f"word{i}" for i in range(60))
-        pages = [dup_rules.Page(page_id=i, position=i, text=text) for i in (1, 2)]
-        assert dup_rules.find(pages)[2].is_duplicate
-        out = dup_rules.find(pages, extra_block=lambda a, b: dup_rules.BLOCK_DOS)
-        assert not out[2].is_duplicate and out[2].label == "copy" and out[2].blocked_by == dup_rules.BLOCK_DOS
-
-    def test_dos_block_reads_the_documents_final_dos(self):
-        from modules.continuity import dup_check
-
-        inputs = [page(1), page(2), page(3, page_type="Lab Report")]
-        rows = [{"final_dos_from": "2024-01-01"}, {"final_dos_from": "2024-02-02"}, {"final_dos_from": "2024-02-02"}]
-        block = dup_check.dos_block(inputs, rows)
-        assert block(1, 2) == "date of service"
-        assert block(1, 3) == ""  # not both Progress Notes
-        rows[1]["final_dos_from"] = "2024-01-01"
-        assert dup_check.dos_block(inputs, rows)(1, 2) == ""
+        rows = _classify(pages, texts, set(), prior_main_ids={1, 2}, exact_near=True, find_duplicates=False)
+        assert not any(r["flag"] == "duplicate" for r in rows)
 
 
 class TestSchema:

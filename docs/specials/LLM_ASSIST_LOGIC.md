@@ -194,7 +194,7 @@ against (`based_on`), the answer, any error or review note, and whether the LLM 
   (`reextract.py`), because those stages skipped it as junk. The new values are not sent to the LLM
   again.
 - **Duplicates:** a duplicate takes its original's verdict when the LLM made the original blank or
-  junk. In the default setup (`DUPLICATE_CHECK_AT=continuity`), duplicates are found after this stage,
+  junk. Duplicates are found after this stage (the duplicates stage, 2026-12-23: [DUPLICATE_LOGIC.md](DUPLICATE_LOGIC.md)),
   so this applies only where a duplicate row already exists when the stage runs.
 
 ### 4.3 Page type (T1, T2, H1)

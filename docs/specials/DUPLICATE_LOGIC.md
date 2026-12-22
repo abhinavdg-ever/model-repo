@@ -1,158 +1,131 @@
-# Duplicate pages: the logic, the LLM calls and how they are scored
+# Duplicates: logic and LLM calls
 
-As built on 2026-12-19, from the user's spec "Duplicates: logic and LLM calls". The code is the authority:
+As built on 2026-12-23 from the user's spec "Duplicates: logic and LLM calls". Code:
+`core-pipeline/modules/continuity/dup_check.py` (the cases, the two layers, the LLM items),
+`modules/blank_junk/dup_rules.py` (body text, OCR fold, page score, misread test, distance factor, ink),
+`modules/continuity/dup_stage.py` (the stage), `modules/llm_assist/final_stage.py` (`take_llm_original`: Final
+(LLM)'s duplicates). Thresholds: `resources/canon/blank_junk_context_canon.json` → `duplicate_logic`. Prompts:
+`resources/canon/llm_scenarios.json` `dup.*` (call group 9).
 
-- `core-pipeline/modules/continuity/dup_check.py`: candidates (`plan`), the LLM items (`llm_items`, `ask_llm`),
-  the decision (`decide`) and the writes (`run`)
-- `core-pipeline/modules/blank_junk/dup_rules.py`: body text, the OCR fold, the 3-gram score, misreads, the distance factor
-- `core-pipeline/modules/continuity/dup_stage.py`: the stage
-- `core-pipeline/modules/confidence.py`: the confidence
-- The LLM prompts: `resources/canon/llm_scenarios.json` (`dup.*`, call group 9) and `resources/canon/llm_packs/DUP.txt`
+A page is a duplicate in one of four cases: a whole encounter copied, a standalone page repeated, a junk page
+repeated, or an encounter or run of pages contained in another. Code decides the sure cases and writes Final;
+the duplicate LLM decides the rest and writes only Final (LLM).
 
-Every number is in `resources/canon/blank_junk_context_canon.json` → `duplicate_logic`.
+## Where it runs
 
-## 1. Where it runs and what it decides
+Its own stage, `duplicates`, after continuity and before `imaging_final`, so every page has its encounter and its
+Final DOS. **One decider**: the blank / junk passes compare nothing (the old exact-within-3-pages checks, Rules A /
+B and Review Conflict are removed; `DUPLICATE_CHECK_AT` is no longer read).
 
-```
-… page_sequencing ─ continuity ─ duplicates (code, then LLM call group 9) ─ imaging_final ─ llm_final …
-```
+- **Text:** body only. Header and footer lines repeated on 3+ pages, print stamps and "Page x of y" are removed;
+  OCR misreads are folded (0/O, 1/l/I, 5/S, 8/B). The score reads Docling, else the first engine both pages have.
+- **Page score:** word 3-gram overlap counted over the longer page (0-1); 1.00 = the same body.
+- **Group score:** for encounters, the share of the shorter encounter's stream 5-grams found in order in the longer.
+- **Short page:** 100 body words or fewer.
+- **Previous page:** the nearest earlier page that is not Blank.
+- **Order:** Case 1, then Case 4, then Case 2, then Case 3. A page already paired by an earlier case is not tested
+  again.
+- **Candidates:** pages are paired from a 3-gram index (a 3-gram on more than 50 pages is boilerplate and finds no
+  one), and encounters from a chart-wide 5-gram index -- never an all-pairs loop. *(The spec names MinHash
+  buckets; the index does the same job with exact counts.)*
 
-The check needs continuity's documents and their Final DOS. The code decides every pair it can; only the pairs it
-cannot settle go to the LLM. Every pair ends **Yes** or **No**: there is no Partial. "Copy of N" stays, as a UI
-pointer only.
+## The four cases
 
-| | |
-| --- | --- |
-| Switch | `DUPLICATE_CHECK_AT=continuity` (default); the LLM: `LLM_DUPLICATES` (under `LLM_ENABLED`) |
-| Writes | `blank_junk_classification` rows with `pass_no = 3` (a run deletes the chart's earlier pass-3 rows first); `staging/blank_junk.json`; the summary with every pair's band, rule and score in `staging/continuity.json` (`duplicate_check.pairs`, when documents are rewritten); the LLM's answers in `staging/llm_answers.json` (`duplicates`) |
-| Page order | the sequenced order (v9, else scan order) |
+| Case | What repeats | Code says Yes (Final) | Sent to the LLM (Final (LLM)) | Never a duplicate |
+|---|---|---|---|---|
+| 1. Whole encounter copy | An encounter, page for page | Same Final DOS, same page count, every pair 0.98+, no hard block | Any pair under 0.98 or blocked, a missing DOS, 2+ matches: goes to Case 4 | Final DOS differ |
+| 2. Standalone page | A page that is its own encounter | 100% match, not short, no hard block | 0.95 to under 1.00 (DU4); a short page at 100% after a duplicate (DU4); a handwritten / poorly read page with ink 0.90+ and text 0.80+ (DU4); 3+ pages matching each other (DU8) | A page of a multi-page encounter; under 0.95 |
+| 3. Junk repeat | A Junk page, or a Main page copying one | Not short, 0.98+, no hard block | Not short 0.95-0.98; short (0.95+) when the previous page is a duplicate (DU5) | A short page after a page that is not a duplicate |
+| 4. Contained | An encounter or run inside another, reflowed, near or partial; a loose page | Never in code | Group score 0.90+ (DU1, DU2, DU3), a loose page 0.95+ (DU6) | Group score under 0.90 (and its pages are not paired one by one either) |
 
-## 2. The flow
+**Case 1.** Encounters (every multi-page document, and a one-page Progress Note) with the same Final DOS (both
+present) and the same page count, page k against page k. An encounter that matches 2 or more others goes to Case 4,
+whose item lists the other candidates. The original is the more complete encounter (more signed pages), else the one
+that reads clearly better (OCR match 0.10+ higher), else the earlier.
 
-1. **Inputs.** Main pages in sequenced order; continuity's documents (standalone pages and encounters) with their
-   Final DOS; each page's OCR text, image, image hash (`page_list.image_sha256`), readability and OCR match rate.
-2. **Prepare the text.** Body text only: stamps, "Page x of y", fax lines and repeated headers / footers come out.
-   The score reads Docling (else the first engine both pages have; the engine is logged per pair). The OCR fold
-   makes 0/O, 1/l/I, 5/S and 8/B the same inside tokens. The date / number test still reads the words as OCR read them.
-3. **Junk repeats.** A Main page whose body exactly matches a blank or junk page, **earlier or later**, becomes junk.
-   Not when either page is short; a page under 25 words also needs its image to match.
-4. **Never a duplicate.** R1: a standalone Main page with 100 body words or fewer (pages of an encounter are exempt).
-   R2: blank and junk pages.
-5. **Same scan.** Two pages with the same image hash are a sure pair, unless their documents' Final DOS differ (E9).
-6. **Candidates, three passes:**
-   - **Pass A, whole chart:** an index of every Main page's body fingerprint and image hash (exact copies, any distance).
-   - **Pass B, standalone pages:** every pair, at any distance; the distance lowers the confidence (section 6).
-   - **Pass C, encounters:** each encounter against every earlier encounter with the same Final DOS (or by content
-     when either has none), and each page against the other pages of its own encounter (E4, E5).
-   - A pair found by more than one pass is scored once.
-7. **Score each pair:** the distinct-word share (a cheap gate: under 0.90 the 3-gram score is skipped), then the
-   share of word 3-grams the two bodies share (order counts), the length ratio, containment, the hard blocks.
-8. **Band each pair** (first that applies):
-   - documents with different Final DOS: **No** (R6, block 5);
-   - length ratio under 0.90 or score under 0.95: **No** (R3, R6), unless containment decides it (section 4);
-   - exact or 0.99+ with no block: **Yes** (R5);
-   - an exact / 0.99+ match stopped only by the date / number or signature block, every differing word within 2
-     characters of its pair: **LLM DU1**;
-   - a form / handwritten / short page whose ink overlaps 75–90%, no other block: **LLM DU2**;
-   - any other block: **No** (R4);
-   - score 0.95–0.99, no block: **LLM DU3**; containment 0.95–0.99, or 0.99+ with one date / number of the shorter
-     missing on the longer: **LLM DU4** (R7).
-9. **Units and groups.** Encounter pairs (E1, E2, E3); page-level matches form a graph: two pages pair one-to-one;
-   a group of 3 or more goes to **LLM DU5** (up to 4 pages, earliest first). An encounter that matches 2+ other
-   encounters is not a duplicate (no review flag, no LLM; user, 2026-12-19).
-10. **LLM (call group 9).** Its yes / no at 0.90 or more decides the pair; under 0.90 (or the LLM off) the pair is **No**.
-11. **Decide encounters.** All or nothing for E1 / E2; E3 pair by pair (only the LLM's yes takes a page out);
-    inside one encounter the duplicate page leaves.
-12. **Apply.** "Duplicate of N", Blank / Junk No, the original's values, document and signature; no later LLM call.
-    The original is the copy that reads better (readable over not, else an OCR match 0.10+ higher); when neither is
-    clearly better, the earlier one. Containment: the longer page.
-13. **Write and score** (section 7).
+**Case 4.** Gate: the same Final DOS (or one has none) and the same header provider. Each encounter's Main pages are
+joined into one stream; the first page's template block (provider, signed, encounter date lines in its first 12
+lines) is left out. A run of 20+ shared 5-grams finds two copies at any distance. Shapes: **4d near copy** (the
+Case 1 shape -- page counts equal or one apart -- every pair 0.90+; DU1); **4a encounter inside encounter** (the
+shorter's pages all map, in order, into a longer encounter; DU2); **4b reflowed reprint** (page breaks moved; DU2);
+**4c partial copy** (a run of 2+ pages of the later encounter, each 0.90+ of its words in the earlier; DU3);
+**4e loose page** (a standalone page 0.95+ in order inside one page of a multi-page encounter; DU6). The longer
+encounter is the original. *Page pointer:* each copy page points to the original page holding most (50%+) of its
+words in the alignment. *Core check:* HPI, Exam and Assessment/Plan found by their header lines; the first that
+differs in a date or value is named in the item's FACTS (flagged for the LLM, never a block).
 
-## 3. Rules and hard blocks
+**Case 3.** Junk pages against Junk pages, and a Main page against a Junk page (the Junk page is then the original).
+A duplicate Junk page stays Junk (`blank_junk_flag` junk, `duplicate_of_page_id` N, the reason "duplicate_of_page_id:
+N"). A Main page copying a Junk page becomes Junk with its original's subtype -- in the layer that made it a duplicate.
 
-| # | Rule | Outcome |
-| --- | --- | --- |
-| R1 | A standalone Main page with 100 body words or fewer | never a duplicate |
-| R2 | A blank or junk page | never a duplicate or an original (the junk-repeat exception) |
-| R3 | The shorter side under 90% of the longer | not a duplicate (containment judged on its own) |
-| R4 | A hard block | not a duplicate; a likely misread goes to DU1, partial ink to DU2 |
-| R5 | Exact, or score 0.99+, no block | Duplicate, in code |
-| R6 | Score under 0.95, or different Final DOS | not a duplicate |
-| R7 | Dicey: 0.95–0.99, near containment, groups, partial encounter copies | the LLM |
+## Hard blocks
 
-**Hard blocks:** (1) a differing word is a date, time or number; (2) one page signed and the other not, or a
-different signer or signature date (by signer and date); (3) a signed page under 25 body words; (4) a form,
-handwritten or under-25-word page whose ink overlaps under 90%; (5) the documents' Final DOS differ, any page type;
-(6) the header provider differs (the extraction stage's accepted provider name in a header band).
+| Block | Rule | When it may be a misread |
+|---|---|---|
+| Final DOS | The two encounters' Final DOS differ: never a duplicate, not even the same scan | Never sent |
+| Dates and numbers | A date or number differs | Every differing word 2 characters or fewer from one on the other page → DU7 |
+| Signature | One page signed and the other not, or the signer differs. In Case 4 it only picks the original | Both signed, the signer 2 characters or fewer apart → DU7 |
+| Provider | The header provider differs | Never sent |
+| Length | The shorter page under 90% of the longer (Cases 1-3) | Never sent |
+| Image | A short, form or handwritten page whose ink overlaps under 90% | Ink 75-90% → DU7 |
 
-## 4. Matching and encounter scenarios
+Also DU7: the same image hash with other OCR text. DU9: a page repeated inside its own encounter at 0.98+.
+"Copy of N": a 100% match a hard block stopped (not a misread) -- a UI pointer, scored No.
 
-- **Standalone page:** match (R5): the copy that reads better is the original, else the earlier. Containment: 0.99+
-  of the shorter page's words in the longer, in order, every date / number of the shorter on the longer, no block
-  (the number block not applied): the longer is the original.
-- **Encounters:** E1 same page count, page k matches page k (Yes or dicey): the encounter reading better, else the
-  earlier, is the original. E2 every page of the shorter matches or sits inside a page of the longer, in order: the
-  longer is the original. E3 some pages only: each mapped pair goes to DU6.
+## LLM calls (call group 9)
 
-| # | Scenario | Outcome |
-| --- | --- | --- |
-| E1 | The same encounter printed twice | the later is the duplicate, page k of page k (all or nothing) |
-| E2 | A shorter print inside a longer one | the shorter is the duplicate of the longer (all or nothing) |
-| E3 | A partial copy | pair by pair (DU6); duplicates leave, the rest stays an encounter |
-| E4 | A page repeated inside its own encounter | the second is a duplicate of the first |
-| E5 | A page fully contained (0.99+) in its neighbour | a duplicate of it; a partial overlap is not |
-| E6 | A list repeated inside one note | not a duplicate (only a whole-body match counts) |
-| E7 | Same day, another note | not a duplicate (block 2) |
-| E8 | Same template, another visit | not a duplicate (block 5) |
-| E9 | Another visit's pages stacked for context | not a duplicate, not even on an image hash |
+Page images and the code's scores only, never page text; an answer counts at 0.90 confidence or more; always sent,
+outside the budget (`cap` uncapped).
 
-## 5. The LLM calls (call group 9, not capped)
+| Case | Scenario | From | The LLM sees | Answer applies to |
+|---|---|---|---|---|
+| DU1 near copy | `dup.near_copy` | 4d | Each encounter's first page + the least-matching pairs (up to 3) | Every page of the copy encounter |
+| DU2 contained / reprint | `dup.contained` | 4a, 4b | Each first page + up to 3 mapped pairs, the Assessment/Plan page first | Every page of the copy encounter |
+| DU3 partial copy | `dup.partial_copy` | 4c | The run's pairs (up to 4) | The pages in the run |
+| DU4 standalone near | `dup.standalone_near` | 2 | The two pages | That page |
+| DU5 junk repeat | `dup.junk_repeat` | 3 | The two pages + B's previous page | That page |
+| DU6 loose page | `dup.loose_page` | 4e | The two pages | That page |
+| DU7 blocked match | `dup.blocked` | Blocks | The two pages, the block named | That page |
+| DU8 group | `dup.group` | 2 | Up to 4 pages (A-D) | The pages it names (`copies`) |
+| DU9 within encounter | `dup.within_encounter` | Other | The two pages + the encounter's first page | That page |
 
-Both page images at 1536 px, the original first (a known sure copy of the original as a third image on DU1–DU3).
-FACTS carry scores, the block, the differing words as read, each page's Final DOS, signed or not, page numbers and
-whether the pair is in one encounter. Never page text.
+## Final vs Final (LLM)
 
-| Case | Scenario | Handed over when |
-| --- | --- | --- |
-| DU1 | `dup.block_misread` | exact / 0.99+ stopped only by the number or signature block, every differing word within 2 characters |
-| DU2 | `dup.block_image` | a form / handwritten / short page whose ink overlaps 75–90% |
-| DU3 | `dup.near` | score 0.95–0.99, no block, length ratio 0.90+ (standalone, encounter pair, or one encounter) |
-| DU4 | `dup.contain_near` | containment 0.95–0.99, or 0.99+ with one date / number of the shorter missing on the longer |
-| DU5 | `dup.repeated_group` | a page matching 2+ others, or 3+ pages matching each other (answer: `copies`) |
-| DU6 | `dup.partial_encounter` | a partial encounter copy, pair by pair |
+| Situation | Final | Final (LLM) |
+|---|---|---|
+| Code Yes | Duplicate of N | Same as Final |
+| Code No, never sent | No | No |
+| Sent, answer 0.90+ | The code's verdict | The LLM's Yes or No, with its original page |
+| Sent, no answer or under 0.90 | The code's verdict | Same as Final (`not_used`) |
+| LLM off or failed | The code's verdict | Same as Final, decided by "code (LLM off)" |
 
-LLM off or not configured: no call, the dicey pairs end No, and the summary says so (`llm.not_asked`).
+- **Final**: `blank_junk_classification` pass 3 (flag, `duplicate_of_page_id`, reason with the case and "decided
+  by code", `duplicate_confidence`, `page_match_score`, `encounter_match_score`); its duplicates join their
+  original's document (continuity's documents rewritten) and take its values in `imaging_final`.
+- **Final (LLM)**: the duplicates stage keeps each page the LLM decided (or would have, when off) in
+  `staging/llm_answers.json` (stage `duplicates`: duplicate, flag, original + its page name / number, case, decided
+  by, confidence; ids and scores only). `llm_final` copies it onto `imaging_final_llm` (`blank_junk_flag`,
+  `is_duplicate`, `duplicate_of_page_id`, `llm_detail.duplicate`) and gives the page its original's Final (LLM)
+  values (`take_llm_original`); later LLM calls (llm_final, llm_encounter) skip it. No schema change: this is the
+  pattern every other stage LLM answer follows.
+- **review-ui:** the Is Duplicate row's Final (LLM) / Client cell shows Final (LLM)'s verdict, greyed where the LLM
+  decided (`finalLlm.isDuplicate`, `duplicateOf`). Accuracy scores each layer on its own verdict (the frontend's
+  `finalLlmView`; Manual Review's `excel_compare` reads `imaging_final_llm.blank_junk_flag` in Final (LLM) / Client).
+  "Copy of N" scores No.
+- **Not built:** after a partial copy (4c) leaves an encounter in Final (LLM) only, continuity is not re-run on the
+  pages left (their start, end and Final DOS stay Final's).
 
-## 6. What happens to a duplicate
+## Original page and confidence
 
-- **Label:** "Duplicate of N". "Copy of N" for a page that ends No whose body matches page N at 0.99+ (a block or
-  the LLM turned it down): a pointer for reviewers; it scores as No.
-- **Values, document, signature:** the original's; the documents, Progress Note sections and encounters are written
-  again and the duplicate's continuity row is dropped. It leaves the page sequence (method `duplicate`).
-- **LLM:** a duplicate skips every later LLM call.
-- **Confidence** (`blank_junk_classification.duplicate_confidence`; since 2026-12-19 the verdict's confidence, not the
-  match score), s = the match score:
-  - Yes in code: `max(0.30, 1 − 10 × (1 − s))` × the distance factor; an encounter takes its weakest pair.
-  - Decided by the LLM: its confidence (a Yes × the distance factor).
-  - No in code: s under 0.80 → 1.0; 0.80–0.90 → 1.0 − 2 × (s − 0.80); above → 0.80 − 5 × (s − 0.90), floor 0.30.
-  - **Distance factor:** d = Main pages apart; 1.0 up to 5, then 1 − 0.005 × (d − 5), never under 0.80 (25 apart: 0.90).
-    An encounter counts d between the two encounters' first pages.
+- **One original each:** a copy matching two pages takes the higher score, then the earlier. A page is never both:
+  a chain points every copy to the first original; a cycle keeps its earliest page the original.
+- **Base confidence:** Case 1 the lowest pair score; Cases 2 and 3 the page score; an LLM answer its confidence.
+- **Distance factor:** 1 up to 5 pages apart, then −0.005 a page, never under 0.80; an earlier page made the copy of
+  a later one ×0.80. **Confidence** = max(0.30, base × factor), on every Yes in both layers. No: from the best
+  match (`confidence.duplicate_no`), or the LLM's no confidence.
 
-## 7. How accuracy is measured (review-ui)
+## Records
 
-`review-ui/frontend/src/accuracy.ts` (Accuracy View) and `backend/app/services/excel_compare/` (Manual Review).
-
-- **The call is Yes / No.** Only Duplicate counts as Yes; "Copy of N" scores as No.
-- **Ground-truth Partial is not scored** for duplicates (left out, not counted as No): 2026-12-19.
-- **Duplicate Match** = TP ÷ (TP + FP + FN); precision, recall, F1 and accuracy from the same 2 × 2 table. The
-  Duplicate Stats matrix is 2 × 2. Confidence Analysis → Duplicate shows it by `duplicate_confidence`.
-- **Both sides Yes:** the page counts for the Duplicate metric only, and is left out of every other metric and of
-  Overall (row status DUPLICATE in Manual Review).
-- **One side only:** every metric is scored as usual; a pipeline duplicate is scored on the values it carries.
-- **Page sequence:** a ground-truth Duplicate (Yes) is in the J series, as the pipeline's duplicates are.
-
-## 8. Not built yet
-
-- "Undoing a duplicate" by a reviewer is not wired; the LLM's no is.
-- Re-running only the `duplicates` stage does not give a seq back to a page that stopped being a duplicate; re-run
-  sequencing.
+`staging/blank_junk.json` (per page: label, case, decided by, confidence, page / encounter match, the 3 closest
+pages, and `final_llm` when the LLM layer differs), `staging/continuity.json` `duplicate_check` (every pair's band,
+case and score), `staging/llm_checks.csv` / `llm_usage.csv` (the asked items: case, pages, the answer, kept).

@@ -1,31 +1,11 @@
-"""Duplicate pages, one chart at a time (2026-11-11, user: Duplicate_Logic.md).
+"""Duplicate-check helpers (2026-12-23, user: "Duplicates: logic and LLM calls"; the check itself is
+``modules/continuity/dup_check.py``, the description docs/specials/DUPLICATE_LOGIC.md).
 
-1. **Prepare.** Only Main pages are compared (never blank or junk). Each page's header and
-   footer lines are left out: print stamps, "Page x of y", fax lines, and the header / footer
-   lines repeated on ``repeated_line_pages`` (3) or more pages of the chart. The body is
-   what is compared.
-2. **Matches.** Each page is compared with its ``matches_per_page`` (3) most similar earlier
-   pages (and the earliest page whose text is exactly its own). The earlier page is the
-   original, the later page the possible duplicate.
-3. **Hard blocks** (nothing overrides one): length (word counts more than 10% or more than 20
-   words apart); dates and numbers (any differing word is a date, time or number); signature
-   (the signature blocks differ); short signed page (either page signed with under 25 words);
-   image (either page under 25 words, a form or handwritten, and the page images do not
-   match). The date-of-service block needs the documents, so continuity applies it
-   (``modules/continuity/stage.py``, ``dos_block``).
-4. **Exact.** The same text (single stray letters and punctuation aside) at any distance.
-5. **Within ``near_pages`` (3)** only an exact match counts.
-6. **Runs, more than 3 pages apart, in the same order** (page k copies k - d, k + 1 copies
-   k + 1 - d): Rule A -- a page next to a duplicate of the run that matches at least 98% is a
-   duplicate too, until the run stops growing; Rule B -- three pages in a row averaging at
-   least 95%, none below 90%, are all duplicates.
-7. **Conflicts.** Two pages that are partial (not exact) matches to the same original: neither
-   is a duplicate, both are flagged "Conflict". Several exact copies are all duplicates.
-8. **Labels.** "Duplicate of N" for a duplicate; "Copy of N" (shown Partial) for any 100% match
-   that is not a duplicate: word for word but hard-blocked, or the same distinct words not word
-   for word (2026-11-15). It stays a normal page. N is always the earliest page.
-
-The score of a pair is the overlap of the two bodies' distinct words.
+The page body (header / footer lines repeated on ``repeated_line_pages`` pages, print stamps and "Page x of y"
+out), the OCR fold (0/O, 1/l/I, 5/S, 8/B), the page score (word 3-gram overlap over the longer page), the
+misread test for a blocked pair, the distance factor, the page-image ink overlap and the per-page Outcome.
+The old in-pass duplicate rules (``find``: exact within 3 pages, Rules A / B, Review Conflict) were removed on
+2026-12-23: only the duplicates stage marks duplicates.
 """
 from __future__ import annotations
 
@@ -33,48 +13,43 @@ import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Optional, Sequence
+from typing import Any, Optional, Sequence
 
 # Settings (canon ``duplicate_logic`` overrides any of them).
 DEFAULTS: dict[str, float] = {
-    "near_pages": 3,
-    "matches_per_page": 3,
-    "short_words": 25,
-    "length_share": 0.10,
-    "length_words": 20,
-    "rule_a_min": 0.98,
-    "rule_b_average": 0.95,
-    "rule_b_min": 0.90,
+    # Body text: header / footer lines found on this many pages are left out.
     "repeated_line_pages": 3,
     "head_lines": 4,
     "foot_lines": 3,
-    # Two page images match when this share of their ink lies on the other's (a pixel of give).
-    "image_min_match": 0.90,
-    # 2026-12-19 (user: "Duplicates: logic and LLM calls"; the check after continuity, modules/continuity/dup_check.py).
-    "min_words": 100,  # R1: a standalone Main page with this many body words or fewer is never a duplicate
-    "length_min": 0.90,  # R3: the shorter body at least this share of the longer
-    "sure": 0.99,  # R5: exact or this score with no block is a duplicate in code
-    "dicey_low": 0.95,  # R6: under this score, not a duplicate; this to ``sure``: the LLM (DU3 / DU4)
-    "ink_match": 0.90,  # block 4: a form / handwritten / short page whose ink overlaps less is blocked
-    "ink_dicey_low": 0.75,  # DU2: ink overlap from this to ``ink_match`` goes to the LLM
-    "misread_max_edits": 2,  # DU1: every differing word within this many characters of its pair
-    "word_gate": 0.90,  # the distinct-word share under which the 3-gram score is not computed
-    "distance_free_pages": 5,  # distance factor: no penalty up to this many Main pages apart
-    "distance_step": 0.005,
-    "distance_floor": 0.80,
-    "llm_min": 0.90,  # the LLM's yes / no decides the pair at this confidence or more
+    # 2026-12-23 (user: "Duplicates: logic and LLM calls"; canon duplicate_logic).
+    "encounter_copy": 0.98,  # Case 1: every page pair of a whole encounter copy at least this
+    "standalone_exact": 1.00,  # Case 2: a standalone page is a duplicate in code only at this match
+    "llm_low": 0.95,  # Cases 2 / 3: from this to the code band, the LLM decides (DU4 / DU5)
+    "junk_copy": 0.98,  # Case 3: a Junk repeat (not short) at least this is a duplicate in code
+    "group_min": 0.90,  # Case 4: group score at least this goes to the LLM; under it, No
+    "short_words": 100,  # a page with this many body words or fewer is short
+    "page_ngram": 3,  # the page score's word n-gram
+    "stream_ngram": 5,  # the group score's word n-gram
+    "run_min": 20,  # Case 4: a run of this many shared stream n-grams in a row finds two copies
+    "length_min": 0.90,  # length block (Cases 1-3): the shorter body under this share of the longer
+    "ink_match": 0.90,  # image block: a short / form / handwritten page whose ink overlaps less
+    "ink_llm_low": 0.75,  # ink overlap from this to ink_match goes to the LLM (DU7)
+    "misread_max_edits": 2,  # a differing date / number / signer within this many characters: DU7
+    "llm_apply": 0.90,  # the LLM's answer counts at this confidence or more
+    "free_pages": 5,  # distance factor: 1 up to this many pages apart
+    "per_page": 0.005,  # then less this a page
+    "floor": 0.80,  # never under this
+    "reverse": 0.80,  # an earlier page made the copy of a later one
+    "min_conf": 0.30,  # every Yes: at least this
 }
-
-EXACT, RULE_A, RULE_B = "Exact", "Rule A", "Rule B"
-CONFLICT = "Conflict"
 
 BLOCK_LENGTH = "length"
 BLOCK_NUMBERS = "dates and numbers"
 BLOCK_SIGNATURE = "signature"
-BLOCK_SHORT_SIGNED = "short signed page"
 BLOCK_IMAGE = "image"
 BLOCK_DOS = "date of service"
-BLOCK_PROVIDER = "provider"  # 2026-12-19: the header provider differs (block 6)
+BLOCK_PROVIDER = "provider"  # the header provider differs
+BLOCK_SCAN = "same scan, text differs"  # the same image hash, other OCR text (DU7)
 
 # "Page 8 of 11", "Pg 8/11", "Page 8 out of 11" (2026-11-15), or a line "8 of 11" / "8 out of 11".
 _PAGINATION = re.compile(r"\b(?:page|pg)\.?\s*[:#]?\s*\d{1,4}\s*(?:(?:out\s+)?of|/)\s*\d{1,4}\b"
@@ -215,10 +190,10 @@ def word_share(a: Any, b: Any) -> float:
 
 
 def gram_score(a: Folded, b: Folded) -> float:
-    """The share of word 3-grams the two bodies share (order counts); word share for bodies under 3 words."""
+    """Word 3-gram overlap counted over the longer page (order counts); word share for bodies under 3 words."""
     if not a.grams or not b.grams:
         return word_share(a, b)
-    return len(a.grams & b.grams) / len(a.grams | b.grams)
+    return len(a.grams & b.grams) / max(len(a.grams), len(b.grams))
 
 
 def edits(a: str, b: str, cap: int) -> int:
@@ -247,23 +222,9 @@ def misread_only(mine: Sequence[str], theirs: Sequence[str], cap: int) -> bool:
 
 
 def distance_factor(apart: int, cfg: dict[str, float]) -> float:
-    """1.0 up to ``distance_free_pages`` Main pages apart, then less ``distance_step`` a page, never under the floor."""
-    free = int(cfg["distance_free_pages"])
-    return max(float(cfg["distance_floor"]), 1.0 - float(cfg["distance_step"]) * max(0, int(apart) - free))
-
-
-@dataclass
-class Page:
-    """One comparable (Main) page. ``position`` is its index in the chart's page order."""
-
-    page_id: int
-    position: int
-    text: str
-    signed: bool = False
-    # kv_extract's signature: (provider name, signature date), normalised; ("", "") unknown.
-    signature: tuple[str, str] = ("", "")
-    needs_image: bool = False  # a form or a handwritten page
-    image: Optional[Path] = None
+    """1.0 up to ``free_pages`` pages apart, then less ``per_page`` a page, never under ``floor``."""
+    free = int(cfg["free_pages"])
+    return max(float(cfg["floor"]), 1.0 - float(cfg["per_page"]) * max(0, int(apart) - free))
 
 
 @dataclass
@@ -292,208 +253,13 @@ class Outcome:
     # 2026-12-22 (user): the best page-to-page match, and the page's encounter's best match to another encounter.
     page_match: Optional[float] = None
     encounter_match: Optional[float] = None
+    # 2026-12-23 (user): a Main page copying a Junk page becomes Junk, like its original (Case 3).
+    becomes_junk: bool = False
+    junk_subtype: Optional[str] = None
 
     @property
     def is_duplicate(self) -> bool:
         return self.label == "duplicate"
-
-
-@dataclass
-class _Pair:
-    original: int
-    score: float
-    exact: bool
-    block: str
-
-
-ImageMatch = Callable[[Optional[Path], Optional[Path]], bool]
-
-
-def find(pages: Sequence[Page], *, all_texts: Optional[Sequence[str]] = None,
-         cfg: Optional[dict[str, float]] = None, near_only: bool = False,
-         image_match: Optional[ImageMatch] = None,
-         extra_block: Optional[Callable[[int, int], str]] = None) -> dict[int, Outcome]:
-    """Every comparable page's outcome (page id -> Outcome), pages in chart order.
-
-    ``all_texts``: every page's text in the chart (for the header / footer lines repeated on 3
-    or more pages); the comparable pages' own when not given. ``near_only`` (blank / junk pass
-    1): exact matches within ``near_pages`` only, pages under ``short_words`` left for pass 2.
-    ``extra_block`` (original page id, copy page id) -> a block name or "": a hard block the caller
-    knows of (2026-12-05: continuity's date-of-service block, once the documents exist).
-    """
-    cfg = cfg or settings()
-    match_images = image_match or (lambda a, b: images_match(a, b, float(cfg["image_min_match"])))
-    repeated = repeated_band_lines(all_texts if all_texts is not None else [p.text for p in pages], cfg)
-    bodies = {p.page_id: body(body_text(p.text, repeated, cfg)) for p in pages}
-    by_id = {p.page_id: p for p in pages}
-    at = {p.position: p.page_id for p in pages}
-    short = int(cfg["short_words"])
-    near = int(cfg["near_pages"])
-
-    def block(orig: int, copy: int) -> str:
-        a, b = bodies[orig], bodies[copy]
-        pa, pb = by_id[orig], by_id[copy]
-        big, small = max(a.count, b.count), min(a.count, b.count)
-        if big - small > cfg["length_words"] or big - small > cfg["length_share"] * big:
-            return BLOCK_LENGTH
-        if any(is_date_or_number(w) for w in a.words ^ b.words):
-            return BLOCK_NUMBERS
-        if pa.signed != pb.signed or (pa.signed and pa.signature != pb.signature):
-            return BLOCK_SIGNATURE
-        if (pa.signed and a.count < short) or (pb.signed and b.count < short):
-            return BLOCK_SHORT_SIGNED
-        if extra_block is not None:
-            found = extra_block(orig, copy)
-            if found:
-                return found
-        if (small < short or pa.needs_image or pb.needs_image) and not match_images(pa.image, pb.image):
-            return BLOCK_IMAGE
-        return ""
-
-    # Step 2: each page's three most similar earlier pages, plus its earliest exact match.
-    pairs: dict[int, dict[int, _Pair]] = {}
-    first_exact: dict[tuple[str, ...], int] = {}
-    seen: list[Page] = []
-    outcomes: dict[int, Outcome] = {}
-    for page in pages:
-        mine = bodies[page.page_id]
-        out = outcomes[page.page_id] = Outcome(page.page_id)
-        if not mine.tokens or (near_only and mine.count < short):
-            continue
-        top: list[tuple[float, int, int]] = []  # (score, -position, page id)
-        k = int(cfg["matches_per_page"])
-        for other in seen:
-            if near_only and page.position - other.position > near:
-                continue
-            theirs = bodies[other.page_id]
-            lo, hi = sorted((len(mine.words), len(theirs.words)))
-            if len(top) >= k and (lo / hi if hi else 0.0) < top[-1][0]:
-                continue  # cannot beat the third best
-            s = score(mine, theirs)
-            top.append((s, -other.position, other.page_id))
-            top.sort(reverse=True)
-            del top[k:]
-        chosen = {pid for _, _, pid in top}
-        exact_id = first_exact.get(mine.exact_key)
-        if exact_id is not None and not (near_only and page.position - by_id[exact_id].position > near):
-            chosen.add(exact_id)
-        found: dict[int, _Pair] = {}
-        for pid in chosen:
-            exact = bodies[pid].exact_key == mine.exact_key
-            found[pid] = _Pair(pid, 1.0 if exact else score(mine, bodies[pid]), exact, block(pid, page.page_id))
-        pairs[page.page_id] = found
-        if found:
-            ranked = sorted(found.values(), key=lambda p: (-p.score, by_id[p.original].position))
-            out.compared = [{"page_id": p.original, "similarity": round(p.score, 4), "exact": p.exact,
-                             "blocked_by": p.block} for p in ranked]
-            best = ranked[0]
-            out.closest = {"page_id": best.original, "similarity": round(best.score, 4),
-                           "exact": best.exact, "blocked_by": best.block}
-        first_exact.setdefault(mine.exact_key, page.page_id)
-        seen.append(page)
-
-    dup: dict[int, tuple[int, str, float]] = {}  # page -> (original, rule, score)
-    # Step 4 / 5: exact, at any distance; the earliest unblocked exact page.
-    for page in pages:
-        exact = sorted((p for p in pairs.get(page.page_id, {}).values() if p.exact),
-                       key=lambda p: by_id[p.original].position)
-        clear = [p for p in exact if not p.block]
-        if clear:
-            dup[page.page_id] = (clear[0].original, EXACT, 1.0)
-        elif exact:
-            out = outcomes[page.page_id]
-            out.label, out.original, out.score, out.blocked_by = "copy", exact[0].original, 1.0, exact[0].block
-    # 2026-11-15 (user): any other 100% match -- the same distinct words, not word for word, or a
-    # hard block stopped it -- shows as Partial (to the earliest such page). A run (step 6) can
-    # still make it a duplicate.
-    for page in pages:
-        out = outcomes[page.page_id]
-        if page.page_id in dup or out.label:
-            continue
-        full = sorted((p for p in pairs.get(page.page_id, {}).values() if not p.exact and p.score >= 1.0),
-                      key=lambda p: by_id[p.original].position)
-        if full:
-            why = full[0].block or ("not word for word, within near pages"
-                                    if page.position - by_id[full[0].original].position <= near else "not word for word")
-            out.label, out.original, out.score, out.blocked_by = "copy", full[0].original, 1.0, why
-
-    if not near_only:
-        # Step 6: runs more than ``near`` pages apart, in the same order.
-        def pair_at(position: int, distance: int) -> Optional[_Pair]:
-            pid, orig = at.get(position), at.get(position - distance)
-            if pid is None or orig is None:
-                return None
-            found = pairs.get(pid, {}).get(orig)
-            return found if found is not None and not found.block else None
-
-        offset: dict[int, int] = {}
-        for pid, (orig, _, _) in dup.items():
-            offset[pid] = by_id[pid].position - by_id[orig].position
-        grow: list[tuple[int, int]] = [(by_id[pid].position, d) for pid, d in offset.items() if d > near]
-        # Rule B: three in a row, average >= 95%, none below 90%.
-        for page in pages:
-            for p in pairs.get(page.page_id, {}).values():
-                d = page.position - by_id[p.original].position
-                if d <= near:
-                    continue
-                trio = [pair_at(page.position + t, d) for t in range(3)]
-                if any(t is None for t in trio):
-                    continue
-                scores = [t.score for t in trio]  # type: ignore[union-attr]
-                if min(scores) < cfg["rule_b_min"] or sum(scores) / 3 < cfg["rule_b_average"]:
-                    continue
-                for t, item in enumerate(trio):
-                    pid = at[page.position + t]
-                    if pid not in dup:
-                        dup[pid] = (item.original, RULE_B, item.score)  # type: ignore[union-attr]
-                        offset[pid] = d
-                        grow.append((page.position + t, d))
-        # Rule A: next to a duplicate of the run, at least 98%; until the run stops growing.
-        while grow:
-            position, d = grow.pop()
-            for step in (-1, 1):
-                n = position + step
-                pid = at.get(n)
-                if pid is None or pid in dup:
-                    continue
-                item = pair_at(n, d)
-                if item is not None and item.score >= cfg["rule_a_min"]:
-                    dup[pid] = (item.original, RULE_A, item.score)
-                    offset[pid] = d
-                    grow.append((n, d))
-
-    def earliest(pid: int) -> int:
-        seen_ids: set[int] = set()
-        while pid in dup and pid not in seen_ids:
-            seen_ids.add(pid)
-            pid = dup[pid][0]
-        return pid
-
-    # Step 7: two partial matches to one original -- neither is a duplicate.
-    partial_by_original: dict[int, list[int]] = {}
-    for pid, (orig, rule, _) in dup.items():
-        if rule != EXACT:
-            partial_by_original.setdefault(earliest(orig), []).append(pid)
-    conflicted: dict[int, int] = {}
-    for orig, group in partial_by_original.items():
-        if len(group) > 1:
-            group.sort(key=lambda pid: by_id[pid].position)
-            for pid in group:
-                conflicted[pid] = next(other for other in group if other != pid)
-
-    for pid, (orig, rule, s) in dup.items():
-        out = outcomes[pid]
-        if pid in conflicted:
-            out.label, out.review, out.conflict_with = "", CONFLICT, conflicted[pid]
-            out.original, out.rule, out.score = earliest(orig), rule, s
-            continue
-        out.label, out.rule, out.score, out.blocked_by = "duplicate", rule, s, ""
-        out.original = earliest(orig)
-        out.distance = by_id[pid].position - by_id[orig].position
-    for out in outcomes.values():
-        if out.label == "copy" and out.original is not None:
-            out.original = earliest(out.original)
-    return outcomes
 
 
 # ---- page images (block 6) -------------------------------------------------------------
@@ -547,6 +313,6 @@ def image_similarity(a: Optional[Path], b: Optional[Path]) -> Optional[float]:
     return hit / total
 
 
-def images_match(a: Optional[Path], b: Optional[Path], minimum: float = DEFAULTS["image_min_match"]) -> bool:
+def images_match(a: Optional[Path], b: Optional[Path], minimum: float = DEFAULTS["ink_match"]) -> bool:
     found = image_similarity(a, b)
     return found is not None and found >= minimum

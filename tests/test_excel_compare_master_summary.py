@@ -292,30 +292,31 @@ def test_database_algo_row_carries_document_type():
         columns += char == "," and depth == 0
     row = [None] * columns
     row[0], row[1], row[2] = "100", 4, "4.png"
-    row[-7], row[-6] = "visual", "printed"  # then the member_id rows (2026-11-03), the Final and measured confidences (2026-11-25)
+    # then the member_id rows (2026-11-03), the Final and measured confidences (2026-11-25), the layer's duplicate flag (2026-12-23)
+    row[-8], row[-7] = "visual", "printed"
     page = database_algo._page(tuple(row))
     assert (page.documentType, page.handwrittenOrPrinted) == ("Visual", "Printed")
-    row[-7], row[-6] = None, "handwritten"
+    row[-8], row[-7] = None, "handwritten"
     page = database_algo._page(tuple(row))
     assert (page.documentType, page.handwrittenOrPrinted) == (None, "Handwritten")
-    # The fifth-last column: this Main page names another page. No Partials since 2026-11-11;
+    # The sixth-last column: this Main page names another page. No Partials since 2026-11-11;
     # with the duplicate-content reason it is a "Copy of N".
-    row[8], row[-5] = "not_blank_junk", True
+    row[8], row[-6] = "not_blank_junk", True
     assert database_algo._page(tuple(row)).isPartialDuplicate is False
-    row[-4] = "duplicate_content_of_page_id:3 (...)"
+    row[-5] = "duplicate_content_of_page_id:3 (...)"
     content = database_algo._page(tuple(row))
     # 2026-12-21 (user: "I dont want any partial to appear any more"): no Copy of N.
     assert (content.isPartialDuplicate, content.isDuplicateContent) == (False, False)
-    row[-4] = None
-    row[8], row[-5] = "duplicate", True
+    row[-5] = None
+    row[8], row[-6] = "duplicate", True
     page = database_algo._page(tuple(row))
     assert (page.isDuplicate, page.isPartialDuplicate, page.blankOrJunk) == (True, False, "No")
-    row[-2], row[-1] = {"page_type": 0.9}, {"orientation": 0.97}
+    row[-3], row[-2] = {"page_type": 0.9}, {"orientation": 0.97}
     page = database_algo._page(tuple(row))
     assert (page.finalConfidences, page.measuredConfidences) == ({"page_type": 0.9}, {"orientation": 0.97})
     # imaging_final.confidences also holds nested detail: numbers only (2026-11-25, Manual Review
     # stopped on "finalConfidences.member_raw Input should be a valid number").
-    row[-2] = {"page_type": 0.9, "member_raw": {"member_dob": {"raw": 0.93, "source": "kv_row"}}, "flag": True}
+    row[-3] = {"page_type": 0.9, "member_raw": {"member_dob": {"raw": 0.93, "source": "kv_row"}}, "flag": True}
     assert database_algo._page(tuple(row)).finalConfidences == {"page_type": 0.9}
 
 

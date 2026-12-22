@@ -41,7 +41,8 @@ SELECT c.chart_name,
        to_jsonb(q) ->> 'document_type', q.printed_or_handwritten,
        b.duplicate_of_page_id IS NOT NULL, b.reason,
        a.extraction_fields -> 'fields' -> 'member_id',
-       to_jsonb(f) -> 'confidences', q.quality_detail -> 'confidences'
+       to_jsonb(f) -> 'confidences', q.quality_detail -> 'confidences',
+       to_jsonb(f) ->> 'blank_junk_flag'
   FROM chart_list c
   JOIN page_list p ON p.chart_id = c.id
   LEFT JOIN member_extraction_results m ON m.page_id = p.id
@@ -71,6 +72,7 @@ class FailedChart:
 def _page(row: tuple) -> ImagingPageResult:
     from app.store.postgres.repository import _blank_junk_ui, _fmt_date
     from app.services.accuracy_cache import _CODEABLE, _confidences, _text
+    from app.services import final_source
     from app.services.imaging_overlays import compose_page_type, page_type_fields, signer_fields
 
     (
@@ -94,6 +96,13 @@ def _page(row: tuple) -> ImagingPageResult:
     people = signer_fields(signers, _text(provider), credentials, version)
     provider_name, provider_credentials = people.get("providerName"), people.get("providerCredentials")
     blank, duplicate, shown_type = _blank_junk_ui(_text(flag), _text(junk_subtype))
+    # 2026-12-23 (user: "Duplicates: logic and LLM calls"): Final (LLM) / Client score their own duplicate verdict
+    # (imaging_final_llm's, which the duplicate LLM may have changed); Final keeps the duplicates stage's.
+    layer_flag = _text(extra[3]) if len(extra) > 3 else None
+    if layer_flag and final_source.llm():
+        duplicate = layer_flag == "duplicate"
+        if layer_flag == "junk" and _text(flag) != "junk":
+            blank, _dup, shown_type = _blank_junk_ui("junk", _text(junk_subtype))
     codeable = None
     if classified:
         # A classified page shows its own type; blank category reads Not Sure.

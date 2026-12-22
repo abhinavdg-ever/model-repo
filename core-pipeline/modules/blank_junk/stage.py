@@ -19,13 +19,8 @@ every other page stays Main, gets final OCR, and DistilBERT decides it in pass 2
 probabilities and the deciding rule go to ``<chart>/staging/blank_junk.json`` beside the
 key/value extraction's ``extraction.json`` (not the database).
 
-Duplicate detection (after the verdict, among Main pages only -- never blank or junk):
-``dup_rules.find`` (2026-11-11, user: Duplicate_Logic.md). Body text only (header / footer
-lines out), each page against its 3 most similar earlier pages; hard blocks (length, dates and
-numbers, signature, short signed page, image); exact at any distance, only exact within 3
-pages, runs (Rule A / Rule B) further apart, conflicts flagged. Pass 1 marks exact copies
-within 3 pages; pass 2 applies every rule. A 100% text match a block stops is "Copy of N"
-(Main, ``duplicate_content_of_page_id:``). Continuity applies the date-of-service block.
+Duplicates are not decided here (2026-12-23, user: "one decider"): the duplicates stage after
+continuity (modules/continuity/dup_check.py) alone marks them.
 
 Also: one final verdict per page (``mark_blank_junk_final``), and the junk CSV
 is fully rewritten from the database after each pass.
@@ -297,8 +292,7 @@ def duplicate_decision(out: "dup_rules.Outcome", number: Any) -> str:
     if out.label == "copy":
         return f"Not a duplicate: Copy of page {number} (100% match, blocked by {out.blocked_by})"
     if out.review:
-        why = " (partial matches to one original)" if out.review == dup_rules.CONFLICT else ""
-        return f"Not a duplicate: {out.review}{why}"
+        return f"Not a duplicate: {out.review}"
     if not out.compared:
         return "Not compared (no earlier Main page with body text)"
     return "Not a duplicate"
@@ -337,10 +331,9 @@ def _classify(
     ``best_matches`` (page name -> its closest page and duplicate record, see _write_votes) is
     filled for every page compared.
 
-    ``exact_near`` (pass 1): exact copies within 3 pages only. ``find_duplicates`` (pass 2):
-    every rule. ``duplicates`` (2026-12-05, user): False leaves duplicates to continuity
-    (``DUPLICATE_CHECK_AT=continuity``, modules/continuity/dup_check.py): no page is compared here,
-    the rest of the pass (short page, contents pages) runs as before. ``headers_by_id``: each page's section headers (stage 6; texts and canon names,
+    ``exact_near`` / ``duplicates``: no longer used -- since 2026-12-23 (user: "one decider") no page is
+    compared for duplicates here; the duplicates stage (modules/continuity/dup_check.py) alone marks them.
+    ``find_duplicates``: pass 2's contents-page step. ``headers_by_id``: each page's section headers (stage 6; texts and canon names,
     in page order) for the short page.
     """
     prior = set(prior_main_ids or ())
@@ -486,78 +479,12 @@ def _classify(
             return by_id[page_id]["code"] == CODE_MAIN
         return page_id in prior
 
-    # Duplicates (2026-11-11, user: Duplicate_Logic.md; dup_rules.find): Main pages only.
-    # Pass 1 marks exact copies within 3 pages; pass 2 applies every rule. The date-of-service
-    # block needs the documents: continuity applies it.
+    # 2026-12-23 (user: "Duplicates: logic and LLM calls" -- "one decider"): no page is compared here; the
+    # duplicates stage (modules/continuity/dup_check.py) alone marks duplicates.
     dup_of: dict[int, int] = {}
-    # Main rows this check changed (Copy of / Conflict), written even for earlier-pass pages.
     partial: set[int] = set()
     best: dict[int, dict[str, Any]] = {}
     page_by_id = {p["id"]: p for p in pages}
-    if (find_duplicates or exact_near) and duplicates:
-        cfg = dup_rules.settings(method.canon().raw.get("duplicate_logic"))
-
-        def dup_text(page_id: int) -> str:
-            """2026-11-28 (user): every page on one OCR engine -- Docling (it reads every page) in
-            pass 2, else the page's text (pass 1: Tesseract for all)."""
-            by = (engine_texts or {}).get(page_id) or {}
-            return by.get("docling") or texts.get(page_id) or ""
-
-        candidates = [
-            dup_rules.Page(
-                page_id=page["id"], position=i, text=dup_text(page["id"]),
-                signed=page["id"] in signed,
-                signature=_signature_key((signatures or {}).get(page["id"])),
-                needs_image=page["id"] in (needs_image or set()),
-                image=(image_paths or {}).get(page["id"]),
-            )
-            for i, page in enumerate(pages)
-            if _main(page["id"]) and not _blank(page["id"])
-        ]
-        outcomes = dup_rules.find(
-            candidates, all_texts=[dup_text(page["id"]) for page in pages], cfg=cfg,
-            near_only=exact_near,
-        )
-        for page_id, out in outcomes.items():
-            record = duplicate_record(out, page_by_id)
-            if out.closest:
-                other = page_by_id.get(out.closest["page_id"]) or {}
-                best[page_id] = {**out.closest, "page_name": other.get("page_name"),
-                                 "page_number": other.get("page_number"), "record": record}
-            own = by_id.get(page_id) or {}
-            earlier = own.get("votes")
-            if out.is_duplicate and out.original is not None:
-                dup_of[page_id] = out.original
-                reason = (f"duplicate_of_page_id:{out.original} ({out.rule}, score={out.score:.4f}, "
-                          f"{out.distance} pages apart)")
-                by_id[page_id] = _row_for(
-                    page_by_id[page_id], code=CODE_DUPLICATE, reason=reason, duplicate_of=out.original,
-                    # 2026-11-14 (user): Yes = max(0.30, 1 - 10 x (1 - match)); the match is the weight.
-                    confidence=conf.duplicate_match(out.score), strength=out.score,
-                    votes={**earlier, "duplicate": reason, "duplicate_check": record} if earlier else None,
-                )
-                continue
-            if out.label == "copy" and out.original is not None:
-                note = f"{SAME_CONTENT_MARK}{out.original} (Copy of: 100% text match, blocked by {out.blocked_by})"
-                original = out.original
-            elif out.review:
-                note = (f"{REVIEW_MARK}{out.review} (a partial match to page id {out.original}, "
-                        f"as is page id {out.conflict_with})")
-                original = None
-            else:
-                if earlier is not None:
-                    own["votes"] = {**earlier, "duplicate_check": record}
-                continue
-            by_id[page_id] = _row_for(
-                page_by_id[page_id],
-                code=own.get("code", CODE_MAIN),
-                reason=f"{own['reason']}; {note}" if own.get("reason") else note,
-                duplicate_of=original,
-                confidence=own.get("confidence", out.score),
-                strength=own.get("strength", own.get("confidence", out.score)),
-                votes={**earlier, "duplicate_check": record} if earlier else None,
-            )
-            partial.add(page_id)
 
     # A contents page's next page carrying on its list (2026-11-15, user): the page before is a
     # contents page (INDEX) and this one is 2+ entry lines (dates / page numbers), at most
@@ -2754,11 +2681,9 @@ def _run_pass(
 
 
 def duplicate_check_here() -> bool:
-    """Whether the blank / junk passes look for duplicates (``DUPLICATE_CHECK_AT=blank_junk``); by
-    default continuity does, after the documents exist (modules/continuity/dup_check.py)."""
-    from common import config
-
-    return getattr(config, "DUPLICATE_CHECK_AT", "continuity") == "blank_junk"
+    """Never (2026-12-23, user: "one decider"): the duplicates stage alone marks duplicates
+    (modules/continuity/dup_check.py); DUPLICATE_CHECK_AT is no longer read."""
+    return False
 
 
 def run_pass2(chart_id: int, *, force: bool = False) -> dict[str, Any]:
