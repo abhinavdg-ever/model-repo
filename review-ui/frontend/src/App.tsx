@@ -283,8 +283,9 @@ export default function App() {
           </div>
         ) : route.view === "landing" ? (
           <LandingPage
+            // window.open (not a target=_blank link) so the new tab keeps this tab's sign-in.
             onView={(folderId, mode = "ocr") =>
-              navigate({ view: "folder", folderId, mode })
+              window.open(pathFor({ view: "folder", folderId, mode }), "_blank")
             }
             onOpenAccuracy={isAdmin ? () => navigate({ view: "accuracy" }) : undefined}
             onOpenManualReview={() => navigate({ view: "manual-review" })}
