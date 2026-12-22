@@ -48,6 +48,8 @@ const sorted = (values: Iterable<string>) => [...new Set(values)].sort((a, b) =>
 export default function LlmCostView({ onBack, chartHref }: Props) {
   const [data, setData] = useState<LlmCostResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 2026-12-22 (user: "The llm cost show loading when it is loading").
+  const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [reload, setReload] = useState(0);
   const [tagPick, setTagPick] = useState<string[]>([]);
@@ -57,12 +59,16 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     getLlmCost()
       .then((res) => {
         if (!cancelled) setData(res);
       })
       .catch((err) => {
         if (!cancelled) setError(errorDetail(err, "Could not load the LLM cost"));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
@@ -125,6 +131,9 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
         <p className="accuracy-note">The chart_llm_cost table is missing: run schema/migrate.sql, then re-run a chart.</p>
       ) : null}
 
+      {loading ? <p className="accuracy-note">Loading the LLM cost…</p> : null}
+      {loading ? null : (
+      <>
       <section className="accuracy-section" aria-label="Cost overall">
         <div className="landing-history-scroll llm-cost-overall">
           <table className="landing-history-table llm-cost-table">
@@ -316,6 +325,8 @@ export default function LlmCostView({ onBack, chartHref }: Props) {
           </div>
         ) : null}
       </section>
+      </>
+      )}
     </div>
   );
 }
