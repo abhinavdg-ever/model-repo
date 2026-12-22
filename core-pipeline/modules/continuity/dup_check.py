@@ -1231,6 +1231,10 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
             elif out.review:
                 note = f"{bj_stage.REVIEW_MARK}{out.review} ({FOUND_AFTER})"
                 reason = f"{reason}; {note}" if reason else note
+            if not out.is_duplicate and out.decided_by == "llm" and out.case and page_id not in follows_junk:
+                # 2026-12-22 (user): the LLM's no is recorded too, so review-ui greys the verdict it decided.
+                note = f"not a duplicate, decided by the LLM ({out.case}; {FOUND_AFTER})"
+                reason = f"{reason}; {note}" if reason else note
             upsert_blank_junk(
                 conn, chart_id=chart_id, page_id=page_id, pass_no=PASS_NO, blank_junk_flag=flag,
                 ocr_source=_ocr_source(page_id, final2, final1, prelim), junk_subtype=subtype,

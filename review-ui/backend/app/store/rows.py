@@ -549,6 +549,9 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     fields["blankJunkConfidence"] = float(conf)
                 if best is not None:
                     fields["duplicateConfidence"] = float(best)
+                # 2026-12-22 (user: duplicate in Final (LLM) / Client): the duplicate LLM decided the verdict (its yes
+                # or its no), as the duplicates stage's reason says -- greyed there like the other LLM answers.
+                fields["duplicateByLlm"] = bool(re.search(r"decided by the LLM \(DU\d\)", str(reason or "")))
 
         with _skip_on_error("member", folder_id):
             for page_name, name, dob, mid, conf, member_status, other_names in rows.get("member") or []:

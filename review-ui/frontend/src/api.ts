@@ -332,6 +332,8 @@ export type ImagingPageResult = {
   duplicateConfidence?: number | null;
   /** Page file this page was marked a duplicate of, e.g. "4.png". */
   duplicateOf?: string | null;
+  /** The duplicate LLM decided the Is Duplicate verdict, yes or no (2026-12-22): greyed in Final (LLM) / Client. */
+  duplicateByLlm?: boolean | null;
   /** Blank/Main/Duplicate → Not Available; Invoice|Cover → type */
   pageType: string | null;
   pageTypeConfidence: number | null;

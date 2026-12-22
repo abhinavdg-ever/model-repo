@@ -2518,7 +2518,19 @@ function withFinalLlm(
   const used = llmUsed(page, client);
   const grey = (id: string) => Boolean(LLM_ASKED_ROWS[id] && used.has(LLM_ASKED_ROWS[id]));
   const greySent = (id: string) => !client && !grey(id) && Boolean(LLM_ASKED_ROWS[id] && sent.has(LLM_ASKED_ROWS[id]));
-  if (!page.finalLlm) return rows;
+  // 2026-12-22 (user: "For duplicate also show the final LLM value and in client use the llm value"): the Is Duplicate
+  // verdict is decided in the duplicates stage (its LLM included), so Final (LLM) / Client show it, greyed when the
+  // duplicate LLM decided it -- also on a page with no Final (LLM) row (a duplicate skips llm_final).
+  const withDup = (all: PageRows): PageRows => {
+    if (!page.duplicateByLlm) return all;
+    const out = { ...all };
+    for (const key of Object.keys(all) as (keyof PageRows)[]) {
+      out[key] = all[key].map((row) => row.id !== "duplicate" ? row
+        : { ...row, finalLlm: { value: row.finalLlm?.value ?? row.processed, checked: true, grey: true } });
+    }
+    return out;
+  };
+  if (!page.finalLlm) return withDup(rows);
   const llmRows = pageCompareRows(withManifestName(finalLlmView(page), manifest), sections, manifest, extraction);
   // 2026-12-13 (user: "in Final LLM should clear others"): a page the LLM calls Blank or Junk shows no
   // page type, sub-type, note section, specialty, encounter type or DOS in Final (LLM), and is
@@ -2557,7 +2569,7 @@ function withFinalLlm(
                  : {}) };
     });
   }
-  return out;
+  return withDup(out);
 }
 
 /** Admins (2026-12-09, user): Extracted, Extracted (LLM) and Final. Each Extracted is the row
