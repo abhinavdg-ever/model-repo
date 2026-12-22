@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import difflib
 import logging
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -453,12 +454,23 @@ def _candidates(grams: dict[int, frozenset[Any]], index: dict[Any, list[int]], p
 def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg: Optional[dict[str, float]] = None,
          image_match: Optional[Callable[[Any, Any], bool]] = None,
          extra_block: Optional[Callable[[int, int], str]] = None,
-         ink: Optional[Callable[[Any, Any], Optional[float]]] = None) -> Plan:
+         ink: Optional[Callable[[Any, Any], Optional[float]]] = None, chart_pages: Optional[int] = None) -> Plan:
     """Cases 1, 4, 2, 3 and DU9 in order; every code Yes and every LLM item with its case, pages and scores."""
     cfg = cfg or settings()
     c = Comparer(pages, all_texts, cfg, image_match, extra_block, ink)
     ordered = sorted(pages, key=lambda p: p.position)
     pos = {p.page_id: p.position for p in pages}
+    # 2026-12-23 (user: "duplicate range can't be more than 50 pages or >10% of the chart whichever is larger"):
+    # a copy and its original further apart (in chart pages; encounters first page to first page) are never paired.
+    numbers = {p.page_id: p.page_number for p in pages}
+    if chart_pages is None:
+        chart_pages = max((n for n in numbers.values() if isinstance(n, int)), default=len(pages))
+    max_apart = max(int(cfg["range_pages"]), math.ceil(float(cfg["range_pct"]) * max(chart_pages, len(pages))))
+
+    def too_far(x: int, y: int) -> bool:
+        a, b = numbers.get(x), numbers.get(y)
+        apart = abs(a - b) if isinstance(a, int) and isinstance(b, int) else abs(pos[x] - pos[y])
+        return apart > max_apart
     units: dict[Any, Unit] = {}
     for p in ordered:
         if p.junk or p.document is None:
@@ -476,6 +488,8 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
 
     def judge(x: int, y: int) -> Optional[Verdict]:
         x, y = (x, y) if pos[x] < pos[y] else (y, x)
+        if too_far(x, y):
+            return None
         v = c.compare(x, y)
         if v is not None and (x, y) not in seen:
             seen.add((x, y))
@@ -502,6 +516,8 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
     for group in by_key.values():
         for i, w in enumerate(group):
             for u in group[:i]:
+                if too_far(u.pages[0], w.pages[0]):
+                    continue
                 found = [judge(x, y) for x, y in zip(u.pages, w.pages)]
                 if all(f is not None and f.strength >= enc_sure and not f.blocks for f in found):
                     sure.setdefault(u.document, []).append((w, found))  # type: ignore[arg-type]
@@ -544,6 +560,8 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
     held: set[int] = set()
     for d1, d2 in sorted(pairs4, key=lambda k: (pos[units[k[1]].pages[0]], pos[units[k[0]].pages[0]])):
         u, w = units[d1], units[d2]
+        if too_far(u.pages[0], w.pages[0]):
+            continue  # gate: within the duplicate range
         if u.dos and w.dos and u.dos != w.dos:
             continue  # gate: the same Final DOS, or one has none
         if u.provider and w.provider and u.provider != w.provider:
@@ -589,7 +607,7 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
             if n < 0.80 * max(1, len(grams[pid])):
                 break
             a, b = c.by_id[other], c.by_id[pid]
-            if a.dos and b.dos and a.dos != b.dos:
+            if too_far(other, pid) or (a.dos and b.dos and a.dos != b.dos):
                 continue
             engine = c.engine(a, b)
             if engine is None:
@@ -1345,7 +1363,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
             readable=readable, match_rate=rate, page_number=page.get("page_number"), junk=junk,
             junk_subtype=(bj.get(page["id"]) or {}).get("junk_subtype") if junk else None))
     cfg = settings(method.canon().raw.get("duplicate_logic"))
-    found = plan(compared, {e: [t[e] for t in texts.values()] for e in ENGINES}, cfg=cfg)
+    found = plan(compared, {e: [t[e] for t in texts.values()] for e in ENGINES}, cfg=cfg,
+                 chart_pages=max(len(pages), max((p.get("page_number") or 0 for p in pages), default=0)))
     number = {p["id"]: p.get("page_number") for p in pages}
     unit_dos = {u.page_id: u.dos for u in compared}
     try:

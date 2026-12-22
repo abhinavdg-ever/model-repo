@@ -23,6 +23,8 @@ B and Review Conflict are removed; `DUPLICATE_CHECK_AT` is no longer read).
 - **Group score:** for encounters, the share of the shorter encounter's stream 5-grams found in order in the longer.
 - **Short page:** 100 body words or fewer.
 - **Previous page:** the nearest earlier page that is not Blank.
+- **Range (2026-12-23, user):** a copy and its original are never more than 50 pages or 10% of the chart apart,
+  whichever is larger (chart page numbers; encounters first page to first page). Canon `range_pages`, `range_pct`.
 - **Order:** Case 1, then Case 4, then Case 2, then Case 3. A page already paired by an earlier case is not tested
   again.
 - **Candidates:** pages are paired from a 3-gram index (a 3-gram on more than 50 pages is boilerplate and finds no

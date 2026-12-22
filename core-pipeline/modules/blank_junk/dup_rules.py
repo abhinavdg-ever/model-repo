@@ -41,6 +41,10 @@ DEFAULTS: dict[str, float] = {
     "floor": 0.80,  # never under this
     "reverse": 0.80,  # an earlier page made the copy of a later one
     "min_conf": 0.30,  # every Yes: at least this
+    # 2026-12-23 (user): a copy and its original are never more than max(range_pages, range_pct x chart pages)
+    # chart pages apart (encounters: their first pages).
+    "range_pages": 50,
+    "range_pct": 0.10,
 }
 
 BLOCK_LENGTH = "length"

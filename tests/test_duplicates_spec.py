@@ -392,3 +392,27 @@ def test_every_du_case_has_its_scenario():
 
     for case, sid in dup_check.SCENARIOS.items():
         assert sc.scenario(sid)["case"] == case and sc.scenario(sid)["call_group"] == dup_check.GROUP
+
+
+def test_a_copy_further_than_the_duplicate_range_is_never_paired():
+    """2026-12-23 (user): never more than max(50 pages, 10% of the chart) apart."""
+    def chart_of(n, gap):
+        filler = [page(10 + i, 1 + i, f"F{i}", body(100 * (i + 10), 120)) for i in range(n - 2)]
+        a = page(1, 0, "A", body(0))
+        b = page(2, gap, "B", body(0))
+        b.page_number, a.page_number = gap + 1, 1
+        for i, f in enumerate(filler):
+            f.page_number = i + 2 if i + 2 < gap + 1 else i + 3
+        return [a] + filler + [b]
+
+    # 100 pages: range 50.  51 pages apart: never; 50 apart: a duplicate.
+    _, final, _ = layers(chart_of(100, 51))
+    assert dups(final) == {}
+    _, final, _ = layers(chart_of(100, 50))
+    assert dups(final) == {2: 1}
+    # 800 pages: range 80 (10%).  70 apart: a duplicate.
+    found = make(chart_of(100, 70))
+    assert dups(decide(found)) == {}
+    found = plan(chart_of(100, 70), texts_of(chart_of(100, 70)), cfg=dup_check.settings(),
+                 ink=lambda a, b: 1.0, chart_pages=800)
+    assert dups(decide(found)) == {2: 1}
