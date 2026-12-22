@@ -69,6 +69,9 @@ N"). A Main page copying a Junk page becomes Junk with its original's subtype --
 | Length | The shorter page under 90% of the longer (Cases 1-3) | Never sent |
 | Image | A short, form or handwritten page whose ink overlaps under 90% | Ink 75-90% → DU7 |
 
+**Visual pages (2026-12-23, user):** a page stage 1 calls Visual whose text matches 100% and whose ink matches
+0.90+ (no hard block) is a duplicate in code, short or not (Cases 2 and 3): no previous-page rule, no LLM.
+
 Also DU7: the same image hash with other OCR text. DU9: a page repeated inside its own encounter at 0.98+.
 "Copy of N": a 100% match a hard block stopped (not a misread) -- a UI pointer, scored No.
 

@@ -106,6 +106,7 @@ class UnitPage:
     signed: bool = False
     signature: tuple[str, str] = ("", "")
     needs_image: bool = False
+    visual: bool = False  # stage 1's page kind Visual (2026-12-23, user)
     image: Optional[Path] = None
     dos: frozenset[str] = frozenset()
     page_type: str = ""
@@ -323,6 +324,14 @@ class Comparer:
         if a.match_rate is not None and b.match_rate is not None and abs(a.match_rate - b.match_rate) >= 0.10:
             return p if a.match_rate > b.match_rate else q
         return None
+
+    def visual_copy(self, v: "Verdict") -> bool:
+        """2026-12-23 (user: "For Visual pages duplicate? -- Yes"): a Visual page whose text matches 100% and
+        whose ink matches (no hard block: the image block already checked 0.90+) is a duplicate in code, even
+        when short."""
+        pages = (self.by_id[v.original], self.by_id[v.copy])
+        return any(p.visual for p in pages) and v.exact and not v.blocks \
+            and v.ink is not None and v.ink >= float(self.cfg["ink_match"])
 
     def poorly_read(self, pid: int) -> bool:
         page = self.by_id[pid]
@@ -646,7 +655,7 @@ def plan(pages: Sequence[UnitPage], all_texts: dict[str, Sequence[str]], *, cfg:
             continue
         if not c.by_id[v.original].junk and c.by_id[v.copy].junk:
             v.original, v.copy = v.copy, v.original  # a Main page copying a Junk page: the Junk page is the original
-        if c.short(v.original) or c.short(v.copy):
+        if (c.short(v.original) or c.short(v.copy)) and not c.visual_copy(v):
             if v.strength >= low:
                 junk_pending.append(v)
             continue
@@ -711,6 +720,8 @@ def _band_standalone(v: Verdict, c: Comparer, cfg: dict[str, float]) -> str:
     never = {c.r.BLOCK_PROVIDER, c.r.BLOCK_LENGTH, c.r.BLOCK_DOS}
     if not v.blocks:
         if short:
+            if c.visual_copy(v):
+                return YES
             return "short" if v.exact else NO
         if v.strength >= exact_min:
             return YES
@@ -1283,6 +1294,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
     from modules.blank_junk import stage as bj_stage
     from modules.continuity.signature import signed_page_names
 
+    from modules.ocr.routing import page_kind
+
     method = bj_stage.method
     with connect() as conn:
         final1 = get_ocr_texts(conn, chart_id, "docling")
@@ -1325,7 +1338,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
             page_id=page["id"], position=len(compared), document=None if junk else row["document_seq"],
             texts=texts[page["id"]], signed=page["id"] in signed,
             signature=bj_stage._signature_key(details.get(page["page_name"])),
-            needs_image=page["id"] in needs_image, image=page_image_path(chart_name, page["page_name"]),
+            needs_image=page["id"] in needs_image, visual=page_kind(quality.get(page["id"])) == "visual",
+            image=page_image_path(chart_name, page["page_name"]),
             dos=frozenset() if junk else _dates(row), page_type="" if junk else (item.page_type or ""),
             image_sha=str(page.get("image_sha256") or "").strip(), provider=providers.get(page["id"], ""),
             readable=readable, match_rate=rate, page_number=page.get("page_number"), junk=junk,

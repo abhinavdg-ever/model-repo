@@ -209,6 +209,20 @@ def test_a_short_page_at_100_percent_needs_a_duplicate_before_it():
     assert found.asks[4].case == dup_check.DU4 and dups(with_llm) == {3: 2, 4: 1}
 
 
+def test_a_short_visual_page_matching_100_percent_in_text_and_ink_is_a_duplicate_in_code():
+    """2026-12-23 (user): a Visual page at 100% text with its ink 0.90+ needs no previous duplicate or LLM."""
+    chart = body(5000, 40)
+    pages = [page(1, 0, "A", chart, visual=True, needs_image=True), page(2, 1, "B", body(2000)),
+             page(3, 2, "C", chart, visual=True, needs_image=True)]
+    found, final, _ = layers(pages, ink=lambda a, b: 0.95)
+    assert dups(final) == {3: 1} and not found.asks
+    found, final, _ = layers(pages, ink=lambda a, b: 0.5)  # the images differ: never
+    assert dups(final) == {} and not found.asks
+    junk_pages = [junk(1, 0, chart, visual=True), page(2, 1, "B", body(2000)), junk(3, 2, chart, visual=True)]
+    _, final, _ = layers(junk_pages, ink=lambda a, b: 0.95)
+    assert dups(final) == {3: 1} and final[3].case == dup_check.CASE3
+
+
 def test_three_standalone_pages_matching_each_other_are_one_du8_item():
     near = body(0, 296) + "\n" + body(2000, 4)
     pages = [page(1, 0, "A", body(0)), page(2, 1, "B", near), page(3, 2, "C", near)]
