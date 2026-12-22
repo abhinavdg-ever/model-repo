@@ -36,6 +36,11 @@ _PUNCT_ONLY = re.compile(r"^[,;:\-â€“|/]+$")
 _CONNECTORS = frozenset({"by", "by:", ":", "-", "â€“", "|"})
 _CRED_MODIFIERS = frozenset({"bc", "c", "s"})
 _NOT_NAME = _NON_NAME | frozenset({"am", "pm", "edt", "est", "cst", "pst", "on", "at", "seen", "office", "visit"})
+# 'Electronically signed by agent of provider: Suzanne Harold': the name after it is the agent who
+# signed for the provider, not the provider. The provider is the credentialed name printed just
+# above the line ('Autumn Campbell PA-C').
+_AGENT_OF = re.compile(r"(?i)^[\s:,-]*(?:by\s+)?(?:an?\s+|the\s+)?agent\s+(?:of|for)\b(?:\s+(?:the\s+)?(?:provider|physician))?")
+AGENT_SOURCE = "printed_above_agent"
 _MAX_CORE = 5
 _BEFORE_SPAN = 8
 
@@ -347,6 +352,62 @@ def _ner_support(raws: list[dict], start: int, end: int) -> tuple[str, float]:
     return best_text, best_score
 
 
+def _provider_above(hit: KeyHit, words: list[Word]) -> str:
+    """The credentialed name printed on the one or two lines right above a signature line, starting
+    near its left edge ('Autumn Campbell PA-C' over 'Electronically signed by agent of provider:').
+    The nearest such name, as printed; '' when there is none."""
+    key = hit.box
+    line_h = max(key.height(), 1.0)
+    above = [
+        word for word in words
+        if word.index not in hit.word_indexes
+        and key.top - 2.5 * line_h <= word.box.cy < key.top
+        and key.left - 3.0 * line_h <= word.box.left <= key.left + 12.0 * line_h
+    ]
+    tokens, text = ordered_tokens(above)
+    if not tokens:
+        return ""
+    token_h = median_height([token.word for token in tokens])
+    best: tuple[float, str] | None = None
+    index = 0
+    while index < len(tokens):
+        name = _parse_name(tokens, index, len(tokens), token_h)
+        if name is None or not name.has_credential:
+            index += 1
+            continue
+        box = union_boxes([tokens[at].word.box for at in range(name.first, name.last + 1)])
+        gap = key.top - box.bottom
+        if best is None or gap < best[0]:
+            best = (gap, _printed(tokens, name, text))
+        index = name.last + 1
+    return best[1] if best else ""
+
+
+def _signed_by_agent(hit: KeyHit, tokens: list[Token], text: str, key_last: int, words: list[Word] | None) -> ESigHit | None:
+    """A signature line signed by the provider's agent: the provider printed above it is the signer,
+    with the line's date. None when the line is not an agent's."""
+    agent = _AGENT_OF.match(text[tokens[key_last].end :])
+    if agent is None:
+        return None
+    scale = f"{expand_for_key(hit.key):g}x"
+    agent_end = tokens[key_last].end + agent.end()
+    signature_date, _ = nearest_signature_date(text, (tokens[key_last].start, agent_end), after=agent_end)
+    provider, designation = split_name_designation(_provider_above(hit, words or []))
+    return ESigHit(
+        key=hit.key,
+        region=hit.region,
+        sentence=text,
+        scale=scale,
+        ner_text=provider,
+        provider_name=provider,
+        designation=designation,
+        signature_date=signature_date,
+        score=0.8 if provider else 0.0,
+        accepted=bool(provider),
+        source=AGENT_SOURCE if provider else "date_only",
+    )
+
+
 def extract_box(hit: KeyHit, words: list[Word] | None = None) -> ESigHit:
     """One overlay box â†’ printed provider name + signature date when present. A status key
     ('Signed') with no name after it takes the credentialed name beside it (_beside_status)."""
@@ -360,6 +421,9 @@ def extract_box(hit: KeyHit, words: list[Word] | None = None) -> ESigHit:
     key_at = (tokens[key_first].start, tokens[key_last].end)
     line_h = median_height([token.word for token in tokens])
     strong = is_strong_key(hit.key)
+    by_agent = _signed_by_agent(hit, tokens, text, key_last, words)
+    if by_agent is not None:
+        return by_agent
 
     name = _after_key(tokens, key_last, line_h)
     source, geometry = "printed_after", 0.92

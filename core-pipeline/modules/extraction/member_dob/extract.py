@@ -101,6 +101,12 @@ def _key_span(sentence: str, key: str) -> tuple[int, int] | None:
     found = re.search(re.escape(key), sentence, flags=re.IGNORECASE)
     if found:
         return found.start(), found.end()
+    # The key printed with a dot, dash or space inside it ('B-Date' / 'B.Date' for BDate).
+    letters = re.sub(r"[^A-Za-z0-9]", "", key)
+    if len(letters) >= 4:
+        loose = re.search(r"[\s.\-/]{0,2}".join(map(re.escape, letters)), sentence, flags=re.IGNORECASE)
+        if loose:
+            return loose.start(), loose.end()
     compact = re.sub(r"[^a-z0-9]", "", key.casefold())
     if compact in {"dob", "dobage", "dobagesex"} or compact.startswith("dob"):
         fuzzy = _FUZZY_DOB.search(sentence)

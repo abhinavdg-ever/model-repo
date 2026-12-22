@@ -46,7 +46,7 @@ from ..util.dates import (
     find_dates,
     normalize_date,
 )
-from ..util.geometry import FOOTER_FRAC, HEADER_FRAC, Word, is_edge_region, median_height
+from ..util.geometry import FOOTER_FRAC, HEADER_FRAC, Word, is_edge_region, median_height, region_of, union_boxes
 from ..util.keys import KeyHit, linked, load_key_tiers, trusted_field_hits
 from ..util.tokens import Token, edit_distance, key_token_span, ordered_tokens, same_line
 
@@ -65,6 +65,10 @@ _FORM_DATE_LABEL = re.compile(r"(?i)^[\s.,:]*date[.:]?\s*$")
 # A note's title line that is only 'Progress Notes' and its date ('Progress Notes 9/10/2024'). Read
 # as a line, not a key: a key would also make other labels near every 'Progress Note' title trusted.
 _TITLE_DATE = re.compile(r"(?i)^progress\s+notes?\s*[:\-–]?\s*")
+# 'Effective Date: 02/14/2024 20:00' in a care-facility note header: the note's date and clock
+# time. An insurance or coverage 'Effective Date: 1/1/2024' has no time, so it stays out.
+_EFFECTIVE_LABEL = re.compile(r"(?i)\beffective\s*date\s*[:.]?\s*")
+_CLOCK_AFTER = re.compile(r"^\s*\d{1,2}[:.]\d{2}(?!\d)")
 _KEYLESS_MAX_TOKENS = 8
 _PAGE_LABEL = re.compile(r"(?i)\b(?:page|pago|pg|pq)\b\.?\s*#?:?\s*\d")
 # A date introduced by one of these right before it, on the key's own line.
@@ -575,6 +579,34 @@ def prefer_service_label(log):
     return log
 
 
+EFFECTIVE_SOURCE = "effective_time"
+
+
+def prefer_effective_time(log):
+    """After a trained model's pick: on a page where the rules selected a note's 'Effective Date:'
+    with its clock time (_effective_rows), the model's pick gives way to it unless the model picked
+    another service, admit or discharge date. The model was never trained on that row, so a low
+    score for it means nothing, while a generic 'Date' (a print footer) or a keyless date it would
+    pick instead is no visit date."""
+    if "model_selected" not in log.columns:
+        return log
+    yes = {"1", "True", "true", "1.0"}
+    dos = log[(log["field"] == "dos") & (log["model_selected"].astype(str) != "")]
+    effective = (dos["rule_source"].astype(str) == EFFECTIVE_SOURCE) & dos["rule_selected"].astype(str).isin(yes)
+    if not effective.any():
+        return log
+    picked = dos["model_selected"].astype(str).isin(yes)
+    visit_tier = dos["detail"].astype(str).isin({"service", "admit", "discharge"}) & ~effective
+    for _, page in dos.groupby(["record_id", "file_name", "page_number"], sort=False):
+        index = page.index
+        fill = index[effective[index]]
+        if not len(fill) or (picked[index] & visit_tier[index]).any():
+            continue
+        log.loc[index, "model_selected"] = "0"
+        log.loc[fill[:1], ["model_selected", "model_accepted"]] = "1"
+    return log
+
+
 def pair_admit_discharge(log):
     """After a trained model's pick: on a page with an extracted admit date and an extracted
     discharge date, the page's DOS is that pair (the model's best of each), never another date.
@@ -662,6 +694,48 @@ def _title_date_rows(words: list[Word], blocked: set[str]) -> list[DosHit]:
         )
         row.value_at = [token.word for token in _span_tokens(tokens, span)]
         rows.append(row)
+    return rows
+
+
+def _effective_rows(words: list[Word], blocked: set[str], page_h: float) -> list[DosHit]:
+    """'Effective Date:' with a date and a clock time right after it (_EFFECTIVE_LABEL): the note's
+    date, as a service row. Without the time it is no visit date (coverage, a policy)."""
+    rows: list[DosHit] = []
+    done: set[tuple[int, ...]] = set()
+    for word in words:
+        if not word.content.casefold().startswith("effective"):
+            continue
+        height = max(word.box.height(), 1.0)
+        line = sorted(
+            (other for other in words if abs(other.box.cy - word.box.cy) < 0.6 * height),
+            key=lambda other: other.box.left,
+        )
+        marker = tuple(other.index for other in line)
+        if marker in done:
+            continue
+        done.add(marker)
+        tokens, text = ordered_tokens(line)
+        for label in _EFFECTIVE_LABEL.finditer(text):
+            span = next((span for span in date_spans(text, blocked) if span.start == label.end()), None)
+            if span is None or span.dos_from != span.dos_to or not _CLOCK_AFTER.match(text[span.end :]):
+                continue
+            value_words = [token.word for token in _span_tokens(tokens, span)]
+            key_words = [token.word for token in tokens if token.start >= label.start() and token.end <= label.end()]
+            key_box = union_boxes([item.box for item in key_words]) or union_boxes([item.box for item in value_words])
+            row = DosHit(
+                key="Effective Date",
+                region=region_of(key_box, union_boxes([item.box for item in value_words]), page_h),
+                sentence=text,
+                tier="service",
+                value=span.value,
+                dos_from=span.dos_from,
+                dos_to=span.dos_to,
+                score=0.9,
+                accepted=True,
+                source="effective_time",
+            )
+            row.value_at = value_words
+            rows.append(row)
     return rows
 
 
@@ -916,7 +990,10 @@ def extract_page(hits: list[KeyHit], words: list[Word], page_h: float, dob_rows:
         for hit in trusted_field_hits(hits, "dos")
         if id(hit) not in skip
     ]
-    rows = drop_shared_values(rows + _note_label_rows(hits, words, blocked) + _title_date_rows(words, blocked))
+    rows = drop_shared_values(
+        rows + _note_label_rows(hits, words, blocked) + _title_date_rows(words, blocked)
+        + _effective_rows(words, blocked, page_h)
+    )
     rows = [row for row in rows if not excluded.intersection(_value_indexes(row))]
     if not any(row.accepted for row in rows):
         rows.extend(

@@ -310,8 +310,6 @@ def apply_models(log: pd.DataFrame, version: str, heading_version: str | None = 
     heading_version, when set, ranks headings from that version while `version` still ranks the
     key-value fields. The two are usually the same number. (The pipeline itself runs
     engine.py, which loads every folder of its pinned version at once.)"""
-    from ..page_no.extract import prefer_document_page
-    from ..member_dob.extract import fill_born_after_model, follow_patient
     log = log.copy()
     for column in ("model_score", "model_accepted", "model_selected", "model_level"):
         if column not in log.columns:
@@ -324,13 +322,17 @@ def apply_models(log: pd.DataFrame, version: str, heading_version: str | None = 
         seen.add((kind, name))
         if has_version(name, kind):
             log = load_version(name, kind).apply(log)
-    # The model takes one DOS per page; an admit + discharge pair on the page is the DOS (a range).
-    from ..dos.extract import pair_admit_discharge, prefer_service_label
+    # The model takes one DOS per page; an admit + discharge pair on the page is the DOS (a range),
+    # and a key naming the date of service itself ('DOS:') beats order / collection dates.
+    from ..dos.extract import pair_admit_discharge, prefer_effective_time, prefer_service_label
     from ..electronic_signature.handwritten import fill_after_model
+    from ..member_dob.extract import fill_born_after_model, follow_patient
+    from ..page_no.extract import prefer_document_page
 
+    # A note's 'Effective Date:' with its clock time beats a generic or keyless date.
     # A page where the version picked no signer takes the handwritten signer the rules found.
     # A page where it picked no DOB takes the date the rules read after 'born'.
     # A page showing two people gives the DOB of the person whose name the version picked.
     # A fax counter gives way to the document's own page label.
-    log = fill_after_model(prefer_service_label(pair_admit_discharge(log)))
+    log = fill_after_model(prefer_effective_time(prefer_service_label(pair_admit_discharge(log))))
     return prefer_document_page(follow_patient(fill_born_after_model(log)))

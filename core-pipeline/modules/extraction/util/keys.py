@@ -59,7 +59,7 @@ _FUZZY = {
 # Keys whose alphanumeric form must appear with '#' (Chart / Chart# / Chart #) or their colon (Chart:).
 _HASH_REQUIRED = frozenset({"chart"})
 # Common words that are a key only when printed with their colon ('For: Diaz Sarah').
-_COLON_REQUIRED = frozenset({"for", "scribe", "technician", "re", "visit", "appointment"})
+_COLON_REQUIRED = frozenset({"for", "scribe", "technician", "re", "visit", "appointment", "collected"})
 # Whole prose words a multi-word spelling variant of a key may not contain (unless the key has them).
 _PROSE_WORDS = frozenset(
     {

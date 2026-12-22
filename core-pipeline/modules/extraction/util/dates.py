@@ -90,16 +90,39 @@ def _month_for(word: str) -> str | None:
     return None
 
 
+# A short month misread in its last letter where the date is printed month/day/year with slashes
+# or dashes ('Dea/08/2023', 'Deo/07/2023' for Dec, as dot-matrix print reads). Only months whose
+# first two letters are theirs alone: 'Ma' (Mar / May) and 'Ju' (Jun / Jul) stay as printed.
+_MISREAD_SHORT_MONTH = re.compile(r"(?<![A-Za-z])([A-Za-z]{3})(?=[/-]\d{1,2}[/-]\d{2,4}(?!\d))")
+_SHORT_MONTHS = {"ja": "Jan", "fe": "Feb", "ap": "Apr", "au": "Aug", "se": "Sep", "oc": "Oct", "no": "Nov", "de": "Dec"}
+_MONTH_ABBREVIATIONS = frozenset(
+    {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"}
+)
+
+
+def _short_month_for(word: str) -> str | None:
+    lower = word.casefold()
+    if lower in _MONTH_ABBREVIATIONS:
+        return None
+    return _SHORT_MONTHS.get(lower[:2])
+
+
 def repair_months(text: str) -> str:
-    """The text with OCR-misread long month names spelled right. Letter for letter, so every
-    match found in the result has the same offsets in the original text."""
+    """The text with OCR-misread month names spelled right: long names ('Febrvary') and short ones
+    in a slashed date ('Dea/08/2023'). Letter for letter, so every match found in the result has
+    the same offsets in the original text."""
 
     def fix(match: re.Match[str]) -> str:
         word = match.group(1)
         month = _month_for(word)
         return word if month is None else month.capitalize()
 
-    return _MISREAD_MONTH.sub(fix, text or "")
+    def fix_short(match: re.Match[str]) -> str:
+        word = match.group(1)
+        month = _short_month_for(word)
+        return word if month is None else month
+
+    return _MISREAD_SHORT_MONTH.sub(fix_short, _MISREAD_MONTH.sub(fix, text or ""))
 
 
 def find_dates(text: str, ocr: bool = False) -> list[re.Match[str]]:
@@ -139,6 +162,7 @@ _CANON_FORMATS = (
     "%B %d, %Y", "%b %d, %Y", "%B %d %Y", "%b %d %Y", "%b. %d, %Y",
     "%d %B %Y", "%d %b %Y", "%d.%b.%Y", "%d-%b-%Y", "%d/%b/%Y",
     "%Y %B %d", "%Y %b %d", "%Y %b. %d",
+    "%b/%d/%Y", "%b-%d-%Y",
 )
 
 
