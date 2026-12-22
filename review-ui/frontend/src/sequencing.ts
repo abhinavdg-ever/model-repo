@@ -63,14 +63,29 @@ export function isJunkSequencePage(page: ImagingPageResult): boolean {
   return isBlankJunkPage(page) || isCompleteDuplicate(page.isDuplicate, page.pageTypeConfidence);
 }
 
+/** Why the ground truth puts a page in the J series whatever number it carries: the Page Details
+ * answer that says so ("Duplicate = Yes"), or null. 2026-12-22 (user): the Sequencing editor names it,
+ * since a Main number typed for such a page still shows as J. */
+export function gtJunkFlag(page: ImagingPageResult): string | null {
+  const gt = page.groundTruth;
+  if (yesNo(gt?.blankPage) === "yes") return "Blank = Yes";
+  if (yesNo(gt?.junkPage) === "yes") return "Junk = Yes";
+  if (yesNo(gt?.isInvoice) === "yes") return "Invoice = Yes";
+  if (gtDuplicateYes(gt?.isDuplicate)) return "Duplicate = Yes";
+  return null;
+}
+
 /** The ground-truth sequence as shown, edited and compared. The client's sheet numbers
  * every page 1, 2, 3 …, junk included, so a page whose ground truth is blank, junk or an
  * invoice (blank_page / junk_page / is_invoice) becomes J1, J2 … and the Main pages are renumbered 1, 2, 3 …,
  * each in stored order. A chart already in that form comes back unchanged. */
 export function groundTruthSequences(pages: ImagingPageResult[]): Map<number, string> {
   const out = new Map<number, string>();
-  const main: [number, number][] = [];
-  const junk: [number, number][] = [];
+  // [rank, number, page]: rank 0 for a page whose own value is its place in the series, 1 for a page a Page
+  // Details flag holds in the J series though it carries a Main number. 2026-12-22 (user): the two numberings
+  // never interleave -- "1" sorted beside "J1" scrambled the J series (J1, J2 … then the held pages, in order).
+  const main: [number, number, number][] = [];
+  const junk: [number, number, number][] = [];
   for (const page of pages) {
     const value = normalizeSequence(page.groundTruth?.pageSequence);
     const j = /^J([1-9]\d*)$/.exec(value);
@@ -79,21 +94,16 @@ export function groundTruthSequences(pages: ImagingPageResult[]): Map<number, st
       out.set(page.pageNumber, value);
       continue;
     }
-    const gt = page.groundTruth;
     // 2026-12-19 (user: "Duplicate Pages - Skipped out of Page Sequence - Do that in Ground Truth also"): a page the
     // ground truth calls a Duplicate (Yes, not Partial) is in the J series, as the Algo.'s duplicates are.
-    const isJunk =
-      Boolean(j) ||
-      yesNo(gt?.blankPage) === "yes" ||
-      yesNo(gt?.junkPage) === "yes" ||
-      yesNo(gt?.isInvoice) === "yes" ||
-      gtDuplicateYes(gt?.isDuplicate);
-    (isJunk ? junk : main).push([n, page.pageNumber]);
+    const isJunk = Boolean(j) || gtJunkFlag(page) != null;
+    if (isJunk) junk.push([j ? 0 : 1, n, page.pageNumber]);
+    else main.push([0, n, page.pageNumber]);
   }
   for (const [list, prefix] of [[main, ""], [junk, "J"]] as const) {
     [...list]
-      .sort((a, b) => a[0] - b[0] || a[1] - b[1])
-      .forEach(([, pageNumber], i) => out.set(pageNumber, `${prefix}${i + 1}`));
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])
+      .forEach(([, , pageNumber], i) => out.set(pageNumber, `${prefix}${i + 1}`));
   }
   return out;
 }

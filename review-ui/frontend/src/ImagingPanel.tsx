@@ -59,7 +59,7 @@ import { memberDisplayName, properName } from "./properName";
 import { chartViewIsClient, ClientViewContext, isScoringAdmin, scoreExtractedOnly, scoreFinalOnly } from "./clientView";
 import { QaTruthContext, isQaUser, qaKey, type QaPage } from "./qaColumn";
 import { dobMatchesManifest, nameMatchesManifest } from "./memberMatch";
-import { SEQUENCE_VALUE, chartSequencing, groundTruthSequences, isBlankJunkPage, isSkippedBlankPage, isJunkSequencePage, normalizeSequence, sequenceBreaks, sequenceNumber } from "./sequencing";
+import { SEQUENCE_VALUE, chartSequencing, groundTruthSequences, gtJunkFlag, isBlankJunkPage, isSkippedBlankPage, isJunkSequencePage, normalizeSequence, sequenceBreaks, sequenceNumber } from "./sequencing";
 
 const DEFAULT_SECTIONS: ImagingSectionsProcessed = {
   member: false,
@@ -4704,7 +4704,19 @@ function SequencingTable({
     setEditing(true);
   };
   const drafted = (p: ImagingPageResult) => normalizeSequence(draft[p.pageNumber]);
-  const changed = editing ? pages.filter((p) => drafted(p) !== stored(p)) : [];
+  // 2026-12-22 (user): against what is shown as well as what is stored. A page that Page Details calls
+  // Blank / Junk / Invoice / Duplicate shows as J whatever its stored number, so typing the stored number
+  // back changed nothing against the store and Save stayed off.
+  const changed = editing ? pages.filter((p) => drafted(p) !== stored(p) || drafted(p) !== shown(p)) : [];
+  // A Main number typed for a page the ground truth keeps in the J series: Page Details has to change first.
+  // Only while editing: the client's sheet numbers every page, junk included, so a stored number is normal.
+  const heldAsJunk = (editing ? pages : [])
+    .map((p) => {
+      const value = drafted(p);
+      const flag = gtJunkFlag(p);
+      return flag && sequenceNumber(value) != null ? { page: p.pageNumber, value, flag } : null;
+    })
+    .filter((row): row is { page: number; value: string; flag: string } => row != null);
   const invalid = changed.find((p) => drafted(p) !== "" && !SEQUENCE_VALUE.test(drafted(p)));
   // A complete duplicate copies as blank; blank / junk pages as J1, J2 ….
   const fill = (from: "algo" | "original") => {
@@ -4746,20 +4758,22 @@ function SequencingTable({
   const breakRate = compared > 1 ? Math.min(1, breaks.size / (compared - 1)) : breaks.size ? 1 : 0;
 
   async function save() {
-    if (changed.length === 0) return;
+    // 2026-12-22 (user): Save is never off while editing. With nothing changed (Copy Algo. or Copy Original
+    // giving the saved values back) every page is saved again: the sequence is confirmed and Last Updated By set.
+    const toSave = changed.length ? changed : pages;
     setSaving(true);
     setError(null);
     try {
       const saved = await savePageSequences(
         folderId,
-        changed.map((p) => ({
+        toSave.map((p) => ({
           pageNumber: p.pageNumber,
           sourcePageId: p.fileName,
           pageSequence: drafted(p) || null,
         })),
       );
       const byNumber = new Map(saved.map((gt) => [gt.pageNumber, gt]));
-      for (const page of changed) {
+      for (const page of toSave) {
         const gt = byNumber.get(page.pageNumber);
         if (gt) onSaved(page, gt);
       }
@@ -4792,8 +4806,10 @@ function SequencingTable({
                 type="button"
                 className="imaging-gt-save"
                 onClick={() => void save()}
-                // 2026-12-18 (user: "no hard stopping user in any case"): a gap, repeat or odd value is a warning only.
-                disabled={saving || changed.length === 0}
+                // 2026-12-18 (user: "no hard stopping user in any case"): a gap, repeat or odd value is a warning only;
+                // 2026-12-22 (user): nothing changed is not a stop either.
+                disabled={saving}
+                title={changed.length ? undefined : "No change: saves the sequence as it is, to confirm it"}
               >
                 <Save size={15} aria-hidden="true" />
                 {saving ? "Saving…" : `Save${changed.length ? ` (${changed.length})` : ""}`}
@@ -4848,6 +4864,16 @@ function SequencingTable({
         </div>
       ) : null}
       {continuity ? <div className="encounter-review-problem">{continuity}</div> : null}
+      {heldAsJunk.length ? (
+        <div className="encounter-review-problem">
+          {heldAsJunk.map((row) => (
+            <div key={row.page}>
+              Page {row.page}: typed as Main ({row.value}), but its ground truth says{" "}
+              {row.flag} (Page Details), so it stays in the J series. Set that to No in Page Details to make it Main.
+            </div>
+          ))}
+        </div>
+      ) : null}
       {error ? <div className="error-banner">{error}</div> : null}
       <table className="imaging-summary-table imaging-sequencing-table">
         <thead>
