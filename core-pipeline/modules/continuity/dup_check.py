@@ -858,10 +858,14 @@ def junk_copies(order: Sequence[int], main_ids: set[int], bj: dict[int, dict[str
     """2026-12-08 (user: "Original is Junk - its duplicate 100% should become Junk ... for 100%
     duplicates consider the junk pages too, if not short page"): {Main page: the earlier Blank /
     Junk page whose body text it repeats exactly}. Neither page may be a short page; a page under
-    ``short_words`` body words also needs its image to match (as any duplicate)."""
+    ``short_words`` body words also needs its image to match (as any duplicate).
+
+    2026-12-22 (user: "Junk pages not blank and not short or short but visual - duplicates keep on"):
+    the original is a Junk page, never a Blank one. A short visual page counts: the short-page rule
+    skips visual pages (blank_junk.stage.short_verdict), so they never carry ``is_short``."""
     from modules.blank_junk import dup_rules
 
-    junk = [pid for pid in order if str((bj.get(pid) or {}).get("blank_junk_flag") or "") in ("junk", "blank")
+    junk = [pid for pid in order if str((bj.get(pid) or {}).get("blank_junk_flag") or "") == "junk"
             and not _is_short(bj.get(pid) or {})]
     if not junk:
         return {}
@@ -881,7 +885,7 @@ def junk_copies(order: Sequence[int], main_ids: set[int], bj: dict[int, dict[str
     for pid in order:
         if pid not in main_ids or _is_short(bj.get(pid) or {}):
             continue
-        # 2026-12-19 (user): a blank or junk page earlier OR later in the chart.
+        # 2026-12-19 (user): a junk page earlier OR later in the chart.
         for original in sorted(junk, key=lambda j: abs(position[j] - position[pid])):
             if original == pid:
                 continue

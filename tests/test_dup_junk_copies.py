@@ -1,4 +1,5 @@
-"""A 100% copy of a Blank / Junk page is Blank / Junk too, unless either is a short page (2026-12-08, user)."""
+"""A 100% copy of a Junk page is Junk too, unless either is a short page (2026-12-08, user). Blank pages are
+never the original; a short visual page is (2026-12-22, user)."""
 from __future__ import annotations
 
 import sys
@@ -47,4 +48,17 @@ def test_a_short_body_needs_the_image_to_match():
     bj = {1: {"blank_junk_flag": "junk"}, 2: {"blank_junk_flag": "not_blank_junk"}}
     texts = {1: _t("fax cover sheet"), 2: _t("fax cover sheet")}
     assert dup_check.junk_copies([1, 2], {2}, bj, texts, CFG, image_match=lambda a, b: False) == {}
+    assert dup_check.junk_copies([1, 2], {2}, bj, texts, CFG, image_match=lambda a, b: True) == {2: 1}
+
+
+def test_blank_pages_are_never_the_original():
+    # 2026-12-22 (user: "Junk pages not blank and not short or short but visual - duplicates keep on").
+    bj = {1: {"blank_junk_flag": "blank"}, 2: {"blank_junk_flag": "not_blank_junk"}}
+    assert dup_check.junk_copies([1, 2], {2}, bj, {1: _t(FAX), 2: _t(FAX)}, CFG) == {}
+
+
+def test_a_short_visual_junk_page_takes_part():
+    # The short-page rule skips visual pages, so a short visual Junk page has no is_short vote.
+    bj = {1: {"blank_junk_flag": "junk", "junk_subtype": "Visual"}, 2: {"blank_junk_flag": "not_blank_junk"}}
+    texts = {1: _t("chart image label"), 2: _t("chart image label")}
     assert dup_check.junk_copies([1, 2], {2}, bj, texts, CFG, image_match=lambda a, b: True) == {2: 1}
