@@ -1262,54 +1262,6 @@ function YesNoSummary({ rows, title, pick }: {
   );
 }
 
-/** 2026-12-22 (user: "B/J - Algo or GT ... Invoice ... band them by confidence ... the confidence of Blank Junk row in
- * B/J, page type in the other invoice"): the pages the pipeline OR the ground truth calls Yes, by that confidence;
- * Match = both say Yes. */
-function EitherSideByConfidence({ rows, title, pick, bands }: {
-  rows: ChartAccuracy[]; title: string; bands: [string, number][];
-  pick: (page: PageAccuracy) => { expected: boolean; predicted: boolean; confidence?: number | null } | null | undefined;
-}) {
-  const cells = bands.map(() => ({ match: 0, no: 0 }));
-  const total = { match: 0, no: 0 };
-  for (const chart of rows) {
-    for (const page of chart.pages) {
-      const call = pick(page);
-      if (!call || !(call.expected || call.predicted)) continue;
-      const key = call.expected && call.predicted ? "match" : "no";
-      cells[call.confidence == null ? bands.length - 1 : bandIndex(call.confidence, bands)][key] += 1;
-      total[key] += 1;
-    }
-  }
-  const pct = (c: { match: number; no: number }) => (c.match + c.no ? `${Math.round((100 * c.match) / (c.match + c.no))}%` : "—");
-  const line = (label: string, c: { match: number; no: number }, className?: string) => (
-    <tr key={label} className={className}>
-      <td>{label}</td><td className="num">{(c.match + c.no).toLocaleString()}</td>
-      <td className="num">{c.match.toLocaleString()}</td><td className="num">{c.no.toLocaleString()}</td>
-      <td className="num">{pct(c)}</td>
-    </tr>
-  );
-  return (
-    <section>
-      <h3>{title}: pages the pipeline or the ground truth calls {title}, accuracy by confidence<CopySectionTable /></h3>
-      <p className="chart-details-note">
-        Pages either side calls {title}, by the pipeline's confidence. Match: both say {title}; No Match: only one does.
-      </p>
-      <table className="chart-details-table">
-        <thead>
-          <tr>
-            <th>Confidence</th><th className="num">Pages</th><th className="num">Match</th>
-            <th className="num">No Match</th><th className="num">Accuracy</th>
-          </tr>
-        </thead>
-        <tbody>
-          {bands.map(([label], i) => line(label, cells[i]))}
-          {line("Total", total, "chart-details-total")}
-        </tbody>
-      </table>
-    </section>
-  );
-}
-
 function CallsByConfidence({ rows, title, pick, rule, fixedBands }: {
   rows: ChartAccuracy[]; title: string; rule: string; pick: (page: PageAccuracy) => PageCall | null | undefined;
   fixedBands?: [string, number][];
@@ -1355,7 +1307,6 @@ function CallsByConfidence({ rows, title, pick, rule, fixedBands }: {
   return (
     <>
     <YesNoSummary rows={rows} title={title} pick={pick} />
-    <EitherSideByConfidence rows={rows} title={title} pick={pick} bands={BANDS} />
     <section>
       <h3>{title}: pages called {title}, accuracy by confidence<CopySectionTable /></h3>
       <p className="chart-details-note">
@@ -1691,10 +1642,6 @@ function ConfidenceMetrics({ rows: allRows }: { rows: ChartAccuracy[] }) {
                   return (
                     <>
                     {metric.id === "blankJunk" ? <YesNoSummary rows={rows} title="Blank / Junk" pick={(p) => p.blankJunkCall} /> : null}
-                    {metric.id === "blankJunk" ? (
-                      <EitherSideByConfidence rows={rows} title="Blank / Junk" bands={data.bandSets.get(metric.id)!}
-                        pick={(p) => (p.blankJunkCall ? { ...p.blankJunkCall, confidence: p.features?.[feature] ?? null } : null)} />
-                    ) : null}
                     <section>
                       <h3>
                         {metric.label}: accuracy by confidence band
@@ -2025,8 +1972,20 @@ function algoCalledInvoice(page: PageAccuracy): boolean {
   return !algoCalledBlankJunk(page) && page.invoiceCall?.predicted === true;
 }
 
+/** 2026-12-22 (user: "B/J - Algo or GT ... Invoice ... on the confidence report"): a page the algorithm OR the ground
+ * truth calls Blank / Junk is in the Blank / Junk table; else one either calls Invoice in the Invoice table. */
 function subsetOf(page: PageAccuracy): Exclude<ReportSubset, "total"> {
-  return algoCalledBlankJunk(page) ? "bj" : algoCalledInvoice(page) ? "invoice" : "main";
+  if (algoCalledBlankJunk(page) || page.blankJunkCall?.expected === true) return "bj";
+  if (algoCalledInvoice(page) || page.invoiceCall?.expected === true) return "invoice";
+  return "main";
+}
+
+/** The confidence a page is banded by in the report: the Blank / Junk row's in the Blank / Junk table, the page
+ * type's in the Invoice table (2026-12-22, user), else the page confidence. */
+function reportValue(page: PageAccuracy, subset: ReportSubset): number | null | undefined {
+  if (subset === "bj") return page.features?.[METRIC_FEATURE.blankJunk];
+  if (subset === "invoice") return page.invoiceCall?.confidence ?? page.features?.[METRIC_FEATURE.pageType];
+  return page.confidence?.value;
 }
 
 function inSubset(page: PageAccuracy, subset: ReportSubset): boolean {
@@ -2039,16 +1998,16 @@ function inSubset(page: PageAccuracy, subset: ReportSubset): boolean {
 function subsetVerdicts(page: PageAccuracy, subset: ReportSubset): Record<string, Verdict | null> {
   const v = pageVerdicts(page);
   if (subset !== "total" || subsetOf(page) === "main") return v;
-  if (algoCalledBlankJunk(page)) return { blankJunk: v.blankJunk, orientation: v.orientation, overall7: v.overall2, overall2: v.overall2 };
+  if (subsetOf(page) === "bj") return { blankJunk: v.blankJunk, orientation: v.orientation, overall7: v.overall2, overall2: v.overall2 };
   // An Invoice page on Page Type, DOS and Orientation only.
   return { pageType: v.pageType, dos: v.dos, orientation: v.orientation, dosFrom: v.dosFrom, dosTo: v.dosTo,
            dosYear: v.dosYear, dosDetail: v.dosDetail, overall7: v.overallInvoice, overallInvoice: v.overallInvoice };
 }
 
 const REPORT_SUBSETS: { subset: ReportSubset; title: string; tab: string; columns: ReturnType<typeof columnsOf> }[] = [
-  { subset: "main", title: "Algo Tagged NOT Blank / Junk & Invoice", tab: " · Non BJ", columns: columnsOf(REPORT_GROUPS) },
-  { subset: "bj", title: "Algo Tagged Blank / Junk", tab: " · BJ", columns: columnsOf(BJ_GROUPS) },
-  { subset: "invoice", title: "Algo Tagged Invoice", tab: " · Inv", columns: columnsOf(INVOICE_GROUPS) },
+  { subset: "main", title: "NOT Blank / Junk & Invoice (Algo and GT)", tab: " · Non BJ", columns: columnsOf(REPORT_GROUPS) },
+  { subset: "bj", title: "Blank / Junk (Algo or GT)", tab: " · BJ", columns: columnsOf(BJ_GROUPS) },
+  { subset: "invoice", title: "Invoice (Algo or GT)", tab: " · Inv", columns: columnsOf(INVOICE_GROUPS) },
   { subset: "total", title: "Total (Weighted Average)", tab: " · Total", columns: columnsOf(REPORT_GROUPS) },
 ];
 
@@ -2465,8 +2424,14 @@ type ReportBand = { label: string; charts: number; byCluster: { cluster: string;
  * (the Page Confidence bands, top first, then pages with none). */
 function reportBands(charts: ChartAccuracy[], subset: ReportSubset): { bands: ReportBand[]; total: ReportBand } {
   const keys = REPORT_SUBSETS.find((x) => x.subset === subset)!.columns.keys;
-  // 2026-12-17 (user: "No confidence ... club with <60%"): a page with no confidence is in "<60%".
-  const labels = REPORT_BANDS.map(([label]) => label);
+  // 2026-12-17 (user: "No confidence ... club with <60%"): a page with no confidence is in the lowest band.
+  // 2026-12-22 (user): Blank / Junk by its row's confidence (the Blank / Junk tab's bands), Invoice by the page type's
+  // (the Page Type bands).
+  const bandSet: [string, number][] = subset === "bj"
+    ? distributionBands(charts.flatMap((c) => c.pages.filter((p) => inSubset(p, "bj")).map((p) => reportValue(p, "bj")))
+        .filter((x): x is number => x != null), 10, 6, 50)
+    : subset === "invoice" ? PAGE_TYPE_BANDS : REPORT_BANDS;
+  const labels = bandSet.map(([label]) => label);
   // 2026-12-14 (user: "expandable collapsible to see the metric by cluster"): each band's pages by chart cluster.
   type Cell = { pages: PageAccuracy[]; charts: Set<string> };
   const grouped = labels.map(() => new Map<string, Cell>());
@@ -2481,8 +2446,8 @@ function reportBands(charts: ChartAccuracy[], subset: ReportSubset): { bands: Re
     const cluster = chart.chartCluster || NO_CLUSTER;
     for (const page of chart.pages) {
       if (!inSubset(page, subset)) continue;
-      const value = page.confidence?.value;
-      add(grouped[value == null ? labels.length - 1 : bandIndex(value, REPORT_BANDS)], cluster, chart.chartName, page);
+      const value = reportValue(page, subset);
+      add(grouped[value == null ? labels.length - 1 : bandIndex(value, bandSet)], cluster, chart.chartName, page);
       add(all, cluster, chart.chartName, page);
     }
   }
@@ -2630,10 +2595,12 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
   const { keys, labels, colors, tints } = set.columns;
   const header = reportHeader(subsetLabels(labels, set.subset));
   const note = set.subset === "main"
-    ? "Pages the algorithm did not tag Blank / Junk, by page confidence. Overall (7): a page matches when none of the 7 metrics is a No Match."
+    ? "Pages neither the algorithm nor the ground truth calls Blank / Junk or Invoice, by page confidence. Overall (7): a page matches when none of the 7 metrics is a No Match."
     : set.subset === "bj"
-      ? "Pages the algorithm tagged Blank / Junk, by page confidence: measured on Blank / Junk and Orientation only. Overall (2): both match."
-      : "Every page, by page confidence: the two tables above together, each column weighted by its pages (a page tagged Blank / Junk counts on Blank / Junk, Orientation and Overall only).";
+      ? "Pages the algorithm or the ground truth calls Blank / Junk, by the Blank / Junk confidence: measured on Blank / Junk and Orientation only. Overall (2): both match."
+      : set.subset === "invoice"
+        ? "Pages (not Blank / Junk) the algorithm or the ground truth calls Invoice, by the page type confidence: measured on Page Type, DOS and Orientation."
+        : "Every page, by page confidence: the two tables above together, each column weighted by its pages (a page tagged Blank / Junk counts on Blank / Junk, Orientation and Overall only).";
   return (
     <section>
       <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
