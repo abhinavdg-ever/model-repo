@@ -111,11 +111,41 @@ def junk_sequences(pages: list[dict[str, Any]], verdicts: dict[int, str]) -> dic
     return out
 
 
+# The blank / junk LLM's junk answers that Final (LLM) always keeps (llm_assist/final_stage.py: no signed-page guard).
+_JUNK_ALWAYS = ("bj_placeholder", "bj_card", "bj_contents")
+
+
+def llm_blank_junk(chart_name: str, flags: dict[int, str]) -> dict[int, str]:
+    """2026-12-22 (user: "if LLM makes junk into non junk -> page sequencing doesn't pick it"): the blank / junk
+    stage's own LLM answer (staging/llm_answers.json), as Final (LLM) takes it -- a page the LLM made Main is
+    sequenced as Main; a page it junked is left out only where Final (LLM) always keeps the junk (a placeholder,
+    card, contents or empty-body page; the signed-page guard runs after continuity). Duplicates are untouched."""
+    from common import llm_answers
+
+    out = dict(flags)
+    try:
+        answers = llm_answers.read(chart_name, "blank_junk")
+    except Exception:  # noqa: BLE001 - no answers: the stage's own verdict
+        return out
+    for pid, a in (answers or {}).items():
+        if not isinstance(a, dict) or a.get("method") == "rejected" or not a.get("flag"):
+            continue
+        pid = int(pid)
+        own, new = out.get(pid, "not_blank_junk"), str(a["flag"])
+        if own == "duplicate" or new == own:
+            continue
+        if new not in ("blank", "junk"):
+            out[pid] = new
+        elif a.get("task") in _JUNK_ALWAYS or a.get("empty_body"):
+            out[pid] = new
+    return out
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
             # 2026-12-19 (user): before continuity -- the blank / junk stage's verdict (Final = Extracted there).
-            bj = get_blank_junk_flags(conn, chart_id, final_only=True)
+            bj = llm_blank_junk(ctx.chart_name, get_blank_junk_flags(conn, chart_id, final_only=True))
             drop = [
                 pid
                 for pid in ctx.todo
