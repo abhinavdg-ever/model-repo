@@ -36,6 +36,7 @@
         "Vitals",
         "Physical Exam",
         "Questionnaire",
+        "Questionnaires and Assessment",
         "Patient Instructions",
         "Signature",
         "Others"
@@ -295,6 +296,7 @@
     "Progress Note > Vitals": "codeable",
     "Progress Note > Physical Exam": "codeable",
     "Progress Note > Questionnaire": "codeable",
+    "Progress Note > Questionnaires and Assessment": "codeable",
     "Progress Note > Patient Instructions": "codeable",
     "Progress Note > Signature": "codeable",
     "Progress Note > Others": "codeable",
