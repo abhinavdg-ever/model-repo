@@ -150,6 +150,21 @@ def test_a_progress_note_visit_matching_fully_needs_no_llm_and_under_90_is_none(
     assert out[21].is_duplicate and out[22].is_duplicate and out[21].decided_by == "code"
 
 
+def test_a_five_page_visit_is_matched_like_for_like_inside_a_seven_page_one():
+    # 2026-12-22 (user: "if one has 7 pages and other 5.. then compare only 5 with 5"): two extra pages do not lower it.
+    first = [page(1 + k, k, 1, body(k * 60, n=60)) for k in range(5)]
+    cuts = [(0, 50), (50, 70), (120, 60), (180, 60), (240, 60), (300, 50), (350, 50)]
+    again = [page(21 + k, 8 + k, 2, body(start, n=n)) for k, (start, n) in enumerate(cuts)]
+    filler = [page(10 + k, 5 + k, 10 + k, body(390 - k, n=8)) for k in range(3)]
+    pages = first + filler + again
+    found = dup_check.plan(pages, {e: [p.texts.get(e, "") for p in pages] for e in dup_check.ENGINES},
+                           cfg=dup_check.settings(), image_match=lambda a, b: True)
+    edge = next(e for e in found.edges if e.rule == dup_check.ENCOUNTER_TEXT)
+    assert edge.match > 0.95 and [v.copy for v in edge.pairs] == [21, 22, 23, 24, 25]
+    out = run_with(pages, {21: {"json": {"duplicate": "yes", "confidence": 0.95}}})
+    assert all(out[pid].is_duplicate for pid in range(21, 26)) and not out[26].is_duplicate and not out[27].is_duplicate
+
+
 def run_with(pages, answers):
     texts = {e: [p.texts.get(e, "") for p in pages] for e in dup_check.ENGINES}
     return find_units(pages, texts, image_match=lambda a, b: True, answers=answers)

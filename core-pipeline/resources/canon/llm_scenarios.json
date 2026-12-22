@@ -2637,7 +2637,7 @@
    "metric": "duplicates",
    "call_group": 9,
    "order": 58,
-   "trigger": "Two visits with the same Final DOS whose body words match end to end (90%+ in order) though no page matches its twin: the visit printed again with other page breaks, a new header or a signature line (2026-12-22, user: \"Duplicate encounters but page match not there\"). Each page of the later visit is paired with the earlier visit's page holding most of its words; the run from the visit's first page decides",
+   "trigger": "Two visits with the same Final DOS whose body words match like for like (90%+ in order, the shorter visit against the best run of as many pages in the longer) though no page matches its twin: the visit printed again with other page breaks, a new header or a signature line (2026-12-22, user: \"Duplicate encounters but page match not there\"). Each page of the later visit is paired with the earlier visit's page holding most of its words; the run from the visit's first page decides",
    "sends": "each mapped page pair, 1536 px",
    "input": "image_pair",
    "cap": "uncapped",

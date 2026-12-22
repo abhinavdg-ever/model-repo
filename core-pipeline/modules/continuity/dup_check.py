@@ -72,8 +72,7 @@ PARTIAL_ENCOUNTER = "partial encounter copy"  # E3
 # 2026-12-22 (user: "Duplicate encounters but page match not there"): a visit printed again with other page breaks
 # (a new header, a signature line, a section more or less) -- no page matches its twin, the whole visit does.
 ENCOUNTER_TEXT = "encounter printed again"
-ENCOUNTER_TEXT_MIN = 0.90  # the shorter visit's body words found in the longer, in order
-ENCOUNTER_TEXT_LENGTH = 0.85  # the shorter visit's words at least this share of the longer's
+ENCOUNTER_TEXT_MIN = 0.90  # the visits matched like for like: the shorter against the best run of as many pages
 ENCOUNTER_TEXT_PAGE = 0.50  # a page maps to the original page holding at least this share of its words
 # 2026-12-22 (user: "For duplicates in Progress Notes -> if the encounter is matching 100% no need of LLM validation. if
 # <90% then [no] match"; "if more than 2 pages of an encounter are doubtful ... send all together for check and apply
@@ -690,21 +689,36 @@ def _encounter_engine(a: Unit, b: Unit, c: Comparer) -> Optional[str]:
     return None
 
 
+def _stream(u: Unit, pages: Sequence[int], c: Comparer, engine: str) -> list[str]:
+    return [w for pid in pages for w in c.body(pid, engine).tokens]
+
+
+def like_for_like(a: Unit, b: Unit, c: Comparer, engine: str, gate: float = 0.5) -> Optional[float]:
+    """The two visits matched like for like (2026-12-22, user: "if one has 7 pages and other 5.. then compare only 5
+    with 5"): the shorter visit against each run of as many pages in the longer, the best run kept; the score is the
+    words matched in order over the larger side of that pair (0-1). None under ``gate`` of distinct words in common."""
+    short, long_ = (a, b) if len(a.pages) <= len(b.pages) else (b, a)
+    ts = _stream(short, short.pages, c, engine)
+    if not ts:
+        return None
+    n, best = len(short.pages), None
+    for k in range(len(long_.pages) - n + 1):
+        tw = _stream(long_, long_.pages[k:k + n], c, engine)
+        if not tw:
+            continue
+        ss, sw = set(ts), set(tw)
+        if len(ss & sw) / min(len(ss), len(sw)) < gate:
+            continue
+        blocks = difflib.SequenceMatcher(None, ts, tw, autojunk=False).get_matching_blocks()
+        score = sum(m.size for m in blocks) / max(len(ts), len(tw))
+        best = score if best is None else max(best, score)
+    return best
+
+
 def visit_share(a: Unit, b: Unit, c: Comparer, gate: float = 0.5) -> Optional[float]:
-    """The two visits' end-to-end body word match: the shorter visit's words found in the longer, in order (0-1).
-    None when they share no engine, or under ``gate`` of distinct words in common (not worth the in-order match)."""
+    """The visits' like-for-like match (``like_for_like``) on the one engine every page read; None when none."""
     engine = _encounter_engine(a, b, c)
-    if engine is None:
-        return None
-    ta = [w for pid in a.pages for w in c.body(pid, engine).tokens]
-    tb = [w for pid in b.pages for w in c.body(pid, engine).tokens]
-    if not ta or not tb:
-        return None
-    sa, sb = set(ta), set(tb)
-    if len(sa & sb) / min(len(sa), len(sb)) < gate:
-        return None
-    blocks = difflib.SequenceMatcher(None, ta, tb, autojunk=False).get_matching_blocks()
-    return sum(m.size for m in blocks) / min(len(ta), len(tb))
+    return None if engine is None else like_for_like(a, b, c, engine, gate)
 
 
 def _encounter_text_edge(a: Unit, b: Unit, c: Comparer) -> Optional[EncounterEdge]:
@@ -728,15 +742,10 @@ def _encounter_text_edge(a: Unit, b: Unit, c: Comparer) -> Optional[EncounterEdg
     if not ta or not tb:
         return None
     small, big = sorted((len(ta), len(tb)))
-    if small / big < ENCOUNTER_TEXT_LENGTH:
-        return None
-    sa, sb = set(ta), set(tb)
-    if len(sa & sb) / min(len(sa), len(sb)) < ENCOUNTER_TEXT_MIN:  # cheap gate before the in-order match
+    share = like_for_like(a, b, c, engine, gate=ENCOUNTER_TEXT_MIN)  # like pages only (2026-12-22, user)
+    if share is None or share < ENCOUNTER_TEXT_MIN:
         return None
     blocks = difflib.SequenceMatcher(None, ta, tb, autojunk=False).get_matching_blocks()
-    share = sum(m.size for m in blocks) / small
-    if share < ENCOUNTER_TEXT_MIN:
-        return None
     owner_a = [0] * len(ta)  # token index in a -> page id
     for pid, start, end in spans[a.document]:
         for i in range(start, end):
