@@ -350,7 +350,9 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # 2026-12-21 (user: "a page junked by Junk - subtype invoice ... pass to Blank Junk LLM for check for junk. if still
     # retained then make it Junk - others. If demographics page unrole"): the model's Junk / Invoice goes to the junk
     # question; junk -> Junk / Others, main -> Main.
-    if flag == "junk" and junked_as_invoice(row):
+    # 2026-12-23 (user: "this not coming as invoice not passed to llm"): a junked page with invoice wording on it
+    # (method.invoice_signs) asks the same question.
+    if flag == "junk" and (junked_as_invoice(row) or _invoice_worded(text)):
         return Case("bj_low_confidence", ("this",),
                     {"verdict": "junk / Others", "confidence": round(float(row.get("confidence") or 0.0), 2),
                      "model_conf": "junked as an invoice", "reason": str(row.get("reason") or "")[:160],
@@ -409,6 +411,12 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
         return Case("bj_spill_over", ("this", "previous"),
                     {"prev_verdict": prev_verdict, "reason": str(row.get("reason") or "")[:160]})
     return None
+
+
+def _invoice_worded(text: Optional[str]) -> bool:
+    from modules.blank_junk import method
+
+    return bool(method.INVOICE_WORD_TITLE.search(text or "")) and method.invoice_signs(text or "") is not None
 
 
 def junked_as_invoice(row: dict[str, Any]) -> bool:

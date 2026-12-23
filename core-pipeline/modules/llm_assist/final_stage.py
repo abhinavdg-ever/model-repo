@@ -673,6 +673,10 @@ def check_dos(found: Any, final_row: dict[str, Any], page_text: str, numbered: l
     if got is None or "refused" in got or "no_proof" in got:
         return {"method": "rejected", "reason": (got or {}).get("refused") or (got or {}).get("no_proof") or "not a date on the page"}
     confidence = conf.after_llm(_conf(final_row, "dos"), found.get("confidence"))
+    if got.get("not_found") and own_from is not None and str(final_row.get("page_type") or "").strip() == "Invoice":
+        # 2026-12-23 (user: "Invoice page invoice date should be kept by llm"): an Invoice page's own date (the
+        # invoice date) is its DOS; the LLM's Not Found does not take it away.
+        return {"method": "rejected", "reason": "an Invoice page keeps its invoice date"}
     if got.get("not_found"):
         # 2026-12-20 (user: "member case not tagged no agree disagree"): Not Found agrees when Final has no date.
         return {"method": "not_found", "from": None, "to": None, "confidence": confidence,

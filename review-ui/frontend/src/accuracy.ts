@@ -213,8 +213,9 @@ export function notScoredForPeople(page: ImagingPageResult): boolean {
   const gt = page.groundTruth;
   const pipelineBlankJunk = page.isDuplicate !== true && (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
   const gtBlankJunk = gt ? (blankJunkTruth(gt) ?? "").toLowerCase().startsWith("yes") : false;
-  // 2026-12-02 (user): an Invoice page (either side) is scored as any other page.
-  return pipelineBlankJunk && gtBlankJunk && !isInvoicePage(page);
+  // 2026-12-02 (user): an Invoice page (either side) is scored as any other page. 2026-12-23 (user): not when
+  // both sides call it Blank / Junk: a real invoice is Main, so that page's Invoice type is a carried label.
+  return pipelineBlankJunk && gtBlankJunk;
 }
 
 /** 2026-12-17 (user: "Duplicate page if matched ... not scored, exclude"): a page the ground truth
@@ -239,8 +240,10 @@ export function pageTypeOut(page: ImagingPageResult): { gt: boolean; pipeline: b
   const gt = page.groundTruth;
   const gtBlankJunk = gt ? (blankJunkTruth(gt) ?? "").toLowerCase().startsWith("yes") : false;
   const pipelineBlankJunk = (page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
-  const both = (gtBlankJunk || gtDuplicate(gt?.isDuplicate) === "yes") && (pipelineBlankJunk || page.isDuplicate === true)
-    && !isInvoicePage(page);
+  // 2026-12-23 (user): a page both sides call Blank / Junk is out even if a side's type says Invoice.
+  const both = (gtBlankJunk && pipelineBlankJunk && page.isDuplicate !== true)
+    || ((gtBlankJunk || gtDuplicate(gt?.isDuplicate) === "yes") && (pipelineBlankJunk || page.isDuplicate === true)
+      && !isInvoicePage(page));
   return { gt: both, pipeline: both };
 }
 

@@ -496,7 +496,10 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
     # duplicate (Yes) on both sides matches whatever its type. 2026-12-02 (user): on one side
     # only, the types are compared as on any page (the algo's blank / junk page and duplicate
     # carry their own type).
-    invoice = says_invoice(gt_row) or says_invoice(system_row)
+    # 2026-12-23 (user: "shouldn't show as x against invoice since it is junk"): a page both sides
+    # call blank / junk is left out even if a side's Page Type says Invoice (a real invoice is Main).
+    both_junk = system_skipped and says_blank_or_junk(gt_row)
+    invoice = (says_invoice(gt_row) or says_invoice(system_row)) and not both_junk
     both_out = page_type_out(gt_row) and page_type_out(system_row) and not invoice
     # Both sides blank / junk: the page agrees, every field with it (2026-10-29, user). So does a
     # page both sides call a Duplicate (Yes) (2026-12-17, user: not scored, as the Accuracy View).

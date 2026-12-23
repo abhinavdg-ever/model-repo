@@ -1180,7 +1180,8 @@ def decide(inputs: PageInputs) -> Verdict:
         # junked): a tier-1 junk rule (financial heading, retrieval cover, contents / record cover, fax cover,
         # records request, EMR cover) does not junk a page with invoice evidence -- it is the Invoice (Main, Page
         # Type Invoice), as on the model's path. A card is never an invoice.
-        if tier == 1 and verdict.code != CODE_CARDS:
+        # 2026-12-23 (user): a tier-3 junk rule too (57031907_49151817 p2 junked as a Record Request).
+        if tier in (1, 3) and verdict.code != CODE_CARDS:
             billed = invoice_evidence(verdict, inputs)
             if billed is not verdict:
                 return billed
@@ -1393,7 +1394,12 @@ V2_SHORT_TIER = {"S4": 1, "S5": 1, "S6": 1, "S1": 1, "S2": 1, "S3": 1, "S11": 2,
 INVOICE_TITLE = re.compile(r"(?im)^\W*(?:invoice|itemi[sz]ed\s+statement|statement(?:\s+of\s+account)?|bill)\b")
 INVOICE_LINE = re.compile(
     r"(?i)(?<![A-Za-z])(?:bill\s+to|remit\s+to|invoice\s+(?:number|no\.?|#|date)|due\s+date|amount\s+due|"
-    r"balance\s+due|sub\s*-?\s*total|total|tax\s+id|copy\s+fee|per\s+page|records?\s+fee)(?![A-Za-z])")
+    r"balance\s+due|sub\s*-?\s*total|total|tax\s+id|copy\s+fee|per\s+page|records?\s+fee|"
+    r"you\s+owe|pay\s+by\s+(?:credit\s+card|check)|make\s+(?:checks?\s+)?payable\s+to)(?![A-Za-z])")
+# 2026-12-23 (user: 57031907_49151817 p2, a records invoice -- "Invoice", "Invoice #", "Due Date", "You Owe 30.00", "To
+# pay by credit card" -- junked as a Record Request, not sent to the LLM): the word Invoice as a title with two
+# different invoice lines is an invoice, with or without a $ sign.
+INVOICE_WORD_TITLE = re.compile(r"(?im)^[^\w\n]*invoice[^\w\n]*$")  # a line that is the word Invoice alone
 
 
 def invoice_signs(text: str) -> Optional[str]:
@@ -1405,7 +1411,9 @@ def invoice_signs(text: str) -> Optional[str]:
     found = ([title.group(0).strip().lower()] if title else []) + sorted(set(lines))
     # A title needs a $ amount or an invoice line with it (a note's "Statement:" line alone is not one); without a
     # title, two different invoice lines and a $ amount.
-    if not found or (title and not (priced or lines)) or (not title and (len(set(lines)) < 2 or not priced)):
+    worded = bool(INVOICE_WORD_TITLE.search(text or "")) and len(set(lines)) >= 2
+    if not worded and (not found or (title and not (priced or lines))
+                       or (not title and (len(set(lines)) < 2 or not priced))):
         return None
     return ", ".join(found[:4])
 
@@ -1422,7 +1430,8 @@ def invoice_evidence(verdict: Verdict, inputs: PageInputs) -> Verdict:
     lines = [line for line in text.splitlines() if INVOICE_LINE.search(line)]
     table = invoice_table(inputs)
     priced = [line for line in lines if re.search(_DOLLAR, line)]
-    rule = ("I1" if table and (title or lines) else "I3" if title and len(priced) >= 2 else None)
+    worded = INVOICE_WORD_TITLE.search(text) and len({INVOICE_LINE.search(line).group(0).lower() for line in lines}) >= 2
+    rule = ("I1" if table and (title or lines) else "I3" if title and len(priced) >= 2 else "I4" if worded else None)
     if rule is None:
         return verdict
     if terms_page(inputs) and not table:

@@ -23,7 +23,7 @@ import {
   type StagedEncounter,
   savePageSequences,
 } from "./api";
-import { asManifestMember, withManifestName, credentialsVerdict, isInvoicePage, memberNameConflict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
+import { asManifestMember, withManifestName, credentialsVerdict, memberNameConflict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
 import { MEMBER_NOT_FOUND, NOT_FOUND_CONFIDENCE, bandFor, levelLabel, metricScore, pageConfidence, pageLevelLabel } from "./confidenceLevel";
 import {
   duplicateDisplayConfidence,
@@ -3191,7 +3191,8 @@ function PageDetails({
   // compared: no tick or cross on any row but Is Blank or Junk and Codability.
   const bothBlankJunk =
     page.isDuplicate !== true &&
-    !isInvoicePage(page) && // 2026-12-02 (user): an Invoice page is compared as any other page.
+    // 2026-12-02 (user): an Invoice page is compared as any other page. 2026-12-23 (user: "shouldn't show as x
+    // against invoice since it is junk"): not when both sides call it Blank / Junk (a real invoice is Main).
     lastBlankOrJunk(page).trim().toLowerCase().startsWith("yes") &&
     (page.groundTruth ? (blankJunkTruth(page.groundTruth) ?? "").toLowerCase().startsWith("yes") : false);
   // 2026-12-15 (user: "tab should focus the first cell of the member name and unedit it.. then down down should
