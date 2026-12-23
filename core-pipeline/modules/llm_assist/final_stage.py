@@ -148,7 +148,8 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         # 2026-12-19 (user): rotation's LLM answer -- Extracted and Final keep the algorithm's turn, Final (LLM)
         # takes the LLM's (the image OCR read already follows it).
         r1 = (_quality_detail(quality.get(pid)).get("rotation") or {}).get("r1") or {}
-        if isinstance(r1, dict) and r1.get("llm_turn") is not None:
+        # 2026-12-23 (user): a Blank page keeps Final's 0 degrees.
+        if isinstance(r1, dict) and r1.get("llm_turn") is not None and flag != "blank":
             llm_turn = float(int(r1["llm_turn"]) % 360)
             confidences = row.get("confidences") if isinstance(row.get("confidences"), dict) else {}
             if llm_turn != float(row.get("orientation_angle") or 0) or confidences.get("orientation") != r1.get("llm_confidence"):

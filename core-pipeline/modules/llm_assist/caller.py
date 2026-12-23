@@ -89,10 +89,12 @@ def image_of(path: Optional[Path], side: Optional[int] = None, crop: Optional[st
 
     side = int(side or llm_flags.canon().get("image_side") or 2048)
     try:
-        from PIL import Image
+        from PIL import Image, ImageOps
 
         with Image.open(path) as img:
-            img = img.convert("RGB")
+            # 2026-12-23 (user: "180 upturning lot of cases coming"): the page as OpenCV (the rotation algorithm, the
+            # corrected page) and the browser see it -- with its EXIF orientation applied.
+            img = (ImageOps.exif_transpose(img) or img).convert("RGB")
             if crop in CROPS:
                 x0, y0, x1, y1 = CROPS[crop]
                 w, h = img.size

@@ -160,10 +160,19 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
         # prediction goes for check"): also a page the agreement / reading rules turn (or flip) when neither
         # detector suggested a turn.
         # The detectors' unsure guesses (Tesseract under its confidence floor, OpenCV with a note) count too.
+        # 2026-12-23 (user: "Blank image as 90 degrees"; "blank images shouldn't go to llm"): a page that is not a
+        # picture and on which Tesseract reads almost nothing, at the chosen turn or as it arrived, has nothing to
+        # turn: 0 degrees, no flip, and it is not sent to the rotation LLM.
+        if (small is not None and tags.get("document_type") != "visual" and osd is None
+                and int(getattr(chosen_read, "tokens", EMPTY_PAGE_TOKENS) or 0) < EMPTY_PAGE_TOKENS
+                and int(getattr(read_page(small, 0), "tokens", EMPTY_PAGE_TOKENS) or 0) < EMPTY_PAGE_TOKENS):
+            orientation, mirrored, method = 0.0, False, "empty_page"
+            algo_method, algo_turn, algo_mirrored = method, 0, False
+        empty_page = method == "empty_page"
         osd_guess = proposed if osd is not None else osd_weak.get("rotation")
         cv_guess = cv_turn if cv_turn is not None else cv_detail.get("raw_rotation")
-        if (rotation_llm.needs_llm(osd_guess, cv_guess)
-                or int(orientation) % 360 != 0 or mirrored):
+        if not empty_page and (rotation_llm.needs_llm(osd_guess, cv_guess)
+                                or int(orientation) % 360 != 0 or mirrored):
             import math as _math
 
             from modules import confidence as _conf
@@ -184,7 +193,15 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
             if ask is not None:
                 got = ask(image_path, candidates)
                 r1["answer"] = got
-                if "rotation" in got:
+                sure_algo = _rotation_confidences(algo_method, osd_confidence, algo_read, 0.0)[0]
+                if ("rotation" in got and int(got["rotation"]) % 360 != algo_turn
+                        and sure_algo is not None and float(sure_algo) >= LLM_OVERTURN_BELOW):
+                    # 2026-12-23 (user; 56201346_48816027 page 8: an upside-down form the algorithm turned 180 at
+                    # 99.5%, the LLM put back to 0): the LLM does not overturn a turn the algorithm is this sure of.
+                    r1["kept"] = "algorithm"
+                    r1["rejected"] = (f"the algorithm's {algo_turn} at {float(sure_algo):.1%} >= "
+                                      f"{LLM_OVERTURN_BELOW:.0%}: the LLM's {int(got['rotation']) % 360} not used")
+                elif "rotation" in got:
                     llm_answer = got
                     r1["kept"] = "llm"
                     if int(got["rotation"]) % 360 != int(orientation) % 360 or mirrored:
@@ -323,6 +340,12 @@ def _cv_result(image: Any) -> tuple[Optional[int], dict[str, Any]]:
         # 2026-12-14 (user): the unsure turn is kept as raw_rotation -- it sends the page to the rotation LLM only.
         return None, {**detail, "rotation": None, "raw_rotation": int(result.rotation) % 360}
     return int(result.rotation) % 360, detail
+
+
+# 2026-12-23 (user): a page (not a picture, no OSD answer) Tesseract reads fewer tokens than this on is not turned.
+EMPTY_PAGE_TOKENS = 5
+# 2026-12-23 (user): the rotation LLM's turn is used only when the algorithm's own turn confidence is under this.
+LLM_OVERTURN_BELOW = 0.95
 
 
 def _rotation_confidences(

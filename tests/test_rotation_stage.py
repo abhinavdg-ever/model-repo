@@ -223,3 +223,45 @@ def test_the_text_top_edge_maps_to_the_clockwise_turn():
     """2026-12-20 (user: "page looks 180 degrees and not 90"): the LLM names the edge, code turns it into degrees."""
     for edge, turn in (("top", 0), ("left", 90), ("bottom", 180), ("right", 270)):
         assert rotation_llm.answer({"text_top": edge, "confidence": 0.9})["rotation"] == turn
+
+
+def test_the_llm_does_not_overturn_a_sure_algorithm_turn(monkeypatch, tmp_path):
+    """2026-12-23 (user; 56201346_48816027 p8): an upside-down page the algorithm turned 180 at 99.5% stays 180."""
+    monkeypatch.setattr(rotation_stage, "_rotation_confidences", lambda *a, **k: (0.995, 0.9))
+    out = _detect(monkeypatch, tmp_path, 180, 180, english=30,
+                  ask=lambda p, c: {"rotation": 0, "confidence": 0.95, "reason": "x"})
+    assert out["orientation_angle"] == 180.0 and out["r1"]["kept"] == "algorithm" and "llm_turn" not in out["r1"]
+    monkeypatch.setattr(rotation_stage, "_rotation_confidences", lambda *a, **k: (0.60, 0.9))
+    out = _detect(monkeypatch, tmp_path, 180, 180, english=30,
+                  ask=lambda p, c: {"rotation": 0, "confidence": 0.95, "reason": "x"})
+    assert out["orientation_angle"] == 0.0 and out["r1"]["llm_turn"] == 0
+
+
+def test_an_empty_page_is_not_turned_or_sent(monkeypatch, tmp_path):
+    """2026-12-23 (user: "Blank image as 90 degrees"; "blank images shouldn't go to llm")."""
+    asked = []
+    monkeypatch.setattr(osd_module, "detect_rotation", lambda image, **k: None)
+    path = tmp_path / "p.png"
+    cv2.imwrite(str(path), np.full((400, 300, 3), 255, np.uint8))
+    empty = SimpleNamespace(share=0.0, tokens=1, reads=False, english=0)
+    monkeypatch.setattr(rotation_stage, "_cv_result", lambda image: (90, {"rotation": 90, "sideways_score": 0.4}))
+    monkeypatch.setattr(rotation_stage, "_classify_hw", lambda p: ("printed", 0.9, "model", {"document_type": "printed"}))
+    monkeypatch.setattr(rotation, "orientation_that_reads", lambda small, proposed: (90, False, empty))
+    monkeypatch.setattr(rotation, "read_page", lambda small, deg, mirrored=False, **kw: empty)
+    monkeypatch.setattr(rotation, "tilt_on_upright", lambda image, deg, mirrored=False: 0.0)
+    monkeypatch.setattr(rotation, "tilt_that_reads", lambda *a, **k: 0.0)
+    out = rotation_stage._detect_rotation(path, ask=lambda p, c: asked.append(c) or {"rotation": 90, "confidence": 0.9})
+    assert out["orientation_angle"] == 0.0 and not asked and out["method"] == "empty_page"
+
+
+def test_the_llm_copy_applies_the_exif_orientation(tmp_path):
+    """2026-12-23 (user: "180 upturning lot of cases"): the LLM sees the page as OpenCV does (EXIF applied)."""
+    from PIL import Image
+
+    src = tmp_path / "p.jpg"
+    exif = Image.Exif()
+    exif[0x0112] = 6  # stored sideways: shown turned 90 clockwise
+    Image.new("RGB", (40, 20), "white").save(src, exif=exif)
+    out = rotation_llm.turned_copy(src, 180, tmp_path)
+    with Image.open(out) as img:
+        assert img.size == (20, 40)

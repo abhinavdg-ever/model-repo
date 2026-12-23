@@ -796,9 +796,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                     if flag == "blank" else _number(readable.get("confidence", q.get("readability_confidence")))),
                 "readability_rule": "R0" if flag == "blank" else ("LLM" if readable else q.get("readability_rule")),
                 "quality_tag": q.get("quality_tag"),
-                "orientation_angle": _number(q.get("orientation_angle")),
-                "tilt_angle": _number(q.get("tilt_angle")),
-                "mirrored": q.get("mirrored"),
+                # 2026-12-23 (user: "Blank image as 90 degrees"): a Blank page has nothing to turn -- 0 degrees, level.
+                "orientation_angle": 0.0 if flag == "blank" else _number(q.get("orientation_angle")),
+                "tilt_angle": 0.0 if flag == "blank" else _number(q.get("tilt_angle")),
+                "mirrored": False if flag == "blank" else q.get("mirrored"),
                 "blank_junk_flag": flag,
                 "is_duplicate": flag == "duplicate" or bool(kind.get("duplicate_flag")),
                 "document_seq": (continuity.get(page_id) or {}).get("document_seq"),

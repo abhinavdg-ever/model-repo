@@ -91,11 +91,12 @@ def pre_turn(candidates: dict[str, Any]) -> int:
 
 def turned_copy(path: Path, turn: int, folder: Path) -> Path:
     """A copy of the page turned ``turn`` degrees clockwise (PNG)."""
-    from PIL import Image
+    from PIL import Image, ImageOps
 
     with Image.open(path) as image:
         out = folder / f"{path.stem}_turned_{turn}.png"
-        image.rotate(-turn, expand=True).save(out)
+        # The page as OpenCV reads it (EXIF orientation applied), so the turn is the algorithm's turn (2026-12-23).
+        (ImageOps.exif_transpose(image) or image).rotate(-turn, expand=True).save(out)
     return out
 
 
