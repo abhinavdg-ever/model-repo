@@ -901,7 +901,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 _number((dos.get(page_id) or {}).get("confidence")),
                 carried_from=None if by_llm or is_additional else dates["dos_from"],
                 carried_to=None if by_llm or is_additional else dates["dos_to"],
-                position=None if is_additional else (continuity.get(page_id) or {}).get("position"),
+                # 2026-12-23 (user: "continuity logic ruining my DOS/invoice date"): an Invoice page takes none of the
+                # document-position rules (weak continuation, middle page): its own Extracted DOS.
+                position=None if is_additional or invoice_page else (continuity.get(page_id) or {}).get("position"),
                 kv=selected_kv_dos(staged_page.rows("dos")) if staged_page is not None and not by_llm else None,
                 not_found=conf.not_found(),
                 first_from=first_from,

@@ -1391,13 +1391,18 @@ def _rows(
             continue
         prev = next((j for j in reversed(scored) if j < i), None)
         nxt = next((j for j in scored if j > i), None)
+        # 2026-12-23 (user: "Invoice still getting grouped with junk"): a single junk page never joins an Invoice
+        # page's document -- it stands on its own (an Invoice is its own encounter).
         if prev is not None and nxt is not None:
             joined = seg_of[prev] == seg_of[nxt]
-            if joined or page.kind == "junk":
-                seg_of[i] = seg_of[prev]  # inside, or a single junk page ends the document before
+            if joined and not (page.kind == "junk" and is_invoice(pages[prev])):
+                seg_of[i] = seg_of[prev]  # inside
+            elif page.kind == "junk" and not is_invoice(pages[prev]):
+                seg_of[i] = seg_of[prev]  # a single junk page ends the document before
             else:
                 between.add(i)
-        elif page.kind == "junk" and (prev is not None or nxt is not None):
+        elif page.kind == "junk" and (prev is not None or nxt is not None) \
+                and not is_invoice(pages[prev if prev is not None else nxt]):
             seg_of[i] = seg_of[prev if prev is not None else nxt]
         else:
             between.add(i)
