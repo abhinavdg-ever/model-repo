@@ -109,11 +109,11 @@ export default function FullscreenPageChrome({
           <button type="button" onClick={() => onRotate(-90)} aria-label="Rotate left" title="Rotate left (Shift+R or [; view only)">
             <RotateCcw size={16} />
           </button>
-          {rotation ? (
-            <button type="button" className="zoom-reset" onClick={() => onRotate(-rotation)} title="Reset rotation">
-              {rotation}°
-            </button>
-          ) : null}
+          {/* 2026-12-23 (user: "Can the rotation on zoom show up as 0 for no change"): always shown, 0° until turned. */}
+          <button type="button" className="zoom-reset" onClick={() => rotation && onRotate(-rotation)}
+                  title={rotation ? "Reset rotation (view only: not saved as ground truth)" : "View rotation (view only: not saved as ground truth)"}>
+            {rotation}°
+          </button>
           <button type="button" onClick={() => onRotate(90)} aria-label="Rotate right" title="Rotate right (R or ]; view only)">
             <RotateCw size={16} />
           </button>

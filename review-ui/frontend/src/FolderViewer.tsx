@@ -1119,6 +1119,20 @@ export default function FolderViewer({
     run?.();
   }
 
+  // 2026-12-23 (user: "Sometime reviewer is saying that their inputs aren't recorded"): a refresh, closing the tab or
+  // the browser's Back button with unsaved ground truth asks first (the browser's own prompt).
+  useEffect(() => {
+    const onUnload = (event: BeforeUnloadEvent) => {
+      if (!dirtyLeave()) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+    // dirtyLeave reads refs only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const guardLeaveRef = useRef(guardLeave);
   guardLeaveRef.current = guardLeave;
   // Leaving the chart from outside (the app's own navigation) saves the page first too (2026-12-16).
