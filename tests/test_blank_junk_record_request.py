@@ -83,8 +83,13 @@ def test_there_is_no_junk_invoice_and_a_terms_page_is_not_asked():
              "Please remit to the address listed above. Amount due within 30 days. A $25 Cancellation Fee applies.\n"
              "Invoice Date: see above\n")
     row = {"flag": "junk", "subtype": "Others", "confidence": 0.95, "reason": "model", "votes": {"stats": {}}}
-    assert llm_cases.detect(row, text=terms, layout=None, previous_row=None, previous_layout=None, next_row=None,
-                            headers=()) is None
+    # 2026-12-23 (user: "any potential invoice keyword(s) can be checked for invoice"): a junked page with invoice
+    # wording goes to the LLM's invoice question; one without stays unasked.
+    case = llm_cases.detect(row, text=terms, layout=None, previous_row=None, previous_layout=None, next_row=None,
+                            headers=())
+    assert case is not None and case.values.get("junk_invoice")
+    assert llm_cases.detect(row, text="IMPORTANT NOTICE!\nPlease read the terms below.\n", layout=None,
+                            previous_row=None, previous_layout=None, next_row=None, headers=()) is None
 
 
 def test_only_blank_junk_makes_a_page_invoice():

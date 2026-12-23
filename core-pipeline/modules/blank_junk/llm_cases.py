@@ -416,7 +416,7 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
 def _invoice_worded(text: Optional[str]) -> bool:
     from modules.blank_junk import method
 
-    return bool(method.INVOICE_WORD_TITLE.search(text or "")) and method.invoice_signs(text or "") is not None
+    return bool(method.INVOICE_KEYWORD.search(text or ""))
 
 
 def junked_as_invoice(row: dict[str, Any]) -> bool:

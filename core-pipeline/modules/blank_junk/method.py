@@ -1399,7 +1399,12 @@ INVOICE_LINE = re.compile(
 # 2026-12-23 (user: 57031907_49151817 p2, a records invoice -- "Invoice", "Invoice #", "Due Date", "You Owe 30.00", "To
 # pay by credit card" -- junked as a Record Request, not sent to the LLM): the word Invoice as a title with two
 # different invoice lines is an invoice, with or without a $ sign.
-INVOICE_WORD_TITLE = re.compile(r"(?im)^[^\w\n]*invoice[^\w\n]*$")  # a line that is the word Invoice alone
+INVOICE_WORD_TITLE = re.compile(r"(?i)(?<![A-Za-z])invoice(?![A-Za-z])")
+# 2026-12-23 (user: "the word invoice is literally written. So any potential invoice keyword(s) can be checked for
+# invoice"): any of these on a junked page sends it to the blank / junk LLM's invoice question.
+INVOICE_KEYWORD = re.compile(
+    r"(?i)(?<![A-Za-z])(?:invoice|amount\s+due|balance\s+due|total\s+due|you\s+owe|remit\s+to|bill\s+to|"
+    r"statement\s+of\s+account|itemi[sz]ed\s+statement|superbill|remittance)(?![A-Za-z])")
 
 
 def invoice_signs(text: str) -> Optional[str]:
