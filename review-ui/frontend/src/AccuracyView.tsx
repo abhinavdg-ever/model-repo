@@ -3198,6 +3198,7 @@ const BASIS_CHOICES: { basis: AccuracyBasis; label: string }[] = [
 
 /** Puts the view in the URL (?view=...), keeping the rest of it; no new history entry. */
 function writeViewParam(basis: AccuracyBasis): void {
+  if (isClientCopy()) return; // 2026-12-23 (user): the client's copy names no view in its URL
   try {
     const url = new URL(window.location.href);
     url.searchParams.set(VIEW_PARAM, VIEW_OF[basis]);
@@ -3844,7 +3845,7 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
             </button>
           </>
           ) : null}
-          <BasisToggle value={basis} onChange={changeBasis} />
+          {isClientCopy() ? null : <BasisToggle value={basis} onChange={changeBasis} />}
         </div>
       </div>
 

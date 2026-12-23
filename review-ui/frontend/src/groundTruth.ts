@@ -609,7 +609,9 @@ function rotationMark(
     return bit(gt, "unknown");
   }
   const turn = (value: number) => ((Math.round(value) % 360) + 360) % 360;
-  return bit(gt, turn(expected) === turn(angle) ? "match" : "mismatch");
+  // 2026-12-23 (user: "Rotation 90 and 270 show as Match"): a sideways page matches either way round.
+  const side = (value: number) => turn(value) === 90 || turn(value) === 270;
+  return bit(gt, turn(expected) === turn(angle) || (side(expected) && side(angle)) ? "match" : "mismatch");
 }
 
 function sequenceMark(

@@ -85,7 +85,9 @@ function pathFor(route: Route): string {
     // 2026-12-20 (user: "in the URL have mode like view=Client"; "just client and llm_final"): every chart URL names
     // its view -- client, or llm_final (Extracted, Final and Final (LLM)).
     // 2026-12-22 (user: "make it show view=client"): the client's copy is always view=client.
-    params.set("view", route.client || isClientCopy() ? "client" : "llm_final");
+    // 2026-12-23 (user: "In client ui - only client view should be shown and no url ... like view="): the client's
+    // copy shows Client only and names no view.
+    if (!isClientCopy()) params.set("view", route.client ? "client" : "llm_final");
     const qs = params.toString();
     return qs ? `${base}?${qs}` : base;
   }

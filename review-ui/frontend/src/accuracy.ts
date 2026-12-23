@@ -596,10 +596,16 @@ function quarterTurn(value: string | number | null | undefined): number | null {
  * NA / blank (Not Found) is upright, 0°; so is a page with no stored angle. */
 function orientationTurns(page: ImagingPageResult): { expected: number; actual: number } {
   const label = page.groundTruth?.rotation;
-  return {
-    expected: noValue(label) ? 0 : quarterTurn(label) ?? 0,
-    actual: quarterTurn(page.orientationAngle) ?? 0,
-  };
+  const expected = noValue(label) ? 0 : quarterTurn(label) ?? 0;
+  const actual = quarterTurn(page.orientationAngle) ?? 0;
+  // 2026-12-23 (user: "Rotation 90 and 270 show as Match as users are getting confused while marking"): a page
+  // turned sideways matches either way round.
+  return { expected, actual: sideways(expected) && sideways(actual) ? expected : actual };
+}
+
+/** 90 or 270 degrees: a sideways page (2026-12-23, user: the two count as one). */
+export function sideways(turn: number): boolean {
+  return turn === 90 || turn === 270;
 }
 
 /** Readability (2026-11-30, user): the ground truth's Is Readable? (stored as is_visible): Yes / No;
