@@ -544,7 +544,7 @@ function pageValues(
     "GT_Provider Credentials": text(gtCredentials(gt)),
     "Algo_Provider Credentials": text(raw.providerCredentials),
     "GT_Orientation": `${turns.expected}`,
-    "Algo_Orientation": `${turns.actual}`,
+    "Algo_Orientation": `${turns.read}`,
     "GT_Readable": readableText(readabilityTruth(raw)),
     "Algo_Readable": readableText(readabilityAlgo(raw)),
   };
@@ -594,13 +594,14 @@ function quarterTurn(value: string | number | null | undefined): number | null {
 
 /** The ground truth's and the pipeline's text orientation, in degrees. A ground truth of
  * NA / blank (Not Found) is upright, 0°; so is a page with no stored angle. */
-function orientationTurns(page: ImagingPageResult): { expected: number; actual: number } {
+function orientationTurns(page: ImagingPageResult): { expected: number; actual: number; read: number } {
   const label = page.groundTruth?.rotation;
   const expected = noValue(label) ? 0 : quarterTurn(label) ?? 0;
   const actual = quarterTurn(page.orientationAngle) ?? 0;
   // 2026-12-23 (user: "Rotation 90 and 270 show as Match as users are getting confused while marking"): a page
   // turned sideways matches either way round.
-  return { expected, actual: sideways(expected) && sideways(actual) ? expected : actual };
+  // ``read``: the pipeline's own angle, for display (Algo_Orientation).
+  return { expected, actual: sideways(expected) && sideways(actual) ? expected : actual, read: actual };
 }
 
 /** 90 or 270 degrees: a sideways page (2026-12-23, user: the two count as one). */

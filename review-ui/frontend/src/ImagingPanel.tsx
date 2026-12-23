@@ -1208,9 +1208,9 @@ function enteredMark(
 // 2026-12-23 (user: "For orientation show a tick even in blank junk pages").
 const MARKED_ON_BLANK_JUNK = new Set(["blank_junk", "codeable", "orientation"]);
 
-/** Text Orientation's mark: the ground truth and the page's angle as quarter turns (0 / 90 / 180 / 270); 90 and
- * 270 match each other (2026-12-23, user). A ground truth that is no quarter turn (a typo, a tilt) gets no mark. */
-function orientationCompare(angle: number | null | undefined): (truth: string) => "match" | "mismatch" | null {
+/** Text Orientation's mark: the ground truth and the page's angle as quarter turns (0 / 90 / 180 / 270); 90 against
+ * 270 is "!" here, a match in accuracy and confidence analysis (2026-12-23, user). A ground truth that is no quarter turn (a typo, a tilt) gets no mark. */
+function orientationCompare(angle: number | null | undefined): (truth: string) => "match" | "partial" | "mismatch" | null {
   const turn = (value: number) => ((Math.round(value / 90) * 90 % 360) + 360) % 360;
   return (truth: string) => {
     const text = truth.trim().replace(/°$/, "");
@@ -1221,7 +1221,8 @@ function orientationCompare(angle: number | null | undefined): (truth: string) =
     const a = turn(expected);
     const b = turn(angle ?? 0);
     const sideways = (t: number) => t === 90 || t === 270;
-    return a === b || (sideways(a) && sideways(b)) ? "match" : "mismatch";
+    // 2026-12-23 (user: "In page detail 90 and 270 show with ! and not tick"; accuracy still scores them a match).
+    return a === b ? "match" : sideways(a) && sideways(b) ? "partial" : "mismatch";
   };
 }
 
@@ -2746,8 +2747,8 @@ function pageCompareRows(
           id: "orientation",
           label: "Text Orientation",
           truth: bits.rotation,
-          // 2026-12-23 (user: "a 90 in algo and 270 in GT and vice versa show as match"): compared as quarter turns,
-          // a sideways page either way round; an empty / NA ground truth is upright (0°), as accuracy scores it.
+          // 2026-12-23 (user): compared as quarter turns -- 90 against 270 shows "!" (a match in accuracy); an empty /
+          // NA ground truth is upright (0°), as accuracy scores it.
           compare: sections.rotation ? orientationCompare(page.orientationAngle) : undefined,
           // Shown solid like DOS / Member Name (2026-11-16, user).
           key: true,
