@@ -891,8 +891,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             flagged_llm = by_llm or (dos.get(page_id) or {}).get("llm_method") not in (None, "", "extracted")
             is_additional = page_id in additional
             in_doc = document_of.get(page_id) or []
+            # 2026-12-23 (user): nor an Invoice page -- its own date, never measured against the document's first page.
+            invoice_page = kind.get("decided_by") == INVOICE_DECIDED_BY or str(kind.get("page_type") or "") == "Invoice" \
+                or str(verdict.page_subtype or "") == INVOICE_PAGE_SUBTYPE
             first_from = (own[in_doc[0]]["dos_from"] if in_doc and in_doc[0] != page_id
-                          and not flagged_llm and not is_additional else None)
+                          and not flagged_llm and not is_additional and not invoice_page else None)
             dos_from, dos_to, dos_confidence, dos_rule = final_dos(
                 own[page_id]["dos_from"], own[page_id]["dos_to"],
                 _number((dos.get(page_id) or {}).get("confidence")),

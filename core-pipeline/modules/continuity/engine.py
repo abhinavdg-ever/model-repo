@@ -1137,6 +1137,7 @@ def assign(pages: Sequence[PageInput], rules: Optional[Rules] = None,
             _running_header_rule(gap, pa_view, pb_view, rules, a_opens)
             _note_start_rule(gap, pages[prev], page)
             _apart_families_rule(gap, pa_view, pb_view, rules)
+            _invoice_apart_rule(gap, pa_view, pb_view, rules)
             gaps[(prev, i)] = gap
             if gap.is_break:
                 segments.append(_Segment(kind, [i]))
@@ -1309,6 +1310,27 @@ def _apart_families_rule(gap: Gap, a: PageInput, b: PageInput, rules: Rules) -> 
     gap.confidence = _ruled_confidence(gap, rules)
     why = f"{a.page_type} / {b.page_type}: a Discharge Summary is never one note with a Progress / Procedure Note"
     gap.evidence["discharge_apart"] = why
+    gap.flags.append(f"{why}: always a break")
+
+
+INVOICE_NAMES = frozenset({"invoice", "invoice page"})
+
+
+def is_invoice(page: PageInput) -> bool:
+    """An Invoice page (Administrative > Billing & Invoices > Invoice Page, or the invoice step's Invoice)."""
+    return any(str(n or "").strip().casefold() in INVOICE_NAMES for n in (page.page_type, page.page_subtype, *page.names))
+
+
+def _invoice_apart_rule(gap: Gap, a: PageInput, b: PageInput, rules: Rules) -> None:
+    """2026-12-23 (user: "Invoice should come separate in the encounter"): an Invoice page never shares a document
+    with a page that is not an Invoice (either order); Invoice pages in a row still join. Over the rules and the
+    clue model alike."""
+    if a.kind != "main" or b.kind != "main" or gap.is_break or is_invoice(a) == is_invoice(b):
+        return
+    gap.is_break, gap.decided_by, gap.level = True, "decisive", "high"
+    gap.confidence = _ruled_confidence(gap, rules)
+    why = f"{a.page_type or '-'} / {b.page_type or '-'}: an Invoice page stands apart"
+    gap.evidence["invoice_apart"] = why
     gap.flags.append(f"{why}: always a break")
 
 
