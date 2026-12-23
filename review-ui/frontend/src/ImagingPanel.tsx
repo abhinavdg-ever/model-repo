@@ -1205,8 +1205,9 @@ function enteredMark(
 
 /** Rows still marked on a page both sides call Blank / Junk (2026-11-19, user): the verdict
  * itself and Codability (a Blank / Junk page is Non-Codable). */
-// 2026-12-23 (user: "For orientation show a tick even in blank junk pages").
-const MARKED_ON_BLANK_JUNK = new Set(["blank_junk", "codeable", "orientation"]);
+// 2026-12-23 (user: "For orientation show a tick even in blank junk pages"; "only Blank junk and orientation. rest
+// can be shown in page details"): Blank / Junk and Text Orientation only -- the values still show, unmarked.
+const MARKED_ON_BLANK_JUNK = new Set(["blank_junk", "orientation"]);
 
 /** Text Orientation's mark: the ground truth and the page's angle as quarter turns (0 / 90 / 180 / 270); 90 against
  * 270 is "!" here, a match in accuracy and confidence analysis (2026-12-23, user). A ground truth that is no quarter turn (a typo, a tilt) gets no mark. */
