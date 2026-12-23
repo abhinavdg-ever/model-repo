@@ -200,6 +200,9 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 continue
             if c.get("segment_kind", "main") != "main":
                 continue
+            # 2026-12-23 (user: "Dont give permission to overturn later"): an Invoice page is never re-typed here.
+            if str(row.get("page_type") or "").strip() == "Invoice":
+                continue
             encounters.setdefault(c["document_seq"], []).append(p["id"])
         ordered = list(encounters.values())
         encounter_family = {}

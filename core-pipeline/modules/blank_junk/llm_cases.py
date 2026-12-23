@@ -352,7 +352,9 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # question; junk -> Junk / Others, main -> Main.
     # 2026-12-23 (user: "this not coming as invoice not passed to llm"): a junked page with invoice wording on it
     # (method.invoice_signs) asks the same question.
-    if flag == "junk" and (junked_as_invoice(row) or _invoice_worded(text)):
+    if flag == "junk" and not junked_as_invoice(row) and _invoice_worded(text):
+        return Case("bj_invoice", ("this",), {"invoice_signs": _invoice_signs(text), "prev_verdict": _verdict(previous_row)})
+    if flag == "junk" and junked_as_invoice(row):
         return Case("bj_low_confidence", ("this",),
                     {"verdict": "junk / Others", "confidence": round(float(row.get("confidence") or 0.0), 2),
                      "model_conf": "junked as an invoice", "reason": str(row.get("reason") or "")[:160],
@@ -414,9 +416,21 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
 
 
 def _invoice_worded(text: Optional[str]) -> bool:
+    """An invoice keyword on the page, and not a payment terms page (2026-12-23, user: "Junked payment terms
+    shouldnt come as invoice")."""
     from modules.blank_junk import method
 
-    return bool(method.INVOICE_KEYWORD.search(text or ""))
+    return bool(method.INVOICE_KEYWORD.search(text or "")) and method.terms_text(text or "") is None
+
+
+def _invoice_signs(text: Optional[str]) -> str:
+    from modules.blank_junk import method
+
+    found = method.invoice_signs(text or "")
+    if found:
+        return found
+    return ", ".join(dict.fromkeys(" ".join(m.group(0).lower().split())
+                                   for m in method.INVOICE_KEYWORD.finditer(text or "")))[:120] or "invoice wording"
 
 
 def junked_as_invoice(row: dict[str, Any]) -> bool:
@@ -433,7 +447,8 @@ def junked_as_invoice(row: dict[str, Any]) -> bool:
 CONTINUES_TASKS = ("bj_spill_over", "bj_overturned", "bj_low_confidence")
 
 
-def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[str] = None) -> Optional[dict[str, Any]]:
+def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[str] = None,
+            page_text: Optional[str] = None) -> Optional[dict[str, Any]]:
     """{flag, junk_subtype, confidence} from the answer, or None when it is not usable. A card answer:
     card front / back -> Junk / Cards, not a card -> Main. Confidence: the LLM's, at most 0.90. After
     a Main page, ``continues_note`` true makes the page Main (CONTINUES_TASKS)."""
@@ -472,7 +487,30 @@ def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[s
     out = {"flag": flag, "junk_subtype": subtype, "confidence": conf.after_llm_capped(found.get("confidence"))}
     if task == "bj_invoice":
         out["invoice"] = invoice
+        # 2026-12-23 (user: "if invoice is confirmed - then get the invoice date too"), checked on the page.
+        when = _invoice_date(found.get("invoice_date"), page_text) if invoice else None
+        if when:
+            out["invoice_date"] = when
     return out
+
+
+def _invoice_date(value: Any, page_text: Optional[str]) -> Optional[str]:
+    """The LLM's invoice date as YYYY-MM-DD when that date is written on the page (any common format), else None."""
+    from datetime import date
+
+    try:
+        day = date.fromisoformat(str(value or "").strip()[:10])
+    except ValueError:
+        return None
+    if page_text is None:
+        return day.isoformat()
+    text = page_text or ""
+    m, d, y = day.month, day.day, day.year
+    forms = {f"{m}/{d}/{y}", f"{m:02d}/{d:02d}/{y}", f"{m}/{d}/{y % 100:02d}", f"{m:02d}/{d:02d}/{y % 100:02d}",
+             f"{m}-{d}-{y}", f"{m:02d}-{d:02d}-{y}", day.isoformat(), day.strftime("%B %-d, %Y"), day.strftime("%b %-d, %Y"),
+             day.strftime("%B %d, %Y"), day.strftime("%b %d, %Y")}
+    folded = " ".join(text.split()).casefold()
+    return day.isoformat() if any(f.casefold() in folded for f in forms) else None
 
 
 def ready() -> bool:
@@ -500,6 +538,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         return {e: raws[e].get(pid) for e in layout.ENGINES}
 
     cases: dict[int, Case] = {}
+    own_texts: dict[int, str] = {}  # in memory only: the invoice date is checked on it (never logged)
     for i, page in enumerate(ordered):
         pid = page["id"]
         row = by_row.get(pid)
@@ -511,6 +550,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         own_layout = layout.layout_text(page_raws(pid), engine)[0]
         prev_layout = layout.layout_text(page_raws(prev_p["id"]), engine)[0] if prev_p else None
         own_text = layout.plain_text(page_raws(pid))
+        own_texts[pid] = own_text
         case = detect(row, text=own_text, layout=own_layout,
                       previous_row=by_row.get(prev_p["id"]) if prev_p else None, previous_layout=prev_layout,
                       next_row=by_row.get(next_p["id"]) if next_p else None, headers=headers_by_id.get(pid) or ())
@@ -571,7 +611,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
                                           not_sent_why="BLANK_JUNK_LLM off or not configured", extracted=based_on))
             continue
         got = answers[pid]
-        value = (checked(cases[pid].task, got.get("json"), cases[pid].values.get("prev_verdict"))
+        value = (checked(cases[pid].task, got.get("json"), cases[pid].values.get("prev_verdict"),
+                         page_text=own_texts.get(pid))
                      if "error" not in got else None)
         # A page junked as an invoice that the LLM keeps junked is Junk / Others (2026-12-21, user).
         if value is not None and cases[pid].values.get("junk_invoice") and value["flag"] == "junk":
@@ -621,7 +662,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
                          "model": got.get("model"), "prompt_version": got.get("prompt_version"),
                          "reason": str(((got.get("json") or {}).get("reason")) or "")[:200],
                          "empty_body": bool(cases[pid].values.get("empty_body")),
-                         **({"invoice": value["invoice"]} if "invoice" in value else {})}
+                         **({"invoice": value["invoice"]} if "invoice" in value else {}),
+                         **({"invoice_date": value["invoice_date"]} if value.get("invoice_date") else {})}
             agrees = value["flag"] == row.get("flag") and (value["flag"] != "junk" or value["junk_subtype"] == row.get("subtype"))
             changed += 0 if agrees else 1
             if value["flag"] == "not_blank_junk" and row.get("flag") in ("blank", "junk"):

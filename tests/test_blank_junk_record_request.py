@@ -48,14 +48,15 @@ def test_an_invoice_for_the_records_is_the_invoice_not_the_request():
     assert letter.code != method.CODE_MAIN and "request letter" in letter.reason
 
 
-def test_a_junked_page_with_invoice_wording_is_not_a_blank_junk_question():
-    """2026-12-21 (user: "No double check please!"): bj_invoice is off."""
+def test_a_junked_page_with_invoice_wording_is_a_blank_junk_invoice_question():
+    """2026-12-21 (user: "No double check please!"): bj_invoice was off; 2026-12-23 (user: "any potential invoice
+    keyword(s) can be checked for invoice"): on again for a junked page with invoice wording."""
     from modules.blank_junk import llm_cases
 
     text = "ChartRequest\nInvoice\nInvoice Date 01/01/2026\nAmount Due $0.00\nSubtotal $29.37\n"
     row = {"flag": "junk", "subtype": "Others", "confidence": 0.95, "reason": "R4b", "votes": {"stats": {}}}
     case = llm_cases.detect(row, text=text, layout=None, previous_row=None, previous_layout=None, next_row=None, headers=())
-    assert case is None or case.task != "bj_invoice"
+    assert case is not None and case.task == "bj_invoice"
     assert llm_cases.checked("bj_invoice", {"verdict": "invoice", "confidence": 0.95})["flag"] == "not_blank_junk"
     assert llm_cases.checked("bj_invoice", {"verdict": "invoice", "confidence": 0.95})["invoice"] is True
     junk = llm_cases.checked("bj_invoice", {"verdict": "junk", "junk_subtype": "Instructions", "confidence": 0.95})
@@ -83,13 +84,9 @@ def test_there_is_no_junk_invoice_and_a_terms_page_is_not_asked():
              "Please remit to the address listed above. Amount due within 30 days. A $25 Cancellation Fee applies.\n"
              "Invoice Date: see above\n")
     row = {"flag": "junk", "subtype": "Others", "confidence": 0.95, "reason": "model", "votes": {"stats": {}}}
-    # 2026-12-23 (user: "any potential invoice keyword(s) can be checked for invoice"): a junked page with invoice
-    # wording goes to the LLM's invoice question; one without stays unasked.
-    case = llm_cases.detect(row, text=terms, layout=None, previous_row=None, previous_layout=None, next_row=None,
-                            headers=())
-    assert case is not None and case.values.get("junk_invoice")
-    assert llm_cases.detect(row, text="IMPORTANT NOTICE!\nPlease read the terms below.\n", layout=None,
-                            previous_row=None, previous_layout=None, next_row=None, headers=()) is None
+    # 2026-12-23 (user: "Junked payment terms shouldnt come as invoice"): not asked.
+    assert llm_cases.detect(row, text=terms, layout=None, previous_row=None, previous_layout=None, next_row=None,
+                            headers=()) is None
 
 
 def test_only_blank_junk_makes_a_page_invoice():

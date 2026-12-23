@@ -2078,6 +2078,15 @@ def invoice_table(inputs: PageInputs) -> Optional[str]:
     return None
 
 
+def terms_text(text: str) -> Optional[str]:
+    """terms_page on one text: the terms wording when it comes before anything invoice-like, else None."""
+    hit = TERMS_PAGE.search(text or "")
+    if hit is None:
+        return None
+    mark = INVOICE_MARK_TEXT.search(text or "")
+    return " ".join(hit.group(0).split()) if mark is None or hit.start() < mark.start() else None
+
+
 def terms_page(inputs: PageInputs) -> Optional[str]:
     """The terms wording on a Junk / Invoice page that comes BEFORE anything invoice-like, or
     None (2026-11-14, user: terms or payment instructions before the invoice = a terms page;

@@ -696,13 +696,13 @@
    "metric": "blank_junk",
    "call_group": 3,
    "order": 15,
-   "trigger": "Off since 2026-12-21 (user: \"No double check please!\"): a page typed Invoice is checked by the page type LLM only (flag T3). Was: a junked page with invoice wording",
+   "trigger": "A junked page with an invoice keyword (invoice, amount / balance due, you owe, remit / bill to, statement of account ...), not a payment terms page (2026-12-23, user: \"any potential invoice keyword(s) can be checked for invoice\"; \"Junked payment terms shouldnt come as invoice\"). An invoice it confirms takes its invoice date and is not overturned later",
    "sends": "this page, 1024 px",
    "input": "small_image",
    "cap": "uncapped",
    "status": "In work",
-   "decision": "Skip",
-   "system": "<<CORE>>\nQUESTION: Is this page an invoice, a junk page, or a page of the medical record?\nYOU GET: per item, this page's image (1024 px).\nDECIDE:\n1. invoice: a bill -- the word Invoice or Statement as a title; an invoice\n   number or date; Bill To / Remit To; line items with prices; Subtotal,\n   Total, Amount Due or Balance Due. A release-of-information or copy-service\n   invoice for medical records (fees per page, records release) is an invoice.\n2. junk: not an invoice and not part of the medical record -- payment terms\n   and conditions, a records request letter, a cover or fax sheet, a\n   transmittal, instructions. Give its junk_subtype.\n3. main: a page of the medical record (a clinical note, report, result,\n   form, demographics) that mentions a charge, copay or total in passing.\nANSWER per item: {\"id\": \"...\",\n \"verdict\": \"invoice\" | \"junk\" | \"main\",\n \"junk_subtype\": \"Cover Page\" | \"Letter/Fax\" | \"Record Request/Transmittal\" |\n   \"Instructions\" | \"Others\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "decision": "send",
+   "system": "<<CORE>>\nQUESTION: Is this page an invoice, a junk page, or a page of the medical record?\nYOU GET: per item, this page's image (1024 px).\nDECIDE:\n1. invoice: a bill -- the word Invoice or Statement as a title; an invoice\n   number or date; Bill To / Remit To; line items with prices; Subtotal,\n   Total, Amount Due or Balance Due. A release-of-information or copy-service\n   invoice for medical records (fees per page, records release) is an invoice.\n2. junk: not an invoice and not part of the medical record -- payment terms\n   and conditions, a records request letter, a cover or fax sheet, a\n   transmittal, instructions. Give its junk_subtype.\n3. main: a page of the medical record (a clinical note, report, result,\n   form, demographics) that mentions a charge, copay or total in passing.\nPayment terms and conditions are junk, never an invoice.\nANSWER per item: {\"id\": \"...\",\n \"verdict\": \"invoice\" | \"junk\" | \"main\",\n \"invoice_date\": \"YYYY-MM-DD\" (the invoice date written on the page, for an invoice) | null,\n \"junk_subtype\": \"Cover Page\" | \"Letter/Fax\" | \"Record Request/Transmittal\" |\n   \"Instructions\" | \"Others\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
    "user": "FACTS: invoice signs {invoice_signs}; current verdict {verdict}.\nIMAGE: {k}",
    "image_px": 1024,
    "answer": {
@@ -714,6 +714,10 @@
       "main"
      ],
      "null": false
+    },
+    "invoice_date": {
+     "type": "string",
+     "null": true
     },
     "junk_subtype": {
      "type": "string",
