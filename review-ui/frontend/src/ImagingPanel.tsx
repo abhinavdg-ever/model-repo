@@ -23,7 +23,7 @@ import {
   type StagedEncounter,
   savePageSequences,
 } from "./api";
-import { asManifestMember, withManifestName, credentialsVerdict, memberNameConflict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
+import { algoInvoicePage, asManifestMember, withManifestName, credentialsVerdict, memberNameConflict, memberPipeline, memberTruth, noValue, pageTypeOut } from "./accuracy";
 import { MEMBER_NOT_FOUND, NOT_FOUND_CONFIDENCE, bandFor, levelLabel, metricScore, pageConfidence, pageLevelLabel } from "./confidenceLevel";
 import {
   duplicateDisplayConfidence,
@@ -1208,6 +1208,8 @@ function enteredMark(
 // 2026-12-23 (user: "For orientation show a tick even in blank junk pages"; "only Blank junk and orientation. rest
 // can be shown in page details"): Blank / Junk and Text Orientation only -- the values still show, unmarked.
 const MARKED_ON_BLANK_JUNK = new Set(["blank_junk", "orientation"]);
+/** 2026-12-24 (user: "Invoice pages only Page type, DOS and Orientation to be compared"). */
+const MARKED_ON_INVOICE = new Set(["page_type", "dos_from", "dos_to", "orientation"]);
 
 /** Text Orientation's mark: the ground truth and the page's angle as quarter turns (0 / 90 / 180 / 270); 90 against
  * 270 is "!" here, a match in accuracy and confidence analysis (2026-12-23, user). A ground truth that is no quarter turn (a typo, a tilt) gets no mark. */
@@ -1252,6 +1254,7 @@ function CompareSection({
   offered,
   problems,
   marksOff = false,
+  invoiceMarks = false,
   qaMode = false,
   truthValues,
 }: {
@@ -1263,6 +1266,8 @@ function CompareSection({
   truthValues?: Record<string, string>;
   /** The page is Blank / Junk on both sides: no marks but on the Blank / Junk row. */
   marksOff?: boolean;
+  /** 2026-12-24 (user): a page the algorithm tagged Invoice is marked on Page Type, DOS and Orientation only. */
+  invoiceMarks?: boolean;
   editingId: string | null;
   /** 2026-12-15 (user): the field the keys are on, not open (Tab / arrows move it, Enter opens it). */
   focusId?: string | null;
@@ -1374,7 +1379,8 @@ function CompareSection({
           )}
         </thead>
         <tbody>
-          {rows.map((each) => (marksOff && !MARKED_ON_BLANK_JUNK.has(each.id) ? { ...each, noMark: true } : each)).map((row) => (
+          {rows.map((each) => ((marksOff && !MARKED_ON_BLANK_JUNK.has(each.id)) || (invoiceMarks && !MARKED_ON_INVOICE.has(each.id))
+            ? { ...each, noMark: true } : each)).map((row) => (
             <tr
               key={row.id}
               data-gt-row={row.id}
@@ -3262,6 +3268,7 @@ function PageDetails({
   }
   const sectionProps = {
     marksOff: bothBlankJunk,
+    invoiceMarks: !bothBlankJunk && algoInvoicePage(page),
     compact,
     withTruth,
     offered,

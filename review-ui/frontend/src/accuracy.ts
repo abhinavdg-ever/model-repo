@@ -1190,6 +1190,12 @@ function bothBlankJunk(call: { expected: boolean; predicted: boolean } | null | 
 }
 
 const BLANK_JUNK_SCORED: ReadonlySet<MetricId> = new Set<MetricId>(["blankJunk", "orientation"]);
+const INVOICE_SCORED: ReadonlySet<MetricId> = new Set<MetricId>(["pageType", "dos", "orientation"]);
+
+/** The algorithm tagged the page Invoice (its Final page type), not Blank / Junk or a duplicate (2026-12-24). */
+export function algoInvoicePage(page: ImagingPageResult): boolean {
+  return algoInvoice(page) && page.isDuplicate !== true && !(page.blankOrJunk ?? "").trim().toLowerCase().startsWith("yes");
+}
 
 function emptyOverall(): Tally {
   return { ...emptyTally(), matched: [], fullOnly: true };
@@ -1423,6 +1429,16 @@ export function scoreChart(
       scored.dos = null;
       scored.invoiceCall = null;
       scored.member = { ...scored.member, verdict: null };
+    } else if (algoInvoicePage(raw)) {
+      // 2026-12-24 (user: "Invoice pages only Page type, DOS and Orientation to be compared"; yes to the Accuracy view
+      // and Excel compare): a page the algorithm tagged Invoice is scored on Page Type -- Invoice, a match when the
+      // ground truth calls it an Invoice -- DOS and Orientation; the other metrics leave it out (its Overall counts
+      // them as met, as on an agreed Blank / Junk page).
+      for (const metric of METRICS) if (!INVOICE_SCORED.has(metric.id)) scored.scores[metric.id] = null;
+      if (raw.groundTruth) scored.scores.pageType = gtInvoice(raw) ? "yes" : "no";
+      scored.codableCell = null;
+      scored.signature = null;
+      scored.member = { ...scored.member, verdict: null, cells: [], excluded: true };
     }
     for (const metric of METRICS) add(metrics[metric.id], scored.scores[metric.id]);
     if (scored.signature) {

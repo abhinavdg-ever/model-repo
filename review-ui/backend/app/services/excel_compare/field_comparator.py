@@ -128,6 +128,9 @@ TEXT_CLASSIFICATION_FIELDS = {
 }
 
 BLANK_OR_JUNK_FIELD = "Is Blank or Junk?"
+# 2026-12-24 (user): the fields an algorithm-tagged Invoice page is compared on; the rest show this label.
+INVOICE_COMPARED_FIELDS = {"Page Type", "DOS From", "DOS To"}
+INVOICE_OUT_LABEL = "Not scored (Invoice)"
 
 # The chart view's ground truth for a blank / junk page: every field Skipped
 # (2026-10-29, user). A Skipped field agrees with an algo that skipped the page too.
@@ -505,6 +508,9 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
     # page both sides call a Duplicate (Yes) (2026-12-17, user: not scored, as the Accuracy View).
     both_skipped = ((system_skipped and says_blank_or_junk(gt_row)) or mutual_duplicate(gt_row, system_row)) \
         and not invoice
+    # 2026-12-24 (user: "Invoice pages only Page type, DOS and Orientation to be compared"; the Accuracy View's rule).
+    algo_invoice = (not second_is_ground and says_invoice(system_row) and not system_skipped
+                    and not says_duplicate(system_row))
 
     for field_name in fields_to_compare:
 
@@ -523,7 +529,15 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
             if second_presence else ""
         )
 
-        if second_is_ground and (not gt_raw or not system_raw or both_skipped):
+        invoice_out = algo_invoice and field_name not in INVOICE_COMPARED_FIELDS
+        if invoice_out:
+            # 2026-12-24 (user): a page the algorithm tagged Invoice is compared on Page Type and DOS only (Orientation is
+            # not in this sheet's comparison): every other field is left out.
+            is_match = True
+        elif algo_invoice and field_name == "Page Type":
+            # Its Page Type is Invoice: a match when the ground truth calls the page an Invoice.
+            is_match = says_invoice(gt_row)
+        elif second_is_ground and (not gt_raw or not system_raw or both_skipped):
             # Either sheet left the field unlabelled: nothing to score.
             is_match = True
         elif field_name in TEXT_CLASSIFICATION_FIELDS and both_out:
@@ -623,7 +637,9 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
             or (second_is_ground and not system_raw)
         ) and normalize_field_value(field_name, gt_raw) != normalize_field_value(field_name, system_raw)
 
-        if both_skipped:
+        if invoice_out:
+            display_value = INVOICE_OUT_LABEL
+        elif both_skipped:
             # One value, Skipped, as the chart view shows a blank / junk page (2026-10-29, user).
             display_value = SKIPPED_LABEL
         elif is_match and not differs:

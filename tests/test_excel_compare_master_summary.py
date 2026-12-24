@@ -572,3 +572,17 @@ def test_codability_matching_rule():
     fields = ["Codable / Non-Codable"]
     assert compare_fields({"Codable / Non-Codable": "Codable"}, {"Codable / Non-Codable": "Discharge"}, fields)["Codable / Non-Codable"]["match"]
     assert not compare_fields({"Codable / Non-Codable": "Discharge"}, {"Codable / Non-Codable": "Codable"}, fields)["Codable / Non-Codable"]["match"]
+
+
+def test_an_algo_invoice_page_is_compared_on_page_type_and_dos_only():
+    """2026-12-24 (user: "Invoice pages only Page type, DOS and Orientation to be compared")."""
+    fields = ["Page Type", "DOS From", "Extracted Name", "Codable / Non-Codable"]
+    algo = {"Is Blank or Junk?": "No", "Page Type": "Invoice", "DOS From": "2026-01-01", "Extracted Name": "No",
+            "Codable / Non-Codable": "Non-Codable"}
+    gt = {"Is Blank or Junk?": "No", "Page Type": "Invoice Page", "DOS From": "2026-01-01", "Extracted Name": "Yes",
+          "Codable / Non-Codable": "Codable"}
+    got = compare_fields(gt, algo, fields)
+    assert got["Page Type"]["match"] and got["DOS From"]["match"]
+    assert got["Extracted Name"]["match"] and got["Extracted Name"]["display"] == "Not scored (Invoice)"
+    assert got["Codable / Non-Codable"]["match"]
+    assert not compare_fields({**gt, "Page Type": "Progress Note"}, algo, fields)["Page Type"]["match"]
