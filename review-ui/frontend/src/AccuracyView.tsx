@@ -1854,8 +1854,9 @@ const BJ_GROUPS: typeof REPORT_GROUPS = [
 /** 2026-12-21 (user: "In Invoice Page - Page Classification, DOS (if part of the metric) and Orientation will be
  * considered"): the pages the algorithm tagged Invoice. */
 const INVOICE_GROUPS: typeof REPORT_GROUPS = [
-  { title: "Page Type · DOS · Orientation", color: "#dbeafe", columns: [
-    { key: "pageType", label: "Page Type" }, { key: "dos", label: "DOS" }, { key: "orientation", label: "Orientation" }] },
+  // 2026-12-24 (user: "Name pagetype in invoice table as Invoice").
+  { title: "Invoice · DOS · Orientation", color: "#dbeafe", columns: [
+    { key: "pageType", label: "Invoice" }, { key: "dos", label: "DOS" }, { key: "orientation", label: "Orientation" }] },
   { title: "Overall", color: "#dcfce7", columns: [{ key: "overallInvoice", label: "Overall (3)" }] },
 ];
 /** The same colours, lighter, for the rows (2026-12-14, user: "rows ... light of the color their column headers are"). */
@@ -2054,7 +2055,8 @@ function useCaseOn(use: (typeof USE_CASES)[number], subset: ReportSubset): (type
   if (subset === "invoice") {
     // 2026-12-21 (user): Page Type, DOS (when the set has it) and Orientation.
     // 2026-12-24 (user: "So Invoice pages only Page type, DOS and Orientation to be compared"): in every view.
-    return { ...use, metrics: use.metrics.filter((m) => m.key === "pageType" || m.key.startsWith("dos") || m.key === "orientation"),
+    return { ...use, metrics: use.metrics.filter((m) => m.key === "pageType" || m.key.startsWith("dos") || m.key === "orientation")
+      .map((m) => (m.key === "pageType" ? { ...m, label: "Invoice" } : m)),
       confidence: use.confidence.filter((k) => k === "page_type" || k === "dos" || k === "orientation") };
   }
   return subset !== "bj" ? use : { ...use, metrics: use.metrics.filter((m) => m.key === "blankJunk" || m.key === "orientation"),
