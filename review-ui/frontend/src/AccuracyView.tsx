@@ -1929,14 +1929,19 @@ function pageVerdicts(page: PageAccuracy): Record<string, Verdict | null> {
   }
   if (page.scores.member != null) {
     // 2026-12-14 (user: "member name and dob separate accuracy"): each field as the Member metric scores it --
-    // Yes / No / Not Found on both sides agree (an unlabelled or Skipped field is Not Found).
+    // Yes / No / Not Found on both sides agree (a Skipped field is Not Found; 2026-12-25, user: an unlabelled
+    // field is not scored).
     const v = page.values ?? {};
     const side = (text: string | undefined) => {
       const t = (text ?? "").trim().toLowerCase();
       return t === "yes" ? "yes" : t.startsWith("no") && t !== "not found" ? "no" : "not_found";
     };
-    out.memberName = side(v["GT_Member Name"]) === side(v["Algo_Member Name"]) ? "yes" : "no";
-    out.memberDob = side(v["GT_Member DOB"]) === side(v["Algo_Member DOB"]) ? "yes" : "no";
+    const field = (gt: string | undefined, algo: string | undefined) =>
+      !(gt ?? "").trim() ? null : side(gt) === side(algo) ? "yes" : "no";
+    const name = field(v["GT_Member Name"], v["Algo_Member Name"]);
+    const dob = field(v["GT_Member DOB"], v["Algo_Member DOB"]);
+    if (name) out.memberName = name;
+    if (dob) out.memberDob = dob;
   }
   // 2026-12-21 (user): Invoice in the RR sets -- both sides agree on Invoice (Yes or No).
   if (page.invoiceCall) out.invoice = page.invoiceCall.expected === page.invoiceCall.predicted ? "yes" : "no";

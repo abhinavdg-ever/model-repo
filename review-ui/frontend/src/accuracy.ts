@@ -48,7 +48,7 @@ export const METRICS: {
     id: "member",
     label: "Member Verification",
     binary: true,
-    rule: "Name and DOB: the ground truth (Yes / No / Not Found; blank = Not Found) vs what the pipeline found. Match = both agree, Not Found = Not Found included. Not scored on a page the ground truth and the pipeline both call Blank / Junk (as Provider). Member ID is not scored.",
+    rule: "Name and DOB: the ground truth (Yes / No / Not Found; blank = not scored) vs what the pipeline found. Match = both agree, Not Found = Not Found included. Not scored on a page the ground truth and the pipeline both call Blank / Junk (as Provider). Member ID is not scored.",
   },
   {
     id: "dos",
@@ -714,12 +714,13 @@ function memberCall(
   const nameIsMember = (!manifest?.member || nameMatchesManifest(page.memberName, manifest.member))
     && !memberNameConflict(page, manifest);
   const dobIsMember = !manifest?.dob || dobMatchesManifest(page.memberDob, manifest.dob);
-  // 2026-11-14 (user): a blank (or Skipped) member label is Not Found, and Not Found =
-  // Not Found is a match that counts. A page with no ground truth row is not scored.
+  // 2026-11-14 (user): a Skipped member label is Not Found, and Not Found = Not Found is a match that
+  // counts. 2026-12-25 (user: "This shouldn't be a no match.. add in not scored"): a blank label is not
+  // scored (as Page Details and the Excel compare leave it). A page with no ground truth row is not scored.
   const side = (value: string | null | undefined): MemberSide | null => {
     if (!gt) return null;
     const t = memberTruth(value);
-    return t === "skipped" || t === null ? "not_found" : t;
+    return t === "skipped" ? "not_found" : t;
   };
   const truth = [side(gt?.memberName), side(gt?.memberDob)];
   // 2026-11-29 (user): not scored only on a page both sides call Blank / Junk.
