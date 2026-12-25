@@ -197,3 +197,11 @@ def test_second_name_confidence_is_the_highest_less_10_and_the_llm_does_not_rais
     row = {"confidences": {"member_name": 0.5}}
     assert final_stage._member_confidence(row, 0.95, second_name=True) == 0.5
     assert final_stage._member_confidence(row, 0.95, second_name=False) == 0.75
+
+
+def test_an_archive_label_is_not_a_person():
+    """2026-12-25 (user): "Cw Historical" (a source label in the header) is no second patient."""
+    from modules.member.stage import is_person_name
+
+    assert not is_person_name("Cw Historical")
+    assert is_person_name("Jane Doe")

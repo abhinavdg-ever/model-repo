@@ -786,7 +786,9 @@ NOT_A_PERSON = re.compile(
     r"not\s+(?:provided|stated|given|listed|found)|name\s+(?:not|unknown)|"
     # 2026-12-14 (user; 70097908_56517826: "post falls"): a place or address read as a name
     r"falls|springs|heights|beach|harbou?r|county|avenue|ave|street|blvd|boulevard|suite|ste|road|highway|hwy|"
-    r"plaza|clinic|hospital|urology|pllc|llc|inc)\b",
+    r"plaza|clinic|hospital|urology|pllc|llc|inc|"
+    # 2026-12-25 (user; 66593523_56318774 page 8, "Cw Historical"): an archive / source label is not a person
+    r"historical|archived?|legacy|scanned|imported|documents)\b",
     re.IGNORECASE)
 
 
