@@ -42,7 +42,7 @@ def test_model_name_conflict_row_and_average(monkeypatch):
     from modules.extraction.results import row_confidence
 
     other = row_confidence(rows[0])
-    assert stage.member_field_raw(page, _Staged(rows))["name"] == (round(max(0.3, min(0.9, other) - 0.10), 4), "kv_row")
+    assert stage.member_field_raw(page, _Staged(rows))["name"] == (round(max(0.3, max(0.9, other) - 0.10), 4), "kv_row")  # highest less 10 (2026-12-25)
 
 
 class _StagedBoth:
@@ -53,7 +53,7 @@ class _StagedBoth:
         return self._rows.get(field_id, [])
 
 
-def test_a_second_strong_name_or_dob_takes_the_lower_less_10_points(monkeypatch):
+def test_a_second_strong_name_or_dob_takes_the_highest_less_10_points(monkeypatch):
     from modules.extraction.results import row_confidence
 
     monkeypatch.setattr(stage, "_field_raw", lambda f, *a: (0.9, "kv_row") if f in ("name", "dob") else (None, "not_found"))
@@ -63,8 +63,8 @@ def test_a_second_strong_name_or_dob_takes_the_lower_less_10_points(monkeypatch)
     weak_dob = {"value": "05/05/1970", "accepted": True, "selected": False, "model_score": 0.6, "score": 0.6}
     page = {"extracted_name": "Kimberly Anderson", "extracted_dob": "1950-01-01", "other_names": []}
     out = stage.member_field_raw(page, _StagedBoth([other_name, same_name], [other_dob, weak_dob]))
-    assert out["name"] == (round(min(0.9, row_confidence(other_name)) - 0.10, 4), "kv_row")
-    assert out["dob"] == (round(min(0.9, row_confidence(other_dob)) - 0.10, 4), "kv_row")
+    assert out["name"] == (round(max(0.9, row_confidence(other_name)) - 0.10, 4), "kv_row")
+    assert out["dob"] == (round(max(0.9, row_confidence(other_dob)) - 0.10, 4), "kv_row")
     # The same person only, and a weak second DOB: untouched.
     alone = stage.member_field_raw(page, _StagedBoth([same_name], [weak_dob]))
     assert alone["name"] == (0.9, "kv_row") and alone["dob"] == (0.9, "kv_row")

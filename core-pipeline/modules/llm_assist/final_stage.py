@@ -632,7 +632,7 @@ def scenario_facts(sid: str, base: dict[str, Any], final_row: dict[str, Any], *,
     first_key = next((c.get("key") for c in base.get("dos_candidates") or [] if isinstance(c, dict) and c.get("key")), None)
     out = {**base, "page_type": base.get("final_type"), "hw_share": _hw_share(final_row) if _hw_share(final_row) is not None else "unknown",
            "contenders": base.get("name_candidates", "none"), "names_read": base.get("name_candidates", "none"),
-           "name_conf": _conf(final_row, "member"), "missing": missing,
+           "name_conf": _conf(final_row, "member_name") if _conf(final_row, "member_name") is not None else _conf(final_row, "member"), "missing": missing,
            "candidates": base.get("dos_candidates", "none"), "candidates_with_keys_and_y": base.get("dos_candidates", "none"),
            "key": first_key or "none", "next_type": " > ".join(x for x in ((next_row or {}).get("page_type"),
                                                                            (next_row or {}).get("page_subtype")) if x) or "none",
@@ -722,7 +722,7 @@ def _name_words(name: str) -> int:
 
 
 def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, Any], page_text: str, *,
-                 read_from_image: bool = False) -> dict[str, Any]:
+                 read_from_image: bool = False, second_name: bool = False) -> dict[str, Any]:
     """The member match: Yes only when the LLM says so AND a patient name on the page is the member's,
     the page's DOB (when it shows one) is the member's, and no second patient name / DOB is given
     (two -> No). Names that sound the same are one
@@ -800,9 +800,22 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     dob = member_dob if member_dob and member_dob in dobs else (sorted(dobs)[0] if dobs else None)
     return {"method": "llm", "match": match, "name": name, "dob": dob, "names": len(names), "dobs": len(dobs),
             "two_people": two_people, "other_names": [n for n in others if n != name],
-            "confidence": conf.after_llm(_conf(final_row, "member"), found.get("confidence")),
+            "confidence": _member_confidence(final_row, found.get("confidence"), second_name or two_people),
             "reason": "two patient names" if two_people else str(found.get("reason") or "")[:300]}
 
+
+
+def _member_confidence(final_row: dict[str, Any], llm: Any, second_name: bool) -> float:
+    """The member name's confidence after the LLM: Final's name confidence + at most 0.25, the LLM's, 0.90 -- the
+    lowest (``after_llm``). 2026-12-25 (user: "highest's minus 10 even if it is selected after LLM"): on a page with a
+    second name it never rises over Final's (the highest of the names less 10 points). Final keeps it as
+    confidences.member_name (the old "member" key was never written, so the LLM's member confidence was capped at 0.25)."""
+    from modules import confidence as conf
+
+    base = _conf(final_row, "member_name")
+    base = _conf(final_row, "member") if base is None else base
+    after = conf.after_llm(base, llm)
+    return min(after, base) if second_name and base is not None else after
 
 
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
@@ -1081,7 +1094,9 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
             hw = _hw_share(final_row)
             res = check_member(part, final_row, member_row, page_text,
                                read_from_image=(hw is not None and hw > 10.0) or "mem.scan_name" in (blocks.get(b) or [])
-                               or (got.get("scenarios") or {}).get(b) == "mem.scan_name")
+                               or (got.get("scenarios") or {}).get(b) == "mem.scan_name",
+                               second_name=any(str(c) in ("M2", "mem.two_people") for c in blocks.get(b) or [])
+                               or (got.get("scenarios") or {}).get(b) == "mem.two_people")
             # 2026-12-15 (user: "For failure it should be Final's"): a failed or rejected answer keeps Final's values.
             if res["method"] == "llm":
                 # 2026-12-15 (user: "If list is empty it is Not Found no?"): what the LLM gave stands -- no patient

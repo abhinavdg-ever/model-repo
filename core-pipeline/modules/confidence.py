@@ -434,6 +434,13 @@ def rotation_after_llm(tesseract: Optional[float], opencv: Optional[float], llm:
     return round(min(values), 4)
 
 
+def highest_less(values: list[Optional[float]], drop: float = MULTIPLE_DROP) -> Optional[float]:
+    """The highest of ``values`` (None skipped) less ``drop``, never under the floor; None when none (2026-12-25,
+    user: a second name makes the name's confidence the highest of theirs less 10 points)."""
+    known = [float(v) for v in values if v is not None]
+    return at_least_floor(round(max(known) - drop, 4)) if known else None
+
+
 def lowest_less(values: list[Optional[float]], drop: float = MULTIPLE_DROP) -> Optional[float]:
     """The lowest of ``values`` (None skipped) less ``drop``, never under the floor; None when none."""
     known = [float(v) for v in values if v is not None]

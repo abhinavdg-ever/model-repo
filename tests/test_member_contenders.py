@@ -75,12 +75,12 @@ def test_m2_two_people_among_the_contenders():
                                           MEMBER["member_dob"], _Staged({"name": [_row("Paulette Kordinak", score)]}))
     assert shown(0.99) == ["Paulette Kordinak"]
     assert not shown(0.85)
-    # ...but an 85% second name lowers the name's confidence all the same (the lowest less 10 points).
+    # ...but an 85% second name lowers the name's confidence all the same (the highest less 10 points).
     from modules.member.stage import member_field_raw
     raw = lambda score: member_field_raw({"extracted_name": "Kimberly Anderson", "name_confidence": 0.95},
                                          _Staged({"name": [_row("Paulette Kordinak", score)]}))["name"][0]
-    if raw(0.5) is not None:
-        assert raw(0.85) < raw(0.5)
+    assert raw(0.85) == 0.75     # the whole-page name's 0.60 and the 85% name: the highest less 10
+    assert raw(0.5) == 0.6       # a 50% read is no second name (under 0.80): the 0.60 stands
     # A value that is no person's name never counts, however sure the model is.
     assert "M2" not in _codes(page, _Staged({"name": [_row("Consent Form", 0.95)]}), **MEMBER)
     # A page name that is not the member's is no direct match.
@@ -187,3 +187,13 @@ def test_the_member_prompt_carries_no_manifest():
 
     prompt = sc.group_system_prompt(5)
     assert "{member_name}" not in prompt and "{member_dob}" not in prompt and "member's" not in prompt
+
+
+def test_second_name_confidence_is_the_highest_less_10_and_the_llm_does_not_raise_it():
+    """2026-12-25 (user: "highest's minus 10 even if it is selected after LLM")."""
+    from modules import confidence as conf
+
+    assert conf.highest_less([0.6, 0.9]) == 0.8
+    row = {"confidences": {"member_name": 0.5}}
+    assert final_stage._member_confidence(row, 0.95, second_name=True) == 0.5
+    assert final_stage._member_confidence(row, 0.95, second_name=False) == 0.75

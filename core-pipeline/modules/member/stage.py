@@ -259,13 +259,13 @@ def member_field_raw(page: Any, staged_page: Any = None) -> dict[str, tuple[Opti
     # 2026-12-13 (user: "In case of multiple names extracted - Make it lower of them - 10pp.. same with
     # dob"): another person beside the page's name -- KV Extract's own pick (model_name_conflict) or a
     # key / value name the model scores above flags.M2.model_score_above (0.80) -- makes the name's confidence
-    # the lowest of theirs less 10 points; another DOB above it does the same for the DOB. (Was the
-    # average of the two names, 2026-12-02.)
+    # the highest of theirs less 10 points (2026-12-25, user; the lowest less 10 from 2026-12-13); another DOB
+    # above it does the same for the DOB. (Was the average of the two names, 2026-12-02.)
     for field_id, others in (("name", _other_names(page, staged_page, get(page, "detected_name", "extracted_name"))),
                              ("dob", _other_dobs(staged_page, get(page, "detected_dob", "extracted_dob")))):
         own, source = out.get(field_id) or (None, "not_found")
         if own is not None and others:
-            out[field_id] = (conf.lowest_less([own, *others]), source)
+            out[field_id] = (conf.highest_less([own, *others]), source)
     return out
 
 

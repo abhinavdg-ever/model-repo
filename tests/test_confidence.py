@@ -298,6 +298,6 @@ def test_member_confidence_is_the_row_the_shown_value_came_from():
     no_key = _member_page("verified", detected_name="Karen Romero", detection_source_name="rule based")
     assert member_field_confidences(no_key, staged)["name"] == 0.81      # best row reading it, never Jane Doe's
     other = _member_page("verified", detected_name="Mary Major", detection_source_name="rule based")
-    # No row reads it: 0.60 -- less 10 points since 2026-12-25 (user): "Karen Romero" under a patient key at 0.90
-    # (above M2's 0.80) is a second person, which lowers the confidence.
-    assert member_field_confidences(other, staged)["name"] == 0.5
+    # No row reads it: 0.60 -- but since 2026-12-25 (user) "Karen Romero" under a patient key at 0.90 (above M2's
+    # 0.80) is a second person: the highest of the two (that row's 0.81) less 10 points.
+    assert member_field_confidences(other, staged)["name"] == 0.71
