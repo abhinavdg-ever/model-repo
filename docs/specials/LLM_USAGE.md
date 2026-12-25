@@ -147,7 +147,7 @@ decide break, note end and split. In-page split pages are still flagged S1 for r
 
 | Question | Flags / checks that open it |
 |---|---|
-| `member` | M1: full name or DOB under 50%; M2: two or more people among the page's patient contenders (a second name needs the model above 0.98). M3-M5 off |
+| `member` | M1: full name or DOB under 50%; M2: two or more people among the page's patient contenders (2026-12-25: a second name above 0.80 sends the page to confirm it, always, and the LLM gives every patient name, header and footer included; KV Extract's own pick of another person too; it lowers the name's confidence (the lowest less 10 points); above 0.98 the name also shows in Extracted). M3-M5 off |
 | `signature` | P1-P4 provider flags; signed on a Non-Codable page; signed mid-way through a Progress Note; a Progress Note's note end unsigned |
 | `dos` | D1: DOS under 60%; D2: weak source / tier under 30%; D5: two or more dates under 50%; D6: differs from both neighbouring Progress Notes; D7: two dates each above 0.80; Final DOS differs from Extracted; S1 in-page split |
 

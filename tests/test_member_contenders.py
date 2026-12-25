@@ -57,7 +57,7 @@ def test_m2_two_people_among_the_contenders():
                             _row("Anderson Kimberly", 0.97), _row("Jones-Wood Hudson", 0.7790)]})
     assert "M2" in _codes(page, two, **MEMBER)
     one = _Staged({"name": [_row("Kimberly Anderson", 0.9920, True), _row("Anderson Kimberly", 0.97),
-                            _row("Paulette Kordinak", 0.90)]})
+                            _row("Paulette Kordinak", 0.79)]})
     assert "M2" not in _codes(page, one, **MEMBER)
     forms = _Staged({"name": [_row("Kimberly S", 0.99, True), _row("Kimberly Susan", 0.98)]})
     susan = {"extracted_name": "Kimberly Susan", "confidence": 0.95}
@@ -66,8 +66,23 @@ def test_m2_two_people_among_the_contenders():
     # above 0.98 (not selected; 0.95 before 2026-12-15) is two people.
     direct = _Staged({"name": [_row("Paulette Kordinak", 0.99)]})
     assert "M2" in _codes(page, direct, **MEMBER)
-    # 2026-12-15 (user): a second name at 95-98% no longer makes two people.
-    assert "M2" not in _codes(page, _Staged({"name": [_row("Paulette Kordinak", 0.97)]}), **MEMBER)
+    # 2026-12-25 (user): the cut is 0.80 (0.98 from 2026-12-15): a second name at 85% is two people, at 79% not.
+    assert "M2" in _codes(page, _Staged({"name": [_row("Paulette Kordinak", 0.85)]}), **MEMBER)
+    assert "M2" not in _codes(page, _Staged({"name": [_row("Paulette Kordinak", 0.79)]}), **MEMBER)
+    # Extracted (2026-12-25, user): only a second name above 0.98 is shown; 0.80-0.98 goes to the LLM only.
+    from modules.member.stage import with_contenders
+    shown = lambda score: with_contenders([], "Kimberly Anderson", "1958-10-18", MEMBER["member_name"],
+                                          MEMBER["member_dob"], _Staged({"name": [_row("Paulette Kordinak", score)]}))
+    assert shown(0.99) == ["Paulette Kordinak"]
+    assert not shown(0.85)
+    # ...but an 85% second name lowers the name's confidence all the same (the lowest less 10 points).
+    from modules.member.stage import member_field_raw
+    raw = lambda score: member_field_raw({"extracted_name": "Kimberly Anderson", "name_confidence": 0.95},
+                                         _Staged({"name": [_row("Paulette Kordinak", score)]}))["name"][0]
+    if raw(0.5) is not None:
+        assert raw(0.85) < raw(0.5)
+    # A value that is no person's name never counts, however sure the model is.
+    assert "M2" not in _codes(page, _Staged({"name": [_row("Consent Form", 0.95)]}), **MEMBER)
     # A page name that is not the member's is no direct match.
     other = {"extracted_name": "Mary Jones", "confidence": 0.95}
     assert "M2" not in _codes(other, direct, **MEMBER)
