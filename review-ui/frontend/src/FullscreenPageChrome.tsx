@@ -96,9 +96,9 @@ export default function FullscreenPageChrome({
         <button
           type="button"
           onClick={onNext}
-          disabled={pageIndex >= pageCount - 1}
+          disabled={pageCount === 0}
           aria-label="Next page"
-          title="Next (→)"
+          title={pageIndex >= pageCount - 1 ? "Save (last page)" : "Next (→)"}
         >
           <ChevronRight size={16} />
         </button>

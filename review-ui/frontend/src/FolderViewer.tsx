@@ -495,6 +495,12 @@ export default function FolderViewer({
     return null;
   }
 
+  /** 2026-12-25 (user): switching tab or mode with unsaved ground truth saves it first, as moving page does. */
+  function saveIfDirtyThenLeave(run: () => void) {
+    if (dirtyLeave()) saveThenLeave(run);
+    else run();
+  }
+
   function guardLeave(run: () => void) {
     if (!dirtyLeave()) {
       run();
@@ -549,7 +555,11 @@ export default function FolderViewer({
   function goToPage(idx: number | ((i: number) => number)) {
     const current = pageIndexRef.current;
     const next = typeof idx === "function" ? idx(current) : idx;
-    if (next === current) return;
+    if (next === current) {
+      // 2026-12-25 (user): Next on the last page saves it, as moving does (there is no page to move to).
+      if (current === pageCount - 1) saveThenLeave(() => {});
+      return;
+    }
     const move = () => {
       setPageIndex(next);
       // 2026-12-21 (user: "zoom done should carry over to next page in both mode"): the zoom carries to the next
@@ -1078,7 +1088,7 @@ export default function FolderViewer({
 
   function changeMode(mode: OutputMode) {
     if (mode === outputMode) return;
-    guardLeave(() => {
+    saveIfDirtyThenLeave(() => {
       if (mode === "imaging" && !imagingDoc && !imagingError) {
         setLoadingImaging(true);
       }
@@ -1093,7 +1103,7 @@ export default function FolderViewer({
   function openImagingTab(next: ImagingTab) {
     if (next === imagingTab) return;
     if (imagingTab === "page") {
-      guardLeave(() => setImagingTab(next));
+      saveIfDirtyThenLeave(() => setImagingTab(next));
       return;
     }
     setImagingTab(next);
@@ -1597,7 +1607,8 @@ export default function FolderViewer({
                   />
                   <button
                     type="button"
-                    disabled={pageIndex >= pageCount - 1}
+                    disabled={pageCount === 0}
+                    title={pageIndex >= pageCount - 1 ? "Save (last page)" : undefined}
                     onClick={() => goToPage((i) => Math.min(pageCount - 1, i + 1))}
                     aria-label="Next page"
                   >
@@ -2020,7 +2031,8 @@ export default function FolderViewer({
                     <PageJump pageIndex={pageIndex} pageCount={pageCount} onJump={(idx) => goToPage(idx)} />
                     <button
                       type="button"
-                      disabled={pageIndex >= pageCount - 1}
+                      disabled={pageCount === 0}
+                    title={pageIndex >= pageCount - 1 ? "Save (last page)" : undefined}
                       onClick={() => goToPage((i) => Math.min(pageCount - 1, i + 1))}
                       aria-label="Next page"
                     >
