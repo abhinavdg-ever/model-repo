@@ -1201,7 +1201,7 @@
    "cap": "always",
    "status": "New",
    "decision": "send",
-   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: This is the first page of an encounter, and no patient name or\nno DOB was read on it. Who is the patient? Give the name and DOB exactly\nas printed.\nYOU GET: per item, this page's image.\nDECIDE:\n1. Look in the banner, header, footer, patient-information block, labels\n   and stamps.\n2. A DOB in a footer line with the patient's name or MRN counts.\n3. Only providers, facilities or contacts named: names [].\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: This is the first page of an encounter, and no patient name or\nno DOB was read on it. Who is the patient? Give the name and DOB exactly\nas printed.\nYOU GET: per item, this page's image.\nDECIDE:\n1. Look in the banner, header, footer, patient-information block, labels\n   and stamps.\n2. A DOB in a footer line with the patient's name or MRN counts.\n3. Only providers, facilities or contacts named: names [].\n4. Give EVERY patient name printed (header, footer, banner), each once;\n   two different patients: both names.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
    "user": "FACTS: missing {missing} (name / DOB); page type {page_type}; names read\n{name_candidates}; DOBs read {dob_candidates}.\nIMAGE: {k}",
    "image_px": 1536,
    "answer": {
@@ -1265,7 +1265,7 @@
    "cap": "always",
    "status": "New",
    "decision": "send",
-   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: This page is handwritten, so its text may be misread. Read the\npatient's name and DOB from the image, if any.\nYOU GET: per item, this page's image.\nDECIDE:\n1. Read only a name or DOB written in a patient field (Name, Patient, Pt,\n   DOB) or the page's patient label.\n2. A letter you cannot read: \"?\" in its place; never guess a whole word.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: This page is handwritten, so its text may be misread. Read the\npatient's name and DOB from the image, if any.\nYOU GET: per item, this page's image.\nDECIDE:\n1. Read only a name or DOB written in a patient field (Name, Patient, Pt,\n   DOB) or the page's patient label.\n2. A letter you cannot read: \"?\" in its place; never guess a whole word.\n3. Give EVERY patient name printed (header, footer, banner), each once;\n   two different patients: both names.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
    "user": "FACTS: handwriting share {hw_share}%; page type {page_type}.\nIMAGE: {k}",
    "image_px": 1536,
    "answer": {
@@ -1299,7 +1299,7 @@
    "cap": "budget",
    "status": "New",
    "decision": "send",
-   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: Who is the patient on this page? Give the name and DOB exactly\nas printed.\nYOU GET: per item, this page's image.\nDECIDE:\n1. The names read are hints from an extractor and may be wrong: read the\n   page.\n2. A DOB in a footer line with the patient's name or MRN counts.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: Who is the patient on this page? Give the name and DOB exactly\nas printed.\nYOU GET: per item, this page's image.\nDECIDE:\n1. The names read are hints from an extractor and may be wrong: read the\n   page.\n2. A DOB in a footer line with the patient's name or MRN counts.\n3. Give EVERY patient name printed (header, footer, banner), each once;\n   two different patients: both names.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
    "user": "FACTS: names read {name_candidates} (confidence {name_conf}); DOBs read\n{dob_candidates}.\nIMAGE: {k}",
    "image_px": 1536,
    "answer": {
