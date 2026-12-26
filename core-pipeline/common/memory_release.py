@@ -32,11 +32,7 @@ def _evict_cosmos(chart_name: str) -> int:
         return 0
     from common.db import cosmos_store
 
-    dropped = 0
-    for store in (cosmos_store._STORE, cosmos_store._MIRROR):
-        if store is not None:
-            dropped += store.evict_chart(chart_name)
-    return dropped
+    return sum(store.evict_chart(chart_name) for store in list(cosmos_store.OPEN_STORES))
 
 
 def _malloc_trim() -> bool:

@@ -28,6 +28,7 @@ One process caches the charts it has touched. Charts are processed by one proces
 from __future__ import annotations
 
 import hashlib
+import weakref
 import json
 import logging
 import os
@@ -111,11 +112,17 @@ def _tuple_key(key: Any) -> str:
     return "|".join(str(k) for k in key[1:])
 
 
+# Every store this process opened (the Cosmos store, and the mirror under DB_BACKEND=both), so a chart's
+# cache can be dropped from all of them when it ends (common/memory_release.py).
+OPEN_STORES: "weakref.WeakSet[CosmosStore]" = weakref.WeakSet()
+
+
 class CosmosStore(MemoryStore):
     name = "cosmos"
 
     def __init__(self, containers: dict[str, Any]) -> None:
         super().__init__()
+        OPEN_STORES.add(self)
         self._c = containers
         self._loaded: set[str] = set()
         self._digests: dict[tuple[str, str], str] = {}  # (chart_name, doc id) -> digest
