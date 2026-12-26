@@ -35,6 +35,7 @@ except ImportError:
     pass
 
 import secrets
+from contextvars import ContextVar
 import time
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
@@ -48,7 +49,9 @@ from common.config import (
     ORCHESTRATOR_API_KEY,
     RUN_MODE,
     SERVICEBUS_QUEUE,
+    SERVICEBUS_QUEUE_URGENT,
     STAGE_WORKERS,
+    URGENT_API_KEY,
     DB_BACKEND,
     DB_BACKEND_ACTIVE,
 )
@@ -107,6 +110,61 @@ async def _require_api_key(request: Request, call_next):
                 content={"detail": "missing or wrong X-API-Key header"},
             )
     return await call_next(request)
+
+
+# The emergency lane (2026-12-26, user): a POST whose X-Urgent-Key matches URGENT_API_KEY queues its charts on
+# SERVICEBUS_QUEUE_URGENT, which every worker reads first. No header = the normal queues, as before.
+_URGENT: ContextVar[bool] = ContextVar("urgent_run", default=False)
+
+
+@app.middleware("http")
+async def _urgent_key(request: Request, call_next):
+    """X-Urgent-Key: right key -> this request's charts go on the urgent queue; wrong key -> 403; urgent lane not
+    set up (or RUN_MODE=inline) -> 400. Without the header nothing changes."""
+    given = request.headers.get("x-urgent-key")
+    if given is None or request.method not in _MUTATING_METHODS:
+        return await call_next(request)
+    if RUN_MODE != "queue" or not (SERVICEBUS_QUEUE_URGENT and URGENT_API_KEY):
+        return JSONResponse(status_code=400, content={
+            "detail": "X-Urgent-Key: no urgent lane here (needs RUN_MODE=queue, SERVICEBUS_QUEUE_URGENT and "
+                      "URGENT_API_KEY)"})
+    if not secrets.compare_digest(given.encode("utf-8"), URGENT_API_KEY.encode("utf-8")):
+        return JSONResponse(status_code=403, content={"detail": "wrong X-Urgent-Key"})
+    token = _URGENT.set(True)
+    try:
+        return await call_next(request)
+    finally:
+        _URGENT.reset(token)
+
+
+def _openapi() -> dict[str, Any]:
+    """Swagger shows both header keys (2026-12-27, user: "It will be visible in swagger ui?"): an Authorize button
+    with X-API-Key and X-Urgent-Key, each optional on every POST. Swagger then sends what was entered with each
+    call; the middleware above does the checking."""
+    if app.openapi_schema:
+        return app.openapi_schema
+    from fastapi.openapi.utils import get_openapi
+
+    schema = get_openapi(title=app.title, version=app.version, description=app.description, routes=app.routes)
+    schema.setdefault("components", {})["securitySchemes"] = {
+        "ApiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key",
+                   "description": "ORCHESTRATOR_API_KEY; needed on every POST only when API_KEY_REQUIRED=true."},
+        "FastLaneKey": {"type": "apiKey", "in": "header", "name": "X-Urgent-Key",
+                        "description": "URGENT_API_KEY: the run's charts go on the fast-lane queue "
+                                       "(SERVICEBUS_QUEUE_URGENT), which every worker reads first. Leave empty for "
+                                       "the normal queues. Clear it (Logout) after an urgent run."},
+    }
+    # Most specific first: Swagger sends the first requirement whose keys were all entered.
+    either = [{"ApiKey": [], "FastLaneKey": []}, {"FastLaneKey": []}, {"ApiKey": []}, {}]
+    for operations in schema.get("paths", {}).values():
+        for method, operation in operations.items():
+            if method.upper() in _MUTATING_METHODS:
+                operation["security"] = either
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = _openapi
 
 
 # Set once at startup in queue mode (no network on /health): can the API reach the queue?
@@ -633,6 +691,7 @@ def _enqueue_charts(
     min_run_date: Optional[str] = None,
     job_stage: Optional[str] = None,
     target: Optional[str] = None,
+    urgent: Optional[bool] = None,
 ) -> list[dict[str, Any]]:
     """Register each chart, record a ``queued_run`` job per chart, send one message each.
 
@@ -660,13 +719,15 @@ def _enqueue_charts(
         local_write_path=first.local_write_path,
     )
     chart_ids = {row["chart_name"]: row["chart_id"] for row in registered}
-    pages = _page_counts(requests, chart_ids)
+    # The emergency lane: this request carried the right X-Urgent-Key (or the caller says so).
+    urgent = (_URGENT.get() if urgent is None else urgent) and bool(SERVICEBUS_QUEUE_URGENT)
+    pages = {} if urgent else _page_counts(requests, chart_ids)
 
     queued: list[dict[str, Any]] = []
     with connect() as conn:
         for req in requests:
             chart_id = chart_ids.get(req.chart_name)
-            queue_name = q.queue_for(pages.get(req.chart_name))
+            queue_name = SERVICEBUS_QUEUE_URGENT if urgent else q.queue_for(pages.get(req.chart_name))
             run_id = create_job(
                 conn, chart_id=chart_id, stage_name=job_stage or q.JOB_STAGE, status="queued",
                 queue_name=queue_name,
@@ -754,18 +815,20 @@ def _batch_sources(body: BatchRequest) -> dict[str, Any]:
     return {"requests": requests, "found": found, "missing": missing, "skipped": skipped}
 
 
-def _bg_enqueue_batch(body: BatchRequest, trigger_id: str) -> None:
-    """Blob batch in queue mode: list in the background (as inline does), then queue."""
+def _bg_enqueue_batch(body: BatchRequest, trigger_id: str, urgent: bool = False) -> None:
+    """Blob batch in queue mode: list in the background (as inline does), then queue (on the urgent queue when the
+    request carried X-Urgent-Key; passed in, not read from the request's context)."""
     source = f"{body.blob_container}/{body.blob_read_path}"
     try:
         listed = _batch_sources(body)
         queued = _enqueue_charts(
             listed["requests"], trigger_id,
             min_run_date=body.min_run_date.isoformat() if body.min_run_date else None,
+            urgent=urgent,
         )
         logger.info(
             "Batch %s: %d chart(s) found, %d queued on %s (missing %d, skipped as finished %d)",
-            source, listed["found"], len(queued), SERVICEBUS_QUEUE,
+            source, listed["found"], len(queued), SERVICEBUS_QUEUE_URGENT if urgent else SERVICEBUS_QUEUE,
             len(listed["missing"]), len(listed["skipped"]),
         )
     except Exception as exc:
@@ -1141,7 +1204,7 @@ def _queue_batch(body: BatchRequest, background_tasks: BackgroundTasks) -> dict[
         "trigger_id": trigger_id,
         "input_type": body.input_type,
         "source": source,
-        "queue": SERVICEBUS_QUEUE,
+        "queue": SERVICEBUS_QUEUE_URGENT if _URGENT.get() else SERVICEBUS_QUEUE,
         "chart_list": body.chart_list,
         "sample": body.sample,
         "only_completed": body.only_completed,
@@ -1149,7 +1212,8 @@ def _queue_batch(body: BatchRequest, background_tasks: BackgroundTasks) -> dict[
         **_options_echo(body),
     }
     if body.is_blob:
-        background_tasks.add_task(run_stats.in_trigger, (trigger_id, "batch-run"), _bg_enqueue_batch, body, trigger_id)
+        background_tasks.add_task(run_stats.in_trigger, (trigger_id, "batch-run"), _bg_enqueue_batch, body, trigger_id,
+                                  _URGENT.get())
         return {
             **reply,
             "status": "accepted",

@@ -184,12 +184,14 @@ def _is_timeout(exc: BaseException) -> bool:
 
 
 def queues_to_read() -> list[str]:
-    """The queues this worker reads, its own first: SERVICEBUS_QUEUE, then SERVICEBUS_QUEUE_SPARE
-    when set and different (the worker-large service: small charts when no large one waits)."""
-    from common.config import SERVICEBUS_QUEUE, SERVICEBUS_QUEUE_SPARE
+    """The queues this worker reads, in order: SERVICEBUS_QUEUE_URGENT when set (the emergency lane, 2026-12-26:
+    every worker checks it first), its own SERVICEBUS_QUEUE, then SERVICEBUS_QUEUE_SPARE when set and different
+    (the worker-large service: small charts when no large one waits)."""
+    from common.config import SERVICEBUS_QUEUE, SERVICEBUS_QUEUE_SPARE, SERVICEBUS_QUEUE_URGENT
 
-    queues = [SERVICEBUS_QUEUE]
-    if SERVICEBUS_QUEUE_SPARE and SERVICEBUS_QUEUE_SPARE != SERVICEBUS_QUEUE:
+    queues = [SERVICEBUS_QUEUE_URGENT] if SERVICEBUS_QUEUE_URGENT and SERVICEBUS_QUEUE_URGENT != SERVICEBUS_QUEUE else []
+    queues.append(SERVICEBUS_QUEUE)
+    if SERVICEBUS_QUEUE_SPARE and SERVICEBUS_QUEUE_SPARE not in queues:
         queues.append(SERVICEBUS_QUEUE_SPARE)
     return queues
 
@@ -197,18 +199,28 @@ def queues_to_read() -> list[str]:
 def serve_next(clients: list[tuple[str, Any]], renewer: Any, renew_seconds: float,
                next_session: Any, serve: Callable[[Any], int] = serve_session) -> Optional[str]:
     """Take one session from the first queue that has one (in order) and serve it. Returns the
-    queue it came from, None when every queue was empty. The own queue waits the full
+    queue it came from, None when every queue was empty. The urgent queue (when set) is first and
+    waits only URGENT_WAIT_SECONDS; the worker's own queue (the first other one) the full
     SESSION_WAIT_SECONDS; a spare queue only MESSAGE_WAIT_SECONDS, so a large chart queued
     meanwhile is seen soon."""
-    for i, (queue, client) in enumerate(clients):
+    from common.config import SERVICEBUS_QUEUE_URGENT, URGENT_WAIT_SECONDS
+
+    own = None
+    for queue, client in clients:
+        urgent = bool(SERVICEBUS_QUEUE_URGENT) and queue == SERVICEBUS_QUEUE_URGENT
+        if not urgent and own is None:
+            own = queue
+        wait = URGENT_WAIT_SECONDS if urgent else SESSION_WAIT_SECONDS if queue == own else MESSAGE_WAIT_SECONDS
         try:
             with client.get_queue_receiver(
                 queue_name=queue,
                 session_id=next_session,
-                max_wait_time=SESSION_WAIT_SECONDS if i == 0 else MESSAGE_WAIT_SECONDS,
+                max_wait_time=wait,
             ) as receiver:
                 renewer.register(receiver, receiver.session, max_lock_renewal_duration=renew_seconds)
-                if i:
+                if urgent:
+                    logger.info("URGENT: a chart from %s", queue)
+                elif queue != own:
                     logger.info("own queue empty: a chart from %s", queue)
                 serve(receiver)
                 return queue
@@ -267,8 +279,15 @@ def main() -> None:
     conn_str = q.connection_for(SERVICEBUS_QUEUE)
     logger.info("queue worker starting (%s)", worker_id())
     logger.info("  queue       : %s on %s", SERVICEBUS_QUEUE, q.mask(conn_str))
-    for spare in queues_to_read()[1:]:
-        logger.info("  spare queue : %s on %s (when %s is empty)", spare, q.mask(q.connection_for(spare)), SERVICEBUS_QUEUE)
+    from common.config import SERVICEBUS_QUEUE_URGENT
+
+    for other in queues_to_read():
+        if other == SERVICEBUS_QUEUE:
+            continue
+        if other == SERVICEBUS_QUEUE_URGENT:
+            logger.info("  urgent queue: %s on %s (checked first, before every chart)", other, q.mask(q.connection_for(other)))
+        else:
+            logger.info("  spare queue : %s on %s (when %s is empty)", other, q.mask(q.connection_for(other)), SERVICEBUS_QUEUE)
     logger.info("  lock renew  : up to %.1f h per session", WORKER_LOCK_RENEW_HOURS)
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)

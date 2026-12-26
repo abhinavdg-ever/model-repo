@@ -519,6 +519,53 @@ curl -s "http://172.20.4.170:8001/api/runs/<run_id>?wait=60"
 Without `API_KEY_REQUIRED=true`, leave the header out. A queued run that fails five times is in
 the queue's dead-letter sub-queue (Azure portal → Service Bus → `chart-runs` → Dead-letter).
 
+### The fast lane: `charts-fast-lane` (2026-12-26)
+
+A request that carries the urgent key goes on its own queue, and every worker checks that queue before any other. Without the key nothing changes, and the urgent queue stays empty.
+
+**Set it up once:**
+1. In Azure: Service Bus → Queues → **+ Queue**, named `charts-fast-lane`, with **Enable sessions** on (like `chart-runs`).
+2. In `core-pipeline/.env` on the API **and** the workers:
+   - `SERVICEBUS_QUEUE_URGENT=charts-fast-lane`
+   - `URGENT_API_KEY=<a long random value>`
+   - `URGENT_WAIT_SECONDS=1`
+3. Restart the API and the workers. A worker's start-up log shows `urgent queue: charts-fast-lane ... (checked first, before every chart)`.
+
+**Use it:** add the header `X-Urgent-Key: <URGENT_API_KEY>` to any run call: `run`, `batch-run`, `rerun`, `first-run`, `batch-run-tag` or `batch-run-cluster`. The body is the same as without it.
+
+| Header | Result |
+|---|---|
+| none | the normal queues, as before |
+| right key | every chart of the request on `charts-fast-lane`, with no large / normal split. The reply's `runs[].queue` says `charts-fast-lane` |
+| wrong key | 403, nothing queued |
+| any key, but no urgent lane set up (or `RUN_MODE=inline`) | 400, nothing queued |
+
+```bash
+# Ubuntu VM
+UKEY=$(grep '^URGENT_API_KEY=' core-pipeline/.env | cut -d= -f2-)
+curl -s -X POST localhost:8001/api/charts/first-run -H 'Content-Type: application/json' \
+  -H "X-Urgent-Key: $UKEY" -d '{"chart_names":["52743839_44976074"]}'
+```
+
+```bat
+:: Windows (Command Prompt), API on the VM; paste the key from the VM's core-pipeline\.env
+set "UKEY=<URGENT_API_KEY>"
+curl -s -X POST http://172.20.4.170:8001/api/charts/first-run -H "X-Urgent-Key: %UKEY%" -H "Content-Type: application/json" -d "{\"chart_names\":[\"52743839_44976074\"]}"
+```
+
+**In Swagger** (`http://<host>:8001/docs`):
+1. Click **Authorize**.
+2. Paste the key under `FastLaneKey (X-Urgent-Key)`, then click **Authorize**.
+3. Every POST you try now sends it. Click **Logout** on that key afterwards, or later runs go on the fast lane too.
+
+`ApiKey (X-API-Key)` sits in the same dialog.
+
+**How fast it starts:**
+- A worker never stops a running chart. An urgent chart starts on the next worker that becomes free, ahead of everything waiting in the other queues.
+- An idle worker sees it within about 25 seconds: before each wait on its own queue, it looks at the urgent queue for `URGENT_WAIT_SECONDS`.
+- If every worker is busy, the urgent chart waits for the first one to finish. To have room always, keep one worker free (or add one).
+- `X-API-Key` still applies on top when `API_KEY_REQUIRED=true`.
+
 ## 6. Step-by-step chart APIs (phase 5)
 
 New routes under `/v1` (the `/api/...` routes are unchanged). Each names a **target**; the

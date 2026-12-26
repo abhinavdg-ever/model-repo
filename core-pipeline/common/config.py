@@ -194,6 +194,13 @@ LARGE_CHART_PAGES = int((os.environ.get("LARGE_CHART_PAGES") or "100").strip() o
 # own queue has no chart waiting, it takes the next one from this queue, and checks its own first
 # again after every chart. Normal workers leave it empty and never read the large queue.
 SERVICEBUS_QUEUE_SPARE = (os.environ.get("SERVICEBUS_QUEUE_SPARE") or "").strip()
+# Emergency lane (2026-12-26, user: "an emergency queue charts-fast-lane ... if I send using a key it runs
+# through that, else that queue is always free"). A POST with header X-Urgent-Key = URGENT_API_KEY puts its
+# charts on SERVICEBUS_QUEUE_URGENT (sessions on, like chart-runs). Every worker checks it first, before its own
+# queue, waiting URGENT_WAIT_SECONDS. Empty (either): no urgent lane, the header is refused.
+SERVICEBUS_QUEUE_URGENT = (os.environ.get("SERVICEBUS_QUEUE_URGENT") or "").strip()
+URGENT_API_KEY = (os.environ.get("URGENT_API_KEY") or "").strip()
+URGENT_WAIT_SECONDS = float(os.environ.get("URGENT_WAIT_SECONDS") or "1")
 # A chart can take longer than one 5-minute message lock: the worker renews it up to this long.
 WORKER_LOCK_RENEW_HOURS = float(os.environ.get("WORKER_LOCK_RENEW_HOURS") or "6")
 # X-API-Key on every POST, only when both are set (review-ui's Playground does not send it yet).
