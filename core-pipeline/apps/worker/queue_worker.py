@@ -293,7 +293,14 @@ def main() -> None:
     # Phase 8: models (and optionally canon) from Blob before anything loads them.
     from common.resources import ensure_resources
 
-    ensure_resources()
+    status = ensure_resources()
+    # 2026-12-26 (user: "AKS mode ... reads models from blob"): RESOURCES_REQUIRED=true (the AKS worker) stops the
+    # worker when the models did not come from Blob -- its disk has none, so running on would quietly skip every model.
+    if (os.environ.get("RESOURCES_REQUIRED") or "").strip().casefold() in {"1", "true", "yes", "on"} \
+            and not (status.get("enabled") and status.get("ready")):
+        logger.error("RESOURCES_REQUIRED: models not loaded from Blob (%s); stopping",
+                     status.get("reason") or "RESOURCES_FROM_BLOB is off")
+        raise SystemExit(1)
     run_forever()
     logger.info("queue worker stopped")
 

@@ -7,8 +7,11 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
+# MALLOC_ARENA_MAX=2 (2026-12-26, memory): glibc otherwise opens up to 8 heap arenas per core for the page
+# threads, each holding freed memory it never returns -- a large share of the worker's growth.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    MALLOC_ARENA_MAX=2 \
     PIP_NO_CACHE_DIR=1
 
 # tesseract-ocr        — preliminary OCR (stage 2)

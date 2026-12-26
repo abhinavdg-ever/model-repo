@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import threading
 
 import gc
 import logging
@@ -106,8 +105,14 @@ def _load_gliner(path: Path):
         )
         from gliner import GLiNER
 
-        _relink(path)
-        return GLiNER.from_pretrained(str(path), local_files_only=True)
+        from modules import gliner_shared
+
+        def load():
+            _relink(path)
+            return GLiNER.from_pretrained(str(path), local_files_only=True)
+
+        # 2026-12-26: one copy with KV extraction (same checkpoint folder), modules/gliner_shared.py.
+        return gliner_shared.get(path, load)
 
 
 def _load_hf_token(path: Path, spec: dict):
@@ -214,12 +219,12 @@ def _hit(text: str, label: str, score: float, start: int | None, end: int | None
     return {"text": text, "label": label, "score": score, "start": start, "end": end}
 
 
-# One GLiNER call at a time: its tokenizer is not safe across threads (2026-11-01).
-_INFER_LOCK = threading.Lock()
-
-
 def _predict_gliner(model, text: str, labels: list[str], threshold: float) -> list[dict]:
-    with _INFER_LOCK:
+    # One GLiNER call at a time, across this stage and KV extraction, which share the model (2026-11-01,
+    # 2026-12-26): its tokenizer is not safe across threads.
+    from modules import gliner_shared
+
+    with gliner_shared.LOCK:
         hits = model.predict_entities(text, labels, threshold=threshold) or []
     out: list[dict] = []
     for hit in hits:
@@ -299,16 +304,7 @@ def predict_entities(
         hits = _predict_gliner(backend, snippet, labels, threshold)
     else:
         hits = _predict_hf_token(backend, snippet, labels)
-    from .log import add
-
-    for hit in hits:
-        add(
-            sentence=snippet,
-            value=str(hit.get("text") or ""),
-            value_type=str(hit.get("label") or ""),
-            value_start=hit.get("start"),
-            value_end=hit.get("end"),
-            ner_confidence=hit.get("score"),
-            value_source=value_source,
-        )
+    # 2026-12-26: the per-hit log (ner_based/log.py) is gone -- nothing read it, and it kept every sentence
+    # GLiNER saw (page text) in memory for the life of the process, 5-10 MB a chart.
+    _ = value_source
     return hits

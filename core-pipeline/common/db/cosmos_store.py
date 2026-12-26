@@ -89,7 +89,10 @@ def final_from_cosmos(row: Any) -> Any:
         return row
     return {COSMOS_TO_FINAL.get(k, k) if k not in FINAL_TO_COSMOS else k: v for k, v in row.items()}
 WRITE_PREFIXES = ("upsert_", "set_", "init_", "reset_", "clear_", "delete_", "mark_", "revise_",
-                  "create_", "update_", "heartbeat_", "insert_", "prune_")
+                  "create_", "update_", "heartbeat_", "insert_", "prune_",
+                  # 2026-12-26: replace_imaging_final_llm clears a chart's Final (LLM) before llm_final; without
+                  # the prefix Cosmos (and the both-mode copy) kept the old rows of pages it no longer writes.
+                  "replace_")
 CROSS_CHART = {"list_stages", "list_jobs", "get_job", "list_run_usage_daily", "list_finished_chart_names",
                "list_manifest_members", "count_manifest_members", "upsert_manifest_member",
                "upsert_manifest_members", "create_job", "update_job", "heartbeat_job", "insert_run_usage"}
@@ -217,6 +220,38 @@ class CosmosStore(MemoryStore):
                     ids.append(mid)
                 self._remember(chart_name, m["id"], self._manifest_doc(row))
             self._loaded.add(chart_name)
+
+    def evict_chart(self, chart_name: str) -> int:
+        """Forget one chart's cached documents (2026-12-26, user: "Remove the memory redundancies"): its pages,
+        page results, OCR text, jobs and manifest rows. Every write was already upserted (write-through), so
+        nothing is lost; the next call that touches the chart reads it from Cosmos again (``load_chart``). The
+        cache used to keep every chart the process had run, 20-60 MB each. Returns the pages dropped."""
+        with self._io, self._lock:
+            cid = self.charts_by_name.get(chart_name)
+            pids = set(self.pages_by_chart.get(cid, [])) if cid is not None else set()
+            for pid in pids:
+                self.pages.pop(pid, None)
+                for attr in PAGE_FIELDS:
+                    getattr(self, attr).pop(pid, None)
+            for attr in TUPLE_FIELDS:
+                table = getattr(self, attr)
+                for key in [k for k in table if k[0] in pids]:
+                    del table[key]
+            if cid is not None:
+                self.pages_by_chart.pop(cid, None)
+                self.charts.pop(cid, None)
+                self.member_summaries.pop(cid, None)
+                self._name_by_id.pop(cid, None)
+                for job_id in [j for j, job in self.jobs.items() if job.get("chart_id") == cid]:
+                    del self.jobs[job_id]
+            self.charts_by_name.pop(chart_name, None)
+            for mid in self.manifest_by_record.pop(chart_name, []):
+                self.manifest_members.pop(mid, None)
+            for key in [k for k in self._digests if k[0] == chart_name]:
+                del self._digests[key]
+            self._page_docs.pop(chart_name, None)
+            self._loaded.discard(chart_name)
+            return len(pids)
 
     def _absorb_page(self, doc: dict[str, Any]) -> None:
         pid = int(doc["page_id"])
@@ -431,7 +466,7 @@ class CosmosStore(MemoryStore):
         return attr
 
 
-_OWN = {"load_chart", "flush_chart", "ping"}
+_OWN = {"load_chart", "flush_chart", "ping", "evict_chart"}
 _ROUTED: set[str] = set()
 _IF_MATCH: Any = None
 
