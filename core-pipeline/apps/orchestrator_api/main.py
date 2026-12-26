@@ -137,10 +137,17 @@ async def _urgent_key(request: Request, call_next):
         _URGENT.reset(token)
 
 
+# The run APIs that queue charts: each shows an optional X-Urgent-Key field in Swagger.
+FAST_LANE_PATHS = frozenset({
+    "/api/charts/run", "/api/charts/batch-run", "/api/charts/batch", "/api/charts/batch-run-tag",
+    "/api/charts/batch-run-cluster", "/api/charts/rerun", "/api/charts/first-run", "/v1/charts/run",
+})
+
+
 def _openapi() -> dict[str, Any]:
-    """Swagger shows both header keys (2026-12-27, user: "It will be visible in swagger ui?"): an Authorize button
-    with X-API-Key and X-Urgent-Key, each optional on every POST. Swagger then sends what was entered with each
-    call; the middleware above does the checking."""
+    """Swagger shows the two header keys (2026-12-27, user: "if I pass the fast key it runs with the fast lane in
+    individual apis rather than authorizing at top"): every run API has its own optional X-Urgent-Key field (fill
+    it on that call only), and Authorize holds X-API-Key for every POST. The middleware above does the checking."""
     if app.openapi_schema:
         return app.openapi_schema
     from fastapi.openapi.utils import get_openapi
@@ -149,17 +156,19 @@ def _openapi() -> dict[str, Any]:
     schema.setdefault("components", {})["securitySchemes"] = {
         "ApiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key",
                    "description": "ORCHESTRATOR_API_KEY; needed on every POST only when API_KEY_REQUIRED=true."},
-        "FastLaneKey": {"type": "apiKey", "in": "header", "name": "X-Urgent-Key",
-                        "description": "URGENT_API_KEY: the run's charts go on the fast-lane queue "
-                                       "(SERVICEBUS_QUEUE_URGENT), which every worker reads first. Leave empty for "
-                                       "the normal queues. Clear it (Logout) after an urgent run."},
     }
-    # Most specific first: Swagger sends the first requirement whose keys were all entered.
-    either = [{"ApiKey": [], "FastLaneKey": []}, {"FastLaneKey": []}, {"ApiKey": []}, {}]
-    for operations in schema.get("paths", {}).values():
+    fast_lane = {
+        "name": "X-Urgent-Key", "in": "header", "required": False, "schema": {"type": "string"},
+        "description": "URGENT_API_KEY: this call's charts go on the fast-lane queue (SERVICEBUS_QUEUE_URGENT), "
+                       "which every worker reads first. Leave empty for the normal queues.",
+    }
+    for path, operations in schema.get("paths", {}).items():
         for method, operation in operations.items():
-            if method.upper() in _MUTATING_METHODS:
-                operation["security"] = either
+            if method.upper() not in _MUTATING_METHODS:
+                continue
+            operation["security"] = [{"ApiKey": []}, {}]
+            if path in FAST_LANE_PATHS:
+                operation.setdefault("parameters", []).append(fast_lane)
     app.openapi_schema = schema
     return schema
 

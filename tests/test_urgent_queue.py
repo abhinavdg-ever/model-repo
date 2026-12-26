@@ -112,13 +112,14 @@ def test_without_an_urgent_queue_the_order_is_unchanged(monkeypatch):
     assert queue_worker.queues_to_read() == ["chart-runs"]
 
 
-def test_swagger_offers_both_keys_on_every_post():
+def test_swagger_shows_the_fast_lane_key_on_each_run_api():
     import apps.orchestrator_api.main as main
 
     main.app.openapi_schema = None
     schema = main.app.openapi()
-    schemes = schema["components"]["securitySchemes"]
-    assert schemes["FastLaneKey"]["name"] == "X-Urgent-Key" and schemes["ApiKey"]["name"] == "X-API-Key"
-    first_run = schema["paths"]["/api/charts/first-run"]["post"]["security"]
-    assert first_run[0] == {"ApiKey": [], "FastLaneKey": []} and {} in first_run
+    for path in ("/api/charts/run", "/api/charts/batch-run", "/api/charts/first-run", "/api/charts/rerun"):
+        names = [p["name"] for p in schema["paths"][path]["post"].get("parameters", [])]
+        assert names.count("X-Urgent-Key") == 1, path
+    assert "X-Urgent-Key" not in str(schema["paths"]["/api/charts/register"]["post"].get("parameters", []))
+    assert schema["components"]["securitySchemes"]["ApiKey"]["name"] == "X-API-Key"
     assert "security" not in schema["paths"]["/health"]["get"]

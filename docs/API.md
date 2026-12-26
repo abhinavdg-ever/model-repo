@@ -553,12 +553,7 @@ set "UKEY=<URGENT_API_KEY>"
 curl -s -X POST http://172.20.4.170:8001/api/charts/first-run -H "X-Urgent-Key: %UKEY%" -H "Content-Type: application/json" -d "{\"chart_names\":[\"52743839_44976074\"]}"
 ```
 
-**In Swagger** (`http://<host>:8001/docs`):
-1. Click **Authorize**.
-2. Paste the key under `FastLaneKey (X-Urgent-Key)`, then click **Authorize**.
-3. Every POST you try now sends it. Click **Logout** on that key afterwards, or later runs go on the fast lane too.
-
-`ApiKey (X-API-Key)` sits in the same dialog.
+**In Swagger** (`http://<host>:8001/docs`): each run API (`run`, `batch-run`, `rerun`, `first-run`, `batch-run-tag`, `batch-run-cluster`, `/v1/charts/run`) has an optional **X-Urgent-Key** field. Fill it on that call to send it down the fast lane; leave it empty for the normal queues. **Authorize** holds only `X-API-Key`.
 
 **How fast it starts:**
 - A worker never stops a running chart. An urgent chart starts on the next worker that becomes free, ahead of everything waiting in the other queues.
