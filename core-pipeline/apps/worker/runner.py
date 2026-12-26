@@ -469,6 +469,13 @@ def run_pipeline_for_chart(
             _clear_llm_records(chart["chart_name"], name)
             label = stage_label(name, pass_no)
             stage_token = set_current_stage(label)
+            # 2026-12-26 (user: "the status on the UI should show accurate"): the chart shows the stage that is
+            # running -- it used to be written only after a stage ended, so the UI showed the stage before.
+            try:
+                with connect() as conn:
+                    set_chart_status(conn, chart_id, "processing", current_stage=name, current_pass=pass_no)
+            except Exception:  # noqa: BLE001 - a status write must not stop the run
+                logger.warning("could not record the running stage %s", label, exc_info=True)
             stage_started = time.monotonic()
             stage_memory = memory_profile.begin(chart["chart_name"], key, pages=chart.get("page_count"))
             try:

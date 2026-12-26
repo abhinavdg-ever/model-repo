@@ -77,6 +77,30 @@ _CHART_STATUS_TO_OCR: dict[str, str] = {
 }
 
 
+# 2026-12-26 (user: "show at the end of few stages (Stage 1/4).. dont show till 17.. some logical split"): the
+# pipeline's stages in four phases, shown while a chart runs as "Stage 2/4 · Extraction".
+RUN_PHASES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Images & OCR", ("download", "rotation", "ocr_quality", "ocr_prelim", "ocr_final1", "ocr_final2",
+                      "section_headers")),
+    ("Extraction", ("kv_extract", "blank_junk", "member_verify", "page_subtype", "dos_extract")),
+    ("Documents", ("llm_page_type", "llm_assist", "page_sequencing", "continuity", "duplicates", "encounter_type")),
+    ("Final", ("imaging_final", "llm_final", "llm_encounter", "member_decision")),
+)
+
+
+def run_phase(status: str | None, current_stage: str | None) -> str | None:
+    """'Stage k/4 · <phase>' for a chart that is running (status downloading / processing), else None. A chart still
+    downloading is in phase 1; an unknown stage shows no phase."""
+    key = str(status or "").lower()
+    if key not in {"downloading", "processing"}:
+        return None
+    stage = "download" if key == "downloading" and not current_stage else str(current_stage or "").lower()
+    for k, (label, stages) in enumerate(RUN_PHASES, start=1):
+        if stage in stages:
+            return f"Stage {k}/{len(RUN_PHASES)} · {label}"
+    return None
+
+
 def display_status(f: FolderSummary) -> str:
     """The landing Status: REVIEW_COMPLETED / REVIEW_IN_PROGRESS for a finished chart under review, else its run status."""
     if f.ocr_status == "IMAGING_COMPLETED":
@@ -264,6 +288,7 @@ def chart_summary(
         ocr_processed=ocr_n,
         imaging_processed=imaging_n,
         ocr_status=status_ui,
+        run_phase=run_phase(status, current_stage),
         last_updated_at=updated_at,
         run_id=stored_run,
         batch_id=stored_batch,

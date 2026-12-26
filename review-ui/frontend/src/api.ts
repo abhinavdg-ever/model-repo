@@ -21,6 +21,8 @@ export type FolderSummary = {
   ocr_processed: number;
   imaging_processed: number;
   ocr_status: OcrRunStatus;
+  /** While the chart runs: its phase, "Stage 2/4 · Extraction" (2026-12-26). */
+  run_phase?: string | null;
   last_updated_at: string | null;
   run_id?: string | null;
   batch_id?: string | null;

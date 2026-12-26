@@ -62,6 +62,7 @@ from apps.orchestrator_api.schemas import (  # noqa: F401 - re-exported: tests a
     ChartRunOptions,
     RunRequest,
     ClusterBatchRequest,
+    FirstRunRequest,
     RerunChartsRequest,
     TagBatchRequest,
     WriteRequest,
@@ -928,7 +929,8 @@ def tag_run_requests(rows: list[dict[str, Any]], body: Any) -> tuple[list[RunReq
         name = str(row["chart_name"])
         input_path = _parent_folder(row.get("blob_path"), name)
         container = (row.get("blob_container") or "").strip()
-        if str(row.get("source") or "blob") != "blob" or not input_path or not container:
+        # 'manifest': registered by POST /api/charts/register, not run yet (its Blob folder is recorded).
+        if str(row.get("source") or "blob") not in ("blob", "manifest") or not input_path or not container:
             no_source.append(name)
             continue
         requests.append(RunRequest.model_validate({
@@ -1005,6 +1007,63 @@ def rerun_charts(body: RerunChartsRequest, background_tasks: BackgroundTasks) ->
     return _run_recorded(rows, carrier, "rerun",
                          {"charts_unknown": unknown or None, "from_stage": body.from_stage, "through": body.through},
                          background_tasks)
+
+
+@app.post("/api/charts/register", tags=["charts"])
+async def register_charts(
+    request: Request,
+    container_name: Optional[str] = Query(None, description="Blob container for rows that give none."),
+    input_path: Optional[str] = Query(None, description="Blob folder holding the chart folders, for rows that give none."),
+    output_path: Optional[str] = Query(None, description="Processed folder for rows that give none (default derived from input_path)."),
+    run_id: Optional[str] = Query(None),
+    batch_id: Optional[str] = Query(None),
+    filename: str = Query("", description="The file's name (.xlsx is read as a workbook; else CSV)."),
+) -> dict[str, Any]:
+    """Register charts and their manifest members from a CSV / .xlsx sent as the request body (2026-12-26, user):
+    ``curl -X POST 'localhost:8001/api/charts/register?container_name=imaging-pipeline' -H 'Content-Type: text/csv'
+    --data-binary @charts.csv``. Columns: chart_name (or recordId), container_name, input_path, output_path, run_id,
+    batch_id, and the manifest template's DummyFirstName / DummyMiddleName / DummyLastName (or member_name),
+    DummyDOB, MemberID, ClientID ... (apps/orchestrator_api/register.py). Nothing runs: then
+    ``POST /api/charts/first-run`` with the chart names."""
+    from apps.orchestrator_api import register
+
+    _require_db()
+    data = await request.body()
+    if not data.strip():
+        raise HTTPException(status_code=400, detail="Send the CSV (or .xlsx) as the request body.")
+    try:
+        rows = register.parse_rows(data, filename)
+    except Exception as exc:  # noqa: BLE001 - a malformed file is the caller's error
+        raise HTTPException(status_code=400, detail=f"Could not read the file: {exc}") from exc
+    defaults = {"container_name": container_name, "input_path": input_path, "output_path": output_path,
+                "run_id": run_id, "batch_id": batch_id}
+    charts, members, errors = register.plan(rows, defaults, filename)
+    if not charts:
+        raise HTTPException(status_code=400, detail={"error": "no chart_name in any row", "row_errors": errors})
+    with connect() as conn:
+        result = register.register(conn, charts, members)
+    not_runnable = [c["chart_name"] for c in result["charts"] if not c["runnable"]]
+    return {"status": "registered", "rows_read": len(rows), "charts_registered": len(result["charts"]),
+            **result, "charts_not_runnable": not_runnable or None, "row_errors": errors or None,
+            "next": "POST /api/charts/first-run {\"chart_names\": [...]}"}
+
+
+@app.post("/api/charts/first-run", status_code=202, tags=["charts"])
+def first_run_charts(body: FirstRunRequest, background_tasks: BackgroundTasks) -> dict[str, Any]:
+    """Run registered charts by name, the whole chain with fresh OCR (2026-12-26, user): each chart from its
+    recorded Blob folder into its own Processed folder. skip_ocr / only / run_through / skip_completed as batch-run.
+    Unknown names are listed in ``charts_unknown``; charts with no recorded Blob folder in ``charts_no_source``."""
+    from common.db import charts_by
+
+    _require_db()
+    _check_stages(body.only, body.run_through)
+    with connect() as conn:
+        rows = charts_by(conn, names=body.chart_names)
+    known = {str(r["chart_name"]) for r in rows}
+    unknown = [name for name in body.chart_names if name not in known]
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"Not registered: {', '.join(unknown)} (POST /api/charts/register first)")
+    return _run_recorded(rows, body, "first-run", {"charts_unknown": unknown or None}, background_tasks)
 
 
 def _check_stages(only: Optional[list[str]], run_through: Optional[str]) -> None:

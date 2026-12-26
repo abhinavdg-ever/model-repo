@@ -22,6 +22,8 @@ class FolderSummary(BaseModel):
     ocr_processed: int = 0
     imaging_processed: int = 0
     ocr_status: OcrRunStatus = "QUEUED"
+    # 2026-12-26 (user): while the chart runs, its phase: "Stage 2/4 · Extraction" (folder_list.run_phase).
+    run_phase: str | None = None
     last_updated_at: datetime | None = None
     run_id: str | None = None
     batch_id: str | None = None

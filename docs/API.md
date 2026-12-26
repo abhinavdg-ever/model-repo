@@ -304,6 +304,43 @@ curl -X POST localhost:8001/api/charts/batch-run-cluster -H 'Content-Type: appli
   -d '{"clusters":["C01"],"skip_ocr":true}'
 ```
 
+### Register charts from a CSV, then first-run them by name (2026-12-26)
+
+`POST /api/charts/register` takes a CSV (or .xlsx) as the request body and writes, without running anything:
+one `chart_list` row per chart (`source='manifest'`, hidden in review-ui until its pages arrive; a chart that
+already ran keeps its source and status) with its Blob folder, and its members into `manifest_member_list` (the
+same upsert as db-utilities). Columns (headers ignore case, spaces and underscores):
+
+| Column | Meaning |
+| --- | --- |
+| `chart_name` (or `recordId`) | The chart folder name. Required |
+| `container_name` | Blob container (else the `container_name` query parameter) |
+| `input_path` | Blob folder holding the chart folder, e.g. `Raw_Input/Run3/Batch2/DEID_PNGs` (else the query's) |
+| `output_path` | Folder its Processed folder goes under (default derived from input_path, as a run does) |
+| `run_id`, `batch_id` | Optional |
+| `DummyFirstName`, `DummyMiddleName`, `DummyLastName` (or `member_name`), `DummyDOB`, `MemberID`, `ClientID`, `ProjectID`, `ProjectScope`, `SourceName`, `RRMethod`, `Measure`, `ServiceNote` | The member, as `db-utilities/templates/manifest_template.csv`. Several rows per chart = several members; no name = chart only |
+
+The reply lists each chart (`runnable` = it has a container and folder), members inserted / updated,
+`charts_not_runnable` and `row_errors` (row number + reason).
+
+`POST /api/charts/first-run` runs registered charts by name, the whole chain from scratch: pages downloaded,
+fresh OCR (Azure Document Intelligence is billed), every stage, each chart from its recorded folder into its own
+Processed folder. Options as batch-run: `skip_ocr` (default false), `only`, `run_through`, `skip_completed`,
+`only_completed`, `min_run_date`, `sample`. Unknown names come back in `charts_unknown`, charts with no folder in
+`charts_no_source`.
+
+```cmd
+REM Windows (Command Prompt)
+curl.exe -X POST "localhost:8001/api/charts/register?container_name=imaging-pipeline" -H "Content-Type: text/csv" --data-binary @charts.csv
+curl.exe -X POST localhost:8001/api/charts/first-run -H "Content-Type: application/json" -d "{\"chart_names\":[\"52765461_44709796\"]}"
+```
+
+```bash
+# Ubuntu VM
+curl -X POST 'localhost:8001/api/charts/register?container_name=imaging-pipeline' -H 'Content-Type: text/csv' --data-binary @charts.csv
+curl -X POST localhost:8001/api/charts/first-run -H 'Content-Type: application/json' -d '{"chart_names":["52765461_44709796"]}'
+```
+
 ### Rerun charts by name, the minimum: `POST /api/charts/rerun` (2026-12-09)
 
 Only chart names: each chart from its recorded Blob folder into its own Processed folder, OCR

@@ -2490,7 +2490,72 @@ def count_manifest_members(conn: Any, record_id: str) -> int:
     return int(row["n"]) if row else 0
 
 
-# Manifests (manifest_member_list) are written by db-utilities, never here (2026-11-07).
+# Manifests (manifest_member_list) are loaded by db-utilities, and since 2026-12-26 also by the API's
+# POST /api/charts/register (user: register a CSV of charts + members, then first-run them by name).
+# Same upsert as db-utilities/dbutil/db.py (the two services share tables, not code).
+_MANIFEST_VALUE = "(%s, %s, %s, %s, %s, %s::date, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+MANIFEST_EXTRA_COLUMNS = (
+    "client_id", "project_id", "project_scope", "source_name", "rr_method", "measure", "service_note",
+)
+_MANIFEST_UPDATE = ",\n".join(
+    ["member_name = EXCLUDED.member_name"]
+    + [f"{c} = COALESCE(EXCLUDED.{c}, manifest_member_list.{c})"
+       for c in ("first_name", "middle_name", "last_name", "member_dob", "run_id", "batch_id",
+                 "source_file", "source_path", *MANIFEST_EXTRA_COLUMNS)]
+    + ["updated_at = now()"]
+)
+
+
+def _manifest_conflict(has_id: bool) -> str:
+    if has_id:
+        return "(record_id, external_member_id) WHERE external_member_id IS NOT NULL AND external_member_id <> ''"
+    return ("(record_id, lower(member_name), COALESCE(member_dob, 'epoch'::date)) "
+            "WHERE external_member_id IS NULL OR external_member_id = ''")
+
+
+@_dispatch
+def upsert_manifest_members(conn: Any, members: list[dict[str, Any]], *, batch_size: int = 100) -> dict[str, int]:
+    """Bulk upsert of manifest rows, keyed (record_id, MemberID) when a MemberID is given, else
+    (record_id, lower(name), DOB); the last row wins within a call. ``{inserted, updated}``."""
+    inserted = updated = 0
+    for has_id in (True, False):
+        group: dict[tuple[Any, ...], dict[str, Any]] = {}
+        for m in members:
+            ext = (m.get("external_member_id") or "").strip()
+            if bool(ext) != has_id:
+                continue
+            key = (m["record_id"], ext) if has_id else \
+                (m["record_id"], (m["member_name"] or "").casefold(), m.get("member_dob") or "epoch")
+            group[key] = m
+        ordered = list(group.values())
+        for i in range(0, len(ordered), max(1, batch_size)):
+            chunk = ordered[i:i + batch_size]
+            params: list[Any] = []
+            for m in chunk:
+                params += [m["record_id"], m["member_name"], m.get("first_name"), m.get("middle_name"),
+                           m.get("last_name"), m.get("member_dob"),
+                           (m.get("external_member_id") or "").strip() or None if has_id else None,
+                           m.get("run_id"), m.get("batch_id"), m.get("source_file"), m.get("source_path"),
+                           *((m.get(c) or None) for c in MANIFEST_EXTRA_COLUMNS)]
+            rows = conn.execute(
+                f"""
+                INSERT INTO manifest_member_list (
+                    record_id, member_name, first_name, middle_name, last_name,
+                    member_dob, external_member_id, run_id, batch_id, source_file, source_path,
+                    {", ".join(MANIFEST_EXTRA_COLUMNS)}
+                ) VALUES {",".join([_MANIFEST_VALUE] * len(chunk))}
+                ON CONFLICT {_manifest_conflict(has_id)} DO UPDATE SET
+                {_MANIFEST_UPDATE}
+                RETURNING (xmax = 0) AS inserted
+                """,
+                params,
+            ).fetchall()
+            for row in rows:
+                if row["inserted"]:
+                    inserted += 1
+                else:
+                    updated += 1
+    return {"inserted": inserted, "updated": updated}
 
 
 # ---------------------------------------------------------------------------

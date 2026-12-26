@@ -439,3 +439,29 @@ class RerunChartsRequest(BaseModel):
     @classmethod
     def _norm_charts(cls, value: Any) -> Any:
         return _names(value, "chart name")
+
+
+class FirstRunRequest(BaseModel):
+    """Run registered charts by name, the whole chain from scratch (2026-12-26, user: "first-run kind of api like
+    rerun where I just give the name"): each chart from the Blob folder POST /api/charts/register (or an earlier
+    run) recorded, into its own Processed folder; pages downloaded, fresh OCR (Azure Document Intelligence is billed
+    per page), every stage. Unknown chart names and charts with no recorded Blob folder are listed, not run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    chart_names: list[str] = Field(..., description="Chart name(s) (list, or one comma-separated string).",
+                                   examples=[["52765461_44709796"], "52765461_44709796, 52759708_47675146"])
+    only: Optional[list[str]] = Field(None, description=f"Run only these stages. {_STAGE_HELP}")
+    run_through: Optional[str] = Field(None, description=f"Stop after this stage. {_STAGE_HELP}")
+    skip_ocr: bool = Field(False, description="Reuse existing OCR (default false: a first run OCRs every page).")
+    skip_completed: bool = Field(False, description="Skip charts already finished.")
+    only_completed: bool = Field(False, description="Run only charts already finished.")
+    min_run_date: Optional[date] = Field(
+        None, description="With skip_completed / only_completed: finished on or after this date.")
+    sample: Optional[int] = Field(None, ge=1, description="Run at most N of the charts.")
+    skip_page_download: bool = Field(True, description="Reuse page images already in the workspace.")
+
+    @field_validator("chart_names", mode="before")
+    @classmethod
+    def _norm_charts(cls, value: Any) -> Any:
+        return _names(value, "chart name")

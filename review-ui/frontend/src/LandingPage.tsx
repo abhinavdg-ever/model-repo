@@ -1225,8 +1225,9 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                               {validation}
                             </span>
                           ) : (
-                            <span className={statusClass(folder.ocr_status)}>
-                              {OCR_STATUS_LABELS[folder.ocr_status]}
+                            <span className={statusClass(folder.ocr_status)}
+                              title={folder.run_phase ? OCR_STATUS_LABELS[folder.ocr_status] : undefined}>
+                              {folder.run_phase || OCR_STATUS_LABELS[folder.ocr_status]}
                             </span>
                           );
                         })()}
