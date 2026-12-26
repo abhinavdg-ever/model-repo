@@ -30,6 +30,7 @@ Rules on top of the detector (v0, until a trained classifier replaces them):
 
 from __future__ import annotations
 
+from common.memory_profile import records_load as _records_load  # MEMORY_PROFILE: RSS each load adds
 import logging
 import re
 from dataclasses import dataclass
@@ -182,6 +183,7 @@ class Detection:
 
 
 @lru_cache(maxsize=None)
+@_records_load("heading_detector")
 def _load(name: str):
     import torch
     from transformers import AutoImageProcessor, AutoModelForObjectDetection

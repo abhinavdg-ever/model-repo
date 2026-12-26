@@ -236,7 +236,9 @@ def _get_model() -> Any:
 
             source = resolve_minilm_source()
             logger.info("Loading section-header MiniLM from %s", source)
-            _model = SentenceTransformer(source)
+            from common.memory_profile import records_load
+
+            _model = records_load("section_header_minilm")(SentenceTransformer)(source)
             _model_reason = None
             logger.info("Section-header MiniLM ready")
         except Exception as exc:

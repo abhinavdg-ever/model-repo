@@ -222,7 +222,68 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             for page in todo:
                 mark_processing(conn, ctx, page["id"])
 
-        results: list[dict[str, Any]] = []
+        from common.db import get_quality_map, page_blocks_prelim
+        from modules.ocr.edge_check import check as edge_check, fix_text, spacing_fix
+
+        # Docling's first / last row against Tesseract's (2026-11-19, user): a row only
+        # split or run together differently takes Tesseract's line; a missing one is
+        # recorded for the routing (modules/ocr/edge_check.py). Trusted Tesseract only.
+        tesseract: dict[int, str] = {}
+        quality: dict[int, Any] = {}
+        if todo:
+            with connect() as conn:
+                tesseract = get_ocr_texts(conn, chart_id, "tesseract")
+                quality = get_quality_map(conn, chart_id)
+
+        def write_page(conn: Any, item: dict[str, Any]) -> None:
+            nonlocal engine_label
+            if item.get("error"):
+                mark_failed(
+                    conn, ctx, item["page_id"], item["error"], item["page_name"]
+                )
+                return
+            page_doc = {
+                "pageNumber": item.get("page_number"),
+                "fileName": item["page_name"],
+                "content": item.get("content") or "",
+                "markdown": item.get("markdown") or item.get("content") or "",
+                "engine": item.get("engine"),
+                "section_header_candidates": item.get("section_header_candidates")
+                or [],
+                "section_headers": item.get("section_headers") or [],
+            }
+            tess = unwrap_ocr_content(tesseract.get(item["page_id"]))
+            if tess.strip() and page_doc["content"].strip() and not page_blocks_prelim(quality.get(item["page_id"])):
+                fixed, edges = edge_check(page_doc["content"], tess)
+                page_doc["edge_check"] = edges
+                if fixed != page_doc["content"]:
+                    page_doc["content"] = fixed
+                    page_doc["markdown"] = fix_text(page_doc["markdown"], tess)
+                # 2026-12-06 (user; Overview stage 3): every line that differs from Tesseract's only
+                # in spacing takes Tesseract's line.
+                spaced, n = spacing_fix(page_doc["content"], tess)
+                page_doc["spacing_fixed"] = n
+                if n:
+                    page_doc["content"] = spaced
+                    page_doc["markdown"] = spacing_fix(page_doc["markdown"], tess)[0]
+            page_doc["words"] = list(item.get("words") or [])
+            if item.get("width"):
+                page_doc["width"] = item["width"]
+            if item.get("height"):
+                page_doc["height"] = item["height"]
+            if item.get("document") is not None:
+                page_doc["document"] = item["document"]
+            upsert_ocr_result(
+                conn,
+                chart_id=chart_id,
+                page_id=item["page_id"],
+                ocr_type="docling",
+                raw_text=json.dumps(page_doc, default=str),
+            )
+            mark_completed(conn, ctx, item["page_id"])
+            if item.get("engine"):
+                engine_label = str(item["engine"])
+
         if todo:
             # Docling is heavy; still fan out, but keep the shared converter.
             if prefer_docling:
@@ -242,107 +303,59 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 )
             else:
                 logger.info("Final1 RapidOCR-onnx workers=%d", workers)
+            # 2026-12-26 (memory): each page is written as it comes back, in page order (pool.map), and
+            # dropped -- the stage used to hold every page's Docling document, words and markdown until the
+            # last page was read. One short transaction per page.
             with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="page") as pool:
-                results = list(
-                    pool.map(
-                        _ocr_one,
-                        [
-                            (
-                                p,
-                                page_image_path(ctx.chart_name, p["page_name"]),
-                                prefer_docling,
-                                ctx.chart_name,
-                            )
-                            for p in todo
-                        ],
-                    )
-                )
+                for item in pool.map(
+                    _ocr_one,
+                    [
+                        (
+                            p,
+                            page_image_path(ctx.chart_name, p["page_name"]),
+                            prefer_docling,
+                            ctx.chart_name,
+                        )
+                        for p in todo
+                    ],
+                ):
+                    with connect() as conn:
+                        write_page(conn, item)
+                    del item
+        del tesseract, quality
 
         with connect() as conn:
-            # Docling's first / last row against Tesseract's (2026-11-19, user): a row only
-            # split or run together differently takes Tesseract's line; a missing one is
-            # recorded for the routing (modules/ocr/edge_check.py). Trusted Tesseract only.
-            from common.db import get_quality_map, page_blocks_prelim
-            from modules.ocr.edge_check import check as edge_check, fix_text, spacing_fix
-
-            tesseract = get_ocr_texts(conn, chart_id, "tesseract") if results else {}
-            quality = get_quality_map(conn, chart_id) if results else {}
-            for item in results:
-                if item.get("error"):
-                    mark_failed(
-                        conn, ctx, item["page_id"], item["error"], item["page_name"]
-                    )
-                    continue
-                page_doc = {
-                    "pageNumber": item.get("page_number"),
-                    "fileName": item["page_name"],
-                    "content": item.get("content") or "",
-                    "markdown": item.get("markdown") or item.get("content") or "",
-                    "engine": item.get("engine"),
-                    "section_header_candidates": item.get("section_header_candidates")
-                    or [],
-                    "section_headers": item.get("section_headers") or [],
-                }
-                tess = unwrap_ocr_content(tesseract.get(item["page_id"]))
-                if tess.strip() and page_doc["content"].strip() and not page_blocks_prelim(quality.get(item["page_id"])):
-                    fixed, edges = edge_check(page_doc["content"], tess)
-                    page_doc["edge_check"] = edges
-                    if fixed != page_doc["content"]:
-                        page_doc["content"] = fixed
-                        page_doc["markdown"] = fix_text(page_doc["markdown"], tess)
-                    # 2026-12-06 (user; Overview stage 3): every line that differs from Tesseract's only
-                    # in spacing takes Tesseract's line.
-                    spaced, n = spacing_fix(page_doc["content"], tess)
-                    page_doc["spacing_fixed"] = n
-                    if n:
-                        page_doc["content"] = spaced
-                        page_doc["markdown"] = spacing_fix(page_doc["markdown"], tess)[0]
-                page_doc["words"] = list(item.get("words") or [])
-                if item.get("width"):
-                    page_doc["width"] = item["width"]
-                if item.get("height"):
-                    page_doc["height"] = item["height"]
-                if item.get("document") is not None:
-                    page_doc["document"] = item["document"]
-                upsert_ocr_result(
-                    conn,
-                    chart_id=chart_id,
-                    page_id=item["page_id"],
-                    ocr_type="docling",
-                    raw_text=json.dumps(page_doc, default=str),
-                )
-                mark_completed(conn, ctx, item["page_id"])
-                if item.get("engine"):
-                    engine_label = str(item["engine"])
             stored = get_ocr_texts(conn, chart_id, "docling")
 
-        out_pages: list[dict[str, Any]] = []
-        for page in ctx.pages:
-            raw = stored.get(page["id"])
-            page_doc: dict[str, Any] = {
-                "pageNumber": page.get("page_number"),
-                "fileName": page["page_name"],
-                "content": "",
-                "markdown": "",
-                "section_header_candidates": [],
-                "section_headers": [],
-            }
-            if raw:
-                try:
-                    parsed = json.loads(raw)
-                    if isinstance(parsed, dict):
-                        page_doc.update(parsed)
-                        page_doc["fileName"] = page["page_name"]
-                        page_doc["pageNumber"] = page.get("page_number")
-                    else:
-                        page_doc["content"] = str(parsed)
-                        page_doc["markdown"] = page_doc["content"]
-                except (ValueError, TypeError):
-                    page_doc["content"] = raw
-                    page_doc["markdown"] = raw
-            out_pages.append(page_doc)
+        # 2026-12-26 (memory): one page at a time -- parsed, written, dropped (was every page's parsed
+        # document in one list, then one json.dumps of the whole chart).
+        def out_pages():
+            for page in ctx.pages:
+                raw = stored.get(page["id"])
+                page_doc: dict[str, Any] = {
+                    "pageNumber": page.get("page_number"),
+                    "fileName": page["page_name"],
+                    "content": "",
+                    "markdown": "",
+                    "section_header_candidates": [],
+                    "section_headers": [],
+                }
+                if raw:
+                    try:
+                        parsed = json.loads(raw)
+                        if isinstance(parsed, dict):
+                            page_doc.update(parsed)
+                            page_doc["fileName"] = page["page_name"]
+                            page_doc["pageNumber"] = page.get("page_number")
+                        else:
+                            page_doc["content"] = str(parsed)
+                            page_doc["markdown"] = page_doc["content"]
+                    except (ValueError, TypeError):
+                        page_doc["content"] = raw
+                        page_doc["markdown"] = raw
+                yield page_doc
 
-        out = write_final1_json(ctx.chart_name, out_pages, model=engine_label)
+        out = write_final1_json(ctx.chart_name, out_pages(), model=engine_label, page_count=len(ctx.pages))
         # Remove a stale .txt from older runs so Local Mode prefers the JSON.
         legacy_txt = out.with_suffix(".txt")
         if legacy_txt.is_file():

@@ -35,6 +35,7 @@ from common.db import (
     get_additional_page_details_map,
     get_blank_junk_final,
     get_dos_map,
+    get_ocr_contents,
     get_ocr_texts,
     get_page_classification_map,
     get_quality_map,
@@ -1035,8 +1036,9 @@ def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
     with connect() as conn:
         bj = get_blank_junk_final(conn, chart_id)
         prelim = get_ocr_texts(conn, chart_id, "tesseract")
-        final1 = get_ocr_texts(conn, chart_id, "docling")
-        final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
+        # 2026-12-26 (memory): the text only (layout comes from the OCR JSON files below).
+        final1 = get_ocr_contents(conn, chart_id, "docling")
+        final2 = get_ocr_contents(conn, chart_id, "azuredocintel")
         quality = get_quality_map(conn, chart_id)
         classification = get_page_classification_map(conn, chart_id)
         dos = get_dos_map(conn, chart_id)

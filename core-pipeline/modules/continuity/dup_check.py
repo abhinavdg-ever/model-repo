@@ -1305,7 +1305,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
     from common import llm_answers
     from common.config import page_image_path
     from common.db import (
-        connect, get_ocr_texts, get_quality_map, list_manifest_members, mark_blank_junk_final,
+        connect, get_ocr_contents, get_ocr_texts, get_quality_map, list_manifest_members, mark_blank_junk_final,
         non_printed_page_ids, upsert_blank_junk,
     )
     from apps.worker.stages._support import unwrap_ocr_content
@@ -1316,8 +1316,8 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], inputs: lis
 
     method = bj_stage.method
     with connect() as conn:
-        final1 = get_ocr_texts(conn, chart_id, "docling")
-        final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
+        final1 = get_ocr_contents(conn, chart_id, "docling")  # 2026-12-26 (memory): text only
+        final2 = get_ocr_contents(conn, chart_id, "azuredocintel")
         prelim = get_ocr_texts(conn, chart_id, "tesseract")
         needs_image = set(non_printed_page_ids(conn, chart_id))
         manifest_rows = list_manifest_members(conn, chart_id=chart_id)

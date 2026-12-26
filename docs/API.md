@@ -389,6 +389,48 @@ it kept (after - before), child processes, the container's memory and its limit,
   queue workers, which run one chart each.
 - Code: `core-pipeline/common/memory_profile.py`, called around each stage by `apps/worker/runner.py`.
 
+### The one-worker memory test (2026-12-26)
+
+The test shows which stage costs what, what each model adds, and whether memory climbs from chart to chart (a leak) or drops back after each one.
+
+**Two more files** (with `MEMORY_PROFILE=true`):
+- `logs/memory_charts.<date>.csv`: one row per chart once it is released. It gives the RSS at the chart's end, after `gc.collect` and after `malloc_trim`, plus the container's anon / file split.
+- `logs/memory_models.<date>.csv`: one row per model load, with the MB it added and its seconds. Covers GLiNER, Docling, MiniLM, page leaf, encounter, blank / junk BERT, heading, signature and handwriting.
+
+`memory_stages` now also has the container's anon (process heap) and file (reclaimable cache) MB at each stage's peak.
+
+**Run it:**
+1. Use one worker, so stages never overlap: `BATCH_WORKERS=1`, `MEMORY_PROFILE=true`, `LOG_TO_FILE=true`, `LOCAL_FILES=true`.
+2. Run 3–5 charts in a row, small to large (about 20, 100, 300+ pages), OCR included.
+3. Read the report.
+
+Windows Command Prompt (local core-pipeline):
+
+```bat
+cd core-pipeline
+set BATCH_WORKERS=1
+set MEMORY_PROFILE=true
+uvicorn apps.orchestrator_api.main:app --host 0.0.0.0 --port 8001
+REM second window, once the charts are done:
+python ..\utilities\memory_report.py logs
+```
+
+Ubuntu VM (Docker):
+
+```bash
+cd core-pipeline
+BATCH_WORKERS=1 MEMORY_PROFILE=true docker compose up -d --force-recreate
+# run the charts (batch-run with chart_list), then:
+python3 ../utilities/memory_report.py logs --date "$(date +%F)"
+```
+
+**The report:**
+1. Per stage: the median spike, retained, peak, and the container's anon / file. It warns if stages overlapped.
+2. Chart over chart: the RSS after trim. Flat means no leak. A climb of over 200 MB across the charts is flagged as a leak.
+3. Model loads.
+
+The CSVs hold only numbers and stage / chart names, no page content.
+
 ### Keep nothing on local disk: `LOCAL_FILES=false` (AKS, 2026-11-26)
 
 `LOCAL_FILES` defaults to `true`. With `false`, in both `.env` files:

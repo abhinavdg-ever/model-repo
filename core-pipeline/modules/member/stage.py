@@ -36,6 +36,7 @@ from common.config import MEMBER_NER_ENABLED, MEMBER_NER_MODEL_ID
 from common.db import (
     connect,
     get_blank_junk_flags,
+    get_ocr_contents,
     get_ocr_texts,
     get_quality_map,
     list_manifest_members,
@@ -602,8 +603,9 @@ def _ocr_text_map(conn: Any, chart_id: int) -> dict[int, str]:
     pages. If final2 is empty (skipped or failed), final1 is used.
     """
     prelim = get_ocr_texts(conn, chart_id, "tesseract")
-    final1 = get_ocr_texts(conn, chart_id, "docling")
-    final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
+    # 2026-12-26 (memory): the text only, not every page's whole OCR JSON.
+    final1 = get_ocr_contents(conn, chart_id, "docling")
+    final2 = get_ocr_contents(conn, chart_id, "azuredocintel")
     quality = get_quality_map(conn, chart_id)
 
     merged: dict[int, str] = {}

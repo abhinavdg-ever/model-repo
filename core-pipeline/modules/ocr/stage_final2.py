@@ -775,6 +775,37 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             for page in todo:
                 mark_processing(conn, ctx, page["id"])
 
+        def write_page(conn: Any, item: dict[str, Any]) -> None:
+            if item["error"]:
+                mark_failed(
+                    conn, ctx, item["page_id"], item["error"], item["page_name"]
+                )
+                return
+            page_doc = {
+                "pageNumber": item["page_number"],
+                "fileName": item["page_name"],
+                "content": item["content"],
+                "pagesMeta": item["pages_meta"],
+                "section_header_candidates": item.get("section_header_candidates")
+                or [],
+                "section_headers": item.get("section_headers") or [],
+                "languages": item.get("languages") or [],
+                "features": item.get("features") or [],
+                # 2026-11-28 (user): True only when Azure analysed the page. An empty row
+                # (Azure not configured, no image) is owed Doc Intel on a skip_ocr re-run.
+                "sent": bool(item.get("sent")),
+            }
+            upsert_ocr_result(
+                conn,
+                chart_id=chart_id,
+                page_id=item["page_id"],
+                ocr_type="azuredocintel",
+                raw_text=json.dumps(page_doc),
+            )
+            mark_completed(conn, ctx, item["page_id"])
+
+        # 2026-12-26 (memory): each page is written as it comes back (in page order) and dropped; only its
+        # id / sent / error are kept for the summary (was every page's Azure layout until the last page).
         results: list[dict[str, Any]] = []
         if todo:
             # Azure DI is a network call, so more workers than CPUs is fine —
@@ -782,89 +813,67 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             workers = max(1, min(STAGE_WORKERS, len(todo)))
             logger.info("Final2 Azure DI workers=%d", workers)
             with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="page") as pool:
-                results = list(
-                    pool.map(
-                        _ocr_one,
-                        [(p, page_image_path(ctx.chart_name, p["page_name"]), use_azure)
-                         for p in todo],
-                    )
-                )
+                for item in pool.map(
+                    _ocr_one,
+                    [(p, page_image_path(ctx.chart_name, p["page_name"]), use_azure)
+                     for p in todo],
+                ):
+                    with connect() as conn:
+                        write_page(conn, item)
+                    results.append({"page_id": item["page_id"], "sent": item.get("sent"),
+                                    "error": item.get("error")})
+                    del item
 
         with connect() as conn:
-            for item in results:
-                if item["error"]:
-                    mark_failed(
-                        conn, ctx, item["page_id"], item["error"], item["page_name"]
-                    )
-                    continue
-                page_doc = {
-                    "pageNumber": item["page_number"],
-                    "fileName": item["page_name"],
-                    "content": item["content"],
-                    "pagesMeta": item["pages_meta"],
-                    "section_header_candidates": item.get("section_header_candidates")
-                    or [],
-                    "section_headers": item.get("section_headers") or [],
-                    "languages": item.get("languages") or [],
-                    "features": item.get("features") or [],
-                    # 2026-11-28 (user): True only when Azure analysed the page. An empty row
-                    # (Azure not configured, no image) is owed Doc Intel on a skip_ocr re-run.
-                    "sent": bool(item.get("sent")),
-                }
-                upsert_ocr_result(
-                    conn,
-                    chart_id=chart_id,
-                    page_id=item["page_id"],
-                    ocr_type="azuredocintel",
-                    raw_text=json.dumps(page_doc),
-                )
-                mark_completed(conn, ctx, item["page_id"])
             stored = get_ocr_texts(conn, chart_id, "azuredocintel")
 
         # Rebuild the combined JSON from the database, covering every page.
         # HQ-printed / blank-junk skips are stamped so review-ui can explain why.
-        out_pages: list[dict[str, Any]] = []
-        for page in ctx.pages:
-            raw = stored.get(page["id"])
-            content = ""
-            pages_meta: list[Any] = []
-            languages: list[Any] = []
-            section_headers: list[Any] = []
-            section_header_candidates: list[Any] = []
-            if raw:
-                try:
-                    parsed = json.loads(raw)
-                    content = str(parsed.get("content") or "")
-                    pages_meta = list(parsed.get("pagesMeta") or [])
-                    languages = list(parsed.get("languages") or [])
-                    section_headers = list(
-                        parsed.get("section_headers")
-                        or parsed.get("sectionHeaders")
-                        or []
-                    )
-                    section_header_candidates = list(
-                        parsed.get("section_header_candidates")
-                        or parsed.get("sectionHeaderCandidates")
-                        or []
-                    )
-                except (ValueError, AttributeError, TypeError):
-                    content = raw
-            entry: dict[str, Any] = {
-                "pageNumber": page.get("page_number"),
-                "fileName": page["page_name"],
-                "content": content,
-                "pagesMeta": pages_meta,
-                "section_header_candidates": section_header_candidates,
-                "section_headers": section_headers,
-                "languages": languages,
-            }
-            if not str(content or "").strip():
-                if page["id"] in no_ink:
-                    entry["skippedReason"] = "no_ink"
-                elif page["id"] in hq_printed:
-                    entry["skippedReason"] = "high_quality_printed"
-            out_pages.append(entry)
-        out = write_final2_json(ctx.chart_name, out_pages)
+        # 2026-12-26 (memory): one page at a time -- parsed, written, dropped (was every page in one list,
+        # then one json.dumps of the whole chart).
+        def out_pages():
+            for page in ctx.pages:
+                raw = stored.get(page["id"])
+                content = ""
+                pages_meta: list[Any] = []
+                languages: list[Any] = []
+                section_headers: list[Any] = []
+                section_header_candidates: list[Any] = []
+                if raw:
+                    try:
+                        parsed = json.loads(raw)
+                        content = str(parsed.get("content") or "")
+                        pages_meta = list(parsed.get("pagesMeta") or [])
+                        languages = list(parsed.get("languages") or [])
+                        section_headers = list(
+                            parsed.get("section_headers")
+                            or parsed.get("sectionHeaders")
+                            or []
+                        )
+                        section_header_candidates = list(
+                            parsed.get("section_header_candidates")
+                            or parsed.get("sectionHeaderCandidates")
+                            or []
+                        )
+                    except (ValueError, AttributeError, TypeError):
+                        content = raw
+                entry: dict[str, Any] = {
+                    "pageNumber": page.get("page_number"),
+                    "fileName": page["page_name"],
+                    "content": content,
+                    "pagesMeta": pages_meta,
+                    "section_header_candidates": section_header_candidates,
+                    "section_headers": section_headers,
+                    "languages": languages,
+                }
+                if not str(content or "").strip():
+                    if page["id"] in no_ink:
+                        entry["skippedReason"] = "no_ink"
+                    elif page["id"] in hq_printed:
+                        entry["skippedReason"] = "high_quality_printed"
+                yield entry
+
+        out = write_final2_json(ctx.chart_name, out_pages(), page_count=len(ctx.pages))
 
         azure_page_ids = sorted(int(item["page_id"]) for item in results if item.get("sent"))
         azure_pages = len(azure_page_ids)

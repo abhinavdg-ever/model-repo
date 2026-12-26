@@ -163,7 +163,9 @@ def _load() -> Optional[dict[str, Any]]:
         from modules.page_classify import leaf_model
 
         try:
-            model, tokenizer, space = leaf_model.load_model(folder)
+            from common.memory_profile import records_load
+
+            model, tokenizer, space = records_load("page_leaf_model")(leaf_model.load_model)(folder)
         except Exception as exc:  # noqa: BLE001 - a bad model must not sink the chart
             _failed = f"model at {folder} failed to load: {str(exc).splitlines()[0][:200]}"
             logger.error("Page leaf: %s", _failed)

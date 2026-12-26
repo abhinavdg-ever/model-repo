@@ -6,6 +6,11 @@ only read text import without them.
 
 from __future__ import annotations
 
+try:  # MEMORY_PROFILE: RSS each load adds (core-pipeline only; training imports this file on its own)
+    from common.memory_profile import records_load as _records_load
+except ImportError:  # pragma: no cover
+    def _records_load(_name):
+        return lambda fn: fn
 import json
 from pathlib import Path
 from typing import Any
@@ -79,6 +84,7 @@ class BertPageClassifier:
         self.name = f"bert_{meta.get('base_model', 'page')}"
 
     @classmethod
+    @_records_load("blank_junk_bert")
     def load(cls, path: str | Path, *, device: str = "auto") -> "BertPageClassifier":
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
 

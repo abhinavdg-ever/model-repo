@@ -36,7 +36,9 @@ def get(path: Path | str, load: Callable[[], Any]) -> Any:
     with _LOAD_LOCK:
         model = _MODELS.get(key)
         if model is None:
-            model = load()
+            from common.memory_profile import records_load
+
+            model = records_load("gliner")(load)()
             _MODELS[key] = model
     return model
 

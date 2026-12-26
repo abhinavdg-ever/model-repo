@@ -10,6 +10,7 @@ rather than failing the chart. Tesseract is not used here (it is prelim only).
 """
 from __future__ import annotations
 
+from common.memory_profile import records_load as _records_load  # MEMORY_PROFILE: RSS each load adds
 import logging
 import os
 import re
@@ -172,6 +173,7 @@ def _docling_device() -> str:
     return "auto"
 
 
+@_records_load("docling")
 def build_converter(models_dir: Path | None = None) -> Any:
     from docling.datamodel.base_models import InputFormat
     from docling.datamodel.pipeline_options import (

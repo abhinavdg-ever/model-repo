@@ -47,8 +47,16 @@ STAGE_COLUMNS = (
     "time", "host", "pid", "chart", "pages", "stage", "seconds", "rss_before_mb", "rss_peak_mb",
     "rss_after_mb", "spike_mb", "retained_mb", "hwm_mb", "children_peak_mb", "total_peak_mb",
     "container_before_mb", "container_peak_mb", "container_limit_mb", "concurrent", "error",
+    "container_anon_mb", "container_file_mb",
 )
 TIMELINE_COLUMNS = ("time", "host", "pid", "rss_mb", "children_mb", "container_mb", "running")
+# 2026-12-26 (user: the one-worker memory test, utilities/memory_report.py): one row per chart once it is
+# released (RSS at its end, after gc.collect, after malloc_trim), and one per model loaded.
+CHART_COLUMNS = (
+    "time", "host", "pid", "chart", "pages", "rss_end_mb", "rss_after_gc_mb", "rss_after_trim_mb",
+    "container_mb", "container_anon_mb", "container_file_mb", "models_loaded",
+)
+MODEL_COLUMNS = ("time", "host", "pid", "model", "added_mb", "rss_after_mb", "seconds", "error")
 
 
 def enabled() -> bool:
@@ -143,6 +151,25 @@ def container_bytes() -> Optional[int]:
     return value if value is not None else _read_int("/sys/fs/cgroup/memory/memory.usage_in_bytes")
 
 
+def container_stat() -> dict[str, int]:
+    """The container's anonymous (process heap, the part that counts) and file-cache (reclaimable) bytes,
+    from memory.stat (cgroup v2 anon / file, v1 total_rss / total_cache); {} outside a container."""
+    names = {"anon": "anon", "file": "file", "total_rss": "anon", "total_cache": "file"}
+    out: dict[str, int] = {}
+    for path in ("/sys/fs/cgroup/memory.stat", "/sys/fs/cgroup/memory/memory.stat"):
+        try:
+            with open(path, encoding="ascii") as fh:
+                for line in fh:
+                    key, _, value = line.partition(" ")
+                    if key in names and names[key] not in out:
+                        out[names[key]] = int(value)
+        except (OSError, ValueError):
+            continue
+        if out:
+            break
+    return out
+
+
 def container_limit() -> Optional[int]:
     value = _read_int("/sys/fs/cgroup/memory.max")
     if value is None:
@@ -191,6 +218,7 @@ class Window:
         self.children_peak = 0
         self.total_peak = self.rss_peak
         self.container_peak = self.container_before or 0
+        self.container_at_peak: dict[str, int] = {}
         self.concurrent = 1
         self.alone = True
         self.hwm_reset = False
@@ -213,8 +241,15 @@ def _sample_once() -> dict[str, Optional[int]]:
                 w.rss_peak = max(w.rss_peak, rss)
                 w.total_peak = max(w.total_peak, rss + kids)
             w.children_peak = max(w.children_peak, kids)
-            if cg is not None:
-                w.container_peak = max(w.container_peak, cg)
+            if cg is not None and cg > w.container_peak:
+                w.container_peak = cg
+                w.peak_moved = True
+        moved = [w for w in windows if getattr(w, "peak_moved", False)]
+    if moved:  # anon / file read only when a container peak moved, not every sample
+        split = container_stat()
+        with _LOCK:
+            for w in moved:
+                w.container_at_peak, w.peak_moved = split, False
     return {"rss": rss, "kids": kids, "cg": cg}
 
 
@@ -293,6 +328,8 @@ def end(window: Optional[Window], *, error: str = "") -> Optional[dict[str, Any]
             "container_peak_mb": _mb(window.container_peak or None),
             "container_limit_mb": _mb(container_limit()),
             "concurrent": window.concurrent, "error": (error or "")[:200],
+            "container_anon_mb": _mb(window.container_at_peak.get("anon")),
+            "container_file_mb": _mb(window.container_at_peak.get("file")),
         }
         logger.info(
             "memory %s: before %s MB, peak %s, after %s, spike %s, retained %s, children %s, "
@@ -306,6 +343,63 @@ def end(window: Optional[Window], *, error: str = "") -> Optional[dict[str, Any]
         return row
     except Exception as exc:  # noqa: BLE001
         logger.debug("memory profile: end failed: %s", exc)
+        return None
+
+
+# --------------------------------------------------------------------------- models and charts
+
+_MODELS_LOADED: list[str] = []
+
+
+def records_load(name: str):
+    """Decorate a model loader: with MEMORY_PROFILE on, each call writes a memory_models row (RSS it added,
+    seconds). Off, the loader runs as it is. Other threads allocating meanwhile count too -- read it on a
+    one-worker run."""
+    import functools
+
+    def wrap(fn):
+        @functools.wraps(fn)
+        def inner(*args, **kwargs):
+            if not enabled():
+                return fn(*args, **kwargs)
+            before, started, error = process_rss(), time.monotonic(), ""
+            try:
+                return fn(*args, **kwargs)
+            except BaseException as exc:
+                error = type(exc).__name__
+                raise
+            finally:
+                try:
+                    after = process_rss()
+                    _MODELS_LOADED.append(name)
+                    row = {"model": name, "rss_after_mb": _mb(after),
+                           "added_mb": _mb(after - before) if None not in (after, before) else None,
+                           "seconds": round(time.monotonic() - started, 2), "error": error}
+                    logger.info("memory model %s: +%s MB in %ss", name, row["added_mb"], row["seconds"])
+                    _append("memory_models", MODEL_COLUMNS, row)
+                except Exception:  # noqa: BLE001
+                    pass
+        return inner
+    return wrap
+
+
+def chart_released(chart: str, pages: Any, rss_end: Optional[int], rss_after_gc: Optional[int],
+                   rss_after_trim: Optional[int]) -> Optional[dict[str, Any]]:
+    """The memory_charts row for one chart (common/memory_release.after_chart). Never raises."""
+    if not enabled():
+        return None
+    try:
+        split = container_stat()
+        row = {"chart": chart, "pages": pages if pages is not None else "", "rss_end_mb": _mb(rss_end),
+               "rss_after_gc_mb": _mb(rss_after_gc), "rss_after_trim_mb": _mb(rss_after_trim),
+               "container_mb": _mb(container_bytes()), "container_anon_mb": _mb(split.get("anon")),
+               "container_file_mb": _mb(split.get("file")), "models_loaded": ";".join(_MODELS_LOADED)}
+        logger.info("memory chart %s released: end %s MB, after gc %s, after trim %s, container %s",
+                    chart, row["rss_end_mb"], row["rss_after_gc_mb"], row["rss_after_trim_mb"], row["container_mb"])
+        _append("memory_charts", CHART_COLUMNS, row)
+        return row
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("memory profile: chart row failed: %s", exc)
         return None
 
 

@@ -479,12 +479,12 @@ def carry_short_pages(rows: dict[int, dict[str, Any]], pages: list[dict[str, Any
 
 def page_texts(conn: Any, chart_id: int, pages: list[dict[str, Any]], quality: dict[int, Any]) -> dict[int, str]:
     """Each page's best OCR text (Final 2, Final 1, then Tesseract), for note_sections."""
-    from common.db import get_ocr_texts
+    from common.db import get_ocr_contents, get_ocr_texts
     from apps.worker.stages._support import best_page_text
 
     prelim = get_ocr_texts(conn, chart_id, "tesseract")
-    final1 = get_ocr_texts(conn, chart_id, "docling")
-    final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
+    final1 = get_ocr_contents(conn, chart_id, "docling")  # 2026-12-26 (memory): text only
+    final2 = get_ocr_contents(conn, chart_id, "azuredocintel")
     return {
         page["id"]: best_page_text(final2=final2.get(page["id"]), final1=final1.get(page["id"]),
                                    prelim=prelim.get(page["id"]), quality_row=quality.get(page["id"]))

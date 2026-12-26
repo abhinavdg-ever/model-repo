@@ -50,19 +50,34 @@ def _malloc_trim() -> bool:
         return False
 
 
-def after_chart(chart_name: str) -> dict[str, object]:
-    """Release what the chart held; what was done, for the log."""
-    if not _enabled() or not chart_name:
+def after_chart(chart_name: str, pages: object = None) -> dict[str, object]:
+    """Release what the chart held; what was done, for the log. With MEMORY_PROFILE on, the RSS at each step
+    goes to memory_charts.<date>.csv (the one-worker memory test, utilities/memory_report.py)."""
+    if not chart_name:
+        return {}
+    from common import memory_profile
+
+    profiling = memory_profile.enabled()
+    rss = memory_profile.process_rss if profiling else (lambda: None)
+    if not _enabled():
+        if profiling:  # nothing released: the chart's own end is the only reading
+            end = rss()
+            memory_profile.chart_released(chart_name, pages, end, end, end)
         return {}
     out: dict[str, object] = {}
+    rss_end = rss()
     try:
         out["cosmos_pages_dropped"] = _evict_cosmos(chart_name)
     except Exception:  # noqa: BLE001 - housekeeping
         logger.warning("could not drop chart %s from the Cosmos cache", chart_name, exc_info=True)
+    rss_gc = rss_end
     try:
         out["gc_objects"] = gc.collect()
+        rss_gc = rss()
         out["malloc_trim"] = _malloc_trim()
     except Exception:  # noqa: BLE001 - housekeeping
         logger.warning("memory release after chart %s failed", chart_name, exc_info=True)
+    if profiling:
+        memory_profile.chart_released(chart_name, pages, rss_end, rss_gc, rss())
     logger.info("memory released after chart %s: %s", chart_name, out)
     return out

@@ -351,8 +351,18 @@ def mark_failed(
     set_current_page("")
 
 
+class OcrContent(str):
+    """A page's text already taken out of its OCR JSON (common.db.get_ocr_contents). unwrap_ocr_content
+    returns it as it is -- never parsed a second time -- so a text that itself starts with "{" reads
+    exactly as it did from the full row."""
+
+    __slots__ = ()
+
+
 def unwrap_ocr_content(raw: Optional[str]) -> str:
     """final1/final2 rows may store JSON with a content/markdown field."""
+    if isinstance(raw, OcrContent):
+        return str(raw).strip()
     if not raw:
         return ""
     text = str(raw).strip()

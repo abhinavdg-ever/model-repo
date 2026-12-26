@@ -749,6 +749,16 @@ class MemoryStore(StoreBackend):
                 if row["chart_id"] == chart_id and ot == ocr_type
             }
 
+    def iter_ocr_texts(self, chart_id: int, ocr_type: str):
+        return iter(self.get_ocr_texts(chart_id, ocr_type).items())
+
+    def get_ocr_text(self, chart_id: int, page_id: int, ocr_type: str) -> Optional[str]:
+        with self._lock:
+            row = self.ocr.get((page_id, ocr_type))
+            if row is None or row["chart_id"] != chart_id:
+                return None
+            return row.get("raw_text") or ""
+
     def has_ocr_results(self, chart_id: int) -> bool:
         with self._lock:
             for row in self.ocr.values():

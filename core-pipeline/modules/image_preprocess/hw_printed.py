@@ -28,6 +28,7 @@ API (compatible with the Azure CSV pipeline):
 
 from __future__ import annotations
 
+from common.memory_profile import records_load as _records_load  # MEMORY_PROFILE: RSS each load adds
 import io
 import json
 import logging
@@ -408,6 +409,7 @@ def load_model(model_path: Path | str | None = None, device=None):
         return _load_model_locked(model_path, device)
 
 
+@_records_load("handwriting_model")
 def _load_model_locked(model_path: Path | str | None, device):
     global _bundle, _load_attempted
 

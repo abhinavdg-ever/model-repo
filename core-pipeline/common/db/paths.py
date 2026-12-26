@@ -150,38 +150,61 @@ def write_combined_ocr_txt(
     return out
 
 
+def write_pages_json(path: Path, header: dict[str, Any], pages: Iterable[dict[str, Any]], *,
+                     default: Any = None) -> Path:
+    """``json.dumps({**header, "pages": [...]}, indent=2)`` byte for byte, written one page at a time
+    (2026-12-26, user: a large chart must not hold every page's parsed OCR -- and the whole dumped
+    string -- in memory to write the combined file). ``pages`` may be a generator: each page is
+    dumped, written and dropped before the next is asked for. Written to a .part file and moved
+    into place, so a reader never sees half a file."""
+    import textwrap
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    with open(part, "w", encoding="utf-8") as fh:
+        fh.write("{\n")
+        for key, value in header.items():
+            fh.write(f"  {json.dumps(key)}: {json.dumps(value, default=default)},\n")
+        fh.write('  "pages": [')
+        first = True
+        for page in pages:
+            fh.write("\n" if first else ",\n")
+            fh.write(textwrap.indent(json.dumps(page, indent=2, default=default), "    ",
+                                     predicate=lambda line: True))
+            first = False
+        fh.write("]\n}" if first else "\n  ]\n}")
+    part.replace(path)
+    return path
+
+
+def _count(pages: Iterable[Any], page_count: Optional[int]) -> int:
+    if page_count is not None:
+        return page_count
+    if isinstance(pages, (list, tuple)):
+        return len(pages)
+    raise ValueError("page_count is required when pages is a generator")
+
+
 def write_final1_json(
     chart_name: str,
-    pages: list[dict[str, Any]],
+    pages: Iterable[dict[str, Any]],
     *,
     model: str = "docling+rapidocr",
+    page_count: Optional[int] = None,
 ) -> Path:
-    """Final OCR 1 on disk — same pages[].content shape as final2 for the UI."""
+    """Final OCR 1 on disk — same pages[].content shape as final2 for the UI. ``pages`` may be a
+    generator (with ``page_count``): written a page at a time (write_pages_json)."""
     out = ocr_dir(chart_name) / f"{chart_name}_final1.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    doc = {
-        "recordId": chart_name,
-        "model": model,
-        "pageCount": len(pages),
-        "pages": pages,
-    }
-    out.write_text(json.dumps(doc, indent=2, default=str), encoding="utf-8")
-    return out
+    header = {"recordId": chart_name, "model": model, "pageCount": _count(pages, page_count)}
+    return write_pages_json(out, header, pages, default=str)
 
 
 def write_final2_json(
-    chart_name: str, pages: list[dict[str, Any]]
+    chart_name: str, pages: Iterable[dict[str, Any]], *, page_count: Optional[int] = None
 ) -> Path:
     out = ocr_dir(chart_name) / f"{chart_name}_final2.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    doc = {
-        "recordId": chart_name,
-        "model": "prebuilt-read",
-        "pageCount": len(pages),
-        "pages": pages,
-    }
-    out.write_text(json.dumps(doc, indent=2), encoding="utf-8")
-    return out
+    header = {"recordId": chart_name, "model": "prebuilt-read", "pageCount": _count(pages, page_count)}
+    return write_pages_json(out, header, pages)
 
 
 def parse_combined_ocr_txt(path: Path) -> dict[str, str]:

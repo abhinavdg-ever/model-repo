@@ -857,6 +857,39 @@ def get_ocr_texts(conn: Any, chart_id: int, ocr_type: str) -> dict[int, str]:
     return {r["page_id"]: (r["raw_text"] or "") for r in rows}
 
 
+def get_ocr_contents(conn: Any, chart_id: int, ocr_type: str) -> dict[int, str]:
+    """get_ocr_texts with each page's text taken out of its JSON (2026-12-26, memory): {page_id: text}. The
+    Docling / Doc Intel rows hold the whole page (document, words, polygons), 10-20x the text; a stage that
+    only reads the text keeps this instead. Rows are unwrapped one at a time. Same keys as get_ocr_texts;
+    each value is an OcrContent, which unwrap_ocr_content / best_page_text read as they read the row."""
+    from apps.worker.stages._support import OcrContent, unwrap_ocr_content
+
+    return {page_id: OcrContent(unwrap_ocr_content(raw))
+            for page_id, raw in iter_ocr_texts(conn, chart_id, ocr_type)}
+
+
+@_dispatch
+def iter_ocr_texts(conn: Any, chart_id: int, ocr_type: str) -> Iterator[tuple[int, str]]:
+    """(page_id, raw_text) for one engine; each row becomes a Python string only as it is reached."""
+    cur = conn.execute(
+        "SELECT page_id, raw_text FROM ocr_results WHERE chart_id = %s AND ocr_type = %s",
+        (chart_id, ocr_type),
+    )
+    for row in cur:
+        yield row["page_id"], (row["raw_text"] or "")
+
+
+@_dispatch
+def get_ocr_text(conn: Any, chart_id: int, page_id: int, ocr_type: str) -> Optional[str]:
+    """One page's text for one engine (2026-12-26: was get_ocr_texts(...).get(page_id), the whole chart
+    per page). None when the page has none."""
+    row = conn.execute(
+        "SELECT raw_text FROM ocr_results WHERE chart_id = %s AND page_id = %s AND ocr_type = %s",
+        (chart_id, page_id, ocr_type),
+    ).fetchone()
+    return None if row is None else (row["raw_text"] or "")
+
+
 @_dispatch
 def upsert_quality(
     conn: Any,

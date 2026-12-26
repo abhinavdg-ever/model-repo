@@ -34,6 +34,7 @@ Without the detector folder nothing here runs and the page's rows are unchanged.
 
 from __future__ import annotations
 
+from common.memory_profile import records_load as _records_load  # MEMORY_PROFILE: RSS each load adds
 import logging
 import re
 from datetime import date
@@ -93,6 +94,7 @@ _STRIP_SIDE = 3200
 
 
 @lru_cache(maxsize=1)
+@_records_load("signature_detector")
 def _load():
     """(processor, model), or None when the detector folder is missing or does not load."""
     path = Path(config.Signature_Model_Path)

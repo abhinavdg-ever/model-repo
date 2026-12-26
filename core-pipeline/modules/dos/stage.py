@@ -17,6 +17,7 @@ from common.config import CORE_ROOT
 from common.db import (
     connect,
     get_blank_junk_flags,
+    get_ocr_contents,
     get_ocr_texts,
     get_page_classification_map,
     get_quality_map,
@@ -147,8 +148,9 @@ def _combined_text(
     handwritten / uncertain / mixed / low-quality pages.
     """
     prelim = get_ocr_texts(conn, chart_id, "tesseract")
-    final1 = get_ocr_texts(conn, chart_id, "docling")
-    final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
+    # 2026-12-26 (memory): the text only, not every page's whole OCR JSON.
+    final1 = get_ocr_contents(conn, chart_id, "docling")
+    final2 = get_ocr_contents(conn, chart_id, "azuredocintel")
     quality = get_quality_map(conn, chart_id)
 
     blocks: list[str] = []

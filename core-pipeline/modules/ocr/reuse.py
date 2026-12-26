@@ -323,35 +323,37 @@ def materialize_ocr_from_db(chart_id: int, chart_name: str) -> dict[str, Any]:
 
         final1 = get_ocr_texts(conn, chart_id, "docling")
         if final1:
-            out_pages = [
+            # 2026-12-26 (memory): built and written a page at a time.
+            kept = [p for p in pages if p["id"] in final1]
+            out_pages = (
                 _page_doc_from_raw(
                     final1.get(p["id"], ""),
                     page_name=p["page_name"],
                     page_number=p.get("page_number"),
                     ocr_type="docling",
                 )
-                for p in pages
-                if p["id"] in final1
-            ]
-            if out_pages:
-                path = write_final1_json(chart_name, out_pages, model="skip_ocr_from_db")
+                for p in kept
+            )
+            if kept:
+                path = write_final1_json(chart_name, out_pages, model="skip_ocr_from_db", page_count=len(kept))
                 summary["written"]["final1"] = str(path)
                 loaded_kinds.append("ocr_final1")
 
         final2 = get_ocr_texts(conn, chart_id, "azuredocintel")
         if final2:
-            out_pages = [
+            # 2026-12-26 (memory): built and written a page at a time.
+            kept = [p for p in pages if p["id"] in final2]
+            out_pages = (
                 _page_doc_from_raw(
                     final2.get(p["id"], ""),
                     page_name=p["page_name"],
                     page_number=p.get("page_number"),
                     ocr_type="azuredocintel",
                 )
-                for p in pages
-                if p["id"] in final2
-            ]
-            if out_pages:
-                path = write_final2_json(chart_name, out_pages)
+                for p in kept
+            )
+            if kept:
+                path = write_final2_json(chart_name, out_pages, page_count=len(kept))
                 summary["written"]["final2"] = str(path)
                 loaded_kinds.append("ocr_final2")
 

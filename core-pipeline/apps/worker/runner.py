@@ -685,7 +685,7 @@ def run_pipeline_for_chart(
         # 2026-12-26: the chart's cached documents, garbage and freed heap go back now (common/memory_release.py).
         from common import memory_release
 
-        memory_release.after_chart(str(chart.get("chart_name") or ""))
+        memory_release.after_chart(str(chart.get("chart_name") or ""), chart.get("page_count"))
         reset_current_chart(chart_token)
 
 

@@ -28,6 +28,7 @@ from typing import Any, Optional
 from common.config import KV_DEBUG, chart_dir, page_image_path
 from common.db import (
     connect,
+    get_ocr_text,
     get_ocr_texts,
     upsert_additional_page_details,
     upsert_ocr_result,
@@ -206,9 +207,9 @@ def _store_headings(
 ) -> None:
     """Merge the headings into the stored ``ocr_results`` JSON of every engine that read the page."""
     for ocr_type in ("azuredocintel", "docling"):
-        stored = get_ocr_texts(conn, chart_id, ocr_type)
         for name, headers in headers_by_page.items():
-            page_json = _page_json(stored.get(page_ids[name]))
+            # 2026-12-26 (memory): one page's row at a time (was the whole chart's OCR per engine).
+            page_json = _page_json(get_ocr_text(conn, chart_id, page_ids[name], ocr_type))
             if page_json is None:
                 continue
             page_json["section_headers"] = _merge_headers(
@@ -266,6 +267,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             if not has_word_boxes(_page_json(final2.get(page["id"]))):
                 from_final1 += 1
             pages.append(extractable)
+        # 2026-12-26 (memory): the chart's raw OCR (every page's JSON, both engines) is not needed past here.
+        del final1, final2
 
         with connect() as conn:
             mark_skipped(conn, ctx, no_boxes, "no_word_boxes")
@@ -293,6 +296,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         }
         path = staging.write(ctx.chart_name, payload)
         debug_path = write_kv_debug(ctx.chart_name, payload)
+        # 2026-12-26 (memory): the payload is on disk; read back below, so one copy is live, not two.
+        del payload, result
+        pages_extracted = len(pages)
+        del pages  # every page's words and boxes, built for the extractor
         staged = staging.read(ctx.chart_name)
 
         # Headings go where the section-header stage wrote them.
@@ -364,7 +371,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             "staging": str(path),
             "model_version": version,
             "pages_done": ctx.done,
-            "pages_extracted": len(pages),
+            "pages_extracted": pages_extracted,
             "pages_no_word_boxes": len(no_boxes),
             "headings": headings,
             "provider_signature_csv": str(signature_csv),

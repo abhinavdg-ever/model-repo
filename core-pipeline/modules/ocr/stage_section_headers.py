@@ -18,7 +18,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from common.db import connect, get_ocr_texts, upsert_ocr_result
+from common.db import connect, get_ocr_text, get_ocr_texts, upsert_ocr_result
 from common.db.paths import ocr_dir, write_final1_json, write_final2_json
 from apps.worker.stages._support import (
     mark_completed,
@@ -97,7 +97,7 @@ def _sync_db_page(
     page_doc: dict[str, Any],
 ) -> None:
     """Merge refreshed headers into the stored ``ocr_results.raw_text`` JSON."""
-    stored = get_ocr_texts(conn, chart_id, ocr_type).get(page_id)
+    stored = get_ocr_text(conn, chart_id, page_id, ocr_type)
     base: dict[str, Any] = {}
     if stored:
         try:
