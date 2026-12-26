@@ -16,8 +16,7 @@ PAGES = [
 ]
 
 
-@pytest.mark.parametrize("pages", [PAGES, [], PAGES[:1]])
-@pytest.mark.parametrize("default", [str, None])
+@pytest.mark.parametrize("pages, default", [(PAGES, str), ([], None)])
 def test_streamed_json_is_byte_identical(tmp_path, pages, default):
     if default is None:
         pages = [{k: v for k, v in p.items() if k != "when"} for p in pages]

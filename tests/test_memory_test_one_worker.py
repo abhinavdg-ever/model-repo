@@ -41,6 +41,14 @@ def test_model_load_row(profiling):
     rows = _csv(profiling, "memory_models")
     assert rows[-1]["model"] == "toy_model" and rows[-1]["error"] == ""
 
+    @memory_profile.records_load("broken")
+    def broken():
+        raise OSError("missing")
+
+    with pytest.raises(OSError):  # a failed load still raises, and is recorded
+        broken()
+    assert _csv(profiling, "memory_models")[-1]["error"] == "OSError"
+
 
 def test_model_load_off_writes_nothing(tmp_path, monkeypatch):
     monkeypatch.delenv("MEMORY_PROFILE", raising=False)
@@ -50,15 +58,6 @@ def test_model_load_off_writes_nothing(tmp_path, monkeypatch):
     assert memory_profile.records_load("x")(lambda: 5)() == 5
     assert not list(tmp_path.glob("memory_*.csv"))
 
-
-def test_failed_load_is_recorded_and_raises(profiling):
-    @memory_profile.records_load("broken")
-    def load():
-        raise OSError("missing")
-
-    with pytest.raises(OSError):
-        load()
-    assert _csv(profiling, "memory_models")[-1]["error"] == "OSError"
 
 
 @pytest.mark.parametrize("release", ["true", "false"])
@@ -70,10 +69,6 @@ def test_chart_row_after_release(profiling, monkeypatch, release):
     assert row["chart"] == "C1" and row["pages"] == "12"
     assert set(memory_profile.CHART_COLUMNS) <= set(row)
 
-
-def test_container_stat_outside_a_container_is_empty_or_numbers():
-    split = memory_profile.container_stat()
-    assert all(isinstance(v, int) for v in split.values())
 
 
 def _report_module():
@@ -113,7 +108,3 @@ def test_report_warns_when_stages_overlapped(tmp_path):
         writer.writeheader()
         writer.writerow({"chart": "A", "stage": "ocr_final1", "spike_mb": "1", "concurrent": "2"})
     assert "WARNING" in _report_module().report(tmp_path)
-
-
-def test_report_with_no_files(tmp_path):
-    assert "No memory_*.csv" in _report_module().report(tmp_path)

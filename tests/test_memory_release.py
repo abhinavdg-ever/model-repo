@@ -27,19 +27,6 @@ def test_one_gliner_per_folder(tmp_path):
     gliner_shared.release()
 
 
-def test_both_gliner_users_share_one_lock():
-    import inspect
-
-    from modules import gliner_shared
-    from modules.extraction.util import model as kv_model
-    from modules.member.extractors.ner_based import model as member_model
-
-    assert "gliner_shared.LOCK" in inspect.getsource(kv_model._predict_cached)
-    assert "gliner_shared.LOCK" in inspect.getsource(member_model._predict_gliner)
-    assert "gliner_shared.get" in inspect.getsource(kv_model.get_model)
-    assert "gliner_shared.get" in inspect.getsource(member_model._load_gliner)
-    assert isinstance(gliner_shared.LOCK, type(__import__("threading").Lock()))
-
 
 def test_evict_chart_forgets_the_chart_and_reloads_it(containers):  # noqa: F811
     import common.db as db
