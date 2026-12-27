@@ -4,7 +4,7 @@ imaging_final's upsert set ``llm_method = NULL`` from 2026-12-05: imaging_final 
 Postgres refused every Final write and the Final stage failed on every chart. The in-memory store the
 tests use never runs SQL, so nothing saw it. This reads the SQL text of every module that writes and
 checks each column an INSERT, an UPDATE ... SET or an ON CONFLICT ... DO UPDATE SET names against
-schema/schema.sql plus the migrations' ADD COLUMN lines. Columns built in f-strings are not read.
+schema/schema.sql plus the ADD COLUMN lines of migrations/ and pending/ (changes kept apart, written only when present). Columns built in f-strings are not read.
 """
 import re
 from pathlib import Path
@@ -18,7 +18,8 @@ def _schema_columns() -> dict[str, set[str]]:
     tables: dict[str, set[str]] = {}
     for m in re.finditer(r"^CREATE TABLE (?:IF NOT EXISTS )?(\w+) \((.*?)^\);", schema, re.S | re.M):
         tables[m.group(1)] = set(re.findall(r"^\s+([a-z_][a-z0-9_]*)\s+[A-Z]", m.group(2), re.M))
-    texts = [schema] + [p.read_text(encoding="utf-8") for p in sorted((REPO / "schema/migrations").glob("*.sql"))]
+    texts = [schema] + [p.read_text(encoding="utf-8") for folder in ("migrations", "pending")
+                        for p in sorted((REPO / "schema" / folder).glob("*.sql")) if not p.name.startswith("._")]
     for text in texts:
         for table, body in re.findall(r"ALTER TABLE (\w+)(.*?);", text, re.S):
             tables.setdefault(table, set()).update(re.findall(r"ADD COLUMN IF NOT EXISTS (\w+)", body))

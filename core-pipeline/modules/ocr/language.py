@@ -71,7 +71,11 @@ def detect(text: str) -> LanguageCall:
     words = [w.lower() for w in WORD.findall(text or "")]
     es = sum(1 for w in words if w in SPANISH_WORDS)
     en = sum(1 for w in words if w in ENGLISH_WORDS)
-    letters = len(SPANISH_LETTERS.findall(text or ""))
+    return _call(es, en, len(SPANISH_LETTERS.findall(text or "")))
+
+
+def _call(es: int, en: int, letters: int) -> LanguageCall:
+    """The rule, on word counts: one page's, or a whole chart's summed."""
     # Accented letters back the words up (OCR often drops them, so they only ever add).
     es_weight = es + min(letters, es) * 0.5
     found = es_weight + en
@@ -92,23 +96,22 @@ def detect_note(pages: Iterable[str]) -> LanguageCall:
     return detect("\n".join(p for p in pages if p))
 
 
-SAMPLE_PAGES = 3
-
-
-def chart_call(pages: list[tuple[int, str]], sample: int = SAMPLE_PAGES) -> tuple[str, dict[int, str]]:
-    """A chart's language and each page's (2026-12-19, user: "can spanish check be run during the pipeline"): the
-    chart's call is its first ``sample`` pages with enough words, read together; each page is its own call. ``pages``: [(page id, best OCR text)] in page order. No text anywhere: unknown."""
-    calls = [(page_id, text or "", detect(text or "")) for page_id, text in pages]
-    if not any(text.strip() for _, text, _ in calls):
-        return "unknown", {page_id: "unknown" for page_id, _, _ in calls}
-    readable = [text for _, text, call in calls if call.language != "unknown"][:sample]
-    chart = detect_note(readable or [text for _, text, _ in calls][:sample]).language
-    out = {}
-    # 2026-12-19 (user: "only very strong evidence"): a page is Spanish on its own text only; a short or mixed page
-    # in a Spanish chart keeps its own call (it was marked Spanish with the chart).
-    return chart, {page_id: call.language for page_id, _, call in calls}
+def aggregate(calls: Iterable[LanguageCall]) -> LanguageCall:
+    """A chart's call from its pages' calls: their word counts summed, then the same rule. Word-weighted, so a
+    long page counts more than a short one; every page counts, not a sample."""
+    calls = list(calls)
+    return _call(sum(c.spanish_words for c in calls), sum(c.english_words for c in calls),
+                 sum(c.spanish_letters for c in calls))
 
 
 def page_calls(pages: list[tuple[int, str]]) -> dict[int, LanguageCall]:
     """Each page's own call, with its Spanish share (stored as page_list.spanish_share)."""
     return {page_id: detect(text or "") for page_id, text in pages}
+
+
+def chart_call(pages: list[tuple[int, str]]) -> tuple[LanguageCall, dict[int, LanguageCall]]:
+    """The chart's call (every page, word-weighted: chart_list.language + chart_list.spanish_share) and each page's
+    own (page_list.language + page_list.spanish_share). ``pages``: [(page id, best OCR text)]. A page is Spanish on
+    its own text only; no text anywhere: unknown."""
+    by_page = page_calls(pages)
+    return aggregate(by_page.values()), by_page

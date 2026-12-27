@@ -418,12 +418,14 @@ def upsert_pages(
 
 @_dispatch
 def set_languages(conn: Any, chart_id: int, *, chart_language: str, page_languages: dict[int, str],
-                  page_shares: Optional[dict[int, float]] = None) -> None:
+                  page_shares: Optional[dict[int, float]] = None, chart_share: Optional[float] = None) -> None:
     """chart_list.language and page_list.language (2026-12-19, user: "can spanish check be run during the
     pipeline and updates?"), written by the section_headers stage once every OCR engine has read the chart.
     A database not migrated yet (schema/migrations/2026-12-17.sql) is left alone."""
     if _has_column(conn, "chart_list", "language"):
         conn.execute("UPDATE chart_list SET language = %s WHERE id = %s", (chart_language, chart_id))
+    if chart_share is not None and _has_column(conn, "chart_list", "spanish_share"):
+        conn.execute("UPDATE chart_list SET spanish_share = %s WHERE id = %s", (round(float(chart_share), 4), chart_id))
     if page_languages and _has_column(conn, "page_list", "language"):
         with conn.cursor() as cur:
             cur.executemany("UPDATE page_list SET language = %s WHERE id = %s AND chart_id = %s",

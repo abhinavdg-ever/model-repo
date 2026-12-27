@@ -369,11 +369,13 @@ class MemoryStore(StoreBackend):
         return self.list_pages(chart_id)
 
     def set_languages(self, chart_id: int, *, chart_language: str, page_languages: dict[int, str],
-                      page_shares: Optional[dict[int, float]] = None) -> None:
+                      page_shares: Optional[dict[int, float]] = None, chart_share: Optional[float] = None) -> None:
         with self._lock:
             row = self.charts.get(chart_id)
             if row:
                 row["language"] = chart_language
+                if chart_share is not None:
+                    row["spanish_share"] = round(float(chart_share), 4)
             for page_id, language in page_languages.items():
                 page = self.pages.get(page_id)
                 if page and page.get("chart_id") == chart_id:

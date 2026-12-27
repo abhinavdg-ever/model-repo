@@ -100,16 +100,20 @@ def test_the_check_writes_each_pages_language_to_page_list():
 
 # 2026-12-19 (user: "can spanish check be run during the pipeline and updates?")
 
-def test_chart_call_marks_pages_like_the_utility():
+def test_the_chart_call_is_every_page_word_weighted():
     from modules.ocr.language import chart_call
 
     short = "Firma"  # too few words: unknown on its own, and stays unknown in a Spanish chart (strong evidence only)
-    chart, pages = chart_call([(1, SPANISH), (2, SPANISH), (3, short), (4, ""), (5, SPANISH), (6, ENGLISH)])
-    assert chart == "spanish"  # the first 3 readable pages (1, 2, 5), read together, are over 80% Spanish
-    assert pages == {1: "spanish", 2: "spanish", 3: "unknown", 4: "unknown", 5: "spanish", 6: "english"}
-    assert chart_call([(1, SPANISH), (2, SPANISH), (3, ENGLISH)])[0] == "mixed"  # 69% Spanish: not strong
-    assert chart_call([(1, ENGLISH), (2, short)]) == ("english", {1: "english", 2: "unknown"})
-    assert chart_call([(1, ""), (2, "  ")]) == ("unknown", {1: "unknown", 2: "unknown"})
+    whole, pages = chart_call([(1, SPANISH), (2, SPANISH), (3, short), (4, ""), (5, SPANISH)])
+    assert whole.language == "spanish" and whole.spanish_share > 0.80
+    assert {p: c.language for p, c in pages.items()} == {1: "spanish", 2: "spanish", 3: "unknown", 4: "unknown",
+                                                          5: "spanish"}
+    # An English page late in the chart now counts (the first-3-pages sample missed it).
+    assert chart_call([(1, SPANISH), (2, SPANISH), (3, SPANISH), (4, ENGLISH)])[0].language == "mixed"
+    assert chart_call([(1, SPANISH), (2, SPANISH), (3, ENGLISH)])[0].language == "mixed"  # 69% Spanish: not strong
+    assert chart_call([(1, ENGLISH), (2, short)])[0].language == "english"
+    whole, pages = chart_call([(1, ""), (2, "  ")])
+    assert whole.language == "unknown" and whole.spanish_share == 0.0
 
 
 def test_spanish_needs_very_strong_evidence():
@@ -143,8 +147,8 @@ def test_the_section_headers_stage_writes_the_languages(monkeypatch):
     monkeypatch.setattr(stage, "get_ocr_texts", lambda conn, chart_id, engine: texts[engine])
     monkeypatch.setattr(db, "list_pages", lambda conn, chart_id: [store.pages[1], store.pages[2]])
 
-    assert stage.tag_language(7) == {"language": "spanish", "spanish_pages": 2}
-    assert store.charts[7]["language"] == "spanish"
+    assert stage.tag_language(7) == {"language": "spanish", "spanish_share": 1.0, "spanish_pages": 2}
+    assert store.charts[7]["language"] == "spanish" and store.charts[7]["spanish_share"] == 1.0
     assert store.pages[1]["spanish_share"] == 1.0
     assert store.pages[1]["language"] == "spanish" and store.pages[2]["language"] == "spanish"
 

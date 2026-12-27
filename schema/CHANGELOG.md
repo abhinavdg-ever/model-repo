@@ -4,6 +4,7 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * schema/pending/ (2026-12-27, user): new database changes kept apart from schema.sql / migrations; applied by hand. First two: chart_list.spanish_share (every page word-weighted) and a pipeline_stage clean-up (rows the chain no longer runs, with their page_stage_status rows).
  * blank_junk_classification.page_match_score + encounter_match_score (2026-12-22, user; migrations/2026-12-22.sql):
    the duplicate check's best page-to-page match and the page's encounter's best match to another encounter, on
    its pass-3 row (0-1, NULL when none).

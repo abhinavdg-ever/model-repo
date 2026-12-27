@@ -9,6 +9,7 @@ schema/
 ├── migrate.sql         upgrades an EXISTING database to schema.sql. Safe to run again and again.
 ├── migrations/         one dated file per change day; migrate.sql runs them in order.
 │   └── 2026-10-16.sql … 2026-11-07.sql
+├── pending/            changes since 2026-12-27, kept apart (Postgres is being retired): applied by hand
 └── tools/              destructive helpers. Read the file before running it.
     ├── clear_schema.sql                 drops everything in `public`
     └── clear_results_keep_manifest.sql  deletes results, keeps roster, ground truth, stages
@@ -21,6 +22,7 @@ schema/
 | New, empty database | `schema.sql` |
 | Existing database, any age since 2026-10-07 | `migrate.sql` |
 | Not sure | `migrate.sql`: it skips whatever is already there |
+| A change in `pending/` (optional, by hand) | that file: see `pending/README.md` |
 | Start over (data lost) | dump first, then `tools/clear_schema.sql`, then `schema.sql` |
 
 `migrate.sql` only adds columns, tables and indexes, widens CHECK lists and replaces views.

@@ -45,7 +45,7 @@ def tag_language(chart_id: int) -> dict[str, Any]:
     read the chart, write chart_list.language and page_list.language (modules/ocr/language.py, the rule
     utilities/spanish_check.py uses). Never fails the stage: a problem is logged and returned."""
     from common.db import list_pages, set_languages
-    from modules.ocr.language import chart_call, page_calls
+    from modules.ocr.language import chart_call
 
     try:
         with connect() as conn:
@@ -53,12 +53,14 @@ def tag_language(chart_id: int) -> dict[str, Any]:
             texts = {engine: get_ocr_texts(conn, chart_id, engine) for engine in LANGUAGE_ENGINES}
             best = [(int(p["id"]), next((texts[e][p["id"]] for e in LANGUAGE_ENGINES
                                          if (texts[e].get(p["id"]) or "").strip()), "")) for p in pages]
-            chart, by_page = chart_call(best)
-            shares = {page_id: call.spanish_share for page_id, call in page_calls(best).items()}
-            set_languages(conn, chart_id, chart_language=chart, page_languages=by_page, page_shares=shares)
-        spanish = sum(1 for lang in by_page.values() if lang == "spanish")
-        logger.info("Language: chart %s, %d of %d page(s) Spanish", chart, spanish, len(by_page))
-        return {"language": chart, "spanish_pages": spanish}
+            whole, calls = chart_call(best)
+            set_languages(conn, chart_id, chart_language=whole.language, chart_share=whole.spanish_share,
+                          page_languages={pid: c.language for pid, c in calls.items()},
+                          page_shares={pid: c.spanish_share for pid, c in calls.items()})
+        spanish = sum(1 for c in calls.values() if c.language == "spanish")
+        logger.info("Language: chart %s (Spanish %.0f%%), %d of %d page(s) Spanish", whole.language,
+                    whole.spanish_share * 100, spanish, len(calls))
+        return {"language": whole.language, "spanish_share": round(whole.spanish_share, 4), "spanish_pages": spanish}
     except Exception as exc:  # the language is a filter, never a reason to stop a chart
         logger.warning("Language check failed for chart %s: %s", chart_id, exc)
         return {"language": None, "language_error": str(exc)}
