@@ -1,222 +1,106 @@
-# Next steps after the 2026-12-27 changes
+# Next steps: the release runbook
 
-What to do, in order, now that monorepo `bc5dbfd2`, review-ui-client `15c5f53` and aks-deployment `aff4c6a` are
-pushed. Each command comes in two forms: Windows Command Prompt (cmd.exe) and the Ubuntu VM (bash). Values in
-`<angle brackets>` are placeholders. Steps marked **optional** can be skipped.
+One checklist for every release, in three parts: **Monorepo** (core-pipeline and our review-ui on the VM),
+**Client UI** (review-ui-client on the VM, ports 5000 / 5001) and **AKS**. Each part runs top to bottom; skip a step
+marked *only when* if it does not apply. Commands come as Windows Command Prompt (cmd.exe) and Ubuntu VM (bash);
+`<angle brackets>` are placeholders.
 
-## What changed today
+## This release (2026-12-27)
 
-| Area | Change | Needs |
+Pushed: monorepo `a2d9a150`, review-ui-client `15c5f53`, aks-deployment `78fe57d`.
+
+| Part | Change | Steps needed |
 |---|---|---|
-| Member LLM | Second-name / second-DOB cut 0.75 (was 0.80); MANIFEST in every member prompt, used with caution; a name with a labelled form (legal, preferred, AKA, maiden, original) gives one name; two different DOBs mean match No and Final (LLM) shows every DOB; `mem.two_dobs` (M4) always sent | Deploy core-pipeline, re-run charts |
-| Accuracy | Scored on the backend (`review-ui/backend/app/services/accuracy_scoring`); on Cosmos, score docs in `metrics` partition `score` | Deploy review-ui |
-| Calibration | Removed: High / Medium / Low from the fixed cut-offs only | Deploy review-ui; optional SQL |
-| Deployment versions | `DEPLOYMENT_VERSION` stamped on Cosmos docs; the previous version kept as `@<old>`; picker in the profile menu | Cosmos only |
-| db-utilities | `copy-to-cosmos --deployment`, `clear --deployment`; clear also removes the charts' `metrics` docs | Nothing to run |
-| Models | No model changed today | Copy only to a host that lacks them |
+| Monorepo | Member LLM: second-name / second-DOB cut 0.75 (was 0.80); MANIFEST in every member prompt, used with caution; a name with a labelled form (legal, preferred, AKA, maiden, original) gives one name; two different DOBs mean match No, Final (LLM) shows every DOB; `mem.two_dobs` (M4) always sent | A1, A3, A5, A6 |
+| Monorepo | Accuracy scored on the backend (`review-ui/backend/app/services/accuracy_scoring`) | A1, A3, A6 |
+| Monorepo | Calibration removed (High / Medium / Low from fixed cut-offs); `schema/pending/` holds 5 optional SQL files | A4 (optional) |
+| Monorepo | db-utilities: `copy-to-cosmos --deployment`, `clear --deployment`, clear removes `metrics` docs too | none |
+| Client UI | The same review-ui changes (backend scoring, two-DOB rule, calibration removed, deployment picker) | B2, B3, B4 |
+| AKS | All of the above; Cosmos score docs in `metrics` partition `score`; `DEPLOYMENT_VERSION` keeps older output as `@<old>` | C2, C4, C5, C7, C8; C6 optional |
+| All | No model changed | A2 / C3 not needed |
 
-The prompt changes live in `core-pipeline/resources/canon/` (`llm_canon.json`, `llm_scenarios.json`,
-`llm_packs/PATIENT.txt`). They ship in the code and the images. AKS reads the canon from the image
-(`RESOURCES_CANON_FROM_BLOB=false`); keep it that way: `publish_resources.py --canon` uploads only the top-level
-`.json` files, not `llm_packs/*.txt`.
+The prompts live in `core-pipeline/resources/canon/` and ship inside the code and the images. AKS reads the canon
+from the image (`RESOURCES_CANON_FROM_BLOB=false`): keep it so, because `publish_resources.py --canon` uploads only
+top-level `.json` files, not `llm_packs/*.txt`.
 
-## 1. Get the code onto the VM
+---
 
-1. Windows laptop: download the GitHub ZIP of `main`, unzip it, robocopy it into the Azure DevOps folder with the
-   DevOps `.gitignore`, commit and push ([VM_GUIDE.md](VM_GUIDE.md) section 5 has the exact robocopy lines).
-2. VM: pull.
+## A. Monorepo (VM: core-pipeline and review-ui)
+
+### A1. Get the code onto the VM
+
+1. Windows laptop: download the GitHub ZIP of `main` (model-repo), unzip it, robocopy it into the Azure DevOps
+   folder with the DevOps `.gitignore`, commit and push. The exact robocopy lines: [VM_GUIDE.md](VM_GUIDE.md) section 5.
+2. VM:
 
 ```bash
-# Ubuntu VM
 cd ~/advantmed-imaging-pipeline && git pull && git log --oneline -1
 ```
 
-## 2. Models
+### A2. Models (only when a model changed or `/health` reports one missing)
 
-Nothing changed today, so skip this unless a host is new or `/health` reports a model missing.
-
-### 2a. VM: copy the weights by hand
-
-Weights are never in git. Copy the folders under `core-pipeline/models/` from a host that has them (the Mac):
+Weights are never in git. Copy the folders under `core-pipeline/models/` from a host that has them:
 
 ```bash
 # Mac -> VM
 cd "<repo>/core-pipeline"
 find models -name '._*' -delete
-scp -r models/* <user>@<vm>:~/advantmed-imaging-pipeline/core-pipeline/models/
+scp -r models/<folder> <user>@<vm>:~/advantmed-imaging-pipeline/core-pipeline/models/     # or models/* for all
 ```
 
 ```bat
 :: Windows Command Prompt -> VM
 cd <repo>\core-pipeline
-scp -r models\* <user>@<vm>:~/advantmed-imaging-pipeline/core-pipeline/models/
+scp -r models\<folder> <user>@<vm>:~/advantmed-imaging-pipeline/core-pipeline/models/
 ```
 
 Folders the pipeline loads: `blank-junk`, `continuity`, `docling`, `encounter`, `hw`, `kv-extraction`,
-`layout_heron`, `ner`, `page-family`, `rapidocr`, `semantic-model`, `sequencing`, `signature_detr`. Folders named
-`*_before_*` are old copies and need not be copied.
+`layout_heron`, `ner`, `page-family`, `rapidocr`, `semantic-model`, `sequencing`, `signature_detr`. `*_before_*`
+folders are old copies: never copy them.
 
-Check after the rebuild (step 3): every `*.ready` in `/health` is true.
-
-```bash
-curl -s localhost:8001/health | python3 -m json.tool | grep -i ready
-```
-
-### 2b. AKS: publish the weights to Blob
-
-The AKS workers (`RESOURCES_FROM_BLOB=true`) download models from the Blob container `imaging-models` at start.
-From the Mac (needs the storage keys in `core-pipeline/.env`), or ask Claude Code for `/publish_models`:
+### A3. Deploy
 
 ```bash
-cd "<repo>/core-pipeline" && source .venv/bin/activate
-find models -name '._*' -delete
-python ../utilities/publish_resources.py --all --version <YYYY-MM-DD> --dry-run   # lists models and total size
-python ../utilities/publish_resources.py --all --version <YYYY-MM-DD>             # about 5 GB
-python ../utilities/publish_resources.py --list                                   # live version per model
-```
-
-```bat
-:: Windows Command Prompt
-cd <repo>\core-pipeline
-.venv\Scripts\activate.bat
-python ..\utilities\publish_resources.py --all --version <YYYY-MM-DD> --dry-run
-python ..\utilities\publish_resources.py --all --version <YYYY-MM-DD>
-python ..\utilities\publish_resources.py --list
-```
-
-One model only: `--model <name>` in place of `--all`. Pods take a new version on their next start (step 4.4).
-To roll back, publish the old folder again under a new version.
-
-## 3. Deploy on the VM
-
-```bash
-# Ubuntu VM
-cd ~/advantmed-imaging-pipeline/core-pipeline
-docker compose up -d --build
-curl -fsS localhost:8001/ready && curl -s localhost:8001/health | python3 -m json.tool | head -40
-
-cd ../review-ui
-docker compose up -d --build
+# VM
+cd ~/advantmed-imaging-pipeline
+python3 utilities/env_sync.py core-pipeline        # only when .env.example gained keys: .env in its order, values kept
+python3 utilities/env_sync.py review-ui
+cd core-pipeline && docker compose up -d --build
+curl -fsS localhost:8001/ready && curl -s localhost:8001/health | python3 -m json.tool | grep -i ready   # all true
+cd ../review-ui && docker compose up -d --build
 curl -fsS localhost:4000/docs > /dev/null && echo review-ui-up
 ```
 
-No new `.env` key is needed today. `.env` must still match `.env.example` (same keys, same order).
+### A4. Postgres changes (only when `schema/pending/` has new files; optional)
 
-## 4. Deploy on AKS
-
-1. **Optional, to keep today's Cosmos output viewable:** raise `DEPLOYMENT_VERSION` (for example `1.0` to `1.1`) in
-   the worker and orchestrator ConfigMaps (`apps/worker/.env.development`, `apps/orchestrator_api/.env.development`).
-   The first write of a chart under the new version keeps its old output as `@1.0`; the profile menu's Deployment
-   picker switches between them. Leave it at `1.0` to overwrite.
-2. Build the four images from aks-deployment `aff4c6a`:
-
-   ```bash
-   cd aipoc-imaging-frontend && docker build -t ai-poc-img-frontend .
-   cd ../aipoc-imaging-service
-   docker build -f Dockerfile.api    -t ai-poc-img-orc-api .
-   docker build -f Dockerfile.ui-api -t ai-poc-img-ui-api .
-   docker build -f Dockerfile.worker -t ai-poc-img-worker .   # worker and worker-large
-   ```
-
-3. Push them to the registry and roll them out through the Azure DevOps release as usual.
-4. If models were published (step 2b), restart the workers so they pull the new version:
-   `kubectl rollout restart deployment/<worker> deployment/<worker-large> -n <namespace>`.
-
-## 5. Postgres: the pending SQL (optional, by hand)
-
-The code runs with or without these. Back up first, then apply in this order:
+The code runs with or without them. Back up, apply in date order, check `pipeline_stage` still lists the stages
+(empty = `/ready` 503). This release's files:
 
 ```bash
-# Ubuntu VM
-cd ~/advantmed-imaging-pipeline
-pg_dump "$DATABASE_URL" -Fc -f backup_2026-12-27.dump
+# VM (Postgres in the postgres-db container)
+docker exec postgres-db pg_dump -U postgres -d <database> -Fc -f /tmp/backup_2026-12-27.dump
+docker cp ~/advantmed-imaging-pipeline/schema postgres-db:/tmp/schema
 for f in chart_spanish_share pipeline_stage_cleanup drop_part2 drop_unused_columns drop_confidence_calibration; do
-  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f schema/pending/2026-12-27_$f.sql || break
+  docker exec postgres-db psql -U postgres -d <database> -v ON_ERROR_STOP=1 -f /tmp/schema/pending/2026-12-27_$f.sql || break
 done
-psql "$DATABASE_URL" -c "SELECT stage_name, pass_no, seq FROM pipeline_stage ORDER BY seq;"
+docker exec postgres-db psql -U postgres -d <database> -c "SELECT stage_name, pass_no, seq FROM pipeline_stage ORDER BY seq;"
 ```
 
 ```bat
-:: Windows Command Prompt
+:: Windows Command Prompt, with psql and DATABASE_URL set
 pg_dump "%DATABASE_URL%" -Fc -f backup_2026-12-27.dump
 for %f in (chart_spanish_share pipeline_stage_cleanup drop_part2 drop_unused_columns drop_confidence_calibration) do psql "%DATABASE_URL%" -v ON_ERROR_STOP=1 -f schema\pending\2026-12-27_%f.sql
-psql "%DATABASE_URL%" -c "SELECT stage_name, pass_no, seq FROM pipeline_stage ORDER BY seq;"
 ```
 
-What each file does: [schema/pending/README.md](../../schema/pending/README.md). An empty `pipeline_stage` makes
-`/ready` return 503: the last query must list the stages.
+What each file does: [schema/pending/README.md](../../schema/pending/README.md).
 
-## 6. Cosmos: check, clear, copy
+### A5. Re-run charts (only when pipeline logic changed)
 
-All from `db-utilities/`, with core-pipeline's venv (its Cosmos code writes the same documents the pipeline does).
-`charts.txt` = one chart name per line. Every command without `--yes` only counts.
+`skip_ocr` reuses the OCR, so Azure Document Intelligence is not billed again (a chart with no OCR yet is still
+OCR'd). Leave out `chart_list` to run the whole drop.
 
 ```bash
-# Mac / Ubuntu VM
-cd <repo>/db-utilities
-PY=../core-pipeline/.venv/bin/python
-```
-
-```bat
-:: Windows Command Prompt
-cd <repo>\db-utilities
-set PY=..\core-pipeline\.venv\Scripts\python.exe
-```
-
-### 6a. Check access
-
-```bash
-python3 ../utilities/cosmos_containers.py check --read-only    # every container readable
-python3 ../utilities/cosmos_containers.py check                # also writes and deletes one probe doc
-```
-
-```bat
-python ..\utilities\cosmos_containers.py check --read-only
-```
-
-### 6b. Clear charts (optional)
-
-Choose one. Each first prints counts; add `--yes` to delete (it asks you to type the database name). Deleted
-documents cannot be brought back: copy them first (6c, `copy-to-postgres`) if they may be needed.
-
-| Goal | Command (bash; in cmd use `%PY%`) |
-|---|---|
-| Count only, some charts | `$PY -m dbutil clear --db cosmos --chart-list charts.txt` |
-| Clear some charts | `$PY -m dbutil clear --db cosmos --chart-list charts.txt --yes` |
-| Clear every chart | `$PY -m dbutil clear --db cosmos --all --yes` |
-| Clear one kept older deployment only | `$PY -m dbutil clear --db cosmos --all --deployment 1.0 --yes` |
-| Also the manifest and ground truth | add `--everything` (users always stay) |
-
-A clear removes each chart's chart doc, pages, runs (jobs and usage) and its `metrics` cost, summary and score docs.
-Manifest, ground truth (reviewer and QA) and users stay unless `--everything`.
-
-### 6c. Fill Cosmos again
-
-- **Re-run** (step 7): with `DB_BACKEND=cosmos` or `both` the pipeline writes Cosmos itself. Nothing else to do.
-- **Or copy from Postgres** (charts already run there):
-
-  ```bash
-  $PY -m dbutil copy-to-cosmos --chart-list charts.txt --dry-run              # counts
-  $PY -m dbutil copy-to-cosmos --chart-list charts.txt                        # or --all, --since-last
-  $PY -m dbutil copy-to-cosmos --chart-list charts.txt --deployment 1.1       # stamp a deployment version
-  ```
-
-  QA ground truth is not copied by this job yet.
-- **Manifest / ground truth after `--everything`:** load them again with `./load.sh manifest <file>` and
-  `./load.sh ground-truth <file>` (Windows: `load.ps1`), which write both databases.
-
-### 6d. Check what is there
-
-The Accuracy page lists every chart that has ground truth. Its first load after a clear or a run is slower once while
-the summary and score docs are rebuilt. The profile menu's Deployment picker lists the versions each chart keeps.
-
-## 7. Re-run the reviewed charts
-
-The member changes apply only to charts run after the deploy. Reuse the OCR so Azure Document Intelligence is not
-billed again (`skip_ocr`):
-
-```bash
-# Ubuntu VM
+# VM
 curl -X POST localhost:8001/api/charts/batch-run -H 'Content-Type: application/json' \
   -d '{"input_type":"blob","container_name":"<container>","input_path":"<input path>","output_path":"<output path>",
        "skip_ocr":true,"chart_list":["<chart 1>","<chart 2>"]}'
@@ -224,31 +108,173 @@ curl -s localhost:8001/api/charts/<chart_id>      # progress
 ```
 
 ```bat
-:: Windows Command Prompt
-curl.exe -X POST localhost:8001/api/charts/batch-run -H "Content-Type: application/json" -d "{\"input_type\":\"blob\",\"container_name\":\"<container>\",\"input_path\":\"<input path>\",\"output_path\":\"<output path>\",\"skip_ocr\":true,\"chart_list\":[\"<chart 1>\",\"<chart 2>\"]}"
+curl.exe -X POST localhost:8001/api/charts/batch-run -H "Content-Type: application/json" -d "{\"input_type\":\"blob\",\"container_name\":\"<container>\",\"input_path\":\"<input path>\",\"output_path\":\"<output path>\",\"skip_ocr\":true,\"chart_list\":[\"<chart 1>\"]}"
 ```
 
-Leave out `chart_list` to run the whole drop. A chart with no OCR yet is OCR'd (and billed) whatever `skip_ocr` says.
+### A6. Check
 
-## 8. Check the results
+1. **Accuracy page (4001):** note the headline numbers before the deploy, compare after on the same charts and
+   ground truth. This release: backend scoring alone must not move them; the re-run may move member numbers.
+2. **This release's member pages** (`staging/llm_checks.csv` member rows, Page Details): a labelled name shows one
+   name (the manifest's form, else the plain one); two DOBs show both, the manifest's first, match No; a second
+   patient name scored 0.75–0.80 now goes to the LLM.
+3. **LLM volume:** compare the member rows of `staging/llm_usage.csv` (and the LLM cost page) with an earlier run.
 
-1. **Accuracy page.** Note the headline numbers before the review-ui deploy (step 3/4) and compare after it, same
-   charts and ground truth: scoring alone should not move them. After the re-run (step 7) the member numbers may move.
-2. **Member pages.** In `staging/llm_checks.csv` (member rows) and Page Details:
-   - a labelled name ("Name (Legal name: Name)"): one name, the manifest's form, else the plain name;
-   - two DOBs: both shown, the manifest's first, match No, Accuracy DOB side No;
-   - a second patient name scored 0.75 to 0.80: sent to the LLM (`mem.two_people`).
-3. **Member LLM volume.** M4 is on again and the cut went down: compare the member rows of `staging/llm_usage.csv`
-   (and the LLM cost page) with an earlier run.
+---
 
-## 9. Open items
+## B. Client UI (review-ui-client: ports 5000 / 5001, database `imaging_outputs_client`)
+
+Its `backend/` and `frontend/` are copies of review-ui: change review-ui, never the client repo.
+
+### B1. Sync and push (Mac; only when review-ui changed)
+
+```bash
+cd "<repo>"                                   # monorepo, review-ui committed first
+bash utilities/sync_client_ui.sh              # copies review-ui's committed backend + frontend
+cd review-ui-client
+find . -name '._*' -delete
+git add -A backend frontend && git commit -m "Sync from review-ui: <what>" && git push origin main
+```
+
+### B2. Get it to Azure DevOps (Windows)
+
+```bat
+cd /d %USERPROFILE%\Downloads
+rmdir /s /q ui-temp-main 2>nul
+tar -xf ui-temp-main.zip
+robocopy "%USERPROFILE%\Downloads\ui-temp-main" "C:\work\client-ui-devops" /MIR /NFL /NDL /NP /XF .env .env.bak-* ._* /XD .git node_modules .venv "%USERPROFILE%\Downloads\ui-temp-main\data" "C:\work\client-ui-devops\data"
+```
+
+(ZIP from github.com/abhinavdg-ever/ui-temp → Code → Download ZIP.) Then push `C:\work\client-ui-devops` to Azure
+DevOps as usual.
+
+### B3. Deploy on the VM
+
+```bash
+cd <client-ui folder>
+git pull
+python3 ~/advantmed-imaging-pipeline/utilities/env_sync.py .        # .env in the example's order, values kept
+docker compose up -d --build
+curl -fsS localhost:5000/health && echo OK
+```
+
+Database changes for the client database follow A4 with `-d imaging_outputs_client` (optional; same files).
+
+### B4. Check
+
+Open port 5001: Page Details shows one **Algorithm** column; the Accuracy page loads and its numbers match before
+and after the deploy.
+
+---
+
+## C. AKS (aks-deployment: Cosmos only)
+
+### C1. Sync from the monorepo (Mac; every release)
+
+```bash
+cd "<aks repo>"
+bash tools/sync_from_monorepo.sh             # must exit 0 (cosmos_only check, no VM hosts)
+find . -name '._*' -not -path './.git/*' -delete
+git diff | grep '^+' | grep -ciE 'postgres|psycopg|psql'     # must print 0
+# frontend changed: type check
+ln -s "<repo>/review-ui/frontend/node_modules" aipoc-imaging-frontend/node_modules
+(cd aipoc-imaging-frontend && npx tsc --noEmit -p .); rm aipoc-imaging-frontend/node_modules
+git add -A && git commit -m "Sync from monorepo @ <commit>" && git push origin main
+```
+
+### C2. Deployment version (only to keep the current Cosmos output viewable)
+
+Raise `DEPLOYMENT_VERSION` (for example `1.0` → `1.1`) in `apps/worker/.env.development` and
+`apps/orchestrator_api/.env.development` (the ConfigMaps). The first write of each chart under the new version keeps
+its old output as `@1.0`; the profile menu's Deployment picker switches between them. Leave it unchanged to overwrite.
+
+### C3. Models (only when a model changed)
+
+The workers (`RESOURCES_FROM_BLOB=true`) download models from Blob container `imaging-models` when they start.
+From the Mac with storage keys in `core-pipeline/.env` (or ask Claude Code for `/publish_models`):
+
+```bash
+cd "<repo>/core-pipeline" && source .venv/bin/activate
+find models -name '._*' -delete
+python ../utilities/publish_resources.py --model <name> --version <YYYY-MM-DD> --dry-run   # or --all (about 5 GB)
+python ../utilities/publish_resources.py --model <name> --version <YYYY-MM-DD>
+python ../utilities/publish_resources.py --list
+```
+
+```bat
+cd <repo>\core-pipeline
+.venv\Scripts\activate.bat
+python ..\utilities\publish_resources.py --model <name> --version <YYYY-MM-DD> --dry-run
+python ..\utilities\publish_resources.py --model <name> --version <YYYY-MM-DD>
+python ..\utilities\publish_resources.py --list
+```
+
+Roll back: publish the old folder again under a new version.
+
+### C4. Build the images
+
+```bash
+cd aipoc-imaging-frontend && docker build -t ai-poc-img-frontend .
+cd ../aipoc-imaging-service
+docker build -f Dockerfile.api    -t ai-poc-img-orc-api .
+docker build -f Dockerfile.ui-api -t ai-poc-img-ui-api .
+docker build -f Dockerfile.worker -t ai-poc-img-worker .     # worker and worker-large
+```
+
+### C5. Release
+
+Push the images to the registry and roll out through the Azure DevOps release. After C3, restart the workers so they
+pull the new models: `kubectl rollout restart deployment/<worker> deployment/<worker-large> -n <namespace>`.
+
+### C6. Cosmos: check, clear, copy (optional)
+
+From `db-utilities/` with core-pipeline's venv. `charts.txt` = one chart name per line. Without `--yes` every
+command only counts; with it, it asks you to type the database name. Deleted documents cannot be brought back.
+
+```bash
+cd "<repo>/db-utilities"
+PY=../core-pipeline/.venv/bin/python                         # cmd: set PY=..\core-pipeline\.venv\Scripts\python.exe
+python3 ../utilities/cosmos_containers.py check --read-only  # access to every container
+```
+
+| Goal | Command (cmd: `%PY%`) |
+|---|---|
+| Count, some charts | `$PY -m dbutil clear --db cosmos --chart-list charts.txt` |
+| Clear some charts | `$PY -m dbutil clear --db cosmos --chart-list charts.txt --yes` |
+| Clear every chart | `$PY -m dbutil clear --db cosmos --all --yes` |
+| Clear one kept older deployment | `$PY -m dbutil clear --db cosmos --all --deployment 1.0 --yes` |
+| Also manifest and ground truth | add `--everything` (users always stay) |
+| Copy charts from Postgres | `$PY -m dbutil copy-to-cosmos --chart-list charts.txt --dry-run`, then without `--dry-run` (or `--all`, `--since-last`; `--deployment 1.1` to stamp a version) |
+| Reload manifest / ground truth | `./load.sh manifest <file>`, `./load.sh ground-truth <file>` (Windows: `load.ps1`) |
+
+A clear removes each chart's chart doc, pages, runs and `metrics` cost / summary / score docs; manifest, ground truth
+(reviewer and QA) and users stay unless `--everything`. `copy-to-cosmos` does not copy QA ground truth yet.
+
+### C7. Re-run charts (only when pipeline logic changed)
+
+Same body as A5, sent to the AKS orchestrator with its key:
+
+```bash
+curl -X POST https://<orchestrator host>/api/charts/batch-run -H 'Content-Type: application/json' \
+  -H 'X-API-Key: <ORCHESTRATOR_API_KEY>' \
+  -d '{"input_type":"blob","container_name":"<container>","input_path":"<input path>","output_path":"<output path>","skip_ocr":true}'
+```
+
+### C8. Check
+
+The Accuracy page's first load after a run or clear is slower once while summary and score docs are rebuilt. Then
+check as in A6, and the profile menu's Deployment picker lists the versions each chart keeps.
+
+---
+
+## Open items
 
 | Item | What is needed |
 |---|---|
 | SonarQube | Your answers: the client's quality gate, and which repo is scanned |
-| Browser scorer | Retire `accuracy.ts` scoring from the Accuracy page once step 8.1 shows equal numbers (it still scores QA ground truth and the chart view's ticks) |
+| Browser scorer | Retire `accuracy.ts` scoring on the Accuracy page once A6.1 shows equal numbers (it still scores QA ground truth and the chart view's ticks) |
 | `docs/specials/MEMBER_LOGIC.md` | Written 2026-11-19, before the member LLM: replace with the member doc or delete |
-| QA ground truth copies | `copy-to-cosmos` / `copy-to-postgres` do not copy QA ground truth yet |
-| `publish_resources.py --canon` | Uploads only top-level `.json`, not `llm_packs/*.txt`: fix before ever setting `RESOURCES_CANON_FROM_BLOB=true` |
-| Excel compare presence labels | A Yes / No label checks that a value exists, not that it is the member's |
+| QA ground truth copies | `copy-to-cosmos` / `copy-to-postgres` do not copy it yet |
+| `publish_resources.py --canon` | Uploads only top-level `.json`, not `llm_packs/*.txt`: fix before setting `RESOURCES_CANON_FROM_BLOB=true` |
+| Excel compare presence labels | A Yes / No label checks a value exists, not that it is the member's |
 | Postgres retirement | Decide when everything runs on Cosmos only; until then database changes go to `schema/pending/` |
