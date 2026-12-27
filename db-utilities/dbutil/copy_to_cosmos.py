@@ -37,6 +37,10 @@ pages, jobs, manifest and page ground truth it copies run_usage (runs, type usag
 chart-level review tables (chart_review + entries, chart_ground_truth, encounter_review: the
 ground_truth container's "chart" doc) and chart_deletion (runs, partition "_service"). Users go to the `users` container in review-ui's shape (store/cosmos/review.py),
 with the last 50 sign-ins from user_login.
+
+Deployment versions (2026-12-27, user; Cosmos only): the copy stamps --deployment VERSION, else the version the chart
+already has in Cosmos, else DEPLOYMENT_VERSION (default 1.0). Copying under a new version keeps the chart's current
+Cosmos output as chart@<old> / page-<id>@<old>, as a pipeline run does; kept older versions are never pruned.
 """
 from __future__ import annotations
 
@@ -132,6 +136,7 @@ def migrate_chart(conn: Any, store: Any, chart: dict[str, Any], *, dry_run: bool
     # Postgres no longer has (pages gone, jobs or usage rows with other ids, e.g. from a run with
     # DB_BACKEND=cosmos) are removed. The chart is never missing from Cosmos while it is copied.
     mirror = MirrorStore(store._c)
+    _deployment_for(mirror, store, name)
     mirror._adopt_chart(plain(dict(chart)))
     mirror._adopt_pages(rows(conn, "SELECT * FROM page_list WHERE chart_id = %s ORDER BY id", (chart_id,)))
     for table, (attr, key) in PAGE_TABLES.items():
@@ -169,11 +174,33 @@ def has_table(conn: Any, table: str) -> bool:
     return table in _TABLES
 
 
+DEPLOYMENT: Optional[str] = None   # --deployment; None = the chart's own version in Cosmos, else DEPLOYMENT_VERSION
+
+
+def _deployment_for(mirror: Any, store: Any, name: str) -> None:
+    """The version this copy stamps (2026-12-27, user): --deployment, else the version the chart already has in
+    Cosmos, else DEPLOYMENT_VERSION (default 1.0). A version other than the chart's current one keeps the current
+    output as chart@<old> / page-<id>@<old> first, as a pipeline run does (common/db/deployment.py)."""
+    from common.db import deployment
+
+    try:
+        doc = store._c["charts"].read_item("chart", partition_key=name)
+    except Exception as exc:  # noqa: BLE001
+        if getattr(exc, "status_code", None) != 404:
+            raise
+        doc = None
+    version = DEPLOYMENT or (deployment.of(doc) if doc else deployment.current())
+    os.environ["DEPLOYMENT_VERSION"] = version
+    if doc is not None:
+        mirror._versions[name] = (deployment.of(doc), deployment.available(doc))
+
+
 def prune(container: Any, partition: str, keep: set[str]) -> int:
-    """Delete the documents in one partition whose ids are not in ``keep`` (after the upserts)."""
+    """Delete the documents in one partition whose ids are not in ``keep`` (after the upserts). Kept older
+    deployments (ids with "@", 2026-12-27) always stay."""
     gone = 0
     for doc in list(container.query_items("SELECT c.id FROM c", partition_key=partition)):
-        if doc["id"] not in keep:
+        if doc["id"] not in keep and "@" not in doc["id"]:
             try:
                 container.delete_item(doc["id"], partition_key=partition)
                 gone += 1
@@ -484,6 +511,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--chart-list", metavar="FILE",
                     help="optional .txt of chart names, one per line: alone = only these charts; "
                          "with --all / --changed-since / --since-last = narrowed to these")
+    ap.add_argument("--deployment", metavar="VERSION",
+                    help="stamp this deployment version (default: the chart's own in Cosmos, else DEPLOYMENT_VERSION)")
     ap.add_argument("--dry-run", action="store_true", help="Postgres counts only; write nothing")
     ap.add_argument("--skip-existing", action="store_true", help="skip charts Cosmos already has")
     ap.add_argument("--limit", type=int, help="at most this many charts")
@@ -502,6 +531,8 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("pick one of --chart, --all, --changed-since, --since-last or --chart-list")
     # Alone (or with --all): just the listed charts; with --chart: both.
     narrow = listed is not None and bool(args.changed_since or args.since_last)
+    global DEPLOYMENT
+    DEPLOYMENT = (args.deployment or "").strip() or None
     if listed is not None and not narrow:
         args.chart = list(dict.fromkeys((args.chart or []) + listed))
         args.all = False

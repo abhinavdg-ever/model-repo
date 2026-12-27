@@ -95,12 +95,14 @@ PY=../core-pipeline/.venv/bin/python          # Windows: ..\core-pipeline\.venv\
 
 $PY -m dbutil copy-to-cosmos   --chart-list charts.txt --dry-run   # counts only
 $PY -m dbutil copy-to-cosmos   --chart-list charts.txt             # or --all, --since-last
+$PY -m dbutil copy-to-cosmos   --chart-list charts.txt --deployment 1.1   # stamp a deployment version
 $PY -m dbutil copy-to-postgres --chart-list charts.txt --dry-run
 $PY -m dbutil copy-to-postgres --chart-list charts.txt             # or --all
 
 $PY -m dbutil clear --db both --chart-list charts.txt              # counts only
 $PY -m dbutil clear --db both --chart-list charts.txt --yes        # asks for the database name
 $PY -m dbutil clear --db cosmos --all --yes                        # every chart
+$PY -m dbutil clear --db cosmos --all --deployment 1.0 --yes       # one kept older deployment only
 ```
 
 - **Names:** Postgres keeps its column names; Cosmos keeps its own field names. One map,
@@ -109,4 +111,9 @@ $PY -m dbutil clear --db cosmos --all --yes                        # every chart
 - **copy-to-postgres** matches charts by name and pages by chart + page name, maps Cosmos ids to
   Postgres ids and replaces each chart's result rows. Postgres ground truth is never touched.
 - **clear** removes the chart, its pages, results, jobs and usage. The manifest, ground truth and
-  users stay unless `--everything` (users always stay). Without `--yes` it only counts.
+  users stay unless `--everything` (users always stay). In Cosmos the charts' cost and summary docs
+  (`metrics`) go too. Without `--yes` it only counts.
+- **Deployment versions (Cosmos only):** `copy-to-cosmos` stamps `--deployment`, else the chart's own
+  version in Cosmos, else `DEPLOYMENT_VERSION` (default 1.0); a new version keeps the old output as
+  `chart@<old>` / `page-<id>@<old>`, and kept versions are never pruned. `copy-to-postgres` copies each
+  chart's newest run. `clear --deployment V` deletes just that kept older version.

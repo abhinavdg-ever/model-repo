@@ -13,6 +13,9 @@ in one transaction per chart:
 * A foreign key to a table this does not copy (e.g. a manifest member or model id Postgres does not have) is set
   to NULL rather than failing the chart.
 
+Each chart's newest run is copied (Cosmos ``chart`` / ``page-<id>``); kept older deployments (``@<version>``,
+2026-12-27) stay in Cosmos only.
+
 Not copied: pages Postgres has and Cosmos does not (kept, and reported), jobs and run usage, ground truth, users.
 Postgres ground truth is never touched.
 
