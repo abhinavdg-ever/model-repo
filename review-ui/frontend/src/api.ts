@@ -537,7 +537,7 @@ export function fetchDbBackendInfo(): Promise<DbBackendInfo> {
   return api("/api/db-backend");
 }
 
-/** The deployment versions with output on Cosmos (deployment.ts); enabled false on Postgres. */
+/** The deployment versions with output on Cosmos (deployment.ts); enabled false when the store keeps none. */
 export function fetchDeployments(): Promise<DeploymentInfo> {
   return api("/api/deployments");
 }

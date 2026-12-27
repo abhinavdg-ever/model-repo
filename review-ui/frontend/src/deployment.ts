@@ -1,6 +1,6 @@
 /** Deployment versions (2026-12-27, user): on Cosmos every DEPLOYMENT_VERSION keeps its own output. This browser
  * reads the latest by default, or a chosen version, and can leave versions out (a chart shows its latest version
- * not left out). Sent on every API call as X-Deployment / X-Deployment-Exclude. Postgres keeps no versions. */
+ * not left out). Sent on every API call as X-Deployment / X-Deployment-Exclude. Only Cosmos keeps versions. */
 
 export type DeploymentInfo = {
   enabled: boolean;
