@@ -194,7 +194,7 @@ LARGE_CHART_PAGES = int((os.environ.get("LARGE_CHART_PAGES") or "100").strip() o
 # own queue has no chart waiting, it takes the next one from this queue, and checks its own first
 # again after every chart. Normal workers leave it empty and never read the large queue.
 SERVICEBUS_QUEUE_SPARE = (os.environ.get("SERVICEBUS_QUEUE_SPARE") or "").strip()
-# Emergency lane (2026-12-26, user: "an emergency queue charts-fast-lane ... if I send using a key it runs
+# Emergency lane (2026-12-26, user: "an emergency queue chart-fast-lane ... if I send using a key it runs
 # through that, else that queue is always free"). A POST with header X-Urgent-Key = URGENT_API_KEY puts its
 # charts on SERVICEBUS_QUEUE_URGENT (sessions on, like chart-runs). Every worker checks it first, before its own
 # queue, waiting URGENT_WAIT_SECONDS. Empty (either): no urgent lane, the header is refused.

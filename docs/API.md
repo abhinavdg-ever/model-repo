@@ -519,24 +519,24 @@ curl -s "http://172.20.4.170:8001/api/runs/<run_id>?wait=60"
 Without `API_KEY_REQUIRED=true`, leave the header out. A queued run that fails five times is in
 the queue's dead-letter sub-queue (Azure portal → Service Bus → `chart-runs` → Dead-letter).
 
-### The fast lane: `charts-fast-lane` (2026-12-26)
+### The fast lane: `chart-fast-lane` (2026-12-26)
 
 A request that carries the urgent key goes on its own queue, and every worker checks that queue before any other. Without the key nothing changes, and the urgent queue stays empty.
 
 **Set it up once:**
-1. In Azure: Service Bus → Queues → **+ Queue**, named `charts-fast-lane`, with **Enable sessions** on (like `chart-runs`).
+1. In Azure: Service Bus → Queues → **+ Queue**, named `chart-fast-lane`, with **Enable sessions** on (like `chart-runs`).
 2. In `core-pipeline/.env` on the API **and** the workers:
-   - `SERVICEBUS_QUEUE_URGENT=charts-fast-lane`
+   - `SERVICEBUS_QUEUE_URGENT=chart-fast-lane`
    - `URGENT_API_KEY=<a long random value>`
    - `URGENT_WAIT_SECONDS=1`
-3. Restart the API and the workers. A worker's start-up log shows `urgent queue: charts-fast-lane ... (checked first, before every chart)`.
+3. Restart the API and the workers. A worker's start-up log shows `urgent queue: chart-fast-lane ... (checked first, before every chart)`.
 
 **Use it:** add the header `X-Urgent-Key: <URGENT_API_KEY>` to any run call: `run`, `batch-run`, `rerun`, `first-run`, `batch-run-tag` or `batch-run-cluster`. The body is the same as without it.
 
 | Header | Result |
 |---|---|
 | none | the normal queues, as before |
-| right key | every chart of the request on `charts-fast-lane`, with no large / normal split. The reply's `runs[].queue` says `charts-fast-lane` |
+| right key | every chart of the request on `chart-fast-lane`, with no large / normal split. The reply's `runs[].queue` says `chart-fast-lane` |
 | wrong key | 403, nothing queued |
 | any key, but no urgent lane set up (or `RUN_MODE=inline`) | 400, nothing queued |
 

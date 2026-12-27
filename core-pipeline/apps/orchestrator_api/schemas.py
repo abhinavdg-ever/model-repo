@@ -11,7 +11,7 @@ from typing import Any, ClassVar, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from apps.worker.jobs.export_chart import SKIP_ORIG_PAGES
-from apps.worker.runner import STAGE_NAMES
+from apps.worker.stage_names import STAGE_NAMES
 from common.db.paths import normalize_blob_path, normalize_folder_name, normalize_fs_path
 
 

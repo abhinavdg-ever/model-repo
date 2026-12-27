@@ -1,4 +1,4 @@
-"""The emergency lane (2026-12-26, user: "an emergency queue charts-fast-lane where if I send using a key it runs
+"""The emergency lane (2026-12-26, user: "an emergency queue chart-fast-lane where if I send using a key it runs
 through that, else that queue is always free"): X-Urgent-Key = URGENT_API_KEY -> SERVICEBUS_QUEUE_URGENT, which
 every worker reads first."""
 from __future__ import annotations
@@ -42,7 +42,7 @@ def lane(api, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(q, "get_client", lambda: Client())
     for mod in (main, config):
-        monkeypatch.setattr(mod, "SERVICEBUS_QUEUE_URGENT", "charts-fast-lane")
+        monkeypatch.setattr(mod, "SERVICEBUS_QUEUE_URGENT", "chart-fast-lane")
         monkeypatch.setattr(mod, "URGENT_API_KEY", KEY)
     _register(client)
     return client, queues
@@ -56,14 +56,14 @@ def test_the_right_key_queues_on_the_urgent_queue(lane):
     client, queues = lane
     r = _first_run(client, **{"X-Urgent-Key": KEY})
     assert r.status_code == 202, r.text
-    assert queues == ["charts-fast-lane", "charts-fast-lane"]
-    assert {run["queue"] for run in r.json()["runs"]} == {"charts-fast-lane"}
+    assert queues == ["chart-fast-lane", "chart-fast-lane"]
+    assert {run["queue"] for run in r.json()["runs"]} == {"chart-fast-lane"}
 
 
 def test_no_key_leaves_the_urgent_queue_free(lane):
     client, queues = lane
     assert _first_run(client).status_code == 202
-    assert queues and "charts-fast-lane" not in queues
+    assert queues and "chart-fast-lane" not in queues
 
 
 def test_a_wrong_key_is_refused_and_nothing_is_queued(lane):
@@ -86,18 +86,18 @@ def test_every_worker_reads_the_urgent_queue_first_and_briefly(monkeypatch):
 
     monkeypatch.setattr(config, "SERVICEBUS_QUEUE", "chart-runs")
     monkeypatch.setattr(config, "SERVICEBUS_QUEUE_SPARE", "")
-    monkeypatch.setattr(config, "SERVICEBUS_QUEUE_URGENT", "charts-fast-lane")
-    assert queue_worker.queues_to_read() == ["charts-fast-lane", "chart-runs"]
+    monkeypatch.setattr(config, "SERVICEBUS_QUEUE_URGENT", "chart-fast-lane")
+    assert queue_worker.queues_to_read() == ["chart-fast-lane", "chart-runs"]
     monkeypatch.setattr(config, "SERVICEBUS_QUEUE", "chart-runs-large")
     monkeypatch.setattr(config, "SERVICEBUS_QUEUE_SPARE", "chart-runs")
     order = queue_worker.queues_to_read()
-    assert order == ["charts-fast-lane", "chart-runs-large", "chart-runs"]
+    assert order == ["chart-fast-lane", "chart-runs-large", "chart-runs"]
 
-    got, opened = _spill({"charts-fast-lane": 1, "chart-runs-large": 1}, order)
-    assert got == "charts-fast-lane" and [name for name, _ in opened] == ["charts-fast-lane"]
+    got, opened = _spill({"chart-fast-lane": 1, "chart-runs-large": 1}, order)
+    assert got == "chart-fast-lane" and [name for name, _ in opened] == ["chart-fast-lane"]
     got, opened = _spill({"chart-runs": 1}, order)  # urgent empty: a short look, then the usual order
     assert got == "chart-runs"
-    assert opened == [("charts-fast-lane", config.URGENT_WAIT_SECONDS),
+    assert opened == [("chart-fast-lane", config.URGENT_WAIT_SECONDS),
                       ("chart-runs-large", queue_worker.SESSION_WAIT_SECONDS),
                       ("chart-runs", queue_worker.MESSAGE_WAIT_SECONDS)]
 

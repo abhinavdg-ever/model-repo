@@ -71,7 +71,7 @@ from apps.orchestrator_api.schemas import (  # noqa: F401 - re-exported: tests a
     WriteRequest,
 )
 from apps.worker import chart_run, run_stats
-from apps.worker.runner import resolve_stage, run_pipeline_for_chart
+from apps.worker.stage_names import resolve_stage
 
 from common.logging_setup import configure_logging
 
@@ -446,6 +446,8 @@ def _bg_pipeline(
         skip_ocr if skip_ocr is not None else "env",
         redownload_pages,
     )
+    from apps.worker.runner import run_pipeline_for_chart
+
     try:
         run_pipeline_for_chart(
             chart_id,
@@ -1055,7 +1057,7 @@ def rerun_charts(body: RerunChartsRequest, background_tasks: BackgroundTasks) ->
     Blob folder into its own Processed folder, OCR reused (``skip_ocr``: no Azure bill), page images
     reused, and the stages ``from_stage`` .. ``through`` (default the whole chain, rotation ..
     member_decision, every LLM call included; 2026-12-13, user). Unknown chart names are listed in ``charts_unknown`` and not run."""
-    from apps.worker.runner import STAGE_NAMES, resolve_stage
+    from apps.worker.stage_names import STAGE_NAMES, resolve_stage
     from common.db import charts_by
 
     _require_db()

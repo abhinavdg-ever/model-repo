@@ -320,8 +320,31 @@ def main() -> None:
         logger.error("RESOURCES_REQUIRED: models not loaded from Blob (%s); stopping",
                      status.get("reason") or "RESOURCES_FROM_BLOB is off")
         raise SystemExit(1)
-    run_forever()
+    ready = mark_ready()
+    try:
+        run_forever()
+    finally:
+        if ready:
+            ready.unlink(missing_ok=True)
     logger.info("queue worker stopped")
+
+
+def mark_ready() -> Optional[Path]:
+    """WORKER_READY_FILE (2026-12-27, AKS review: a worker startup probe that allows for the model download): touch
+    this file once the models are in and the worker is about to read the queue, so a probe such as
+    `test -f /tmp/worker-ready` passes only then. Blank (the default) = no file. Removed when the worker stops."""
+    raw = (os.environ.get("WORKER_READY_FILE") or "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(worker_id() + "\n", encoding="utf-8")
+        logger.info("  ready file  : %s", path)
+        return path
+    except OSError as exc:
+        logger.warning("ready file %s not written: %s", path, exc)
+        return None
 
 
 if __name__ == "__main__":
