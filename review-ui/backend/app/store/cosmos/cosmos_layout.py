@@ -11,7 +11,7 @@ review-ui (app/store/cosmos/cosmos_layout.py) and tests/test_cosmos_layout.py ke
      evidence:  {blank_junk, duplicate, dos, classification, encounter, sequencing, continuity,
                  additional_details, provider_signature, member_extraction, stages}   one stage's own rows
 
-Metric names are the Cosmos names (``rename``: Postgres column -> Cosmos field, the same map for all three layers).
+Metric names are the Cosmos names (``rename``: row column -> Cosmos field, the same map for all three layers).
 ``final`` / ``final_llm`` hold every imaging_final column: the ``confidences`` map, ``page_type_source``,
 ``dos_source``, ``readability_confidence`` and ``readability_rule`` are folded into their metrics' confidence and
 source, and come back out unchanged (``final_row``). ``extracted`` is for reading only; nothing loads it back.
@@ -53,7 +53,7 @@ def _entry(value: Any, confidence: Any = None, source: Any = None, **more: Any) 
 
 
 def final_layer(row: Optional[dict[str, Any]], rename: Rename) -> Optional[dict[str, Any]]:
-    """An imaging_final / imaging_final_llm row (Postgres names) -> {metric: {value, confidence, source}}."""
+    """An imaging_final / imaging_final_llm row (column names) -> {metric: {value, confidence, source}}."""
     if not isinstance(row, dict):
         return None
     confidences = dict(row.get("confidences") or {})
@@ -78,7 +78,7 @@ def final_layer(row: Optional[dict[str, Any]], rename: Rename) -> Optional[dict[
 
 
 def final_row(layer: Optional[dict[str, Any]], rename: Rename) -> Optional[dict[str, Any]]:
-    """``final_layer`` back to the row (Postgres names), as imaging_final stored it."""
+    """``final_layer`` back to the row (column names), as imaging_final stored it."""
     if not isinstance(layer, dict):
         return None
     back = {cosmos: pg for pg, cosmos in rename.items()}
@@ -104,7 +104,7 @@ def final_row(layer: Optional[dict[str, Any]], rename: Rename) -> Optional[dict[
     return row
 
 
-# Extracted: metric (Postgres name) -> (evidence / common field, value key, confidence key, source key).
+# Extracted: metric (column name) -> (evidence / common field, value key, confidence key, source key).
 EXTRACTED = (
     ("member_name", "member_extraction", "extracted_name", "confidence", "detection_source_name"),
     ("member_dob", "member_extraction", "extracted_dob", "confidence", "detection_source_dob"),

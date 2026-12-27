@@ -1466,7 +1466,7 @@ def upsert_dos(
 @_dispatch
 def set_llm_review_required(conn: Any, *, chart_id: int, page_id: int, value: str) -> None:
     """Why the page needed an LLM review ("" = it did not), e.g. "readability Q2: side cut". Cosmos only (the page
-    document's ``llm_review_required``); Postgres keeps no column for it, so this is a no-op there."""
+    document's ``llm_review_required``); the SQL store keeps no column for it, so this is a no-op there."""
     return None
 
 

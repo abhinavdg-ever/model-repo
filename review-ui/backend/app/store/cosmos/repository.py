@@ -117,7 +117,7 @@ class _Chart:
 
         self.chart_doc = chart
         self.row = (chart or {}).get("chart") or {}
-        # The layered page document (cosmos_layout.py) as one flat dict, Final rows with the Postgres names.
+        # The layered page document (cosmos_layout.py) as one flat dict, Final rows with the row column names.
         pages = [flat(d, FINAL_TO_COSMOS) for d in pages]
         chart_id = self.row.get("id")
         # As the Postgres JOIN chart_list ON id = page_list.chart_id.
