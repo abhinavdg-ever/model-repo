@@ -779,9 +779,10 @@ def load_report(
     from app.services import final_source
 
     from app.services import tag_archive
+    from app.services import deployment_choice
 
     key = ("cosmos" if on_cosmos else settings.database_url, settings.db_schema, source, extracted_mode.mode(),
-           final_source.mode(), tag_archive.showing())
+           final_source.mode(), tag_archive.showing(), deployment_choice.key())
     asked = time.monotonic()
     if not fresh:
         with _reports_lock:

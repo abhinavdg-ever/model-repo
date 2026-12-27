@@ -37,6 +37,29 @@ def db_backend_info() -> dict:
             "available": backend.available(), "switchable": len(backend.available()) > 1}
 
 
+@router.get("/deployments")
+def deployments() -> dict:
+    """The deployment versions with output on Cosmos (2026-12-27, user), oldest first, and this request's choice.
+    ``enabled`` false on Postgres, which keeps no versions."""
+    from app.services import backend, deployment_choice
+    from app.store.cosmos import deployment
+
+    version, skip = deployment_choice.choice()
+    out = {"enabled": False, "versions": [], "selected": version, "excluded": list(skip)}
+    if not backend.reads_cosmos():
+        return out
+    try:
+        docs = backend.cosmos().query_all(
+            "charts", "SELECT c.deployment, c.deployments FROM c WHERE c.id = 'chart'")
+    except Exception as exc:  # noqa: BLE001 - the picker is a convenience
+        logger.warning("deployments not read: %s", exc)
+        return out
+    found: set[str] = set()
+    for d in docs:
+        found.update(deployment.available(d))
+    return {**out, "enabled": True, "versions": sorted(found, key=deployment.order)}
+
+
 @router.get("/config", response_model=AppConfigResponse)
 def app_config(request: Request) -> AppConfigResponse:
     """Public UI config. Does not expose secrets."""

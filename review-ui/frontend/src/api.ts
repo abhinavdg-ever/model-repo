@@ -1,4 +1,5 @@
 import { dbChoiceHeader, type DbBackendInfo } from "./dbBackend";
+import { deploymentHeaders, type DeploymentInfo } from "./deployment";
 import { chartViewIsClient, finalSourceHeader } from "./clientView";
 import { showArchivedHeader } from "./tagArchive";
 import { clientLlm } from "./finalView";
@@ -537,6 +538,11 @@ export function fetchDbBackendInfo(): Promise<DbBackendInfo> {
   return api("/api/db-backend");
 }
 
+/** The deployment versions with output on Cosmos (deployment.ts); enabled false on Postgres. */
+export function fetchDeployments(): Promise<DeploymentInfo> {
+  return api("/api/deployments");
+}
+
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   // Every request carries the signed-in user, so a ground-truth save records who made it.
   const token = readSession()?.token;
@@ -551,6 +557,8 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
       ...finalSourceHeader(),
       // An admin's Show archived (2026-12-16): charts with an archived tag are listed again.
       ...showArchivedHeader(),
+      // 2026-12-27 (user): which deployment's output to read on Cosmos (latest unless chosen).
+      ...deploymentHeaders(),
       ...init?.headers,
     },
   });
@@ -797,7 +805,7 @@ export function errorDetail(err: unknown, fallback: string): string {
 export async function login(username: string, password: string): Promise<Session> {
   const res = await fetch("/api/auth/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...deploymentHeaders() },
     body: JSON.stringify({ username, password }),
   });
   if (!res.ok) {
@@ -1256,7 +1264,9 @@ async function errorText(res: Response): Promise<string> {
 
 /** Multipart, so not api(): that helper sends JSON. */
 export async function compareManualReview(input: ManualReviewInput): Promise<ManualReviewResult> {
-  const res = await fetch("/api/excel-compare", { method: "POST", body: manualReviewForm(input) });
+  const res = await fetch("/api/excel-compare", {
+    method: "POST", body: manualReviewForm(input), headers: deploymentHeaders(),
+  });
   if (!res.ok) throw new Error(await errorText(res));
   return res.json() as Promise<ManualReviewResult>;
 }
@@ -1311,6 +1321,7 @@ export async function streamManualReview(
   const res = await fetch("/api/excel-compare/stream", {
     method: "POST",
     body: manualReviewForm(input),
+    headers: deploymentHeaders(),
     signal,
   });
   if (!res.ok || !res.body) throw new Error(await errorText(res));
@@ -1340,6 +1351,7 @@ export async function downloadManualReviewReport(input: ManualReviewInput, repor
   const res = await fetch("/api/excel-compare/report", {
     method: "POST",
     body: downloadForm(input, reportId),
+    headers: deploymentHeaders(),
   });
   if (!res.ok) throw new Error(await errorText(res));
   return res.blob();
@@ -1350,6 +1362,7 @@ export async function downloadManualReviewSummary(input: ManualReviewInput, repo
   const res = await fetch("/api/excel-compare/summary", {
     method: "POST",
     body: downloadForm(input, reportId),
+    headers: deploymentHeaders(),
   });
   if (!res.ok) throw new Error(await errorText(res));
   return res.blob();
@@ -1363,7 +1376,7 @@ export async function downloadXlsx(
 ): Promise<Blob> {
   const res = await fetch("/api/accuracy/xlsx", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...deploymentHeaders() },
     body: JSON.stringify({ sheets }),
     signal: options.signal,
   });

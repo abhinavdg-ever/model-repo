@@ -92,7 +92,8 @@ class FakeContainer:
         if "c.page_id = @id" in query:
             return [{"chart_name": d["chart_name"]} for d in rows if d.get("page_id") == value]
         if "c.id = 'chart'" in query:
-            return [{"chart": d["chart"]} for d in rows if d.get("id") == "chart"]
+            return [{"chart": d["chart"], "deployment": d.get("deployment"), "deployments": d.get("deployments")}
+                    for d in rows if d.get("id") == "chart"]
         if "c.id = @id" in query:
             return [d for d in rows if d.get("id") == value]
         if "c.type = 'job'" in query:
@@ -409,14 +410,15 @@ def test_page_documents_are_read_once_while_unchanged(both):
     cosmos.get_folder("C1")
     cosmos.get_imaging("C1")
     cosmos.get_ocr_text("C1", "final1")
-    full_reads = [q for q, _pk in containers["pages"].queries if q == "SELECT * FROM c"]
+    full = "SELECT * FROM c WHERE NOT CONTAINS(c.id, '@')"   # the newest run's page docs, not kept older copies
+    full_reads = [q for q, _pk in containers["pages"].queries if q == full]
     assert len(full_reads) == 1
     # A page changes: the next view reads them again.
     store = CosmosStore(containers)
     store.upsert_encounter(chart_id=ids["chart_id"], page_id=ids["pages"][2], encounter_type="inpatient")
     containers["pages"].queries.clear()  # the writer's own load
     assert cosmos.get_imaging("C1").pages[2].encounterType == "Inpatient"
-    assert [q for q, _pk in containers["pages"].queries if q == "SELECT * FROM c"] == ["SELECT * FROM c"]
+    assert [q for q, _pk in containers["pages"].queries if q == full] == [full]
 
 
 def test_unknown_chart_is_404_and_empty_imaging(both):
@@ -467,3 +469,33 @@ def test_stamps_are_iso_strings_in_documents(containers):
     chart = containers["charts"].items[("C1", "chart")]["chart"]
     assert isinstance(chart["updated_at"], str)
     assert datetime.fromisoformat(chart["updated_at"]).tzinfo == timezone.utc
+
+
+def test_each_deployment_is_read_as_chosen(both, monkeypatch):
+    """2026-12-27 (user): a new DEPLOYMENT_VERSION keeps the old output; review-ui shows the latest by default, a
+    chosen version, or the latest not excluded; a chart with every version excluded is not listed."""
+    from app.services import deployment_choice
+
+    _pg, cosmos, containers, ids = both
+    monkeypatch.setenv("DEPLOYMENT_VERSION", "2.0")
+    store = CosmosStore(containers)
+    store.upsert_encounter(chart_id=ids["chart_id"], page_id=ids["pages"][2], encounter_type="inpatient")
+    store.flush_chart("C1")
+    assert ("C1", f"page-{ids['pages'][2]}@1.0") in containers["pages"].items
+
+    def shown(version=None, exclude=None):
+        token = deployment_choice.use(version, exclude)
+        try:
+            return cosmos.get_imaging("C1").pages[2].encounterType, [r.name for r in cosmos.list_folders()]
+        finally:
+            deployment_choice.reset(token)
+
+    newest, listed = shown()
+    old, _ = shown("1.0")
+    assert newest == "Inpatient" and old != "Inpatient" and listed == ["C1"]
+    assert shown(exclude="2.0")[0] == old
+    token = deployment_choice.use(None, "1.0,2.0")       # every version excluded: no pages, not listed
+    try:
+        assert cosmos.get_imaging("C1").pages == [] and cosmos.list_folders() == []
+    finally:
+        deployment_choice.reset(token)

@@ -8086,3 +8086,29 @@ html[data-full-view] .topbar {
   max-width: 11rem;
   text-overflow: ellipsis;
 }
+
+/* Profile menu: Deployment (2026-12-27, user): the version shown and the ones left out. */
+.deployment-row {
+  flex-wrap: wrap;
+}
+
+.deployment-row select {
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.deployment-include {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  width: 100%;
+  padding-left: 1.4rem;
+  font-size: 0.78rem;
+}
+
+.deployment-include label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  cursor: pointer;
+}

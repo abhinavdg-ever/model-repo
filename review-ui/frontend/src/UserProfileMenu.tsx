@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Archive, Bot, ClipboardList, Database, DollarSign, FlaskConical, Keyboard, LogOut, Search, Users } from "lucide-react";
+import { Archive, Bot, Layers, ClipboardList, Database, DollarSign, FlaskConical, Keyboard, LogOut, Search, Users } from "lucide-react";
 import { KEYBOARD_SHORTCUTS } from "./shortcuts";
 import { type ExtractedMode } from "./extractedMode";
 import { type DbStore } from "./dbBackend";
+import { LATEST, type DeploymentChoice } from "./deployment";
 import { roleLabel } from "./UsersView";
 
 type Props = {
@@ -31,6 +32,10 @@ type Props = {
   /** 2026-12-16 (user): admins: charts with an archived tag hidden (default) or shown. */
   showArchived?: boolean;
   onChangeShowArchived?: (show: boolean) => void;
+  /** 2026-12-27 (user): Cosmos deployment versions: latest by default, a chosen one, some left out. */
+  deployments?: string[];
+  deploymentChoice?: DeploymentChoice;
+  onChangeDeployment?: (choice: DeploymentChoice) => void;
   onLogout: () => void;
 };
 
@@ -51,6 +56,9 @@ export default function UserProfileMenu({
   onChangeExtractedMode,
   showArchived = false,
   onChangeShowArchived,
+  deployments = [],
+  deploymentChoice = { version: LATEST, exclude: [] },
+  onChangeDeployment,
   onLogout,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -177,6 +185,53 @@ export default function UserProfileMenu({
                   </button>
                 ))}
               </span>
+            </div>
+          ) : null}
+
+          {onChangeDeployment && deployments.length ? (
+            <div
+              className="user-menu-item include-extracted-row deployment-row"
+              role="group"
+              aria-label="Deployment"
+              title="This browser: which deployment's output to show. Latest = each chart's newest version not left out. Untick a version to leave it out."
+            >
+              <Layers size={14} aria-hidden="true" />
+              <span className="user-menu-switch-label">Deployment</span>
+              <select
+                value={deploymentChoice.version}
+                onChange={(e) => onChangeDeployment({ ...deploymentChoice, version: e.target.value })}
+              >
+                <option value={LATEST}>Latest</option>
+                {deployments.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+              {deployments.length > 1 ? (
+                <span className="deployment-include">
+                  {deployments.map((v) => {
+                    const kept = !deploymentChoice.exclude.includes(v);
+                    return (
+                      <label key={v} title={kept ? `Leave ${v} out` : `Show ${v} again`}>
+                        <input
+                          type="checkbox"
+                          checked={kept}
+                          onChange={() =>
+                            onChangeDeployment({
+                              ...deploymentChoice,
+                              exclude: kept
+                                ? [...deploymentChoice.exclude, v]
+                                : deploymentChoice.exclude.filter((x) => x !== v),
+                            })
+                          }
+                        />
+                        {v}
+                      </label>
+                    );
+                  })}
+                </span>
+              ) : null}
             </div>
           ) : null}
 

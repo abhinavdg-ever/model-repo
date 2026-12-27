@@ -216,9 +216,34 @@ def test_the_chart_cost_goes_to_metrics(containers):
     row = {"chart_id": chart_id, "chart_name": "C1", "pages": 2, "llm_calls": 2, "dos_cost": 0.002,
            "member_cost": 0.001, "llm_cost": 0.003, "docintel_cost": 0.0006, "total_cost": 0.0036, "partial": False}
     db.upsert_chart_llm_cost(store, row)
-    doc = containers["metrics"].items[("cost", "cost-C1")]
+    doc = containers["metrics"].items[("cost", "cost-C1@1.0")]
     assert doc["docintel_pages"] == 1 and doc["llm_review_required"] == {"total": {"sent": 2}}
     db.upsert_chart_llm_cost(store, {**row, "dos_cost": 0, "member_cost": 0.004, "llm_calls": 1, "partial": True})
-    doc = containers["metrics"].items[("cost", "cost-C1")]
+    doc = containers["metrics"].items[("cost", "cost-C1@1.0")]
     assert doc["dos_cost"] == 0.002 and doc["member_cost"] == 0.004 and doc["llm_calls"] == 3
     assert doc["llm_cost"] == 0.006
+
+
+def test_a_new_deployment_keeps_the_old_output(containers, monkeypatch):
+    """2026-12-27 (user): DEPLOYMENT_VERSION on every document; the first write under a new version copies the
+    chart's documents to chart@<old> / page-<id>@<old>; the plain ids hold the newest run; loads skip the copies."""
+    import common.db as db
+
+    monkeypatch.delenv("DEPLOYMENT_VERSION", raising=False)
+    chart_id, page_ids = _write_a_chart(CosmosStore(containers))
+    first = containers["pages"].items[("C1", f"page-{page_ids[1]}")]
+    assert first["deployment"] == "1.0" and containers["charts"].items[("C1", "chart")]["deployment"] == "1.0"
+
+    monkeypatch.setenv("DEPLOYMENT_VERSION", "1.1")
+    store = CosmosStore(containers)
+    db.upsert_quality(store, chart_id=chart_id, page_id=page_ids[1], printed_or_handwritten="handwritten")
+    store.flush_chart("C1")
+    old = containers["pages"].items[("C1", f"page-{page_ids[1]}@1.0")]
+    new = containers["pages"].items[("C1", f"page-{page_ids[1]}")]
+    assert old["deployment"] == "1.0" and old["extracted"]["printed_or_handwritten"]["value"] == "printed"
+    assert new["deployment"] == "1.1" and new["extracted"]["printed_or_handwritten"]["value"] == "handwritten"
+    chart = containers["charts"].items[("C1", "chart")]
+    assert chart["deployment"] == "1.1" and chart["deployments"] == ["1.0", "1.1"]
+    assert containers["charts"].items[("C1", "chart@1.0")]["deployment"] == "1.0"
+    fresh = CosmosStore(containers)
+    assert sorted(p["id"] for p in db.list_pages(fresh, chart_id)) == sorted(page_ids)

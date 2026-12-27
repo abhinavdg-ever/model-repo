@@ -287,7 +287,7 @@ def _search_cosmos(query: str, whole_word: bool, pattern: re.Pattern[str], word:
         "pages",
         "SELECT c.chart_name, c.page.page_number AS page_number, c.page.page_name AS page_name, "
         "c.common.ocr.tesseract.raw_text AS text FROM c "
-        f"WHERE CONTAINS(c.common.ocr.tesseract.raw_text, @w, true){scope_sql} "
+        f"WHERE CONTAINS(c.common.ocr.tesseract.raw_text, @w, true) AND NOT CONTAINS(c.id, '@'){scope_sql} "
         "ORDER BY c.id OFFSET @o LIMIT @n",
         params,
     )
@@ -295,7 +295,7 @@ def _search_cosmos(query: str, whole_word: bool, pattern: re.Pattern[str], word:
         "pages",
         "SELECT TOP @n c.chart_name, c.page.page_number AS page_number, c.page.page_name AS page_name, "
         "h.text AS text FROM c JOIN h IN c.evidence.additional_details.section_headers "
-        f"WHERE IS_STRING(h.text) AND CONTAINS(h.text, @w, true){scope_sql}",
+        f"WHERE IS_STRING(h.text) AND CONTAINS(h.text, @w, true) AND NOT CONTAINS(c.id, '@'){scope_sql}",
         header_params,
     )
     more = len(pages) > max_pages

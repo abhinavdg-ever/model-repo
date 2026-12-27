@@ -191,8 +191,24 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
             sql, parameters=parameters or [], partition_key=partition_key))
 
     def _chart_doc(self, folder_id: str) -> dict[str, Any] | None:
+        """The chart document of the deployment this request reads (services/deployment_choice.py): the newest
+        run's ("chart"), or a kept older one ("chart@<version>"); None when the chart has none it may show."""
+        from app.services import deployment_choice
+        from app.store.cosmos import deployment
+
+        doc = self._read_chart(folder_id, "chart")
+        if doc is None:
+            return None
+        version = deployment_choice.for_chart(doc)
+        if version is None:
+            return None
+        if version == deployment.of(doc):
+            return doc
+        return self._read_chart(folder_id, deployment.archived_id("chart", version))
+
+    def _read_chart(self, folder_id: str, doc_id: str) -> dict[str, Any] | None:
         try:
-            return self._container("charts").read_item("chart", partition_key=folder_id)
+            return self._container("charts").read_item(doc_id, partition_key=folder_id)
         except HTTPException:
             raise
         except Exception as exc:
@@ -200,30 +216,57 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
                 return None
             raise
 
-    def _fingerprint(self, folder_id: str) -> tuple:
+    @staticmethod
+    def _kept_version(chart_doc: dict[str, Any] | None) -> str | None:
+        """The version of a kept (older) chart document; None for the newest run's."""
+        from app.store.cosmos import deployment
+
+        if chart_doc and deployment.is_archived(chart_doc.get("id") or ""):
+            return deployment.of(chart_doc)
+        return None
+
+    def _page_filter(self, kept: str | None) -> tuple[str, list]:
+        from app.store.cosmos import deployment
+
+        if kept is None:
+            return f"WHERE {deployment.CURRENT_ONLY}", []
+        return "WHERE c.deployment = @deployment AND CONTAINS(c.id, '@')", [{"name": "@deployment", "value": kept}]
+
+    def _fingerprint(self, folder_id: str, kept: Any = ...) -> tuple:
         """(page doc count, newest _ts) for the chart, or () when it cannot be read."""
+        if kept is ...:
+            kept = self._kept_version(self._chart_doc(folder_id))
+        where, params = self._page_filter(kept)
         try:
-            rows = self._query("pages", "SELECT COUNT(1) AS n, MAX(c._ts) AS ts FROM c", folder_id)
+            rows = self._query("pages", f"SELECT COUNT(1) AS n, MAX(c._ts) AS ts FROM c {where}", folder_id, params)
         except Exception as exc:
             logger.debug("page fingerprint failed for %s: %s", folder_id, exc)
             return ()
         row = rows[0] if rows else {}
-        return (int(row.get("n") or 0), row.get("ts"))
+        return (int(row.get("n") or 0), row.get("ts"), kept)
 
-    def _page_docs(self, folder_id: str) -> tuple[tuple, list[dict[str, Any]]]:
-        """The chart's page docs in page order, reused while the fingerprint holds."""
-        fingerprint = self._fingerprint(folder_id)
+    def _page_docs(self, folder_id: str, kept: Any = ...) -> tuple[tuple, list[dict[str, Any]]]:
+        """The chart's page docs in page order (the deployment chosen), reused while the fingerprint holds."""
+        from app.store.cosmos import deployment
+
+        if kept is ...:
+            kept = self._kept_version(self._chart_doc(folder_id))
+        fingerprint = self._fingerprint(folder_id, kept)
+        cache_key = folder_id if kept is None else deployment.archived_id(folder_id, kept)
         with self._lock:
-            hit = self._charts.get(folder_id)
+            hit = self._charts.get(cache_key)
             if fingerprint and hit and hit[0] == fingerprint:
-                self._charts.move_to_end(folder_id)
+                self._charts.move_to_end(cache_key)
                 return fingerprint, hit[1]
-        docs = sorted(self._query("pages", "SELECT * FROM c", folder_id), key=_page_sort_key)
+        where, params = self._page_filter(kept)
+        docs = [d for d in self._query("pages", f"SELECT * FROM c {where}", folder_id, params)
+                if (kept is None) != deployment.is_archived(d.get("id") or "")]
+        docs.sort(key=_page_sort_key)
         newest = fingerprint[1] if fingerprint else None
         if fingerprint and (newest is None or int(newest) < time.time() - _SETTLE_SEC):
             with self._lock:
-                self._charts[folder_id] = (fingerprint, docs, {})
-                self._charts.move_to_end(folder_id)
+                self._charts[cache_key] = (fingerprint, docs, {})
+                self._charts.move_to_end(cache_key)
                 while len(self._charts) > _CHART_CACHE_SIZE:
                     self._charts.popitem(last=False)
         return fingerprint, docs
@@ -233,7 +276,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
         chart = self._chart_doc(folder_id)
         if chart is None:
             return _Chart(None, []), ()
-        fingerprint, docs = self._page_docs(folder_id)
+        fingerprint, docs = self._page_docs(folder_id, self._kept_version(chart))
         return _Chart(chart, docs), fingerprint
 
     def _chart(self, folder_id: str) -> _Chart:
@@ -268,9 +311,12 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
         metadata are Postgres services and are not merged here."""
         from app.services.folder_list import FolderListParams, chart_summary, filter_sort_page
 
+        from app.services import deployment_choice
+
         docs = self._container("charts").query_items(
-            "SELECT c.chart FROM c WHERE c.id = 'chart'", enable_cross_partition_query=True)
-        charts = [d["chart"] for d in docs if isinstance(d.get("chart"), dict)]
+            "SELECT c.chart, c.deployment, c.deployments FROM c WHERE c.id = 'chart'", enable_cross_partition_query=True)
+        # 2026-12-27 (user): a chart whose every deployment is excluded is not listed.
+        charts = [d["chart"] for d in docs if isinstance(d.get("chart"), dict) and deployment_choice.for_chart(d)]
         # WHERE source <> 'manifest' OR page_count > 0
         charts = [c for c in charts if c.get("source") != "manifest" or int(c.get("page_count") or 0) > 0]
         # ORDER BY updated_at DESC NULLS LAST, id DESC

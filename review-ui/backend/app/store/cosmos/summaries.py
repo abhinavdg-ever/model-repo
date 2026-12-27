@@ -4,7 +4,8 @@ read every page document on every request.
 
 Container ``metrics`` (partition key ``/period``), all summaries in the partition ``summary``::
 
-    {id: "summary-<chart>", period: "summary", chart_name, version, fingerprint, built_at,
+    {id: "summary-<chart>" (or "summary-<chart>@<version>" for a kept older deployment), period: "summary",
+     chart_name, deployment, version, fingerprint, built_at,
      run_id, batch_id, page_count, last_verified_at,
      document_gz: the chart's imaging document with its latest ground truth (gzip + base64),
      bulk_gz:     page number -> its latest spreadsheet-load ground truth,
@@ -27,6 +28,8 @@ import logging
 import re
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
+
+from app.store.cosmos import deployment
 
 logger = logging.getLogger("review_ui.cosmos.summaries")
 
@@ -60,9 +63,15 @@ def fingerprints(review: Any, names: Optional[Iterable[str]] = None) -> dict[str
             return
         parts.setdefault(str(chart), []).append(tag)
 
-    for d in review.query_all("charts", "SELECT c.chart_name, c._etag FROM c WHERE c.id = 'chart'"):
+    from app.services import deployment_choice
+
+    for d in review.query_all("charts", "SELECT c.chart_name, c._etag, c.deployment, c.deployments FROM c "
+                                        "WHERE c.id = 'chart'"):
         if d.get("id", "chart") == "chart":
-            add(d.get("chart_name"), f"chart:{d.get('_etag')}")
+            shown = deployment_choice.for_chart(d)   # 2026-12-27 (user): the deployment this request reads
+            if shown is not None:
+                add(d.get("chart_name"), f"chart:{d.get('_etag')}")
+                add(d.get("chart_name"), f"deployment:{shown}:{shown == deployment.of(d)}")
     for container in ("ground_truth", "manifest"):
         for d in review.query_all(container, "SELECT c.chart_name, c.id, c._etag FROM c"):
             add(d.get("chart_name"), f"{container}:{d.get('id')}:{d.get('_etag')}")
@@ -71,8 +80,15 @@ def fingerprints(review: Any, names: Optional[Iterable[str]] = None) -> dict[str
 
 
 def _stored(review: Any) -> dict[str, dict[str, Any]]:
+    """Summary id -> summary (one per chart and deployment shown)."""
     docs = review.query("metrics", "SELECT * FROM c", PERIOD)
-    return {d["chart_name"]: d for d in docs if d.get("period") == PERIOD and d.get("version") == VERSION}
+    return {d["id"]: d for d in docs if d.get("period") == PERIOD and d.get("version") == VERSION}
+
+
+def _shown(review: Any, chart_name: str) -> tuple[str, Optional[str]]:
+    """(summary id, the kept older version shown or None for the newest run) for this request's choice."""
+    kept = review.repo._kept_version(review.repo._chart_doc(chart_name))
+    return (doc_id(chart_name) if kept is None else deployment.archived_id(doc_id(chart_name), kept)), kept
 
 
 def _bulk_truth(docs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -102,7 +118,7 @@ def _value_rows(review: Any, chart_name: str, truth_docs: list[dict[str, Any]]) 
     truth = {int(d["page_number"]): from_doc({k: v for k, v in d.items() if not k.startswith("_") and k != "entries"})
              for d in truth_docs}
     rows = []
-    for doc in review.query("pages", "SELECT c.page, c.final FROM c", chart_name):
+    for doc in review.repo._page_docs(chart_name)[1]:   # the deployment this request reads
         page = doc.get("page")
         if not page:
             continue
@@ -118,14 +134,16 @@ def build(review: Any, chart_name: str, fingerprint: str) -> dict[str, Any]:
     """Build and save one chart's summary."""
     from app.store.cosmos.review import is_page_doc
 
-    chart_doc = review.read("charts", "chart", chart_name) or {}
+    chart_doc = review.repo._chart_doc(chart_name) or {}
     chart = chart_doc.get("chart") or {}
+    summary_id, kept = _shown(review, chart_name)
     document = review.repo.get_imaging(chart_name)
     truth_docs = [d for d in review.query("ground_truth", "SELECT * FROM c", chart_name) if is_page_doc(d)]
     moments = [str(d.get("updated_at")) for d in truth_docs if d.get("updated_at")]
     rows = _value_rows(review, chart_name, truth_docs)
     summary = {
-        "id": doc_id(chart_name), "period": PERIOD, "chart_name": chart_name, "version": VERSION,
+        "id": summary_id, "period": PERIOD, "chart_name": chart_name, "version": VERSION,
+        "deployment": deployment.of(chart_doc),
         "fingerprint": fingerprint, "built_at": datetime.now(timezone.utc).isoformat(),
         "run_id": chart.get("run_id"), "batch_id": chart.get("batch_id"), "page_count": len(rows),
         "last_verified_at": max(moments) if moments else None,
@@ -152,7 +170,7 @@ def current(review: Any, names: Optional[Iterable[str]] = None) -> dict[str, dic
     out: dict[str, dict[str, Any]] = {}
     rebuilt = 0
     for chart, fingerprint in prints.items():
-        summary = stored.get(chart)
+        summary = stored.get(_shown(review, chart)[0])
         if summary is None or summary.get("fingerprint") != fingerprint:
             try:
                 summary = build(review, chart, fingerprint)

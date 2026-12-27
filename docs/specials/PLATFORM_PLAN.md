@@ -260,6 +260,20 @@ Workers write to the database directly. Nothing routes their results through the
 
 Each writer has its own key: workers and the orchestrator get read-write access, review-ui gets read-write only where it saves, and reports read with a read-only key.
 
+### 4.1b Deployment versions (Cosmos only)
+
+`DEPLOYMENT_VERSION` (worker / orchestrator `.env`, default `1.0`) is stamped on every chart, page, usage and
+cost document (`deployment`). The plain ids (`chart`, `page-<id>`) hold a chart's newest run. The first time a
+chart is written under a new version, its documents are copied to `chart@<old>` / `page-<id>@<old>`, so each
+deployment's output is kept; the chart doc lists them in `deployments`. Cost docs are `cost-<chart>@<version>`.
+To release a new version: change `DEPLOYMENT_VERSION` (e.g. `1.1`) and re-run the charts.
+
+review-ui: the profile menu's **Deployment** picker (any user, this browser): Latest (default) or a version, and
+tick boxes to leave versions out. It goes as `X-Deployment` / `X-Deployment-Exclude`; each chart shows the chosen
+version, else its highest not left out; a chart with every version left out is not listed. Ground truth,
+manifest and tags are shared by all versions. Postgres keeps no versions (`GET /api/deployments` answers
+`enabled: false`). Code: `common/db/deployment.py` (same file as review-ui `app/store/cosmos/deployment.py`).
+
 ### 4.2 Blob (everything kept for now)
 
 | Container | Holds |

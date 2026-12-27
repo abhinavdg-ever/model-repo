@@ -36,6 +36,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from common.db import deployment
 from common.db.memory_store import MemoryStore
 
 logger = logging.getLogger(__name__)
@@ -136,6 +137,14 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _archived(doc: dict[str, Any], version: str) -> dict[str, Any]:
+    """A stored document as its archived copy under ``version``."""
+    copy_ = {k: v for k, v in doc.items() if not k.startswith("_")}
+    copy_["id"] = deployment.archived_id(doc["id"], version)
+    copy_["deployment"] = version
+    return copy_
+
+
 def _digest(doc: dict[str, Any]) -> str:
     return hashlib.sha1(json.dumps(doc, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
@@ -170,6 +179,7 @@ class CosmosStore(MemoryStore):
         self._loaded: set[str] = set()
         self._digests: dict[tuple[str, str], str] = {}  # (chart_name, doc id) -> digest
         self._page_docs: dict[str, set[str]] = {}       # chart_name -> page doc ids stored
+        self._versions: dict[str, tuple[Optional[str], list[str]]] = {}  # chart -> (stored deployment, all kept)
         self._name_by_id: dict[int, str] = {}
         self._ids: list[int] = []
         self._io = threading.RLock()
@@ -255,10 +265,13 @@ class CosmosStore(MemoryStore):
                 self._name_by_id[cid] = chart_name
                 if doc.get("member_summary"):
                     self.member_summaries[cid] = doc["member_summary"]
+                self._versions[chart_name] = (deployment.of(doc), deployment.available(doc))
                 self._remember(chart_name, "chart", self._chart_doc(chart_name))
                 stored: set[str] = set()
                 for page_doc in self._c["pages"].query_items(
-                        "SELECT * FROM c", partition_key=chart_name):
+                        f"SELECT * FROM c WHERE {deployment.CURRENT_ONLY}", partition_key=chart_name):
+                    if deployment.is_archived(page_doc["id"]):
+                        continue
                     self._absorb_page(page_doc)
                     stored.add(page_doc["id"])
                     self._remember(chart_name, page_doc["id"], self._page_doc(chart_name, page_doc["page_id"]))
@@ -302,6 +315,7 @@ class CosmosStore(MemoryStore):
             for key in [k for k in self._digests if k[0] == chart_name]:
                 del self._digests[key]
             self._page_docs.pop(chart_name, None)
+            self._versions.pop(chart_name, None)
             self._loaded.discard(chart_name)
             return len(pids)
 
@@ -343,8 +357,11 @@ class CosmosStore(MemoryStore):
             return None
         chart = dict(self.charts[cid])
         review = chart.pop(LLM_REVIEW, None)
+        now = deployment.current()
+        _, known = self._versions.get(chart_name, (None, []))
         return _json({"id": "chart", "chart_name": chart_name, "chart": chart,
-                      "member_summary": self.member_summaries.get(cid), LLM_REVIEW: review or {}})
+                      "member_summary": self.member_summaries.get(cid), LLM_REVIEW: review or {},
+                      "deployment": now, "deployments": sorted(set(known) | {now}, key=deployment.order)})
 
     def _page_doc(self, chart_name: str, page_id: int) -> Optional[dict[str, Any]]:
         from common.db import cosmos_layout as layout
@@ -374,7 +391,8 @@ class CosmosStore(MemoryStore):
         extracted, rest = layout.split_extracted({**common, **evidence}, FINAL_TO_COSMOS)
         common = {k: rest[k] for k in common}
         evidence = {k: rest[k] for k in evidence}
-        return _json({"id": f"page-{page_id}", "chart_name": chart_name, "page_id": page_id, "page": _pruned("page", page),
+        return _json({"id": f"page-{page_id}", "chart_name": chart_name, "page_id": page_id,
+                      "deployment": deployment.current(), "page": _pruned("page", page),
                       "extracted": extracted, **finals,
                       LLM_REVIEW: llm_review or {}, "common": common, "evidence": evidence})
 
@@ -387,7 +405,9 @@ class CosmosStore(MemoryStore):
         if container is None or not chart_name:
             return
         self.load_chart(chart_name)
-        doc_id = "cost-" + chart_name.replace("/", "_").replace("\\", "_").replace("?", "_").replace("#", "_")
+        doc_id = deployment.archived_id(
+            "cost-" + chart_name.replace("/", "_").replace("\\", "_").replace("?", "_").replace("#", "_"),
+            deployment.current())
         new = {k: v for k, v in row.items() if k != "partial"}
         old = None
         if row.get("partial"):
@@ -409,7 +429,8 @@ class CosmosStore(MemoryStore):
         cid = self.charts_by_name.get(chart_name)
         chart = self.charts.get(cid, {}) if cid is not None else {}
         pids = set(self.pages_by_chart.get(cid, [])) if cid is not None else set()
-        new.update(id=doc_id, period="cost", chart_name=chart_name, run_id=chart.get("run_id"),
+        new.update(id=doc_id, period="cost", chart_name=chart_name, deployment=deployment.current(),
+                   run_id=chart.get("run_id"),
                    batch_id=chart.get("batch_id"),
                    docintel_pages=len({k[0] for k in self.ocr if k[0] in pids and k[1] == "azuredocintel"}),
                    llm_review_required=chart.get(LLM_REVIEW) or {}, updated_at=_now_iso())
@@ -434,10 +455,11 @@ class CosmosStore(MemoryStore):
         """Upsert this chart's changed documents; delete page docs of pages that are gone.
         With ``page_ids``, only those pages' documents (and the chart doc) are rebuilt."""
         with self._io, self._lock:
-            chart = self._chart_doc(chart_name)
-            if chart is None:
+            if self._chart_doc(chart_name) is None:
                 return
-            self._save("charts", chart_name, chart)
+            if self._keep_previous_deployment(chart_name):
+                page_ids = None   # every document is rewritten under the new version
+            self._save("charts", chart_name, self._chart_doc(chart_name))
             if page_ids:
                 for pid in page_ids:
                     doc = self._page_doc(chart_name, pid)
@@ -461,6 +483,35 @@ class CosmosStore(MemoryStore):
                         raise
                 self._digests.pop((chart_name, gone), None)
             self._page_docs[chart_name] = live
+
+    def _keep_previous_deployment(self, chart_name: str) -> bool:
+        """Before a chart is first written under a new DEPLOYMENT_VERSION: copy its stored chart and page documents
+        to ``chart@<old>`` / ``page-<id>@<old>`` (common/db/deployment.py), so the old deployment's output stays."""
+        now = deployment.current()
+        stored, known = self._versions.get(chart_name, (None, []))
+        if stored is None or stored == now:
+            self._versions[chart_name] = (now, sorted(set(known) | {now}, key=deployment.order))
+            return False
+        try:
+            doc = self._c["charts"].read_item("chart", partition_key=chart_name)
+        except Exception as exc:  # noqa: BLE001
+            if getattr(exc, "status_code", None) != 404:
+                raise
+            doc = None
+        if doc is not None:
+            copied = 0
+            for page_doc in self._c["pages"].query_items(
+                    f"SELECT * FROM c WHERE {deployment.CURRENT_ONLY}", partition_key=chart_name):
+                if deployment.is_archived(page_doc["id"]):
+                    continue
+                self._c["pages"].upsert_item(_archived(page_doc, stored))
+                copied += 1
+            self._c["charts"].upsert_item(_archived(doc, stored))
+            logger.info("deployment %s: chart %s's %s output kept (%d page(s))", now, chart_name, stored, copied)
+        self._versions[chart_name] = (now, sorted(set(known) | {stored, now}, key=deployment.order))
+        for key in [k for k in self._digests if k[0] == chart_name]:
+            del self._digests[key]
+        return True
 
     def _flush_manifest(self, record_ids: set[str]) -> None:
         for rid in record_ids:
@@ -557,7 +608,7 @@ class CosmosStore(MemoryStore):
             row = kwargs.get("row") or args[0]
             chart_name = str(row.get("chart_name") or SERVICE)
             self._c["runs"].upsert_item(_json({"id": f"usage-{uuid.uuid4().hex}", "chart_name": chart_name,
-                                               "type": "usage",
+                                               "type": "usage", "deployment": deployment.current(),
                                                "usage": {k: v for k, v in row.items() if k != "page_usage"}}))
             return None
         if name == "get_job":
