@@ -13,7 +13,7 @@ import LoginPage from "./LoginPage";
 import UserProfileMenu from "./UserProfileMenu";
 import { readShowArchived, writeShowArchived } from "./tagArchive";
 import { readDeploymentChoice, writeDeploymentChoice, type DeploymentChoice } from "./deployment";
-import { fetchDbBackendInfo, fetchDeployments, getAppConfig, type AppConfig, type OutputMode } from "./api";
+import { fetchDbBackendInfo, getAppConfig, fetchDeployments, type AppConfig, type OutputMode } from "./api";
 import { readDbChoice, readsFrom, storeLabel, writeDbChoice, type DbBackendInfo, type DbStore } from "./dbBackend";
 import { ClientViewContext, currentAccuracyBasis, isClientCopy, setScoreFinalOnly, setScoringAdmin } from "./clientView";
 import { clearSession, initialsOf, readSession, writeSession, type Session } from "./session";
@@ -146,7 +146,7 @@ export default function App() {
     fetchDeployments()
       .then((info) => setDeployments(info.enabled ? info.versions : []))
       .catch(() => setDeployments([]));
-  }, [session, dbChoice]);
+  }, [session]);
   const dbStore: DbStore = dbChoice ?? readsFrom(dbInfo?.configured);
   const onOtherStore = Boolean(dbInfo && dbChoice && dbChoice !== readsFrom(dbInfo.configured));
   const leaveGuard = useRef<((run: () => void) => void) | null>(null);
