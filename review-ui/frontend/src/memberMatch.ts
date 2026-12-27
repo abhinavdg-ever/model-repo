@@ -95,8 +95,18 @@ function isoDay(value: string | null | undefined): string | null {
   return null;
 }
 
-/** The manifest DOB, written either way. */
+/** 2026-12-27 (user, member spec): two or more different DOBs in one value ("1950-01-02; 1951-03-04", Final (LLM)
+ * shows every DOB); one date written two ways is one. */
+export function twoDobs(value: string | null | undefined): boolean {
+  const days = new Set(
+    (value ?? "").split(/\s*(?:;|\||\n)\s*/).map((part) => part.trim()).filter(Boolean).map((part) => isoDay(part) ?? part),
+  );
+  return days.size > 1;
+}
+
+/** The manifest DOB, written either way. Two DOBs on the page are not the member's (2026-12-27). */
 export function dobMatchesManifest(found: string | null | undefined, manifest: string | null | undefined): boolean {
+  if (twoDobs(found)) return false;
   const a = isoDay(found);
   return a != null && a === isoDay(manifest);
 }

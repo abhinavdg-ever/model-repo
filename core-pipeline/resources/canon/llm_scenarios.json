@@ -1074,7 +1074,7 @@
    "status": "In work",
    "decision": "send",
    "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: The page seems to carry two patients' names. Is it one patient\nin two forms, or two people?\nYOU GET: per item, this page's text, or its image.\nDECIDE:\n1. One person: the same first and last name in another order or form, an\n   initial, a nickname, a legal, preferred or maiden name, AKA.\n2. Two people: two different people printed as the patient (a second\n   banner, a merged or misfiled page, a header and a footer naming\n   different people -- another first name is another person, even with\n   the same last name or MRN).\n3. A guarantor, insured person, parent, contact or provider is not a\n   patient: leave them out.\n4. Give EVERY patient name printed (header, footer, banner), each once;\n   two people: both names.\nANSWER per item: {\"id\": \"...\", \"people\": 1 | 2, \"names\": [\"...\"],\n \"dobs\": [\"YYYY-MM-DD\"], \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: contenders read, with their keys {contenders}.\nTEXT: {layout_text}   or   IMAGE: {k}",
+   "user": "FACTS: MANIFEST {manifest_name}, DOB {manifest_dob}; contenders read, with their keys {contenders}.\nTEXT: {layout_text}   or   IMAGE: {k}",
    "image_px": 1536,
    "answer": {
     "people": {
@@ -1202,7 +1202,7 @@
    "status": "New",
    "decision": "send",
    "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: This is the first page of an encounter, and no patient name or\nno DOB was read on it. Who is the patient? Give the name and DOB exactly\nas printed.\nYOU GET: per item, this page's image.\nDECIDE:\n1. Look in the banner, header, footer, patient-information block, labels\n   and stamps.\n2. A DOB in a footer line with the patient's name or MRN counts.\n3. Only providers, facilities or contacts named: names [].\n4. Give EVERY patient name printed (header, footer, banner), each once;\n   two different patients: both names.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: missing {missing} (name / DOB); page type {page_type}; names read\n{name_candidates}; DOBs read {dob_candidates}.\nIMAGE: {k}",
+   "user": "FACTS: MANIFEST {manifest_name}, DOB {manifest_dob}; missing {missing} (name / DOB); page type {page_type}; names read\n{name_candidates}; DOBs read {dob_candidates}.\nIMAGE: {k}",
    "image_px": 1536,
    "answer": {
     "names": {
@@ -1229,16 +1229,20 @@
    "metric": "member",
    "call_group": 5,
    "order": 28,
-   "trigger": "Two or more DOBs among the contenders",
+   "trigger": "Two or more DOBs among the contenders (2026-12-27, user: always)",
    "sends": "image",
    "input": "full_image",
-   "cap": "budget",
-   "status": "Dormant",
+   "cap": "always",
+   "status": "In work",
    "decision": "send",
-   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: Two or more dates of birth were read. Which is the patient's?\nYOU GET: per item, this page's text.\nDECIDE:\n1. The patient's DOB sits beside a DOB / birth key in the patient's\n   banner, header or footer, or in the patient-information block.\n2. A DOB beside a guarantor, insured person or family member: leave it\n   out.\n3. Visit, print, fax, signature and history dates are never a DOB.\nANSWER per item: {\"id\": \"...\", \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: DOBs read, with their keys and lines {dob_candidates}.\nTEXT: {layout_text}",
+   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: Two or more dates of birth were read. Which are the patient's,\nand who is the patient?\nYOU GET: per item, this page's image.\nDECIDE:\n1. The patient's DOB sits beside a DOB / birth key in the patient's\n   banner, header or footer, or in the patient-information block.\n2. A DOB beside a guarantor, insured person or family member: leave it\n   out.\n3. Visit, print, fax, signature and history dates are never a DOB.\n4. Two different DOBs printed for the patient: give both.\n5. Give EVERY patient name printed (header, footer, banner), each once.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: MANIFEST {manifest_name}, DOB {manifest_dob}; DOBs read, with their keys {dob_candidates}; names read {name_candidates}.\nIMAGE: {k}",
    "image_px": 1536,
    "answer": {
+    "names": {
+     "type": "list",
+     "items": "string"
+    },
     "dobs": {
      "type": "list",
      "items": "date"
@@ -1266,7 +1270,7 @@
    "status": "New",
    "decision": "send",
    "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: This page is handwritten, so its text may be misread. Read the\npatient's name and DOB from the image, if any.\nYOU GET: per item, this page's image.\nDECIDE:\n1. Read only a name or DOB written in a patient field (Name, Patient, Pt,\n   DOB) or the page's patient label.\n2. A letter you cannot read: \"?\" in its place; never guess a whole word.\n3. Give EVERY patient name printed (header, footer, banner), each once;\n   two different patients: both names.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: handwriting share {hw_share}%; page type {page_type}.\nIMAGE: {k}",
+   "user": "FACTS: MANIFEST {manifest_name}, DOB {manifest_dob}; handwriting share {hw_share}%; page type {page_type}.\nIMAGE: {k}",
    "image_px": 1536,
    "answer": {
     "names": {
@@ -1300,7 +1304,7 @@
    "status": "New",
    "decision": "send",
    "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: Who is the patient on this page? Give the name and DOB exactly\nas printed.\nYOU GET: per item, this page's image.\nDECIDE:\n1. The names read are hints from an extractor and may be wrong: read the\n   page.\n2. A DOB in a footer line with the patient's name or MRN counts.\n3. Give EVERY patient name printed (header, footer, banner), each once;\n   two different patients: both names.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: names read {name_candidates} (confidence {name_conf}); DOBs read\n{dob_candidates}.\nIMAGE: {k}",
+   "user": "FACTS: MANIFEST {manifest_name}, DOB {manifest_dob}; names read {name_candidates} (confidence {name_conf}); DOBs read\n{dob_candidates}.\nIMAGE: {k}",
    "image_px": 1536,
    "answer": {
     "names": {

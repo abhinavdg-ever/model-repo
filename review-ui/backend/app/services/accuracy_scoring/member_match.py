@@ -85,6 +85,17 @@ def _iso_day(value: Any) -> str | None:
     return None
 
 
+_DOB_SPLIT = rx(r"\s*(?:;|\||\n)\s*")
+
+
+def two_dobs(value: Any) -> bool:
+    """memberMatch.ts twoDobs (2026-12-27): two or more different DOBs in one value; one date written two ways is one."""
+    parts = [p.strip() for p in _DOB_SPLIT.split(text(value)) if p.strip()]
+    return len({_iso_day(p) or p for p in parts}) > 1
+
+
 def dob_matches_manifest(found: Any, manifest: Any) -> bool:
+    if two_dobs(found):
+        return False
     a = _iso_day(found)
     return a is not None and a == _iso_day(manifest)

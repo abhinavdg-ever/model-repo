@@ -259,7 +259,7 @@ def member_field_raw(page: Any, staged_page: Any = None) -> dict[str, tuple[Opti
         out[field_id] = _field_raw(field_id, value, get(page, source), get(page, key_source), staged_page)
     # 2026-12-13 (user: "In case of multiple names extracted - Make it lower of them - 10pp.. same with
     # dob"): another person beside the page's name -- KV Extract's own pick (model_name_conflict) or a
-    # key / value name the model scores above flags.M2.model_score_above (0.80) -- makes the name's confidence
+    # key / value name the model scores above flags.M2.model_score_above (0.75) -- makes the name's confidence
     # the highest of theirs less 10 points (2026-12-25, user; the lowest less 10 from 2026-12-13); another DOB
     # above it does the same for the DOB. (Was the average of the two names, 2026-12-02.)
     for field_id, others in (("name", _other_names(page, staged_page, get(page, "detected_name", "extracted_name"))),
@@ -297,7 +297,7 @@ def patient_key(field: str, row: dict[str, Any]) -> bool:
 def extracted_cut() -> float:
     """2026-12-25 (user: "for second match >0.98 show in Extracted. Second name >0.8 -> goes to LLM for second name
     confirmation"): a second name above this shows in Extracted; flags.M2.extracted_score_above. The LLM cut, which
-    also lowers the confidence, is flags.M2.model_score_above (0.80)."""
+    also lowers the confidence, is flags.M2.model_score_above (0.75)."""
     from common.llm_flags import threshold
 
     return float(threshold("M2", "extracted_score_above", 0.98))
@@ -305,15 +305,15 @@ def extracted_cut() -> float:
 
 def _strong_rows(staged_page: Any, field: str) -> list[dict[str, Any]]:
     """The key / value rows of ``field`` read under a patient key (``patient_key``) that the model
-    scores above flags.M2.model_score_above (0.80; 2026-12-25, user: the cut that sends the page to the LLM). A
+    scores above flags.M2.model_score_above (0.75 since 2026-12-27; 2026-12-25, user: the cut that sends the page to the LLM). A
     name must also read as a person's name (``is_person_name``), as for the M2 contenders."""
     from common.llm_flags import threshold
 
     if staged_page is None:
         return []
-    # 2026-12-25 (user: "Also lower confidence in such cases"): a second name the LLM is asked about (above 0.80)
+    # 2026-12-25 (user: "Also lower confidence in such cases"): a second name the LLM is asked about (above 0.75)
     # lowers the confidence too, though Extracted shows it only above 0.98.
-    above = float(threshold("M2", "model_score_above", 0.80))
+    above = float(threshold("M2", "model_score_above", 0.75))
     return [r for r in staged_page.rows(field) if isinstance(r, dict) and str(r.get("value") or "").strip()
             and r.get("model_score") is not None and float(r["model_score"]) > above and patient_key(field, r)
             and (field != "name" or is_person_name(r["value"]))]
@@ -416,7 +416,7 @@ def with_contenders(others: Any, name: Any, dob: Any, member_name: Any, member_d
     """2026-12-13 (user: "Extracted should show the 2 entries no? why only llm?"): the page's other names plus
     every contender that is not the member (``contenders``: key / value rows above 0.98, ``extracted_cut``, keyless ones
     too; 2026-12-25),
-    so Extracted shows a sure second patient (one above 0.80 only goes to the LLM). Names of one person are kept once."""
+    so Extracted shows a sure second patient (one above 0.75 only goes to the LLM). Names of one person are kept once."""
     from modules.member.engine import names_conflict, sounds_same
 
     # 2026-12-14 (user; "Barbara Sr contained so should be 1 name"): an other name that is the member's is not another.
@@ -436,14 +436,14 @@ def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows
                above: Optional[float] = None) -> tuple[list[str], list[str]]:
     """2026-12-13 (user: M2 names and M4 DOBs, through key / value and the manifest search): the page's patient contenders --
     the direct match (the name / DOB the page carries when it is the manifest member's) and every key /
-    value row the model scores above ``flags.M2.model_score_above`` (0.80, 2026-12-25). (people, dates): names that
+    value row the model scores above ``flags.M2.model_score_above`` (0.75, 2026-12-27). (people, dates): names that
     sound the same or are forms of each other are one person, kept as the spelling closest to the
     member's; dates are compared as YYYY-MM-DD."""
     from common.llm_flags import threshold
     from modules.member.engine import distinct_people, names_conflict
 
-    # ``above``: the cut (Extracted passes extracted_cut(), 0.98); else the LLM's, M2.model_score_above (0.80).
-    above = float(threshold("M2", "model_score_above", 0.80)) if above is None else above
+    # ``above``: the cut (Extracted passes extracted_cut(), 0.98); else the LLM's, M2.model_score_above (0.75).
+    above = float(threshold("M2", "model_score_above", 0.75)) if above is None else above
 
     def iso(value: Any) -> Optional[str]:
         if not value:
@@ -484,7 +484,7 @@ def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None
     page's cart for llm_final (2026-12-12). M1 a name or DOB was read but its confidence is under 0.70;
     M3 2+ names on the page that agree only through an initial ("J Smith" / "Jane Smith"); M5 the manual
     scan found a name and key / value none; M2 two or more people among the contenders (the direct
-    match and the key / value names above 0.80, ``contenders``; or KV Extract's own pick of another person,
+    match and the key / value names above 0.75, ``contenders``; or KV Extract's own pick of another person,
     ``model_name_conflict``, 2026-12-25), M4 two or more DOBs among them -- both
     always sent (2026-12-13, user; M2 and M4 folded in). ``member_name`` / ``member_dob``: the manifest's
     (a member_extraction_results row carries them as provided_*). Numbers only, never a name."""

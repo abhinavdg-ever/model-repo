@@ -57,8 +57,8 @@ def test_m2_two_people_among_the_contenders():
                             _row("Anderson Kimberly", 0.97), _row("Jones-Wood Hudson", 0.7790)]})
     assert "M2" in _codes(page, two, **MEMBER)
     one = _Staged({"name": [_row("Kimberly Anderson", 0.9920, True), _row("Anderson Kimberly", 0.97),
-                            _row("Paulette Kordinak", 0.79)]})
-    assert "M2" not in _codes(page, one, **MEMBER)
+                            _row("Paulette Kordinak", 0.74)]})
+    assert "M2" not in _codes(page, one, **MEMBER)  # the cut is 0.75 since 2026-12-27
     forms = _Staged({"name": [_row("Kimberly S", 0.99, True), _row("Kimberly Susan", 0.98)]})
     susan = {"extracted_name": "Kimberly Susan", "confidence": 0.95}
     assert "M2" not in _codes(susan, forms, member_name="Kimberly Susan", member_dob=None)
@@ -68,7 +68,8 @@ def test_m2_two_people_among_the_contenders():
     assert "M2" in _codes(page, direct, **MEMBER)
     # 2026-12-25 (user): the cut is 0.80 (0.98 from 2026-12-15): a second name at 85% is two people, at 79% not.
     assert "M2" in _codes(page, _Staged({"name": [_row("Paulette Kordinak", 0.85)]}), **MEMBER)
-    assert "M2" not in _codes(page, _Staged({"name": [_row("Paulette Kordinak", 0.79)]}), **MEMBER)
+    assert "M2" in _codes(page, _Staged({"name": [_row("Paulette Kordinak", 0.79)]}), **MEMBER)  # over 0.75 (2026-12-27)
+    assert "M2" not in _codes(page, _Staged({"name": [_row("Paulette Kordinak", 0.74)]}), **MEMBER)
     # Extracted (2026-12-25, user): only a second name above 0.98 is shown; 0.80-0.98 goes to the LLM only.
     from modules.member.stage import with_contenders
     shown = lambda score: with_contenders([], "Kimberly Anderson", "1958-10-18", MEMBER["member_name"],
@@ -91,13 +92,13 @@ def test_m2_two_people_among_the_contenders():
 def test_m4_two_dobs_among_the_contenders():
     page = {"extracted_name": "Kimberly Anderson", "extracted_dob": "1958-10-18", "confidence": 0.95}
     two = _Staged({"dob": [_row("03/03/1945", 0.9974), _row("10/18/1958", 0.9996, True)]})
-    # 2026-12-14 (user: only low confidence or 2 names go): M4 is off.
-    assert "M4" not in _codes(page, two, **MEMBER)
+    # 2026-12-27 (user, member spec): M4 is on again.
+    assert "M4" in _codes(page, two, **MEMBER)
     direct = _Staged({"dob": [_row("03/03/1945", 0.97)]})
-    assert "M4" not in _codes(page, direct, **MEMBER)
+    assert "M4" in _codes(page, direct, **MEMBER)  # the member's own DOB + another above 0.75
     same = _Staged({"dob": [_row("10/18/1958", 0.99, True), _row("1958-10-18", 0.98)]})
     assert "M4" not in _codes(page, same, **MEMBER)
-    weak = _Staged({"dob": [_row("03/03/1945", 0.90)]})
+    weak = _Staged({"dob": [_row("03/03/1945", 0.74)]})
     assert "M4" not in _codes(page, weak, **MEMBER)
 
 
@@ -163,7 +164,7 @@ def test_an_m4_page_drops_m1(monkeypatch):
     assert "M1" in _codes(page, one, **MEMBER)
     two = _Staged({"dob": [_row("03/03/1945", 0.9974), _row("10/18/1958", 0.9996, True)]})
     codes = _codes(page, two, **MEMBER)
-    assert "M4" not in codes and "M1" not in codes  # M4 off since 2026-12-14; two DOBs still drop M1
+    assert "M4" in codes and "M1" not in codes  # M4 on again since 2026-12-27; two DOBs drop M1
 
 
 def test_a_dob_not_printed_on_the_page_is_dropped():

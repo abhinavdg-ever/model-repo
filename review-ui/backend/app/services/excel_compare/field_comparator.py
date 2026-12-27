@@ -401,6 +401,12 @@ def _parts(value):
     return parts or [str(value or "")]
 
 
+def two_dobs(value):
+    """Two or more different dates in one DOB cell ("1950-01-02; 1951-03-04"); one date written two ways is one."""
+    days = {clean_date(part) or part for part in _parts(value) if has_value(part)}
+    return len(days) > 1
+
+
 def _values_match(field_name, gt_raw, system_raw, gt_normalized, system_normalized):
     """Any one match is a match (2026-11-01, user): a cell with several values (names,
     IDs, dates ...) matches when one of its values matches one on the other side.
@@ -586,6 +592,10 @@ def compare_fields(gt_row, system_row, fields_to_compare=None, second_is_ground=
         ):
             # A full duplicate the reviewer called junk or blank: a match (2026-11-03, user).
             is_match = True
+        elif field_name == "Extracted DOB" and not second_is_ground and two_dobs(system_raw):
+            # 2026-12-27 (user, member spec): two or more different DOBs on the page are not the member's DOB -- as two
+            # names on the page (the Accuracy view's rule).
+            is_match = False
         elif presence in ("yes", "no"):
             # "Is a member ID on the page?" -- found or not, not the value.
             # An algo "-" or "N/A" is "none found", as a blank is.

@@ -120,6 +120,15 @@ def date_on_page(value: Any, text: str) -> bool:
 _ALIAS_LABEL = r"(?:legal\s+name|a\.?\s?k\.?\s?a\.?|also\s+known\s+as|preferred(?:\s+name)?|maiden(?:\s+name)?|former(?:ly|\s+name)?|nick\s*name|alias)"
 
 
+def labels_as(name: str, form: str, text: str) -> bool:
+    """``name`` is printed right before an alias label that carries ``form`` ("Mary Roe (Legal name: Jane Smith)"):
+    one patient in two forms (2026-12-27, user)."""
+    def body(n: str) -> str:
+        return r"\W+".join(re.escape(w) for w in re.findall(r"[A-Za-z]+", n or ""))
+    a, b = body(name), body(form)
+    return bool(a and b) and re.search(rf"(?i){a}\W{{0,4}}{_ALIAS_LABEL}\W{{0,4}}{b}", text or "") is not None
+
+
 def alias_name(name: str, text: str) -> bool:
     """The name is printed right after an alias label ("(Legal name: Elizabeth McCall)"): the patient's other
     name, not another patient."""
