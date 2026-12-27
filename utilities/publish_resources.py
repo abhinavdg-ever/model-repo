@@ -15,6 +15,11 @@ Examples::
     python ../utilities/publish_resources.py --model page-family --version v4 --from /data/page-family
     python ../utilities/publish_resources.py --canon --version 2026-11-08a
     python ../utilities/publish_resources.py --list
+    python ../utilities/publish_resources.py --all --version 2026-12-27 --dry-run   # every model folder
+    python ../utilities/publish_resources.py --all --version 2026-12-27 --skip ner
+
+``--all`` publishes every folder under core-pipeline/models/ except old copies (a name with
+``_before_``) and ``--skip`` ones, each under the same version, one manifest update per model.
 
 Rolling back = publish the old folder again under its version (or a new one).
 ``._*`` AppleDouble files, ``.DS_Store`` and ``__pycache__`` are never uploaded.
@@ -46,6 +51,14 @@ def _container():
     return get_blob_service_client().get_container_client(settings()["container"])
 
 
+def all_models(models_dir: Path, skip: list[str]) -> list[str]:
+    """The model folders --all publishes: every folder, minus old copies (``_before_``), hidden ones and --skip."""
+    leave = {name.strip() for name in skip}
+    return sorted(p.name for p in models_dir.iterdir()
+                  if p.is_dir() and not p.name.startswith((".", "_")) and "_before_" not in p.name
+                  and p.name not in leave)
+
+
 def _mb(n: int) -> str:
     return f"{n / 1_048_576:.1f} MB"
 
@@ -58,6 +71,9 @@ def main(argv: list[str] | None = None) -> int:
     what.add_argument("--model", metavar="NAME", help="folder name under core-pipeline/models/")
     what.add_argument("--canon", action="store_true", help="core-pipeline/resources/canon/*.json")
     what.add_argument("--list", action="store_true", help="print manifest.json")
+    what.add_argument("--all", action="store_true", help="every model folder under core-pipeline/models/")
+    parser.add_argument("--skip", action="append", default=[], metavar="NAME",
+                        help="with --all: leave this model out (repeatable)")
     parser.add_argument("--version", help="version folder, e.g. v3 or 2026-11-08a")
     parser.add_argument("--from", dest="src", type=Path,
                         help="publish this folder instead of the default one")
@@ -80,9 +96,25 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if not args.version:
-        parser.error("--version is required with --model / --canon")
+        parser.error("--version is required with --model / --canon / --all")
     if "/" in args.version or "\\" in args.version:
         parser.error("--version must be one folder name")
+
+    if args.all:
+        if args.src:
+            parser.error("--from does not go with --all")
+        names = all_models(MODELS_DIR, args.skip)
+        if not names:
+            parser.error(f"no model folders under {MODELS_DIR}")
+        grand = 0
+        for name in names:
+            result = publish_model(container, name, args.version, MODELS_DIR / name, dry_run=args.dry_run)
+            size = sum(f["size"] for f in result["files"].values())
+            grand += size
+            print(f"{'would upload' if args.dry_run else 'uploaded'} {len(result['blobs'])} file(s), {_mb(size)} "
+                  f"-> {result['item']} {result['version']}")
+        print(f"{len(names)} model(s), {_mb(grand)} in all" + ("" if args.dry_run else " (manifest.json updated)"))
+        return 0
 
     if args.model:
         if "/" in args.model or "\\" in args.model:
