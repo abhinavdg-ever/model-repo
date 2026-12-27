@@ -179,6 +179,7 @@ def upsert_ground_truth(s: CosmosSink, rows: list[dict[str, Any]], columns_for) 
             for c in columns:
                 doc[c] = _doc_value(c, row.get(c))
             doc["source_path"] = row.get("source_path")
+            doc.update(ground_truth="reviewer", level="page")   # review-ui store/cosmos/review.py gt_kind
             doc["updated_at"] = _now()
             last_bulk: dict[str, Any] = {}
             for entry in doc.get("entries") or []:

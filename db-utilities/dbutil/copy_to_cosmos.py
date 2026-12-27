@@ -290,12 +290,13 @@ def migrate_manifest_and_ground_truth(conn: Any, store: Any, names: list[str], *
         keep_gt: dict[str, set[str]] = {n: set() for n in names}
         for g in gt:
             doc = gt_lists({k: v for k, v in g.items() if k != "id"})
-            doc.update({"id": f"page-{int(g['page_number'])}", "entries": entries.get(int(g["id"]), [])})
+            doc.update({"id": f"page-{int(g['page_number'])}", "entries": entries.get(int(g["id"]), []),
+                        "ground_truth": "reviewer", "level": "page"})
             gt_container.upsert_item(_json(doc))
             keep_gt.setdefault(g["chart_name"], set()).add(doc["id"])
         for n, review in reviews.items():
             if review is not None:
-                gt_container.upsert_item(_json(review))
+                gt_container.upsert_item(_json({**review, "ground_truth": "reviewer", "level": "chart"}))
                 keep_gt.setdefault(n, set()).add("chart")
         # Upsert first, then drop what Postgres no longer has, chart by chart.
         for n in names:

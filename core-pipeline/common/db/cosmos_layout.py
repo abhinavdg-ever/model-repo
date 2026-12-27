@@ -3,18 +3,20 @@ review-ui (app/store/cosmos/cosmos_layout.py) and tests/test_cosmos_layout.py ke
 
     {id: "page-<page_id>", chart_name, page_id,
      page:      the page_list row,
-     extracted: {metric: {value, confidence, source}}   the stages' answers (built from evidence; read by people)
+     extracted: {metric: {value, confidence, source}}   the stages' answers, stored only here
      final:     {metric: {value, confidence, source}}   imaging_final
      final_llm: {metric: {value, confidence, source}}   imaging_final_llm
-     llm_review_required: why the page needed an LLM review ("" when it did not)
+     llm_review_required: {check: {llm_required, sent, agrees, cost, ...}}   common/llm_review.py
      common:    {quality, ocr}                          read by many stages
      evidence:  {blank_junk, duplicate, dos, classification, encounter, sequencing, continuity,
                  additional_details, provider_signature, member_extraction, stages}   one stage's own rows
+     common / evidence rows leave out the columns ``extracted`` holds (``split_extracted``); ``restored`` puts
+     them back, so a reader gets each row as the stage wrote it.
 
 Metric names are the Cosmos names (``rename``: row column -> Cosmos field, the same map for all three layers).
 ``final`` / ``final_llm`` hold every imaging_final column: the ``confidences`` map, ``page_type_source``,
 ``dos_source``, ``readability_confidence`` and ``readability_rule`` are folded into their metrics' confidence and
-source, and come back out unchanged (``final_row``). ``extracted`` is for reading only; nothing loads it back.
+source, and come back out unchanged (``final_row``).
 """
 from __future__ import annotations
 
@@ -35,6 +37,8 @@ MEMBER_RAW = {"member_name": "name", "member_dob": "dob"}   # confidences.member
 FOLDED = {"confidences"} | set(CONFIDENCE_COLUMN.values()) | set(SOURCE_COLUMN.values())
 ROW_META = {"id", "chart_id", "page_id", "created_at", "updated_at"}
 OTHER_CONFIDENCES = "confidences_other"   # a confidences key no column claims (kept, never lost)
+
+COMMON_ROWS = {"quality", "ocr"}   # the rows under "common"; every other row is under "evidence"
 
 # blank_junk_classification pass -> evidence name (pass 1 was removed 2026-12-06).
 BLANK_JUNK_PASS = {2: "blank_junk", 3: "duplicate"}
@@ -133,17 +137,57 @@ EXTRACTED = (
 
 
 def extracted_layer(rows: dict[str, Any], rename: Rename) -> dict[str, Any]:
-    """The stages' answers in the Final shape, from the page's common + evidence rows. Read by people only."""
+    """The stages' answers in the Final shape, from the page's common + evidence rows (``split_extracted``)."""
+    return split_extracted(rows, rename)[0]
+
+
+def split_extracted(rows: dict[str, Any], rename: Rename) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(extracted, the rows without what extracted now holds). A stage answer is stored once, in ``extracted``;
+    ``merge_extracted`` puts it back into its row when the document is read."""
     out: dict[str, Any] = {}
+    lifted: dict[str, set[str]] = {}
     for metric, field, value_key, confidence_key, source_key in EXTRACTED:
         row = rows.get(field)
-        if not isinstance(row, dict) or row.get(value_key) is None:
+        if not isinstance(row, dict):
             continue
-        out[rename.get(metric, metric)] = _entry(row[value_key], row.get(confidence_key) if confidence_key else None,
-                                                 row.get(source_key) if source_key else None)
+        taken = lifted.get(field, set())
+        # A metric with no value is kept only for a confidence / source no other metric of the row carries.
+        if row.get(value_key) is None and not any(k and k not in taken and row.get(k) is not None
+                                                  for k in (confidence_key, source_key)):
+            continue
+        entry: dict[str, Any] = {"value": row.get(value_key)}
+        if confidence_key and row.get(confidence_key) is not None:
+            entry["confidence"] = row[confidence_key]
+        if source_key and row.get(source_key) is not None:
+            entry["source"] = row[source_key]
+        out[rename.get(metric, metric)] = entry
+        lifted.setdefault(field, set()).update(k for k in (value_key, confidence_key, source_key) if k)
     dup = rows.get("duplicate")
     if isinstance(dup, dict) and dup.get("duplicate_of_page_id") is not None:
         out["is_duplicate"] = _entry(True, dup.get("duplicate_confidence"), f"page {dup['duplicate_of_page_id']}")
+    rest = {field: ({k: v for k, v in row.items() if k not in lifted[field]} if field in lifted else row)
+            for field, row in rows.items()}
+    return out, rest
+
+
+def merge_extracted(extracted: Optional[dict[str, Any]], rows: dict[str, Any], rename: Rename) -> dict[str, Any]:
+    """``split_extracted`` undone: each extracted entry back into its row's columns (a row that held nothing else
+    is made). A document written before the split (rows still whole) passes through unchanged."""
+    if not isinstance(extracted, dict):
+        return rows
+    out = {field: dict(row) if isinstance(row, dict) else row for field, row in rows.items()}
+    for metric, field, value_key, confidence_key, source_key in EXTRACTED:
+        entry = extracted.get(rename.get(metric, metric))
+        if not isinstance(entry, dict):
+            continue
+        row = out.setdefault(field, {})
+        if not isinstance(row, dict):
+            continue
+        row.setdefault(value_key, entry.get("value"))
+        if confidence_key:
+            row.setdefault(confidence_key, entry.get("confidence"))
+        if source_key:
+            row.setdefault(source_key, entry.get("source"))
     return out
 
 
@@ -158,12 +202,20 @@ def blank_junk_pass(name: str) -> Optional[int]:
     return int(name.rsplit("_", 1)[1]) if name.startswith("blank_junk_") and name.rsplit("_", 1)[1].isdigit() else None
 
 
+def restored(doc: dict[str, Any], rename: Rename) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(common, evidence) with the extracted values back in their rows, as the stages wrote them."""
+    common = dict(doc.get("common") or {})
+    evidence = dict(doc.get("evidence") or {})
+    rows = merge_extracted(doc.get("extracted"), {**common, **evidence}, rename)
+    return ({k: rows[k] for k in rows if k in common or k in COMMON_ROWS},
+            {k: rows[k] for k in rows if not (k in common or k in COMMON_ROWS)})
+
+
 def flat(doc: dict[str, Any], rename: Rename, *, final_names: Callable[[Any], Any] = lambda r: r) -> dict[str, Any]:
     """One page document as one flat dict: page, every common / evidence field at the top, blank_junk by pass
     ({"2": verdict, "3": duplicate check}), imaging_final / imaging_final_llm as rows (``final_names`` applied:
     review-ui keeps the Cosmos names), llm_review_required, extracted."""
-    common = doc.get("common") or {}
-    evidence = dict(doc.get("evidence") or {})
+    common, evidence = restored(doc, rename)
     blank_junk = {}
     for name in list(evidence):
         pass_no = blank_junk_pass(name)

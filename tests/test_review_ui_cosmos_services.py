@@ -283,6 +283,7 @@ def test_manual_save_writes_the_labels_and_a_manual_entry(cosmos, containers):
     assert doc["rotation"] is None  # a manual save sets every column it edits, as _UPSERT does
     assert doc["source_page_id"] == "1.jpg" and doc["source_path"] == "gt.xlsx"  # kept
     assert [e["entry_mode"] for e in doc["entries"]] == ["bulk_upload", "manual_entry"]
+    assert doc["ground_truth"] == "reviewer" and doc["level"] == "page"
     manual = doc["entries"][-1]
     assert manual["user_id"] == 7 and manual["labels"]["member_name"] == "Yes"
     assert set(manual["labels"]) == set(gt._MANUAL_COLUMNS)
@@ -861,6 +862,12 @@ def test_qa_ground_truth_is_kept_in_cosmos(cosmos, containers):
     assert saved["codeable"] == "Codable" and saved["source_file"] == qa.CHART_VIEW_SOURCE
     doc = containers["ground_truth"].read_item("qa-1", partition_key="c1")
     assert doc["labels"]["Page Type"] == "Lab Report" and doc["labels"]["Codable / Non-Codable"] == "Codable"
+    # 2026-12-27 (user): QA vs reviewer, page vs chart; every QA save kept, the chart level noted.
+    assert doc["ground_truth"] == "qa" and doc["level"] == "page"
+    assert [e["entry_mode"] for e in doc["entries"]] == ["qa_file", "manual_entry"]
+    chart = containers["ground_truth"].read_item("qa-chart", partition_key="c1")
+    assert chart["ground_truth"] == "qa" and chart["level"] == "chart" and chart["pages"] == [1, 2]
+    assert chart["source_files"][0] == "qa.csv" and chart["updated_at"]
 
     # A later QA file replaces the page (its row wins), as the Postgres upsert.
     qa.store_sheet("", "public", b"PDF ID,Page Number,Page Type\nc1,1,Radiology Report\n", "qa2.csv", "qa2.csv", 7)

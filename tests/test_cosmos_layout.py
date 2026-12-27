@@ -49,6 +49,26 @@ def test_extracted_is_the_stages_answers_in_the_same_shape():
     assert out["is_duplicate"] == {"value": True, "confidence": 0.97, "source": "page 3"}
 
 
+def test_extracted_is_stored_once_and_comes_back_whole():
+    rows = {"quality": {"page_id": 5, "quality_tag": "Medium", "quality_score": 0.55, "quality_detail": {},
+                        "is_readable": True, "readability_confidence": 0.9, "readability_rule": "R1"},
+            "member_extraction": {"page_id": 5, "extracted_name": "<name>", "extracted_dob": None,
+                                  "confidence": 0.8, "detection_source_name": "kv", "page_status": "match"},
+            "dos": {"page_id": 5, "date_of_service_from": "2025-01-02", "date_of_service_to": None,
+                    "confidence": 0.5, "extraction_method": "kv"}}
+    extracted, rest = layout.split_extracted(rows, FINAL_TO_COSMOS)
+    assert "quality_tag" not in rest["quality"] and rest["quality"]["quality_detail"] == {}
+    assert set(rest["member_extraction"]) == {"page_id", "extracted_dob", "page_status"}
+    assert "member_dob" not in extracted and "dos_to" not in extracted
+    doc = {"extracted": extracted, "common": {"quality": rest["quality"]},
+           "evidence": {k: v for k, v in rest.items() if k != "quality"}}
+    common, evidence = layout.restored(doc, FINAL_TO_COSMOS)
+    assert common["quality"] == rows["quality"]
+    assert evidence["dos"] == rows["dos"] and evidence["member_extraction"] == rows["member_extraction"]
+    whole = {"common": {"quality": rows["quality"]}, "evidence": {"dos": rows["dos"]}}   # written before the split
+    assert layout.restored(whole, FINAL_TO_COSMOS) == ({"quality": rows["quality"]}, {"dos": rows["dos"]})
+
+
 def test_blank_junk_passes_have_names():
     assert layout.blank_junk_name(2) == "blank_junk" and layout.blank_junk_name(3) == "duplicate"
     assert layout.blank_junk_pass("duplicate") == 3 and layout.blank_junk_pass("dos") is None

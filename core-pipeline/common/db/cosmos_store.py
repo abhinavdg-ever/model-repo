@@ -12,7 +12,7 @@ behaviour (the tests cover MemoryStore), plus
 
 Documents (database ``COSMOS_DATABASE``; containers created 2026-11-07):
 
-  charts   {id: "chart", chart_name, chart, member_summary}           pk /chart_name
+  charts   {id: "chart", chart_name, chart, member_summary, llm_review_required}           pk /chart_name
            {id: "counters", chart_name: "_meta", next_id}             (id allocation)
   pages    {id: "page-<page_id>", chart_name, page_id, page, extracted, final, final_llm,
             llm_review_required, common: {quality, ocr}, evidence: {...}}
@@ -121,12 +121,19 @@ WRITE_PREFIXES = ("upsert_", "set_", "init_", "reset_", "clear_", "delete_", "ma
                   "replace_")
 CROSS_CHART = {"list_stages", "list_jobs", "get_job", "list_run_usage_daily", "list_finished_chart_names",
                "list_manifest_members", "count_manifest_members", "upsert_manifest_member",
-               "upsert_manifest_members", "create_job", "update_job", "heartbeat_job", "insert_run_usage"}
+               "upsert_manifest_members", "create_job", "update_job", "heartbeat_job", "insert_run_usage",
+               "upsert_chart_llm_cost"}
 
 
 def _json(value: Any) -> Any:
     """Round-trip through JSON (dates, Decimals -> str) so a doc is what Cosmos stores."""
     return json.loads(json.dumps(value, default=str))
+
+
+def _now_iso() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _digest(doc: dict[str, Any]) -> str:
@@ -239,7 +246,9 @@ class CosmosStore(MemoryStore):
                     raise
                 doc = None
             if doc is not None:
-                chart = doc["chart"]
+                chart = dict(doc["chart"])
+                if doc.get(LLM_REVIEW):
+                    chart[LLM_REVIEW] = doc[LLM_REVIEW]
                 cid = int(chart["id"])
                 self.charts[cid] = chart
                 self.charts_by_name[chart_name] = cid
@@ -305,7 +314,8 @@ class CosmosStore(MemoryStore):
         ids = self.pages_by_chart.setdefault(int(page["chart_id"]), [])
         if pid not in ids:
             ids.append(pid)
-        rows = {**(doc.get("common") or {}), **(doc.get("evidence") or {})}
+        common, evidence = layout.restored(doc, FINAL_TO_COSMOS)
+        rows = {**common, **evidence}
         for attr, field in PAGE_FIELDS.items():
             if attr in FINAL_FIELDS:
                 value = layout.final_row(doc.get(FINAL_FIELDS[attr]), FINAL_TO_COSMOS)
@@ -331,8 +341,10 @@ class CosmosStore(MemoryStore):
         cid = self.charts_by_name.get(chart_name)
         if cid is None or cid not in self.charts:
             return None
-        return _json({"id": "chart", "chart_name": chart_name, "chart": self.charts[cid],
-                      "member_summary": self.member_summaries.get(cid)})
+        chart = dict(self.charts[cid])
+        review = chart.pop(LLM_REVIEW, None)
+        return _json({"id": "chart", "chart_name": chart_name, "chart": chart,
+                      "member_summary": self.member_summaries.get(cid), LLM_REVIEW: review or {}})
 
     def _page_doc(self, chart_name: str, page_id: int) -> Optional[dict[str, Any]]:
         from common.db import cosmos_layout as layout
@@ -359,9 +371,49 @@ class CosmosStore(MemoryStore):
                 name = layout.blank_junk_name(pass_no)
                 evidence[name] = _pruned(name, row)
         evidence["stages"] = _pruned("stages", {_tuple_key(k): v for k, v in self.page_stages.items() if k[0] == page_id})
+        extracted, rest = layout.split_extracted({**common, **evidence}, FINAL_TO_COSMOS)
+        common = {k: rest[k] for k in common}
+        evidence = {k: rest[k] for k in evidence}
         return _json({"id": f"page-{page_id}", "chart_name": chart_name, "page_id": page_id, "page": _pruned("page", page),
-                      "extracted": layout.extracted_layer({**common, **evidence}, FINAL_TO_COSMOS), **finals,
-                      LLM_REVIEW: llm_review or "", "common": common, "evidence": evidence})
+                      "extracted": extracted, **finals,
+                      LLM_REVIEW: llm_review or {}, "common": common, "evidence": evidence})
+
+    def _save_cost(self, row: dict[str, Any]) -> None:
+        """The chart's cost in ``metrics`` (2026-12-27, user): {id: "cost-<chart>", period: "cost", the
+        chart_llm_cost row, run / batch, docintel_pages (pages with Doc Intel text), llm_review_required (the
+        chart's LLM checks scored)}. A partial run keeps the types it did not ask, as the SQL upsert does."""
+        container = self._c.get("metrics")
+        chart_name = str(row.get("chart_name") or "")
+        if container is None or not chart_name:
+            return
+        self.load_chart(chart_name)
+        doc_id = "cost-" + chart_name.replace("/", "_").replace("\\", "_").replace("?", "_").replace("#", "_")
+        new = {k: v for k, v in row.items() if k != "partial"}
+        old = None
+        if row.get("partial"):
+            try:
+                old = container.read_item(doc_id, partition_key="cost")
+            except Exception:  # noqa: BLE001 - none yet
+                old = None
+        if old:
+            for key, value in new.items():
+                if key.endswith("_cost") and key not in ("llm_cost", "docintel_cost", "total_cost") \
+                        and not float(value or 0):
+                    new[key] = old.get(key, value)
+            new["llm_calls"] = int(old.get("llm_calls") or 0) + int(new.get("llm_calls") or 0)
+            new["pages"] = max(int(old.get("pages") or 0), int(new.get("pages") or 0))
+            new["llm_cost"] = round(sum(float(v or 0) for k, v in new.items() if k.endswith("_cost")
+                                        and k not in ("llm_cost", "docintel_cost", "total_cost")), 6)
+            new["docintel_cost"] = max(float(old.get("docintel_cost") or 0), float(new.get("docintel_cost") or 0))
+            new["total_cost"] = round(float(new["llm_cost"]) + float(new["docintel_cost"]), 6)
+        cid = self.charts_by_name.get(chart_name)
+        chart = self.charts.get(cid, {}) if cid is not None else {}
+        pids = set(self.pages_by_chart.get(cid, [])) if cid is not None else set()
+        new.update(id=doc_id, period="cost", chart_name=chart_name, run_id=chart.get("run_id"),
+                   batch_id=chart.get("batch_id"),
+                   docintel_pages=len({k[0] for k in self.ocr if k[0] in pids and k[1] == "azuredocintel"}),
+                   llm_review_required=chart.get(LLM_REVIEW) or {}, updated_at=_now_iso())
+        container.upsert_item(_json(new))
 
     def _manifest_doc(self, row: dict[str, Any]) -> dict[str, Any]:
         return _json({"id": f"m-{row['id']}", "chart_name": row["record_id"], "member": row})
@@ -497,6 +549,10 @@ class CosmosStore(MemoryStore):
             job_id = result if name == "create_job" else (kwargs.get("job_id") or (args[0] if args else None))
             self._flush_job(job_id)
             return result
+        if name == "upsert_chart_llm_cost":
+            row = kwargs.get("row") or args[0]
+            self._save_cost(row)
+            return None
         if name == "insert_run_usage":
             row = kwargs.get("row") or args[0]
             chart_name = str(row.get("chart_name") or SERVICE)
@@ -721,7 +777,7 @@ def _containers() -> dict[str, Any]:
         raise RuntimeError("DB_BACKEND=cosmos / both needs COSMOS_ENDPOINT in .env")
     database = CosmosClient(endpoint, credential=cosmos_credential()).get_database_client(
         (os.environ.get("COSMOS_DATABASE") or "imaging").strip())
-    return {name: database.get_container_client(name) for name in ("charts", "pages", "runs", "manifest")}
+    return {name: database.get_container_client(name) for name in ("charts", "pages", "runs", "manifest", "metrics")}
 
 
 # How to sign in to Cosmos. COSMOS_AUTH:

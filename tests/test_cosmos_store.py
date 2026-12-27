@@ -30,7 +30,7 @@ class FakeContainer:
         self._etag += 1
         stored = copy.deepcopy(doc)
         stored["_etag"] = str(self._etag)
-        self.items[(doc["chart_name"] if "chart_name" in doc else doc["period"], doc["id"])] = stored
+        self.items[(doc["period"] if "period" in doc else doc["chart_name"], doc["id"])] = stored   # metrics: /period
         self.writes += 1
         return copy.deepcopy(stored)
 
@@ -123,24 +123,33 @@ def test_documents_follow_the_plan(containers):
 
 def test_page_documents_have_the_layers(containers):
     """2026-12-27 (user): page, extracted / final / final_llm, llm_review_required, common, evidence; the
-    review flags nothing reads are not written; a fresh store reads the review string back."""
+    review flags nothing reads are not written; a stage answer is stored once (extracted), and a fresh store
+    reads the rows and the review back whole."""
     import common.db as db
 
     store = CosmosStore(containers)
     chart_id, page_ids = _write_a_chart(store)
     db.upsert_quality(store, chart_id=chart_id, page_id=page_ids[1], printed_or_handwritten="printed",
                       review_required=True)
-    db.set_llm_review_required(store, chart_id=chart_id, page_id=page_ids[1], value="readability Q2: side cut")
+    review = {"readability": {"llm_required": "yes", "case": "Q2", "sent": "yes", "agrees": "no", "cost": 0.0002}}
+    db.set_llm_review_required(store, chart_id=chart_id, page_id=page_ids[1], value=review)
+    db.set_chart_llm_review(store, chart_id=chart_id, value={"total": {"sent": 1, "cost": 0.0002}})
     store.flush_chart("C1")
     doc = containers["pages"].items[("C1", f"page-{page_ids[1]}")]
     assert set(doc) >= {"page", "extracted", "final", "final_llm", "llm_review_required", "common", "evidence"}
-    assert doc["llm_review_required"] == "readability Q2: side cut"
+    assert doc["llm_review_required"] == review
     assert "review_required" not in doc["common"]["quality"] and "llm_review_required" not in doc["common"]["quality"]
     assert doc["extracted"]["printed_or_handwritten"]["value"] == "printed"
+    assert "printed_or_handwritten" not in doc["common"]["quality"]          # stored once, in extracted
     one = containers["pages"].items[("C1", f"page-{page_ids[0]}")]
-    assert one["common"]["ocr"]["tesseract"]["raw_text"] == "hello page one" and one["llm_review_required"] == ""
+    assert one["common"]["ocr"]["tesseract"]["raw_text"] == "hello page one" and one["llm_review_required"] == {}
+    chart_doc = containers["charts"].items[("C1", "chart")]
+    assert chart_doc["llm_review_required"] == {"total": {"sent": 1, "cost": 0.0002}}
+    assert "llm_review_required" not in chart_doc["chart"]
     fresh = CosmosStore(containers)
-    assert db.get_quality_map(fresh, chart_id)[page_ids[1]]["llm_review_required"] == "readability Q2: side cut"
+    quality = db.get_quality_map(fresh, chart_id)[page_ids[1]]
+    assert quality["llm_review_required"] == review and quality["printed_or_handwritten"] == "printed"
+    assert fresh.charts[chart_id]["llm_review_required"] == {"total": {"sent": 1, "cost": 0.0002}}
 
 
 def test_unchanged_documents_are_not_written_again(containers):
@@ -192,3 +201,24 @@ def test_a_failed_copy_never_breaks_the_postgres_write(monkeypatch):
     before = cosmos_store.mirror_failures()
     cosmos_store.mirror_write("upsert_ocr_result", None, (), {}, None)   # logs, does not raise
     assert cosmos_store.mirror_failures() == before + 1
+
+
+def test_the_chart_cost_goes_to_metrics(containers):
+    """2026-12-27 (user): Doc Intel and LLM cost per chart in metrics (cost-<chart>), with the LLM checks scored;
+    a partial run keeps the types it did not ask."""
+    import common.db as db
+
+    containers = {**containers, "metrics": FakeContainer("metrics")}
+    store = CosmosStore(containers)
+    chart_id, page_ids = _write_a_chart(store)
+    db.upsert_ocr_result(store, chart_id=chart_id, page_id=page_ids[1], ocr_type="azuredocintel", raw_text="x")
+    db.set_chart_llm_review(store, chart_id=chart_id, value={"total": {"sent": 2}})
+    row = {"chart_id": chart_id, "chart_name": "C1", "pages": 2, "llm_calls": 2, "dos_cost": 0.002,
+           "member_cost": 0.001, "llm_cost": 0.003, "docintel_cost": 0.0006, "total_cost": 0.0036, "partial": False}
+    db.upsert_chart_llm_cost(store, row)
+    doc = containers["metrics"].items[("cost", "cost-C1")]
+    assert doc["docintel_pages"] == 1 and doc["llm_review_required"] == {"total": {"sent": 2}}
+    db.upsert_chart_llm_cost(store, {**row, "dos_cost": 0, "member_cost": 0.004, "llm_calls": 1, "partial": True})
+    doc = containers["metrics"].items[("cost", "cost-C1")]
+    assert doc["dos_cost"] == 0.002 and doc["member_cost"] == 0.004 and doc["llm_calls"] == 3
+    assert doc["llm_cost"] == 0.006

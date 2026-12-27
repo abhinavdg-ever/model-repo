@@ -177,7 +177,10 @@ def record(
                     fh.write(json.dumps(row) + "\n")
                 write_reports(folder)
         from apps.worker import usage
+        from common import llm_review
 
+        if chart.get("id") is not None and chart.get("chart_name"):
+            row["llm_review_required"] = llm_review.sync(int(chart["id"]), str(chart["chart_name"]))
         usage.write(row, results)  # run_usage: the database copy, with cost (never raises)
         logger.info(
             "run stats — %ss, %d page(s), OCR %s, Doc Intel %d page(s)",

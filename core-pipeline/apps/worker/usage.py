@@ -288,6 +288,8 @@ def write(run: dict[str, Any], results: dict[str, Any]) -> Optional[dict[str, An
     calls = take_llm(run.get("chart_id"))
     try:
         row = build(run, results, calls)
+        if run.get("llm_review_required"):
+            row["llm_review_required"] = run["llm_review_required"]   # Cosmos keeps it on the usage document
     except Exception as exc:  # noqa: BLE001
         logger.warning("run usage not built: %s", exc)
         return None

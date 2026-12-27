@@ -596,12 +596,11 @@ def _write_readability(conn: Any, chart_id: int, by_id: dict[int, dict[str, Any]
     """Store the readability LLM's answers (and clear an earlier run's on a page not asked); add the
     staging rows. Returns how many pages the LLM changed."""
     from common import llm_checks
-    from common.db import set_llm_review_required, set_readability_llm
+    from common.db import set_readability_llm
     from modules.ocr import readability_llm
 
     changed = 0
     for pid, page in by_id.items():
-        set_llm_review_required(conn, chart_id=chart_id, page_id=pid, value=readability_llm.review_label(cases.get(pid)))
         q = quality.get(pid) or {}
         old = _detail(q).get("readability_llm") if q else None
         v2 = (decisions.get(pid) or {}).get("readability") or {}

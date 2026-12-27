@@ -78,6 +78,10 @@ def get_llm_cost(
     (pages with Final OCR 2 x DOCINTEL_PER_PAGE) and total."""
     _admin_with_db(user, settings, what="see the LLM cost", kept="LLM cost is kept")
     base = {"types": list(COST_TYPES), "docintel_per_page": DOCINTEL_PER_PAGE, "pages_per_chart": PAGES_PER_CHART}
+    from app.services import backend
+
+    if backend.reads_cosmos():
+        return {**base, "items": _cosmos_rows(settings, limit)}
     try:
         with connection(settings.database_url, settings.db_schema) as conn, conn.cursor() as cur:
             cur.execute("SELECT to_regclass('chart_llm_cost') IS NOT NULL AS present")
@@ -97,3 +101,24 @@ def get_llm_cost(
         logger.warning("llm cost read failed: %s", exc)
         raise HTTPException(status_code=502, detail="Could not read the LLM cost") from exc
     return {**base, "items": [_row(r, tags.get(str(r.get("chart_name")), [])) for r in rows]}
+
+
+def _cosmos_rows(settings: Settings, limit: int) -> list[dict[str, Any]]:
+    """The charts' cost documents in ``metrics`` (period "cost", written by core-pipeline after each run)."""
+    from app.services import backend
+
+    try:
+        docs = backend.cosmos().query("metrics", "SELECT * FROM c", "cost")
+        try:
+            tags = chart_tags_map(settings.database_url, settings.db_schema)
+        except Exception as exc:  # noqa: BLE001 - tags are a filter, not the table
+            logger.warning("llm cost: tags not read: %s", exc)
+            tags = {}
+    except Exception as exc:
+        logger.warning("llm cost read failed: %s", exc)
+        raise HTTPException(status_code=502, detail="Could not read the LLM cost") from exc
+    docs = sorted((d for d in docs if d.get("period") == "cost"),
+                  key=lambda d: str(d.get("last_run_completed_at") or ""), reverse=True)[:limit]
+    keep = ("period", "_rid", "_self", "_etag", "_attachments", "_ts", "updated_at")
+    return [_row({k: v for k, v in d.items() if k not in keep}, tags.get(str(d.get("chart_name")), []))
+            for d in docs]

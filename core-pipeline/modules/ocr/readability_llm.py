@@ -56,17 +56,6 @@ def edge_note(profile: dict[str, Any], edges: Optional[dict[str, Any]]) -> Optio
     return "; ".join(notes) or None
 
 
-CASE_LABEL = {CODE: "20-50% match", EDGE_CODE: "side cut", HW_CODE: "handwritten"}
-
-
-def review_label(case: Optional[dict[str, Any]]) -> str:
-    """The page's ``llm_review_required`` string: "readability Q2: side cut", or "" when no LLM review is needed."""
-    if not case:
-        return ""
-    code = str(case.get("code") or CODE)
-    return f"readability {code}: {CASE_LABEL.get(code, 'unsure')}"
-
-
 def needs_llm(profile: dict[str, Any], decided: dict[str, Any], edges: Optional[dict[str, Any]] = None,
               hw_pct: Optional[float] = None) -> Optional[dict[str, Any]]:
     """The page's case for the readability LLM, or None. Never a blank page (R0); a printed page under the Sure No

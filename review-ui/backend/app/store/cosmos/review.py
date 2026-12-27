@@ -17,9 +17,13 @@ Documents, all in database ``COSMOS_DATABASE``:
                 The chart-level review tables, keyed by chart name as in Postgres, so they
                 survive a chart delete with the page ground truth.
                 {id: "qa-<n>", chart_name, page_number, <qa_ground_truth columns>, labels,
-                 source_file, user_id, created_at, updated_at}  (2026-11-25: QA ground truth,
+                 source_file, user_id, created_at, updated_at, entries}  (2026-11-25: QA ground truth,
                  the qa_ground_truth table; never a "page-" doc, so client ground truth
                  queries never read it)
+                {id: "qa-chart", chart_name, source_files, pages, page_count, user_id, created_at,
+                 updated_at}  the chart level of the QA ground truth
+                Every ground_truth doc carries ground_truth (reviewer | qa) and level (page | chart),
+                ``gt_kind``; entries = every save (what, how, who, when), updated_at = the last one.
   metrics       {id: "<feature>", period: "confidence_calibration", feature, knots, pages,
                  user_id, created_at, updated_at}  (2026-11-25: the confidence_calibration
                  table; the "summary" partition holds the chart summaries)
@@ -61,6 +65,7 @@ from app.store.cosmos.repository import CosmosFolderRepository, _TRUTH_COLUMNS, 
 logger = logging.getLogger("review_ui.cosmos.review")
 
 CHART_DOC = "chart"
+QA_CHART_DOC = "qa-chart"   # the chart's QA loads: files, pages, who and when
 # metrics partition of the Page Type / Codability confidence curves (2026-11-25).
 CALIBRATION_PERIOD = "confidence_calibration"
 ARCHIVED_TAGS_PERIOD = "archived_tags"  # 2026-12-16 (user): review-ui's archived chart tags
@@ -101,6 +106,15 @@ def _int(value: Any) -> int | None:
         return int(value) if value is not None else None
     except (TypeError, ValueError):
         return None
+
+
+def gt_kind(doc_id: str) -> dict[str, str]:
+    """Which ground truth a ground_truth document is (2026-12-27, user): ``ground_truth`` reviewer (the client's
+    spreadsheet loads and the reviewers' edits: "page-<n>", "chart") or qa (the QA files: "qa-<n>", "qa-chart"),
+    and its ``level``, page or chart."""
+    doc_id = str(doc_id)
+    return {"ground_truth": "qa" if doc_id.startswith("qa-") else "reviewer",
+            "level": "chart" if doc_id in (CHART_DOC, QA_CHART_DOC) else "page"}
 
 
 def is_page_doc(doc: dict[str, Any]) -> bool:
@@ -157,6 +171,8 @@ class CosmosReviewStore:
                 return current
             for key in ("_rid", "_self", "_attachments", "_ts"):
                 new.pop(key, None)
+            if container == "ground_truth":
+                new.update(gt_kind(doc_id))
             etag = new.pop("_etag", None)
             try:
                 if current is None:
@@ -696,12 +712,12 @@ class CosmosReviewStore:
     # -- QA ground truth (ground_truth, "qa-<n>" docs) -----------------------
 
     def qa_pages(self, chart: str) -> list[dict[str, Any]]:
-        return [d for d in self.query("ground_truth", "SELECT * FROM c WHERE STARTSWITH(c.id, 'qa-')", chart)
+        return [d for d in self.query("ground_truth", "SELECT * FROM c WHERE STARTSWITH(c.id, 'qa-') AND c.id != 'qa-chart'", chart)
                 if d.get("page_number") is not None]
 
     def all_qa_pages(self) -> list[dict[str, Any]]:
         """Every chart's QA page docs (one cross-partition query), for the Accuracy view."""
-        return [d for d in self.query_all("ground_truth", "SELECT * FROM c WHERE STARTSWITH(c.id, 'qa-')")
+        return [d for d in self.query_all("ground_truth", "SELECT * FROM c WHERE STARTSWITH(c.id, 'qa-') AND c.id != 'qa-chart'")
                 if d.get("page_number") is not None]
 
     def charts_with_qa(self) -> set[str]:
@@ -724,9 +740,33 @@ class CosmosReviewStore:
                 doc.update(values)
                 doc["labels"] = {**(doc.get("labels") or {}), **labels}
             doc.update({"source_file": source_file, "user_id": user_id, "updated_at": now})
+            # 2026-12-27 (user): every QA save kept, as the reviewer page's entries.
+            doc["entries"] = list(doc.get("entries") or []) + [{
+                "entry_mode": "qa_file" if replace else "manual_entry", "labels": dict(labels),
+                "values": dict(values), "source_path": source_file, "user_id": user_id, "created_at": now}]
             return doc
 
-        return self.modify("ground_truth", doc_id, chart, change)
+        saved = self.modify("ground_truth", doc_id, chart, change)
+        self._note_qa_chart(chart, int(page_number), source_file, user_id)
+        return saved
+
+    def _note_qa_chart(self, chart: str, page_number: int, source_file: str | None, user_id: int | None) -> None:
+        """The chart level of the QA ground truth ("qa-chart"): its QA files, the pages they hold, who saved last
+        and when."""
+        def change(doc: dict[str, Any] | None) -> dict[str, Any] | None:
+            now = _now()
+            doc = doc or {"id": QA_CHART_DOC, "chart_name": chart, "created_at": now}
+            files = list(doc.get("source_files") or [])
+            if source_file and source_file not in files:
+                files.append(source_file)
+            pages = sorted(set(doc.get("pages") or []) | {page_number})
+            doc.update(source_files=files, pages=pages, page_count=len(pages), user_id=user_id, updated_at=now)
+            return doc
+
+        try:
+            self.modify("ground_truth", QA_CHART_DOC, chart, change)
+        except Exception as exc:  # noqa: BLE001 - the page is saved; the chart note is a summary
+            logger.warning("qa-chart not updated for %s: %s", chart, exc)
 
     # -- landing list -------------------------------------------------------
 
