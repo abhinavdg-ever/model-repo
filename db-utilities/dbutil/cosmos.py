@@ -220,7 +220,7 @@ _ = Optional  # typing re-export guard
 # How to sign in to Cosmos (2026-11-11, user): the account key (COSMOS_AUTH=key, the default) or
 # the host's managed identity (COSMOS_AUTH=managed_identity: no key; COSMOS_CLIENT_ID, else
 # AZURE_CLIENT_ID, names a user-assigned identity, blank = system-assigned). The identity needs
-# the data-plane role "Cosmos DB Built-in Data Contributor" on the account (infra/main.bicep).
+# the data-plane role "Cosmos DB Built-in Data Contributor" on the account.
 COSMOS_MANAGED_IDENTITY = frozenset({"managed_identity", "managed-identity", "managed_entity", "mi", "msi"})
 
 

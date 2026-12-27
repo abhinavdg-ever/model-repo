@@ -15,11 +15,11 @@ COSMOS_KEY, COSMOS_CLIENT_ID / COSMOS_TENANT_ID / COSMOS_CLIENT_SECRET (each els
 setting). No value is ever printed.
 
 ``create`` makes database ``imaging`` (1,000 RU/s shared, or ``--throughput``) and the seven
-containers of infra/main.bicep; it changes nothing that already exists. With a key it uses the
+containers the pipeline uses; it changes nothing that already exists. With a key it uses the
 data plane. A managed identity's data-plane role (Cosmos DB Built-in Data Contributor) cannot
 create databases or containers: use ``--arm`` (management plane; ``pip install
 azure-mgmt-cosmosdb``; the identity, or your ``az login``, needs "DocumentDB Account
-Contributor"), or deploy infra/main.bicep.
+Contributor").
 
 ``check`` signs in exactly as the services do and, per container, reads it, then upserts, reads
 and deletes one probe document (``--read-only``: read only). Exit code 0 when every container
@@ -36,7 +36,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# As infra/main.bicep: name -> partition key path.
+# Container name -> partition key path.
 CONTAINERS = {
     "charts": "/chart_name",
     "pages": "/chart_name",
@@ -136,7 +136,7 @@ def create_data_plane(database: str, throughput: int) -> int:
 
     if managed_identity():
         print("A managed identity cannot create databases or containers through the data plane.\n"
-              "Use --arm (management plane), deploy infra/main.bicep, or run this once with COSMOS_AUTH=key.")
+              "Use --arm (management plane), or run this once with COSMOS_AUTH=key.")
         return 2
     db = client().create_database_if_not_exists(id=database, offer_throughput=throughput)
     print(f"database {database}: ready")
@@ -151,7 +151,7 @@ def create_arm(database: str, throughput: int, subscription: str, group: str, ac
     try:
         from azure.mgmt.cosmosdb import CosmosDBManagementClient
     except ImportError:
-        print("pip install azure-mgmt-cosmosdb (management plane), or deploy infra/main.bicep")
+        print("pip install azure-mgmt-cosmosdb (management plane)")
         return 2
     from azure.identity import DefaultAzureCredential, ManagedIdentityCredential
 

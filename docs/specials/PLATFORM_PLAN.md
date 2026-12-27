@@ -20,7 +20,7 @@ Cosmos, Service Bus and the API key are in `core-pipeline/.env` (values never in
   job, not by core-pipeline (§3).
 - **Monitoring on Postgres:** a `run_usage` row per chart run, daily and hourly views,
   `python cli.py usage` (§5a).
-- **GitHub → Azure DevOps copy:** done by hand (robocopy + a DevOps `.gitignore`, VM guide §5.1); `tests/` stays out of DevOps; `training/`, `scripts/` and `infra/` are on the Mac only (removed from GitHub 2026-11-10).
+- **GitHub → Azure DevOps copy:** done by hand (robocopy + a DevOps `.gitignore`, VM guide §5.1); `tests/` stays out of DevOps; `training/` and `scripts/` are on the Mac only (`infra/` deleted 2026-12-27) (removed from GitHub 2026-11-10).
 
 ## 1. Goals
 
@@ -380,7 +380,7 @@ One stage registry with dependencies, for example `member_verify requires [ocr_f
 
 | # | Phase | What | Done when | Status (2026-11-08) |
 |---|---|---|---|---|
-| 0 | Access | Cosmos, Service Bus and Blob details in `core-pipeline/.env`; `infra/` (Bicep) creates the database, containers and queue | the code connects to all three from the Mac and from the VM | **Mostly:** settings in `.env`; queue `chart-runs`; database `imaging` (1,000 RU/s) and its containers created; Blob `imaging-models`. `infra/` (Bicep) written, not yet run |
+| 0 | Access | Cosmos, Service Bus and Blob details in `core-pipeline/.env`; `utilities/cosmos_containers.py` creates the containers (the Bicep `infra/` was deleted 2026-12-27) | the code connects to all three from the Mac and from the VM | **Mostly:** settings in `.env`; queue `chart-runs`; database `imaging` (1,000 RU/s) and its containers created; Blob `imaging-models`. `infra/` (Bicep) written, not yet run |
 | 1 | Restructure, no logic change | `apps/`, `modules/`, `common/`, `resources/`; review-ui `backend/` + `frontend/` each with its own Dockerfile | same outputs on the test charts; tests pass | **Done** except: the API is still one `main.py` (not split into routers), and the API and worker are one image, one process |
 | 2 | Storage layer + DB toggle | one data-access interface, Postgres and Cosmos implementations; `DB_BACKEND=postgres\|cosmos\|both` | both pass the same tests; one chart end to end on each | **Built for core-pipeline and db-utilities** (2026-11-07): `common/db` + `CosmosStore`, `both` mirror, a full test chart on Cosmos (outputs match Postgres except number formatting and one page type: a classifier tie, fixed 2026-11-08 with `tie_priority`); db-utilities `--to postgres\|cosmos\|both`. review-ui: chart views only |
 | 3 | Outputs and debug | every file written inventoried; stage-to-stage data into page docs; `artifacts.write`; scratch wiped per run; debug to disk and Blob | a non-debug run writes only to the DB and Blob | **Partly:** scratch with a 7-day purge; debug goes to local disk only; `staging/*.json` still carries data between stages |
@@ -437,7 +437,7 @@ docker compose up -d --build frontend         # frontend only (API URL set in it
 | 7 | Deployments | **core-pipeline, review-ui and review-ui-client are separate infra** |
 | 8 | Pipeline output | `core-pipeline/outputs/` is temporary; **review-ui is DB only, no Local mode** |
 | 9 | Short term | **A `DB_BACKEND=postgres\|cosmos` toggle** in core-pipeline and review-ui until Postgres is retired |
-| 10 | Client copy | `tests/` stays on GitHub only (`training/`, `scripts/`, `infra/` on the Mac only, 2026-11-10); DevOps and the VM get the runtime (the DevOps `.gitignore`, VM guide §5.1) |
+| 10 | Client copy | `tests/` stays on GitHub only (`training/`, `scripts/` on the Mac only, 2026-11-10; `infra/` deleted 2026-12-27); DevOps and the VM get the runtime (the DevOps `.gitignore`, VM guide §5.1) |
 | 11 | Logic folder name | `core-pipeline/modules/` (not `model/`), imported as `modules.<concern>` (built 2026-11-07) |
 | 12 | review-ui layout | `frontend/` and `backend/` stay, each deployable on its own; the frontend talks only to the backend |
 | 13 | Models and canon delivery | Blob `resources/` with `manifest.json`: models loaded at worker start, canon checked before each run; canon also kept in git |
@@ -508,7 +508,7 @@ In build order:
 6. **Step-by-step APIs (phase 5):** built; left: version / input-hash staleness.
 7. **Monitoring leftovers (7a).** LLM token wrapper, `/v1/metrics`, the review-ui Usage page.
 8. **review-ui-client replica.** The clone job rewritten for Cosmos (a replica database).
-9. **`infra/`:** removed from GitHub 2026-11-10 (Bicep for Cosmos, the queue, `imaging-models`; never run, the
+9. **`infra/`:** deleted 2026-12-27; off GitHub since 2026-11-10 (Bicep for Cosmos, the queue, `imaging-models`; never run, the
    resources were made by hand). Kept on the Mac only.
 10. **Postgres-only utilities:** `utilities/pull_client_ground_truth.py` (the client's ground
     truth into ours, 2026-11-08) and `utilities/tag_chart.py` (mark charts, e.g. "Special")
