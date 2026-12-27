@@ -117,7 +117,7 @@ def date_on_page(value: Any, text: str) -> bool:
 
 # 2026-12-14 (user; 52745170_48221115 page 9: "Legal name is not needed"): the label of another name of the same
 # patient -- a legal name, AKA, preferred, maiden, former or nickname.
-_ALIAS_LABEL = r"(?:legal\s+name|a\.?\s?k\.?\s?a\.?|also\s+known\s+as|preferred(?:\s+name)?|maiden(?:\s+name)?|former(?:ly|\s+name)?|nick\s*name|alias)"
+_ALIAS_LABEL = r"(?:legal\s+name|a\.?\s?k\.?\s?a\.?|also\s+known\s+as|preferred(?:\s+name)?|maiden(?:\s+name)?|former(?:ly|\s+name)?|original(?:\s+name)?|nick\s*name|alias)"
 
 
 def labels_as(name: str, form: str, text: str) -> bool:

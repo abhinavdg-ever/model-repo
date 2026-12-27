@@ -3,11 +3,14 @@ the banner or footer beside a DOB, MRN or account number). Never a
 provider, signer, guarantor, insured person, family member or contact.
 Words only: drop numbers, MRNs and separators. Copy as printed: same
 words, order and spelling. One patient in several forms (Last, First /
-First Last, an initial, AKA, maiden name) is one name: give the fullest
-form once. DOB: a date beside a DOB / birth key or in the banner, as
+First Last, an initial) is one name: give the fullest form once. DOB: a date beside a DOB / birth key or in the banner, as
 YYYY-MM-DD. Not printed -> [].
-Labelled forms of one person (Legal: Name, Preferred: Name, AKA: Name)
-are one patient: give the form that matches MANIFEST, else the fullest.
-MANIFEST is the expected member: use it only to tell the member from
-another person; never copy a name or DOB from it that the page lacks.
+MANIFEST is the expected member: use it with caution, only to pick among
+forms of one person and to tell the member from another person. Never
+copy a name or DOB from it that the page lacks; never call someone the
+member only because MANIFEST names them.
+A name with a labelled form (Name (Legal name: Name), Preferred, AKA,
+maiden, original name) is ONE patient: give ONE name -- the form that
+matches MANIFEST, labelled or not; if neither matches, the plain
+(unlabelled) name. Never give both forms.
 Two different DOBs printed for the patient: give both.

@@ -103,7 +103,7 @@ def test_manifest_is_in_the_facts_of_every_member_prompt():
         assert sc.sendable(s), sid
     assert sc.scenario("mem.two_dobs")["cap"] == "always"
     pack = (ROOT / "core-pipeline/resources/canon/llm_packs/PATIENT.txt").read_text(encoding="utf-8")
-    assert "give the form that matches MANIFEST" in pack and "Two different DOBs printed for the patient: give both." in pack
+    assert "Two different DOBs printed for the patient: give both." in pack
 
 
 def test_the_facts_carry_the_manifest():
@@ -124,3 +124,16 @@ def test_excel_compare_two_dobs_are_no():
     from app.services.excel_compare.field_comparator import two_dobs
 
     assert two_dobs("1950-01-02; 1949-07-08") and not two_dobs("1950-01-02")
+
+
+def test_labelled_forms_give_one_name_manifest_form_else_the_plain_one():
+    """2026-12-27 (user: "consider the name which matches manifest first where legal or original. If not found use the
+    normal name. Dont give 2")."""
+    text = "Patient: Mary Roe (Legal name: Ann Poe) DOB 01/02/1950"
+    got = final_stage.check_member({"names": ["Mary Roe", "Ann Poe"], "dobs": ["1950-01-02"]}, _final(), MEMBER, text)
+    assert got["name"] == "Mary Roe" and not got["other_names"] and not got["two_people"] and got["match"] is False
+    original = "Patient: Mary Roe (Original name: Jane Smith) DOB 01/02/1950"
+    got = final_stage.check_member({"names": ["Mary Roe", "Jane Smith"], "dobs": ["1950-01-02"]}, _final(), MEMBER, original)
+    assert got["name"] == "Jane Smith" and not got["other_names"] and got["match"] is True
+    pack = (ROOT / "core-pipeline/resources/canon/llm_packs/PATIENT.txt").read_text(encoding="utf-8")
+    assert "use it with caution" in pack and "Never give both forms." in pack
