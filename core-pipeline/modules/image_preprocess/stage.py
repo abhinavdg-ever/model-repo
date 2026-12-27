@@ -107,16 +107,6 @@ def _classify_hw(image_path: Path) -> tuple[str, float | None, str, dict[str, An
         return "printed", conf.backup(), "fallback", {"document_type": "printed"}
 
 
-def _review_required(quality_tag: str | None, tags: dict[str, Any]) -> bool:
-    """Low quality, uncertain page type, or not visible.
-
-    A blank sheet's sharpness and contrast say nothing, so its quality is ignored.
-    """
-    document_type = tags.get("document_type")
-    low_quality = quality_tag == "low" and document_type != "blank"
-    return low_quality or document_type == "uncertain" or tags.get("is_visible") is False
-
-
 def _measure_quality(image_path: Path) -> dict[str, Any]:
     """Run the engineering quality analyzer. Never raises."""
     try:
@@ -194,7 +184,6 @@ QUALITY_COLS = [
     "quality_tag",
     "quality_score",
     "input_dpi",
-    "review_required",
 ]
 
 # The rotation stage's columns and confidences, carried over when the quality stage rewrites a row.
@@ -232,10 +221,7 @@ def _measure(args: tuple[dict[str, Any], str, dict[str, Any]]) -> dict[str, Any]
                 }.items() if v is not None
             },
         }
-        page_type = {
-            **tags,
-            "review_required": _review_required(quality.get("quality_tag"), tags),
-        }
+        page_type = dict(tags)
         return {
             "page_id": page["id"],
             "page_name": page["page_name"],
@@ -305,7 +291,6 @@ def _rewrite_csvs(conn: Any, chart_id: int, chart_name: str) -> tuple[Path, Path
                 "quality_tag": row["quality_tag"] or "",
                 "quality_score": row["quality_score"],
                 "input_dpi": row["input_dpi"],
-                "review_required": row.get("review_required"),
             }
         )
 

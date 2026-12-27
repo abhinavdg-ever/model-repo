@@ -77,17 +77,6 @@ def test_weak_call_is_uncertain_but_weak_blank_is_kept():
     assert blank.document_type == "BLANK"
 
 
-def test_review_follows_quality_type_and_visibility():
-    from modules.image_preprocess.stage import _review_required
-
-    assert not _review_required("high", {"document_type": "printed", "is_visible": True})
-    assert not _review_required("high", {"document_type": "printed", "is_visible": None})
-    assert _review_required("low", {"document_type": "printed"})
-    assert not _review_required("low", {"document_type": "blank"})
-    assert _review_required("high", {"document_type": "uncertain"})
-    assert _review_required("high", {"document_type": "form", "is_visible": False})
-
-
 def test_csvs_and_upsert_use_the_schema_column_names():
     import inspect
 
@@ -97,11 +86,11 @@ def test_csvs_and_upsert_use_the_schema_column_names():
     columns = ["document_type", "handwritten_probability", "is_visible", "handwritten_area_pct"]
     # Then the measured values' confidences (from quality_detail, not columns).
     assert HW_COLS[-6:] == [*columns, "visibility_confidence", "handwritten_area_confidence"]
-    assert QUALITY_COLS[-1] == "review_required"
+    assert "review_required" not in QUALITY_COLS  # 2026-12-27: nothing read it
     params = inspect.signature(upsert_quality).parameters
-    assert all(name in params for name in [*columns, "review_required"])
+    assert all(name in params for name in columns)
     schema = (ROOT / "schema" / "schema.sql").read_text(encoding="utf-8")
-    for name in [*columns, "review_required"]:
+    for name in columns:
         assert f"    {name} " in schema, name
 
 

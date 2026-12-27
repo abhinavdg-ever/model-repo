@@ -121,6 +121,28 @@ def test_documents_follow_the_plan(containers):
     assert [pk for pk, _ in containers["manifest"].items] == ["C1"]
 
 
+def test_page_documents_have_the_layers(containers):
+    """2026-12-27 (user): page, extracted / final / final_llm, llm_review_required, common, evidence; the
+    review flags nothing reads are not written; a fresh store reads the review string back."""
+    import common.db as db
+
+    store = CosmosStore(containers)
+    chart_id, page_ids = _write_a_chart(store)
+    db.upsert_quality(store, chart_id=chart_id, page_id=page_ids[1], printed_or_handwritten="printed",
+                      review_required=True)
+    db.set_llm_review_required(store, chart_id=chart_id, page_id=page_ids[1], value="readability Q2: side cut")
+    store.flush_chart("C1")
+    doc = containers["pages"].items[("C1", f"page-{page_ids[1]}")]
+    assert set(doc) >= {"page", "extracted", "final", "final_llm", "llm_review_required", "common", "evidence"}
+    assert doc["llm_review_required"] == "readability Q2: side cut"
+    assert "review_required" not in doc["common"]["quality"] and "llm_review_required" not in doc["common"]["quality"]
+    assert doc["extracted"]["printed_or_handwritten"]["value"] == "printed"
+    one = containers["pages"].items[("C1", f"page-{page_ids[0]}")]
+    assert one["common"]["ocr"]["tesseract"]["raw_text"] == "hello page one" and one["llm_review_required"] == ""
+    fresh = CosmosStore(containers)
+    assert db.get_quality_map(fresh, chart_id)[page_ids[1]]["llm_review_required"] == "readability Q2: side cut"
+
+
 def test_unchanged_documents_are_not_written_again(containers):
     import common.db as db
 

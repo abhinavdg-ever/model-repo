@@ -394,13 +394,12 @@ def upsert_pages(
         conn.execute(
             """
             INSERT INTO page_list (
-                chart_id, page_name, page_number, image_sha256, file_size_bytes,
+                chart_id, page_name, page_number, image_sha256,
                 use_corrected, image_path
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+            ) VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT (chart_id, page_name) DO UPDATE SET
                 page_number     = EXCLUDED.page_number,
                 image_sha256    = COALESCE(EXCLUDED.image_sha256, page_list.image_sha256),
-                file_size_bytes = COALESCE(EXCLUDED.file_size_bytes, page_list.file_size_bytes),
                 image_path      = COALESCE(page_list.image_path, EXCLUDED.image_path)
             """,
             (
@@ -408,7 +407,6 @@ def upsert_pages(
                 page_name,
                 page.get("page_number"),
                 page.get("image_sha256"),
-                page.get("file_size_bytes"),
                 use_corrected,
                 image_path,
             ),
@@ -831,17 +829,16 @@ def upsert_ocr_result(
 ) -> None:
     conn.execute(
         """
-        INSERT INTO ocr_results (chart_id, page_id, ocr_type, raw_text, char_count, text_sha256)
-        VALUES (%s, %s, %s, %s, %s, %s)
+        INSERT INTO ocr_results (chart_id, page_id, ocr_type, raw_text, char_count)
+        VALUES (%s, %s, %s, %s, %s)
         ON CONFLICT (page_id, ocr_type) DO UPDATE SET
             raw_text    = EXCLUDED.raw_text,
             char_count  = EXCLUDED.char_count,
-            text_sha256 = EXCLUDED.text_sha256,
             updated_at  = now()
         """,
         (
             chart_id, page_id, ocr_type, raw_text,
-            len(raw_text or ""), sha256_text(raw_text),
+            len(raw_text or ""),
         ),
     )
 
@@ -915,7 +912,8 @@ def upsert_quality(
     handwritten_area_pct: Optional[float] = None,
     review_required: Optional[bool] = None,
 ) -> None:
-    """Upsert one page's quality / HW / page-type / rotation row."""
+    """Upsert one page's quality / HW / page-type / rotation row. ``review_required`` is accepted and not
+    stored (column dropped by schema/pending/2026-12-27_drop_unused_columns.sql)."""
     import json
 
     detail = quality_detail if quality_detail is not None else {}
@@ -925,11 +923,11 @@ def upsert_quality(
             chart_id, page_id, quality_tag, quality_score, quality_detail,
             input_dpi, printed_or_handwritten, hw_method, hw_confidence,
             document_type, handwritten_probability, is_visible,
-            handwritten_area_pct, review_required,
+            handwritten_area_pct,
             orientation_angle, tilt_angle, mirrored, rotation_applied
         ) VALUES (
             %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s,
-            %s, %s, %s, %s, %s,
+            %s, %s, %s, %s,
             %s, %s, %s, %s
         )
         ON CONFLICT (page_id) DO UPDATE SET
@@ -944,7 +942,6 @@ def upsert_quality(
             handwritten_probability = EXCLUDED.handwritten_probability,
             is_visible              = EXCLUDED.is_visible,
             handwritten_area_pct    = EXCLUDED.handwritten_area_pct,
-            review_required         = EXCLUDED.review_required,
             orientation_angle       = EXCLUDED.orientation_angle,
             tilt_angle              = EXCLUDED.tilt_angle,
             mirrored                = EXCLUDED.mirrored,
@@ -957,7 +954,7 @@ def upsert_quality(
             input_dpi,
             printed_or_handwritten, hw_method, hw_confidence,
             document_type, handwritten_probability, is_visible,
-            handwritten_area_pct, review_required,
+            handwritten_area_pct,
             orientation_angle, tilt_angle, mirrored, rotation_applied,
         ),
     )
@@ -1027,18 +1024,17 @@ def set_quality_tag(
     """Re-grade one page after stage 1 (the Docling / Tesseract overlap check). ``quality_score``
     (2026-12-06, user): the score capped into the new grade's band, when given. ``is_readable``
     (2026-11-28, user): written when the column exists (migrations/2026-11-28.sql); ``readability``
-    (Readability v2): readability_score / _confidence / _rule / _review_required, each when its
-    column exists."""
+    (Readability v2): readability_confidence / _rule, each when its column exists. ``review_required``
+    is accepted and not stored (2026-12-27: nothing read it)."""
     import json
 
     conn.execute(
         """
         UPDATE ocr_quality_results
-           SET quality_tag = %s, quality_detail = %s::jsonb, review_required = %s,
-               updated_at = now()
+           SET quality_tag = %s, quality_detail = %s::jsonb, updated_at = now()
          WHERE page_id = %s
         """,
-        (quality_tag, json.dumps(quality_detail, default=str), review_required, page_id),
+        (quality_tag, json.dumps(quality_detail, default=str), page_id),
     )
     if quality_score is not None:
         conn.execute("UPDATE ocr_quality_results SET quality_score = %s WHERE page_id = %s", (quality_score, page_id))
@@ -1049,7 +1045,7 @@ def set_quality_tag(
             conn.execute(f"UPDATE ocr_quality_results SET {column} = %s WHERE page_id = %s", (value, page_id))
 
 
-READABILITY_COLUMNS = ("readability_score", "readability_confidence", "readability_rule", "readability_review_required")
+READABILITY_COLUMNS = ("readability_confidence", "readability_rule")
 
 
 _COLUMNS_PRESENT: dict[tuple[str, str], bool] = {}
@@ -1197,10 +1193,6 @@ def _ensure_columns(conn: Any, table: str, columns: Sequence[str], ddl: Sequence
 
 
 # Databases created before duplicate_confidence (2026-10-22) gain it on the first write.
-_ADD_MATCH_SCORES = (  # 2026-12-22 (migrations/2026-12-22.sql)
-    "ALTER TABLE blank_junk_classification ADD COLUMN IF NOT EXISTS page_match_score NUMERIC(5,4), "
-    "ADD COLUMN IF NOT EXISTS encounter_match_score NUMERIC(5,4)"
-)
 _ADD_DUPLICATE_CONFIDENCE = (
     "ALTER TABLE blank_junk_classification "
     "ADD COLUMN IF NOT EXISTS duplicate_confidence NUMERIC(5,4)"
@@ -1212,8 +1204,6 @@ def _blank_junk_columns_ready(conn: Any) -> None:
     global _duplicate_confidence_ready
     if not _duplicate_confidence_ready:
         _ensure_columns(conn, "blank_junk_classification", ("duplicate_confidence",), (_ADD_DUPLICATE_CONFIDENCE,))
-        _ensure_columns(conn, "blank_junk_classification", ("page_match_score", "encounter_match_score"),
-                        (_ADD_MATCH_SCORES,))
         _duplicate_confidence_ready = True
 
 
@@ -1237,15 +1227,16 @@ def upsert_blank_junk(
 ) -> None:
     """Write one pass's verdict. `is_final` is set separately by mark_final()
     so that exactly one row per page carries it. ``duplicate_confidence`` is the
-    page's highest duplicate similarity (None when it was never compared)."""
+    page's highest duplicate similarity (None when it was never compared). The page / encounter match
+    scores are accepted and not stored (2026-12-27: nothing read them)."""
     _blank_junk_columns_ready(conn)
     conn.execute(
         """
         INSERT INTO blank_junk_classification (
             chart_id, page_id, pass_no, blank_junk_flag, junk_subtype,
             duplicate_of_page_id, ocr_source, confidence, reason, is_final,
-            duplicate_confidence, page_match_score, encounter_match_score
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            duplicate_confidence
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (page_id, pass_no) DO UPDATE SET
             blank_junk_flag      = EXCLUDED.blank_junk_flag,
             junk_subtype         = EXCLUDED.junk_subtype,
@@ -1254,14 +1245,12 @@ def upsert_blank_junk(
             confidence           = EXCLUDED.confidence,
             reason               = EXCLUDED.reason,
             duplicate_confidence = EXCLUDED.duplicate_confidence,
-            page_match_score     = EXCLUDED.page_match_score,
-            encounter_match_score = EXCLUDED.encounter_match_score,
             updated_at           = now()
         """,
         (
             chart_id, page_id, pass_no, blank_junk_flag, junk_subtype,
             duplicate_of_page_id, ocr_source, confidence, reason, is_final,
-            duplicate_confidence, page_match_score, encounter_match_score,
+            duplicate_confidence,
         ),
     )
 
@@ -1446,35 +1435,21 @@ def upsert_dos(
 ) -> None:
     """One row per page: the single page/document-level pairs plus every date.
 
-    `all_dates` items use the DOS library's key names (dos_from / dos_to); they
-    are normalised here to the column names the `dates` array documents, so the
-    stored JSON and the surrounding columns share one vocabulary.
-    `date_count` is generated by the database from `dates`.
+    `all_dates` is accepted and not stored (2026-12-27: the `dates` array was never read).
     """
-    dates = [
-        {
-            "seq": seq,
-            "date_of_service_from": item.get("dos_from"),
-            "date_of_service_to": item.get("dos_to"),
-            "source_keyword": item.get("source_keyword"),
-            "confidence": item.get("confidence"),
-        }
-        for seq, item in enumerate(all_dates or [], start=1)
-    ]
     conn.execute(
         """
         INSERT INTO dos_extraction_results (
             chart_id, page_id,
             date_of_service_from, date_of_service_to,
             date_of_service_from_doclevel, date_of_service_to_doclevel,
-            dates, extraction_method, confidence
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)
+            extraction_method, confidence
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (page_id) DO UPDATE SET
             date_of_service_from          = EXCLUDED.date_of_service_from,
             date_of_service_to            = EXCLUDED.date_of_service_to,
             date_of_service_from_doclevel = EXCLUDED.date_of_service_from_doclevel,
             date_of_service_to_doclevel   = EXCLUDED.date_of_service_to_doclevel,
-            dates                         = EXCLUDED.dates,
             extraction_method             = EXCLUDED.extraction_method,
             confidence                    = EXCLUDED.confidence,
             updated_at                    = now()
@@ -1483,9 +1458,16 @@ def upsert_dos(
             chart_id, page_id,
             date_of_service_from, date_of_service_to,
             date_of_service_from_doclevel, date_of_service_to_doclevel,
-            json.dumps(dates), extraction_method, confidence,
+            extraction_method, confidence,
         ),
     )
+
+
+@_dispatch
+def set_llm_review_required(conn: Any, *, chart_id: int, page_id: int, value: str) -> None:
+    """Why the page needed an LLM review ("" = it did not), e.g. "readability Q2: side cut". Cosmos only (the page
+    document's ``llm_review_required``); Postgres keeps no column for it, so this is a no-op there."""
+    return None
 
 
 @_dispatch
@@ -1508,19 +1490,9 @@ def set_readability_llm(conn: Any, *, chart_id: int, page_id: int, value: dict[s
 # ---------------------------------------------------------------------------
 
 
-def _confidence_level(confidence: Optional[float]) -> Optional[str]:
-    """The confidence's band (modules/confidence.py): high >= 0.80, medium >= 0.50,
-    low below (flagged for review)."""
-    from modules import confidence as conf
-
-    return conf.level(None if confidence is None else float(confidence))
-
-
 PAGE_CLASSIFICATION_FIELDS = (
     "page_type", "page_subtype", "model_type", "classification_category",
-    "duplicate_flag", "confidence", "confidence_level", "decided_by", "needs_review",
-    "bert_model_type", "bert_confidence", "keyword_page_subtype", "keyword_score",
-    "keyword_margin", "keyword_title_hit", "axes",
+    "duplicate_flag", "confidence", "decided_by", "needs_review", "keyword_title_hit", "axes",
 )
 
 
@@ -1539,15 +1511,13 @@ def upsert_page_classification(
     """One page's classification: taxonomy names, ladder step, raw model outputs."""
     row = {
         "page_type": None, "model_type": None, "decided_by": None, "needs_review": False,
-        "bert_model_type": None, "bert_confidence": None, "keyword_page_subtype": None,
-        "keyword_score": None, "keyword_margin": None, "keyword_title_hit": None,
+        "keyword_title_hit": None,
         "axes": None,
         **fields,
         "page_subtype": (page_subtype or "")[:200] or None,
         "classification_category": classification_category,
         "duplicate_flag": bool(duplicate_flag),
         "confidence": confidence,
-        "confidence_level": _confidence_level(confidence),
     }
     if row["axes"] is not None:
         row["axes"] = json.dumps(row["axes"], default=str)
@@ -1580,27 +1550,23 @@ def upsert_encounter(
     contenders: Sequence[str] = (),
 ) -> None:
     """One page's encounter type, with the encounter it belongs to and how that
-    encounter's setting was decided (the same on every page of the encounter)."""
+    encounter's setting was decided (the same on every page of the encounter). matched_keyword, reason,
+    conflict and contenders are accepted and not stored (2026-12-27: nothing read them)."""
     global _encounter_columns_ready
     if not _encounter_columns_ready:
         _ensure_columns(conn, "encounter_type_results",
-                        ("encounter_seq", "decided_by", "reason", "conflict", "contenders"), (_ADD_ENCOUNTER_COLUMNS,))
+                        ("encounter_seq", "decided_by"), (_ADD_ENCOUNTER_COLUMNS,))
         _encounter_columns_ready = True
     conn.execute(
         """
         INSERT INTO encounter_type_results (
-            chart_id, page_id, encounter_type, confidence, matched_keyword,
-            encounter_seq, decided_by, reason, conflict, contenders
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+            chart_id, page_id, encounter_type, confidence, encounter_seq, decided_by
+        ) VALUES (%s, %s, %s, %s, %s, %s)
         ON CONFLICT (page_id) DO UPDATE SET
             encounter_type  = EXCLUDED.encounter_type,
             confidence      = EXCLUDED.confidence,
-            matched_keyword = EXCLUDED.matched_keyword,
             encounter_seq   = EXCLUDED.encounter_seq,
             decided_by      = EXCLUDED.decided_by,
-            reason          = EXCLUDED.reason,
-            conflict        = EXCLUDED.conflict,
-            contenders      = EXCLUDED.contenders,
             updated_at      = now()
         """,
         (
@@ -1608,12 +1574,8 @@ def upsert_encounter(
             page_id,
             encounter_type,
             confidence,
-            (matched_keyword or "")[:200] or None,
             encounter_seq,
             (decided_by or "")[:40] or None,
-            reason or None,
-            bool(conflict),
-            json.dumps(list(contenders or [])),
         ),
     )
 
@@ -1623,10 +1585,7 @@ def upsert_encounter(
 _ADD_ENCOUNTER_COLUMNS = (
     "ALTER TABLE encounter_type_results "
     "ADD COLUMN IF NOT EXISTS encounter_seq INT, "
-    "ADD COLUMN IF NOT EXISTS decided_by VARCHAR(40), "
-    "ADD COLUMN IF NOT EXISTS reason TEXT, "
-    "ADD COLUMN IF NOT EXISTS conflict BOOLEAN NOT NULL DEFAULT FALSE, "
-    "ADD COLUMN IF NOT EXISTS contenders JSONB NOT NULL DEFAULT '[]'::jsonb"
+    "ADD COLUMN IF NOT EXISTS decided_by VARCHAR(40)"
 )
 _encounter_columns_ready = False
 
@@ -1666,14 +1625,13 @@ def upsert_sequencing(
         """
         INSERT INTO page_sequencing_results (
             chart_id, page_id, original_page_number, seq,
-            confidence, sequence_method, review_flag
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+            confidence, sequence_method
+        ) VALUES (%s, %s, %s, %s, %s, %s)
         ON CONFLICT (page_id) DO UPDATE SET
             original_page_number = EXCLUDED.original_page_number,
             seq                  = EXCLUDED.seq,
             confidence           = EXCLUDED.confidence,
             sequence_method      = EXCLUDED.sequence_method,
-            review_flag          = EXCLUDED.review_flag,
             updated_at           = now()
         """,
         (
@@ -1683,7 +1641,6 @@ def upsert_sequencing(
             seq,
             confidence,
             (sequence_method or "")[:64] or None,
-            bool(review_flag),
         ),
     )
 
@@ -1699,9 +1656,8 @@ def get_page_types(conn: Any, chart_id: int) -> dict[int, str]:
 
 
 PROVIDER_SIGNATURE_COLUMNS = (
-    "signature_present", "signature_key", "region", "scale", "sentence", "ner_text",
-    "provider_name", "provider_credentials", "signers", "provider_version",
-    "signature_date", "confidence", "source",
+    "signature_present", "provider_name", "provider_credentials", "signers", "provider_version",
+    "confidence", "source",
 )
 _PROVIDER_SIGNATURE_PRESENT: Optional[tuple[str, ...]] = None
 
@@ -1784,20 +1740,15 @@ def upsert_additional_page_details(
     conn.execute(
         """
         INSERT INTO additional_page_details (
-            chart_id, page_id, page_number_key, page_number_region,
-            page_number_sentence, page_number_value, printed_page_no,
-            printed_page_total, confidence, source, section_headers,
+            chart_id, page_id, page_number_value, printed_page_no,
+            printed_page_total, confidence, section_headers,
             heading_candidates, extraction_fields
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb)
         ON CONFLICT (page_id) DO UPDATE SET
-            page_number_key      = EXCLUDED.page_number_key,
-            page_number_region   = EXCLUDED.page_number_region,
-            page_number_sentence = EXCLUDED.page_number_sentence,
             page_number_value    = EXCLUDED.page_number_value,
             printed_page_no      = EXCLUDED.printed_page_no,
             printed_page_total   = EXCLUDED.printed_page_total,
             confidence           = EXCLUDED.confidence,
-            source               = EXCLUDED.source,
             section_headers      = EXCLUDED.section_headers,
             heading_candidates   = EXCLUDED.heading_candidates,
             extraction_fields    = EXCLUDED.extraction_fields,
@@ -1806,14 +1757,10 @@ def upsert_additional_page_details(
         (
             chart_id,
             page_id,
-            (fields.get("page_number_key") or "")[:200] or None,
-            (fields.get("page_number_region") or "")[:50] or None,
-            fields.get("page_number_sentence") or None,
             fields.get("page_number_value") or None,
             (str(fields.get("printed_page_no") or ""))[:20] or None,
             (str(fields.get("printed_page_total") or ""))[:20] or None,
             fields.get("confidence"),
-            (fields.get("source") or "")[:20] or None,
             json.dumps(fields.get("section_headers") or [], default=str),
             json.dumps(fields.get("heading_candidates") or {}, default=str),
             json.dumps(fields.get("extraction_fields") or {}, default=str),
@@ -2023,39 +1970,32 @@ def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, 
     if not _continuity_label_ready:
         # 2026-12-05 (user): Progress Note sections (schema/migrations/2026-12-05.sql).
         _ensure_columns(conn, "page_continuity_results",
-                        ("label", "pn_section", "is_note_end", "note_end_reason", "note_end_confidence",
-                         "is_shared_start"),
+                        ("label", "pn_section", "is_note_end", "note_end_confidence", "is_shared_start"),
                         ("ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS label VARCHAR(60)",
                          *_CONTINUITY_PN_COLUMNS))
         _continuity_label_ready = True
+    # relation is NOT NULL until schema/pending/2026-12-27_drop_unused_columns.sql drops it: written while it exists.
+    relation = _has_column(conn, "page_continuity_results", "relation")
     conn.execute(
-        """
+        f"""
         INSERT INTO page_continuity_results (
-            chart_id, page_id, document_seq, seq, position, relation, decided_by,
-            confidence_level, score, confidence, review_required, link_strength,
-            start_confirmed, in_progress_note, evidence, label,
-            pn_section, is_note_end, note_end_reason, note_end_confidence, is_shared_start
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            chart_id, page_id, document_seq, seq, position, decided_by,
+            confidence_level, confidence, link_strength, label,
+            pn_section, is_note_end, note_end_confidence, is_shared_start{", relation" if relation else ""}
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s{", %s" if relation else ""})
         ON CONFLICT (page_id) DO UPDATE SET
             document_seq       = EXCLUDED.document_seq,
             seq                = EXCLUDED.seq,
             position           = EXCLUDED.position,
-            relation           = EXCLUDED.relation,
             decided_by         = EXCLUDED.decided_by,
             confidence_level   = EXCLUDED.confidence_level,
-            score              = EXCLUDED.score,
             confidence         = EXCLUDED.confidence,
-            review_required    = EXCLUDED.review_required,
             link_strength      = EXCLUDED.link_strength,
-            start_confirmed    = EXCLUDED.start_confirmed,
-            in_progress_note   = EXCLUDED.in_progress_note,
-            evidence           = EXCLUDED.evidence,
             label              = EXCLUDED.label,
             pn_section         = EXCLUDED.pn_section,
             is_note_end        = EXCLUDED.is_note_end,
-            note_end_reason    = EXCLUDED.note_end_reason,
             note_end_confidence = EXCLUDED.note_end_confidence,
-            is_shared_start    = EXCLUDED.is_shared_start,
+            is_shared_start    = EXCLUDED.is_shared_start,{" relation = EXCLUDED.relation," if relation else ""}
             updated_at         = now()
         """,
         (
@@ -2064,22 +2004,16 @@ def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, 
             row.get("document_seq"),
             row.get("seq"),
             row.get("position"),
-            row.get("relation") or None,
             row.get("decided_by"),
             row.get("confidence_level") or None,
-            row.get("score"),
             row.get("confidence"),
-            bool(row.get("review_required")),
             row.get("link_strength"),
-            bool(row.get("start_confirmed")),
-            bool(row.get("in_progress_note")),
-            row.get("evidence") or None,
             (row.get("label") or "")[:60] or None,
             row.get("pn_section") or None,
             bool(row.get("is_note_end")),
-            (row.get("note_end_reason") or "")[:40] or None,
             row.get("note_end_confidence"),
             bool(row.get("is_shared_start")),
+            *([row.get("relation") or "unknown"] if relation else []),
         ),
     )
 
@@ -2089,7 +2023,6 @@ _continuity_label_ready = False
 _CONTINUITY_PN_COLUMNS = (
     "ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS pn_section VARCHAR(12)",
     "ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS is_note_end BOOLEAN NOT NULL DEFAULT FALSE",
-    "ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS note_end_reason VARCHAR(40)",
     "ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS note_end_confidence NUMERIC(5,4)",
     # 2026-12-09 (user): shared pages (schema/migrations/2026-12-09.sql).
     "ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS is_shared_start BOOLEAN NOT NULL DEFAULT FALSE",
@@ -2132,13 +2065,13 @@ def upsert_member_extraction(
             chart_id, page_id,
             extracted_name, extracted_dob, extracted_member_id,
             detection_source_name, detection_source_dob, detection_source_member_id,
-            ner_key_source_name, ner_key_source_dob, ner_key_source_member_id,
-            page_status, page_verified, confidence,
-            provided_name, provided_dob, provided_external_member_id,
+            ner_key_source_name, ner_key_source_dob,
+            page_status, confidence,
+            provided_name, provided_dob,
             matched_member_list_id
         ) VALUES (
-            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-            %s, %s, %s, %s, %s, %s, %s
+            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+            %s, %s, %s, %s, %s
         )
         ON CONFLICT (page_id) DO UPDATE SET
             extracted_name             = EXCLUDED.extracted_name,
@@ -2149,13 +2082,10 @@ def upsert_member_extraction(
             detection_source_member_id = EXCLUDED.detection_source_member_id,
             ner_key_source_name        = EXCLUDED.ner_key_source_name,
             ner_key_source_dob         = EXCLUDED.ner_key_source_dob,
-            ner_key_source_member_id   = EXCLUDED.ner_key_source_member_id,
             page_status                = EXCLUDED.page_status,
-            page_verified              = EXCLUDED.page_verified,
             confidence                 = EXCLUDED.confidence,
             provided_name              = EXCLUDED.provided_name,
             provided_dob               = EXCLUDED.provided_dob,
-            provided_external_member_id = EXCLUDED.provided_external_member_id,
             matched_member_list_id     = EXCLUDED.matched_member_list_id,
             updated_at                 = now()
         """,
@@ -2163,9 +2093,9 @@ def upsert_member_extraction(
             chart_id, page_id,
             extracted_name, extracted_dob, extracted_member_id,
             detection_source_name, detection_source_dob, detection_source_member_id,
-            ner_key_source_name, ner_key_source_dob, ner_key_source_member_id,
-            page_status, page_verified, confidence,
-            provided_name, provided_dob, provided_external_member_id,
+            ner_key_source_name, ner_key_source_dob,
+            page_status, confidence,
+            provided_name, provided_dob,
             matched_member_list_id,
         ),
     )
@@ -2619,23 +2549,11 @@ def list_jobs(conn: Any, *, chart_id: Optional[int] = None, limit: int = 50) -> 
 @_dispatch
 def insert_run_usage(conn: Any, row: dict[str, Any], columns: Sequence[str],
                      page_columns: Sequence[str] = ()) -> None:
-    """One run_usage row and its page_usage rows (``row["page_usage"]``, 2026-12-06), as
-    apps/worker/usage.py builds them. JSON columns arrive as dicts / lists."""
+    """One run_usage row, as apps/worker/usage.py builds it. JSON columns arrive as dicts / lists. The page rows
+    (``row["page_usage"]``) are not stored: nothing read the page_usage table (2026-12-27; dropped by
+    schema/pending/2026-12-27_drop_unused_columns.sql). ``page_columns`` is accepted for the callers."""
     values = [json.dumps(row[c]) if c in ("stage_seconds", "llm_usage") else row[c] for c in columns]
-    found = conn.execute(
-        f"INSERT INTO run_usage ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))}) RETURNING id",
-        values,
-    ).fetchone()
-    pages = row.get("page_usage") or []
-    if not page_columns or not pages or not found:
-        return
-    run_usage_id = found["id"] if isinstance(found, dict) else found[0]
-    names = ("run_usage_id", *page_columns)
-    with conn.cursor() as cur:
-        cur.executemany(
-            f"INSERT INTO page_usage ({', '.join(names)}) VALUES ({', '.join(['%s'] * len(names))})",
-            [[run_usage_id, *(json.dumps(p[c]) if c == "llm_cases" else p[c] for c in page_columns)] for p in pages],
-        )
+    conn.execute(f"INSERT INTO run_usage ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))})", values)
 
 
 @_dispatch
@@ -2747,7 +2665,7 @@ def list_quality_for_csv(conn: Any, chart_id: int) -> list[dict[str, Any]]:
                    q.rotation_applied, q.hw_confidence, q.hw_method,
                    q.quality_tag, q.quality_score, q.input_dpi,
                    q.document_type, q.handwritten_probability, q.is_visible,
-                   q.handwritten_area_pct, q.review_required,
+                   q.handwritten_area_pct,
                    q.quality_detail -> 'confidences' AS confidences
               FROM ocr_quality_results q
               JOIN page_list p ON p.id = q.page_id

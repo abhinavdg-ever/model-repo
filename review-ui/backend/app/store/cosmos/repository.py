@@ -112,13 +112,13 @@ class _Chart:
     """One chart's documents: the chart doc and its page docs in page order."""
 
     def __init__(self, chart: dict[str, Any] | None, pages: list[dict[str, Any]]):
-        from app.store.cosmos.final_names import from_cosmos
+        from app.store.cosmos.cosmos_layout import flat
+        from app.store.cosmos.final_names import FINAL_TO_COSMOS
 
         self.chart_doc = chart
         self.row = (chart or {}).get("chart") or {}
-        # imaging_final carries the ground truth's names in Cosmos (2026-11-14): back to Postgres'.
-        pages = [{**d, **{k: from_cosmos(d[k]) for k in ("imaging_final", "imaging_final_llm") if d.get(k)}}
-                 for d in pages]
+        # The layered page document (cosmos_layout.py) as one flat dict, Final rows with the Postgres names.
+        pages = [flat(d, FINAL_TO_COSMOS) for d in pages]
         chart_id = self.row.get("id")
         # As the Postgres JOIN chart_list ON id = page_list.chart_id.
         self.pages = [

@@ -143,16 +143,17 @@ class Fake:
         if "c.member.source_name" in q:
             return [{"chart_name": d["chart_name"], **{k: d["member"].get(k) for k in
                      ("id", "source_name", "measure", "rr_method", "project_scope") if k in d["member"]}} for d in docs]
-        if "CONTAINS(c.ocr.tesseract.raw_text" in q:
+        if "CONTAINS(c.common.ocr.tesseract.raw_text" in q:
+            ocr = lambda d: ((d.get("common") or {}).get("ocr") or {}).get("tesseract") or {}  # noqa: E731
             out = [{"chart_name": d["chart_name"], "page_number": d["page"].get("page_number"),
-                    "page_name": d["page"]["page_name"], "text": d["ocr"]["tesseract"]["raw_text"]}
-                   for d in docs if p["@w"].lower() in str(((d.get("ocr") or {}).get("tesseract") or {}).get("raw_text") or "").lower()
+                    "page_name": d["page"]["page_name"], "text": ocr(d)["raw_text"]}
+                   for d in docs if p["@w"].lower() in str(ocr(d).get("raw_text") or "").lower()
                    and ("@names" not in p or d["chart_name"] in p["@names"])]
             return out[:top]
-        if "JOIN h IN c.additional_details.section_headers" in q:
+        if "JOIN h IN c.evidence.additional_details.section_headers" in q:
             out = [{"chart_name": d["chart_name"], "page_number": d["page"].get("page_number"),
                     "page_name": d["page"]["page_name"], "text": h["text"]}
-                   for d in docs for h in ((d.get("additional_details") or {}).get("section_headers") or [])
+                   for d in docs for h in ((((d.get("evidence") or {}).get("additional_details")) or {}).get("section_headers") or [])
                    if p["@w"].lower() in str(h.get("text") or "").lower()
                    and ("@names" not in p or d["chart_name"] in p["@names"])]
             return out[:top]

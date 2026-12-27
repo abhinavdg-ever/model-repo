@@ -1207,6 +1207,14 @@ class MemoryStore(StoreBackend):
                 "updated_at": _now(),
             }
 
+    def set_llm_review_required(self, *, chart_id: int, page_id: int, value: str) -> None:
+        """common.db.set_llm_review_required: kept on the quality row; Cosmos puts it at the top of the page doc."""
+        with self._lock:
+            row = self.quality.get(page_id)
+            if row is not None and row.get("llm_review_required") != value:
+                row["llm_review_required"] = value
+                row["updated_at"] = _now()
+
     def set_readability_llm(self, *, chart_id: int, page_id: int, value: dict[str, Any]) -> None:
         """common.db.set_readability_llm: quality_detail.readability_llm on the page's quality row."""
         with self._lock:

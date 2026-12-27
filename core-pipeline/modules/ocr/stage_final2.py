@@ -535,12 +535,7 @@ def route_pages(conn: Any, chart_id: int) -> dict[int, dict[str, Any]]:
 
 def _store_route(conn: Any, page_id: int, row: dict[str, Any], detail: dict[str, Any],
                  decision: dict[str, Any]) -> None:
-    from modules.ocr.routing import BLANK_ROW
-
-    review = row.get("review_required")
-    before = (detail.get("routing") or {}).get("review_required_before", review)
     final = decision.get("final_quality")
-    new_review = True if final == "low" and page_type(row) != "blank" and decision["row"] != BLANK_ROW else before
     detail.pop("ocr_overlap", None)
     # Readability (2026-11-29, user: the rules R0-R6 are the only logic; docs/specials/
     # READABILITY_V2_LOGIC.md). Before Doc Intel (route_pages) there is no profile yet: nothing is
@@ -549,9 +544,8 @@ def _store_route(conn: Any, page_id: int, row: dict[str, Any], detail: dict[str,
     v2 = decision.get("readability") or {}
     if "rule" in v2:
         decision["is_readable"], decision["readability_why"] = v2["is_readable"], v2["reason"]
-        extra = {"readability_score": v2.get("score"), "readability_confidence": v2.get("confidence"),
-                 "readability_rule": v2.get("rule"), "readability_review_required": v2.get("review")}
-    detail["routing"] = {**{k: v for k, v in decision.items()}, "review_required_before": before}
+        extra = {"readability_confidence": v2.get("confidence"), "readability_rule": v2.get("rule")}
+    detail["routing"] = dict(decision)
     # 2026-12-06 (user; Overview stage 1): a grade flip (a match-rate downgrade, a Low page raised
     # after Azure) caps the score into the new band; the analyzer's raw score stays in the detail.
     from modules.image_preprocess.quality_label_postprocess import score_in_band
@@ -560,7 +554,7 @@ def _store_route(conn: Any, page_id: int, row: dict[str, Any], detail: dict[str,
     detail.setdefault("raw_quality_score", raw)
     score = score_in_band(None if raw is None else float(raw), final)
     set_quality_tag(conn, page_id=page_id, quality_tag=final, quality_detail=detail,
-                    review_required=new_review, is_readable=decision.get("is_readable"), readability=extra,
+                    review_required=None, is_readable=decision.get("is_readable"), readability=extra,
                     quality_score=None if score is None else round(score, 4))
 
 
@@ -602,11 +596,12 @@ def _write_readability(conn: Any, chart_id: int, by_id: dict[int, dict[str, Any]
     """Store the readability LLM's answers (and clear an earlier run's on a page not asked); add the
     staging rows. Returns how many pages the LLM changed."""
     from common import llm_checks
-    from common.db import set_readability_llm
+    from common.db import set_llm_review_required, set_readability_llm
     from modules.ocr import readability_llm
 
     changed = 0
     for pid, page in by_id.items():
+        set_llm_review_required(conn, chart_id=chart_id, page_id=pid, value=readability_llm.review_label(cases.get(pid)))
         q = quality.get(pid) or {}
         old = _detail(q).get("readability_llm") if q else None
         v2 = (decisions.get(pid) or {}).get("readability") or {}

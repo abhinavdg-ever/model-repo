@@ -27,13 +27,12 @@ def test_migrations_never_drop_a_column_or_a_table_in_use():
         assert not re.search(r"\bDELETE\s+FROM\b|\bTRUNCATE\b", text, re.I), path.name
 
 
-def test_migrations_create_no_part_2_table():
-    """2026-11-09 (user): migrations bring a database up to what running code uses; Part 2's
-    proposal tables (unused) come only from schema.sql on a new database."""
-    schema = (SCHEMA / "schema.sql").read_text(encoding="utf-8")
-    part2 = schema[schema.index("PART 2 — NOT IMPLEMENTED YET"):]
-    proposals = set(re.findall(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)", part2, re.I))
-    assert proposals  # the parse found Part 2
-    for path in sorted(p for p in (SCHEMA / "migrations").glob("*.sql") if not p.name.startswith("._")):
+PART_2_REMOVED = ("chunk_results", "rejection_results", "invoice_matching_results", "ground_truth_csv",
+                  "model_registry", "field_accuracy_log", "model_accuracy_snapshots", "manual_review", "audit_log")
+
+
+def test_no_part_2_table_is_created():
+    """2026-12-27 (user): the Part 2 proposal tables are gone; schema.sql and the migrations never create them."""
+    for path in [SCHEMA / "schema.sql", *sorted(p for p in (SCHEMA / "migrations").glob("*.sql") if not p.name.startswith("._"))]:
         made = set(re.findall(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)", path.read_text(encoding="utf-8"), re.I))
-        assert not made & proposals, (path.name, made & proposals)
+        assert not made & set(PART_2_REMOVED), (path.name, made & set(PART_2_REMOVED))

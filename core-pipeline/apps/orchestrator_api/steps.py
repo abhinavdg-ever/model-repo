@@ -43,7 +43,7 @@ _DONE = frozenset({"completed", "failed"})
 OCR_ENGINES = ("azuredocintel", "docling", "tesseract")
 _QUALITY_FIELDS = (
     "quality_tag", "quality_score", "printed_or_handwritten", "hw_method", "hw_confidence",
-    "document_type", "review_required", "rotation_applied",
+    "document_type", "rotation_applied",
 )
 
 

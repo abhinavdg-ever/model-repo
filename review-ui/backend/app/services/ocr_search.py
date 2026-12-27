@@ -286,15 +286,15 @@ def _search_cosmos(query: str, whole_word: bool, pattern: re.Pattern[str], word:
     pages = store.query_all(
         "pages",
         "SELECT c.chart_name, c.page.page_number AS page_number, c.page.page_name AS page_name, "
-        "c.ocr.tesseract.raw_text AS text FROM c "
-        f"WHERE CONTAINS(c.ocr.tesseract.raw_text, @w, true){scope_sql} "
+        "c.common.ocr.tesseract.raw_text AS text FROM c "
+        f"WHERE CONTAINS(c.common.ocr.tesseract.raw_text, @w, true){scope_sql} "
         "ORDER BY c.id OFFSET @o LIMIT @n",
         params,
     )
     headers = [] if offset else store.query_all(
         "pages",
         "SELECT TOP @n c.chart_name, c.page.page_number AS page_number, c.page.page_name AS page_name, "
-        "h.text AS text FROM c JOIN h IN c.additional_details.section_headers "
+        "h.text AS text FROM c JOIN h IN c.evidence.additional_details.section_headers "
         f"WHERE IS_STRING(h.text) AND CONTAINS(h.text, @w, true){scope_sql}",
         header_params,
     )

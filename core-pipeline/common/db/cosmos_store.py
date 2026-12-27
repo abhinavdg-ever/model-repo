@@ -14,10 +14,9 @@ Documents (database ``COSMOS_DATABASE``; containers created 2026-11-07):
 
   charts   {id: "chart", chart_name, chart, member_summary}           pk /chart_name
            {id: "counters", chart_name: "_meta", next_id}             (id allocation)
-  pages    {id: "page-<page_id>", chart_name, page_id, page, stages, ocr, quality,
-            blank_junk, dos, classification, encounter, sequencing, continuity,
-            additional_details, imaging_final, imaging_final_llm, provider_signature,
-            member_extraction}
+  pages    {id: "page-<page_id>", chart_name, page_id, page, extracted, final, final_llm,
+            llm_review_required, common: {quality, ocr}, evidence: {...}}
+           The layout and both conversions: common/db/cosmos_layout.py.
   runs     {id: "job-<id>", chart_name, type: "job", job}   (chart_name "_service" when none)
            {id: "usage-<run>", chart_name, type: "usage", usage}
   manifest {id: "m-<id>", chart_name: <record_id>, member}
@@ -60,6 +59,32 @@ PAGE_FIELDS = {
     "member_extractions": "member_extraction",
 }
 TUPLE_FIELDS = {"ocr": "ocr", "blank_junk": "blank_junk", "page_stages": "stages"}
+FINAL_FIELDS = {"imaging_final": "final", "imaging_final_llm": "final_llm"}
+COMMON_FIELDS = {"quality", "ocr"}        # read by many stages: the page document's "common"
+LLM_REVIEW = "llm_review_required"        # kept on the quality row in memory, at the top of the document
+# Row keys never written to Cosmos: nothing reads them (column audit 2026-12-27; the Postgres columns are
+# dropped in schema/pending/). Kept on purpose: the keys cosmos_layout.EXTRACTED shows as a source, the columns
+# the local CSVs print, and page_stage_status.error_message (the record of a page that failed).
+COSMOS_DROP: dict[str, frozenset[str]] = {
+    "page": frozenset({"file_size_bytes"}),
+    "ocr": frozenset({"text_sha256"}),
+    "quality": frozenset({"review_required", "readability_review_required", "readability_score"}),
+    "blank_junk": frozenset({"page_match_score", "encounter_match_score"}),
+    "duplicate": frozenset({"page_match_score", "encounter_match_score"}),
+    "dos": frozenset({"dates", "date_count"}),
+    "classification": frozenset({"bert_model_type", "bert_confidence", "keyword_page_subtype", "keyword_score",
+                                 "keyword_margin", "confidence_level"}),
+    "encounter": frozenset({"conflict", "contenders", "reason", "matched_keyword"}),
+    "sequencing": frozenset({"review_flag"}),
+    "provider_signature": frozenset({"signature_key", "region", "scale", "sentence", "ner_text", "signature_date"}),
+    "additional_details": frozenset({"page_number_key", "page_number_region", "page_number_sentence", "source"}),
+    "continuity": frozenset({"score", "review_required", "start_confirmed", "in_progress_note", "relation",
+                             "evidence", "note_end_reason"}),
+    "member_extraction": frozenset({"ner_key_source_member_id", "page_verified", "provided_external_member_id",
+                                    "matched_member_list_id"}),
+    "stages": frozenset({"attempt", "started_at", "completed_at"}),
+}
+PER_ROW = {"ocr", "stages"}   # fields that hold several rows (by OCR engine, by stage)
 
 # 2026-11-14 (user): a page doc's imaging_final uses the ground truth's field names where they
 # mean the same thing (Postgres keeps its own). review-ui app/store/cosmos/final_names.py has the
@@ -106,6 +131,17 @@ def _json(value: Any) -> Any:
 
 def _digest(doc: dict[str, Any]) -> str:
     return hashlib.sha1(json.dumps(doc, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
+def _pruned(field: str, row: Any) -> Any:
+    """A copy of the row without the keys Cosmos does not keep (COSMOS_DROP)."""
+    drop = COSMOS_DROP.get(field)
+    if not drop or not isinstance(row, dict):
+        return row
+    if field in PER_ROW:
+        return {key: {k: v for k, v in value.items() if k not in drop} if isinstance(value, dict) else value
+                for key, value in row.items()}
+    return {k: v for k, v in row.items() if k not in drop}
 
 
 def _tuple_key(key: Any) -> str:
@@ -261,21 +297,31 @@ class CosmosStore(MemoryStore):
             return len(pids)
 
     def _absorb_page(self, doc: dict[str, Any]) -> None:
+        from common.db import cosmos_layout as layout
+
         pid = int(doc["page_id"])
         page = doc["page"]
         self.pages[pid] = page
         ids = self.pages_by_chart.setdefault(int(page["chart_id"]), [])
         if pid not in ids:
             ids.append(pid)
+        rows = {**(doc.get("common") or {}), **(doc.get("evidence") or {})}
         for attr, field in PAGE_FIELDS.items():
-            if doc.get(field) is not None:
-                getattr(self, attr)[pid] = (final_from_cosmos(doc[field]) if field in ("imaging_final", "imaging_final_llm")
-                                             else doc[field])
-        for key, row in (doc.get("ocr") or {}).items():
+            if attr in FINAL_FIELDS:
+                value = layout.final_row(doc.get(FINAL_FIELDS[attr]), FINAL_TO_COSMOS)
+            else:
+                value = rows.get(field)
+            if value is not None:
+                getattr(self, attr)[pid] = value
+        if doc.get(LLM_REVIEW) and isinstance(self.quality.get(pid), dict):
+            self.quality[pid][LLM_REVIEW] = doc[LLM_REVIEW]
+        for key, row in (rows.get("ocr") or {}).items():
             self.ocr[(pid, key)] = row
-        for key, row in (doc.get("blank_junk") or {}).items():
-            self.blank_junk[(pid, int(key))] = row
-        for key, row in (doc.get("stages") or {}).items():
+        for name, row in rows.items():
+            pass_no = layout.blank_junk_pass(name)
+            if pass_no is not None and row is not None:
+                self.blank_junk[(pid, pass_no)] = row
+        for key, row in (rows.get("stages") or {}).items():
             stage, pass_no = key.rsplit("|", 1)
             self.page_stages[(pid, stage, int(pass_no))] = row
 
@@ -289,17 +335,33 @@ class CosmosStore(MemoryStore):
                       "member_summary": self.member_summaries.get(cid)})
 
     def _page_doc(self, chart_name: str, page_id: int) -> Optional[dict[str, Any]]:
+        from common.db import cosmos_layout as layout
+
         page = self.pages.get(page_id)
         if page is None:
             return None
-        doc: dict[str, Any] = {"id": f"page-{page_id}", "chart_name": chart_name, "page_id": page_id, "page": page}
+        common: dict[str, Any] = {}
+        evidence: dict[str, Any] = {}
+        finals: dict[str, Any] = {}
         for attr, field in PAGE_FIELDS.items():
-            doc[field] = getattr(self, attr).get(page_id)
-        doc["imaging_final"] = final_to_cosmos(doc.get("imaging_final"))
-        doc["imaging_final_llm"] = final_to_cosmos(doc.get("imaging_final_llm"))
-        for attr, field in TUPLE_FIELDS.items():
-            doc[field] = {_tuple_key(k): v for k, v in getattr(self, attr).items() if k[0] == page_id}
-        return _json(doc)
+            row = getattr(self, attr).get(page_id)
+            if attr in FINAL_FIELDS:
+                finals[FINAL_FIELDS[attr]] = layout.final_layer(row, FINAL_TO_COSMOS)
+            elif row is not None:
+                (common if field in COMMON_FIELDS else evidence)[field] = _pruned(field, row)
+        llm_review = None
+        if isinstance(common.get("quality"), dict):
+            common["quality"] = dict(common["quality"])
+            llm_review = common["quality"].pop(LLM_REVIEW, None)
+        common["ocr"] = _pruned("ocr", {_tuple_key(k): v for k, v in self.ocr.items() if k[0] == page_id})
+        for (pid, pass_no), row in self.blank_junk.items():
+            if pid == page_id:
+                name = layout.blank_junk_name(pass_no)
+                evidence[name] = _pruned(name, row)
+        evidence["stages"] = _pruned("stages", {_tuple_key(k): v for k, v in self.page_stages.items() if k[0] == page_id})
+        return _json({"id": f"page-{page_id}", "chart_name": chart_name, "page_id": page_id, "page": _pruned("page", page),
+                      "extracted": layout.extracted_layer({**common, **evidence}, FINAL_TO_COSMOS), **finals,
+                      LLM_REVIEW: llm_review or "", "common": common, "evidence": evidence})
 
     def _manifest_doc(self, row: dict[str, Any]) -> dict[str, Any]:
         return _json({"id": f"m-{row['id']}", "chart_name": row["record_id"], "member": row})
@@ -439,7 +501,8 @@ class CosmosStore(MemoryStore):
             row = kwargs.get("row") or args[0]
             chart_name = str(row.get("chart_name") or SERVICE)
             self._c["runs"].upsert_item(_json({"id": f"usage-{uuid.uuid4().hex}", "chart_name": chart_name,
-                                               "type": "usage", "usage": row}))
+                                               "type": "usage",
+                                               "usage": {k: v for k, v in row.items() if k != "page_usage"}}))
             return None
         if name == "get_job":
             job_id = int(kwargs.get("job_id") if "job_id" in kwargs else args[0])

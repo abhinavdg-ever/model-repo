@@ -203,14 +203,9 @@ class TestStageRegistry:
         execution. If they disagree, a chart can never reach 'completed'."""
         from apps.worker.runner import STAGE_CHAIN
 
-        # schema.sql Part 1 seeds the implemented stages; Part 2 registers stages that
-        # are not orchestrated yet (is_phase1 = FALSE).
-        def _seed(text: str) -> str:
-            seed_start = text.index("INSERT INTO pipeline_stage")
-            return text[seed_start : text.index(";", seed_start)]
-
-        seed = _seed(schema_part(1))
-        registered = seed + "\n" + _seed(schema_part(2))
+        text = (REPO_ROOT / "schema" / "schema.sql").read_text(encoding="utf-8")
+        seed_start = text.index("INSERT INTO pipeline_stage")
+        seed = registered = text[seed_start : text.index(";", seed_start)]
 
         for name, pass_no, _fn in STAGE_CHAIN:
             assert f"('{name}',{' ' * (max(1, 16 - len(name)))}{pass_no}," in registered or \
@@ -236,83 +231,6 @@ class TestStageRegistry:
 
         assert "blank_junk:2" in STAGE_NAMES
         assert "member_verify:1" in STAGE_NAMES
-
-
-# --- schema.sql: Part 1 (implemented) / Part 2 (not implemented) -------------
-
-PART_2_BANNER = "PART 2 — NOT IMPLEMENTED YET"
-
-
-def schema_part(n: int) -> str:
-    """schema/schema.sql Part 1 (implemented) or Part 2 (not implemented yet)."""
-    text = (REPO_ROOT / "schema" / "schema.sql").read_text(encoding="utf-8")
-    cut = text.rfind("\n-- ####", 0, text.index(PART_2_BANNER))
-    return text[:cut] if n == 1 else text[cut:]
-
-
-class TestSchemaSplit:
-    """schema.sql Part 1 is what is implemented; Part 2 is the next phase.
-
-    The split is only meaningful while it stays true, and nothing else enforces
-    it — a stage that starts writing a Part 2 table would leave Part 1 silently wrong.
-    """
-
-    @staticmethod
-    def _relations(part):
-        import re
-
-        text = schema_part(part)
-        code = "\n".join(re.sub(r"--.*$", "", ln) for ln in text.splitlines())
-        return set(re.findall(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", code)) | set(
-            re.findall(r"CREATE (?:OR REPLACE )?VIEW (\w+)", code)
-        )
-
-    def test_no_relation_is_defined_in_both_parts(self):
-        overlap = self._relations(1) & self._relations(2)
-        assert not overlap, f"defined twice: {sorted(overlap)}"
-
-    def test_part_1_never_references_a_part_2_relation(self):
-        """Part 1 stands on its own: nothing implemented may depend on a proposal."""
-        import re
-
-        text = schema_part(1)
-        code = "\n".join(re.sub(r"--.*$", "", ln) for ln in text.splitlines())
-        v1, v2 = self._relations(1), self._relations(2)
-        referenced = set(re.findall(r"REFERENCES\s+(\w+)\s*\(", code)) | set(
-            re.findall(r"(?<!DISTINCT )(?:FROM|JOIN)\s+([a-z_][a-z0-9_]*)\b", code)
-        )
-        assert not (referenced & v2), f"Part 1 depends on Part 2: {sorted(referenced & v2)}"
-        assert not (referenced - v1), f"Part 1 references undefined: {sorted(referenced - v1)}"
-
-    def test_no_code_touches_a_part_2_relation(self):
-        """If this fails, the module is implemented — move its table to Part 1."""
-        import ast
-        import re
-
-        v2 = self._relations(2)
-        offenders = []
-        for path in repo_python_files(
-            REPO_ROOT / "core-pipeline", REPO_ROOT / "review-ui" / "backend"
-        ):
-            if True:
-                # utf-8-sig so a BOM is stripped rather than reaching ast.parse
-                for node in ast.walk(
-                    ast.parse(path.read_text(encoding="utf-8-sig"))
-                ):
-                    if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
-                        continue
-                    sql = node.value
-                    if not re.search(r"\b(INSERT INTO|UPDATE|SELECT|DELETE FROM)\b", sql):
-                        continue
-                    hits = set(
-                        re.findall(
-                            r"(?:INSERT INTO|FROM|JOIN|UPDATE|DELETE FROM)\s+([a-z_][a-z0-9_]*)\b",
-                            sql,
-                        )
-                    )
-                    for rel in hits & v2:
-                        offenders.append(f"{path.name}:{node.lineno} -> {rel}")
-        assert not offenders, "code touches Part 2 relations:\n  " + "\n  ".join(sorted(offenders))
 
 
 # --- cross-platform text IO --------------------------------------------------

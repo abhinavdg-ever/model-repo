@@ -3,8 +3,7 @@
 ```
 schema/
 ├── schema.sql          the whole database. A NEW database needs only this.
-│                         Part 1: implemented (core-pipeline / review-ui use every table)
-│                         Part 2: not implemented yet (created empty; nothing uses them)
+│                         core-pipeline / review-ui use every table (Part 2 proposals removed 2026-12-27)
 ├── CHANGELOG.md        what changed, newest first
 ├── migrate.sql         upgrades an EXISTING database to schema.sql. Safe to run again and again.
 ├── migrations/         one dated file per change day; migrate.sql runs them in order.
@@ -61,8 +60,8 @@ cause and run it again; the files that already ran are skipped harmlessly.
 
 ## Adding a change
 
-1. Edit `schema.sql`: Part 1 if code uses it, Part 2 if it is only a proposal. When a
-   Part 2 module ships, move its block into Part 1.
+1. Since 2026-12-27 a new change goes in `pending/` instead (see `pending/README.md`). Before that:
+   edit `schema.sql`.
 2. Add the same change to `migrations/<today>.sql`, written so it can run twice
    (`ADD COLUMN IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`, `DROP CONSTRAINT IF EXISTS`
    before `ADD CONSTRAINT`, `CREATE OR REPLACE VIEW` with columns only appended).

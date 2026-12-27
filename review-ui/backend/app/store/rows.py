@@ -490,11 +490,9 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                         v2 = None
                 if isinstance(v2, dict) and v2.get("readability_rule"):
                     fields["readabilityRule"] = v2.get("readability_rule")
-                    for key, name in (("readability_score", "readabilityScore"),
-                                      ("readability_confidence", "readabilityConfidence")):
-                        if isinstance(v2.get(key), (int, float, str)) and str(v2.get(key)).strip():
-                            fields[name] = float(v2[key])
-                    fields["readabilityReview"] = bool(v2.get("readability_review_required"))
+                    value = v2.get("readability_confidence")
+                    if isinstance(value, (int, float, str)) and str(value).strip():
+                        fields["readabilityConfidence"] = float(value)
                 # 2026-12-06 (user; Overview step 11): the LLM stage's readability answer is the page's
                 # Extracted (LLM), shown as Extracted unless the browser picked No LLM. Its review mark
                 # is stored only, never shown.
@@ -655,15 +653,12 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                         position, int(document) if document is not None else None,
                         k.get("confidence_level"),
                     )
-                    fields["continuityRelation"] = k.get("relation")
                     fields["continuityDecidedBy"] = k.get("decided_by")
-                    fields["continuityEvidence"] = k.get("evidence")
                     fields["noteSection"] = k.get("pn_section")
                     # 2026-12-09 (user): a new note starts partway down the page -- it also ends the
                     # previous encounter (the Encounter tab shows the two overlapping on it).
                     fields["sharedStart"] = bool(k.get("is_shared_start"))
                     fields["isNoteEnd"] = bool(k.get("is_note_end")) if k.get("pn_section") else None
-                    fields["noteEndReason"] = k.get("note_end_reason")
                     fields["noteEndConfidence"] = (
                         float(k["note_end_confidence"]) if k.get("note_end_confidence") is not None else None
                     )
