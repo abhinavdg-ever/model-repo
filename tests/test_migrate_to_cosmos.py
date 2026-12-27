@@ -1,4 +1,4 @@
-"""utilities/migrate_postgres_to_cosmos.py covers every table CosmosStore keeps per page."""
+"""db-utilities/dbutil/copy_to_cosmos.py covers every table CosmosStore keeps per page."""
 from __future__ import annotations
 
 import importlib.util
@@ -9,7 +9,7 @@ from common.db import cosmos_store
 
 SPEC = importlib.util.spec_from_file_location(
     "migrate_postgres_to_cosmos",
-    Path(__file__).resolve().parents[1] / "utilities" / "migrate_postgres_to_cosmos.py")
+    Path(__file__).resolve().parents[1] / "db-utilities" / "dbutil" / "copy_to_cosmos.py")
 migrate = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(migrate)
 

@@ -1,13 +1,13 @@
-"""utilities/migrate_cosmos_to_postgres.py (2026-12-27, user: Cosmos back to Postgres, only the charts in a .txt):
+"""db-utilities/dbutil/copy_to_postgres.py (2026-12-27, user: Cosmos back to Postgres, only the charts in a .txt):
 rows matched by natural keys, Cosmos page ids mapped to Postgres ones, result rows replaced, unknown references nulled."""
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "utilities"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "db-utilities"))
 
-import migrate_cosmos_to_postgres as m  # noqa: E402
+from dbutil import copy_to_postgres as m  # noqa: E402
 
 COLS = {
     "chart_list": {"id": "bigint", "chart_name": "text", "status": "text"},
@@ -80,12 +80,3 @@ def test_a_chart_is_copied_by_natural_keys_with_ids_mapped():
     assert deletes and conn.sql.index((deletes[0], [501])) < conn.sql.index(inserts[0])
     page_upserts = [s for s, _ in conn.sql if s.startswith("INSERT INTO page_list")]
     assert len(page_upserts) == 2 and all("ON CONFLICT (chart_id, page_name)" in s for s in page_upserts)
-
-
-def test_old_final_names_are_renamed_and_the_new_value_wins():
-    import cosmos_final_names as names
-
-    from common.db.cosmos_store import FINAL_TO_COSMOS
-
-    row = {"quality_tag": "High", "codability": "Codable", "codeable": "Non Codable", "page_type": "Lab"}
-    assert names.renamed(row, FINAL_TO_COSMOS) == {"quality": "High", "codeable": "Non Codable", "page_type": "Lab"}

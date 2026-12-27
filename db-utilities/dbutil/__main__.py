@@ -4,6 +4,9 @@
   metadata-extra  fill the batch CSVs from the client's extra-columns dump, optionally load them
   ground-truth    the client's page ground truth (CSV / XLSX) -> page_ground_truth
   sequence        only the Sequence column of a ground-truth sheet -> page_ground_truth.page_sequence
+  copy-to-cosmos    Postgres -> Cosmos, charts whole (--chart, --chart-list FILE, --all, --since-last)
+  copy-to-postgres  Cosmos -> Postgres, charts whole (--chart, --chart-list FILE, --all)
+  clear             delete charts from postgres / cosmos / both (--chart, --chart-list FILE, --all)
 
 `python -m dbutil <job> --help` lists a job's options.
 `--to postgres|cosmos|both` picks where to write (default: DB_BACKEND in .env).
@@ -18,6 +21,9 @@ JOBS = {
     "metadata-extra": "dbutil.metadata_extra",
     "ground-truth": "dbutil.ground_truth",
     "sequence": "dbutil.sequence",
+    "copy-to-cosmos": "dbutil.copy_to_cosmos",
+    "copy-to-postgres": "dbutil.copy_to_postgres",
+    "clear": "dbutil.clear",
 }
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy charts from Cosmos DB back into Postgres (the reverse of migrate_postgres_to_cosmos.py), with count checks.
+"""Copy charts from Cosmos DB back into Postgres (the reverse of copy_to_cosmos.py), with count checks.
 
 Each chart is read through core-pipeline's CosmosStore (rows come back with the Postgres column names) and written
 in one transaction per chart:
@@ -16,36 +16,23 @@ in one transaction per chart:
 Not copied: pages Postgres has and Cosmos does not (kept, and reported), jobs and run usage, ground truth, users.
 Postgres ground truth is never touched.
 
-    cd core-pipeline && source .venv/bin/activate          # Windows: .venv\\Scripts\\activate.bat
-    python ../utilities/migrate_cosmos_to_postgres.py --chart-list charts.txt --dry-run   # Cosmos counts only
-    python ../utilities/migrate_cosmos_to_postgres.py --chart-list charts.txt             # only these charts
-    python ../utilities/migrate_cosmos_to_postgres.py --chart 52743839_44976074
-    python ../utilities/migrate_cosmos_to_postgres.py --all                               # every chart in Cosmos
+    cd db-utilities          # with core-pipeline's venv (it has the Cosmos store code):
+    ../core-pipeline/.venv/bin/python -m dbutil copy-to-postgres --chart-list charts.txt --dry-run   # Cosmos counts only
+    ../core-pipeline/.venv/bin/python -m dbutil copy-to-postgres --chart-list charts.txt             # only these charts
+    ../core-pipeline/.venv/bin/python -m dbutil copy-to-postgres --chart 52743839_44976074
+    ../core-pipeline/.venv/bin/python -m dbutil copy-to-postgres --all                               # every chart in Cosmos
 
 charts.txt: one chart name per line (blank lines and # comments ignored; commas / tabs also separate names).
-Reads DATABASE_URL and COSMOS_* from core-pipeline/.env. Re-running is safe. Exits 1 when a chart's counts differ.
+Reads DATABASE_URL and COSMOS_* from db-utilities/.env (else core-pipeline/.env). Re-running is safe. Exits 1 when a chart's counts differ.
 """
 from __future__ import annotations
 
 import argparse
 import os
 import sys
-from pathlib import Path
 from typing import Any
 
-HERE = Path(__file__).resolve().parent
-CORE = HERE.parent / "core-pipeline"
-sys.path.insert(0, str(CORE))
-sys.path.insert(0, str(HERE))
-
-try:
-    from dotenv import load_dotenv
-
-    load_dotenv(CORE / ".env", override=True)
-except ImportError:
-    pass
-
-from migrate_postgres_to_cosmos import PAGE_TABLES, read_chart_list  # noqa: E402 - same tables, same list format
+from dbutil.copy_to_cosmos import PAGE_TABLES, read_chart_list  # same tables, same list format; puts core-pipeline on the path
 
 COPIED = {"chart_list", "page_list", *PAGE_TABLES, "member_verification_summary"}
 

@@ -10,6 +10,9 @@ shares only the tables (`schema/schema.sql`).
 | `metadata-extra` | fills the batch CSVs from the client's `metadata_extra.csv` dump; `--load` then loads them | the CSV files, then `manifest_member_list` |
 | `ground-truth` | the client's page ground truth (CSV / XLSX, a file or folder) | `page_ground_truth` (+ a `bulk_upload` entry per page) |
 | `sequence` | only the Sequence column of a ground-truth sheet | `page_ground_truth.page_sequence` |
+| `copy-to-cosmos` | charts whole from Postgres (results, jobs, usage, manifest, ground truth, users) | Cosmos |
+| `copy-to-postgres` | charts whole from Cosmos (pages, every result, member summary) | Postgres |
+| `clear` | deletes charts (some or all) | Postgres, Cosmos or both |
 
 Every job upserts, so running it again is safe. A manifest can be loaded before or after
 its charts run: `record_id` is the chart name, and member verification reads the table.
@@ -80,3 +83,30 @@ python -m dbutil                                    # lists the jobs
 ```
 
 Each job prints a JSON summary: files read, rows inserted / updated / skipped, charts.
+
+## Copy between Postgres and Cosmos, and clear either
+
+Run with core-pipeline's venv: the copies use its Cosmos store code, so the documents match what
+the pipeline writes. `charts.txt` = one chart name per line (`#` comments ignored).
+
+```bash
+cd db-utilities
+PY=../core-pipeline/.venv/bin/python          # Windows: ..\core-pipeline\.venv\Scripts\python.exe
+
+$PY -m dbutil copy-to-cosmos   --chart-list charts.txt --dry-run   # counts only
+$PY -m dbutil copy-to-cosmos   --chart-list charts.txt             # or --all, --since-last
+$PY -m dbutil copy-to-postgres --chart-list charts.txt --dry-run
+$PY -m dbutil copy-to-postgres --chart-list charts.txt             # or --all
+
+$PY -m dbutil clear --db both --chart-list charts.txt              # counts only
+$PY -m dbutil clear --db both --chart-list charts.txt --yes        # asks for the database name
+$PY -m dbutil clear --db cosmos --all --yes                        # every chart
+```
+
+- **Names:** Postgres keeps its column names; Cosmos keeps its own field names. One map,
+  `FINAL_TO_COSMOS` in `core-pipeline/common/db/cosmos_store.py`, renames them on the way in and
+  back on the way out, so the two copies match column for column.
+- **copy-to-postgres** matches charts by name and pages by chart + page name, maps Cosmos ids to
+  Postgres ids and replaces each chart's result rows. Postgres ground truth is never touched.
+- **clear** removes the chart, its pages, results, jobs and usage. The manifest, ground truth and
+  users stay unless `--everything` (users always stay). Without `--yes` it only counts.

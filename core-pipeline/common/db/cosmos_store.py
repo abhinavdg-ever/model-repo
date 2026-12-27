@@ -598,7 +598,7 @@ def mirror_failures() -> int:
 
 
 # 2026-11-14 (user): a failed copy is remembered, so the next incremental sync
-# (utilities/migrate_postgres_to_cosmos.py --since-last) copies that chart again. One line per
+# (db-utilities: python -m dbutil copy-to-cosmos --since-last) copies that chart again. One line per
 # failure in the log folder: "<UTC time>\t<chart name, or ?>\t<write>". The log purge keeps it.
 MIRROR_FAILED_FILE = "cosmos_mirror_failed.tsv"
 _FAILED_LOCK = threading.Lock()

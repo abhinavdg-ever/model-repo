@@ -1,5 +1,5 @@
 """Incremental Postgres -> Cosmos sync (2026-11-14, user): the live mirror's failed list and
-the sync script's bookkeeping (utilities/migrate_postgres_to_cosmos.py)."""
+the sync script's bookkeeping (db-utilities/dbutil/copy_to_cosmos.py)."""
 import importlib.util
 from pathlib import Path
 
@@ -13,7 +13,7 @@ def migrate(monkeypatch):
     import dotenv
 
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)  # never read the real .env
-    spec = importlib.util.spec_from_file_location("migrate_pg_cosmos", REPO / "utilities" / "migrate_postgres_to_cosmos.py")
+    spec = importlib.util.spec_from_file_location("migrate_pg_cosmos", REPO / "db-utilities" / "dbutil" / "copy_to_cosmos.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

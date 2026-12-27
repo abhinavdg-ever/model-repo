@@ -4,7 +4,7 @@ Provider Name (``rendering_provider``) and Provider Credentials (``provider_cred
 stored comma separated in Postgres ("MD, NP"). In a Cosmos ``ground_truth`` document several
 values are a JSON array (["MD", "NP"]); one value, and Not Found, stay text. Written by review-ui
 (here), db-utilities (``dbutil/cosmos.py``) and the migration (``utilities/
-migrate_postgres_to_cosmos.py``), each with the same small rule; read back as "MD, NP".
+db-utilities ``copy_to_cosmos.py``), each with the same small rule; read back as "MD, NP".
 """
 from __future__ import annotations
 

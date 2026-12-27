@@ -7,14 +7,14 @@ core-pipeline's CosmosStore keeps them, and writes the same documents CosmosStor
 db-utilities' document shape. A chart is then read back from Cosmos and its counts compared
 with Postgres; a mismatch is reported and the run exits 1.
 
-    cd core-pipeline && source .venv/bin/activate          # Windows: .venv\\Scripts\\Activate.ps1
-    python ../utilities/migrate_postgres_to_cosmos.py --dry-run --all        # counts only
-    python ../utilities/migrate_postgres_to_cosmos.py --chart 52743839_44976074
-    python ../utilities/migrate_postgres_to_cosmos.py --all                  # every chart
-    python ../utilities/migrate_postgres_to_cosmos.py --all --skip-existing  # resume
-    python ../utilities/migrate_postgres_to_cosmos.py --changed-since 2026-11-10  # incremental
-    python ../utilities/migrate_postgres_to_cosmos.py --since-last           # since the last sync
-    python ../utilities/migrate_postgres_to_cosmos.py --chart-list charts.txt  # only these charts
+    cd db-utilities          # with core-pipeline's venv (it has the Cosmos store code):
+    ../core-pipeline/.venv/bin/python -m dbutil copy-to-cosmos --dry-run --all        # counts only
+    ../core-pipeline/.venv/bin/python -m dbutil copy-to-cosmos --chart 52743839_44976074
+    ../core-pipeline/.venv/bin/python -m dbutil copy-to-cosmos --all                  # every chart
+    ../core-pipeline/.venv/bin/python -m dbutil copy-to-cosmos --all --skip-existing  # resume
+    ../core-pipeline/.venv/bin/python -m dbutil copy-to-cosmos --changed-since 2026-11-10  # incremental
+    ../core-pipeline/.venv/bin/python -m dbutil copy-to-cosmos --since-last           # since the last sync
+    ../core-pipeline/.venv/bin/python -m dbutil copy-to-cosmos --chart-list charts.txt  # only these charts
 
 Chart list (2026-11-15, user, optional): --chart-list FILE, a .txt with one chart name per line
 (blank lines and # comments ignored; commas / tabs also separate names). Alone it copies just
@@ -27,10 +27,10 @@ newer updated_at in Postgres (chart, pages, any result table, member summary, jo
 ground truth or its entries, manifest), plus every chart in the live mirror's failed list
 (cosmos_mirror_failed.tsv in the log folder: DB_BACKEND=both copies that failed). Users are
 copied when a user or a sign-in changed. --since-last remembers when the last successful sync
-started (utilities/output/cosmos_sync_state.json); a sync with a count mismatch does not move
+started (db-utilities/output/cosmos_sync_state.json); a sync with a count mismatch does not move
 it, and synced charts leave the failed list. A changed chart is replaced in Cosmos whole.
 
-Reads DATABASE_URL and COSMOS_* from core-pipeline/.env. Upsert (2026-11-14, user): every
+Reads DATABASE_URL and COSMOS_* from db-utilities/.env (else core-pipeline/.env). Upsert (2026-11-14, user): every
 document is upserted, then a chart's documents that Postgres no longer has are removed, so
 re-running is always safe and a chart never disappears from Cosmos mid-copy. Besides charts,
 pages, jobs, manifest and page ground truth it copies run_usage (runs, type usage), the
@@ -41,18 +41,25 @@ with the last 50 sign-ins from user_login.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Optional
 
-CORE = Path(__file__).resolve().parents[1] / "core-pipeline"
+DBUTIL = Path(__file__).resolve().parents[1]
+# The copy writes exactly the documents core-pipeline's CosmosStore writes, so it uses that code:
+# the monorepo's core-pipeline next to db-utilities, or CORE_PIPELINE_DIR.
+CORE = Path(os.environ.get("CORE_PIPELINE_DIR") or DBUTIL.parent / "core-pipeline").resolve()
+if not (CORE / "common" / "db" / "cosmos_store.py").is_file():
+    raise SystemExit(f"core-pipeline not found at {CORE}: run from the monorepo or set CORE_PIPELINE_DIR")
 sys.path.insert(0, str(CORE))
 
 try:
     from dotenv import load_dotenv
 
-    load_dotenv(CORE / ".env", override=True)
+    load_dotenv(DBUTIL / ".env", override=True)    # db-utilities/.env first
+    load_dotenv(CORE / ".env", override=False)     # anything it lacks from core-pipeline/.env
 except ImportError:
     pass
 
@@ -298,7 +305,7 @@ def migrate_manifest_and_ground_truth(conn: Any, store: Any, names: list[str], *
             "chart_reviews": sum(1 for r in reviews.values() if r is not None)}
 
 
-STATE_FILE = Path(__file__).resolve().parent / "output" / "cosmos_sync_state.json"
+STATE_FILE = DBUTIL / "output" / "cosmos_sync_state.json"
 
 # Chart-keyed tables whose updated_at says the chart changed (besides PAGE_TABLES).
 _CHART_ID_TABLES = ("page_list", "member_verification_summary", "pipeline_jobs")
