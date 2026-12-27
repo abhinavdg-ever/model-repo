@@ -1,6 +1,6 @@
 """Which deployment's output a request reads on Cosmos (2026-12-27, user): ``X-Deployment`` (a version, or latest,
 the default) and ``X-Deployment-Exclude`` (versions, comma-separated). Set per request by app.main.ExtractedSwitch;
-store/cosmos/deployment.py picks each chart's version. Postgres keeps no versions and ignores both."""
+store/cosmos/deployment.py picks each chart's version. A store without versions ignores both."""
 from __future__ import annotations
 
 import contextvars

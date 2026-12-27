@@ -5,7 +5,7 @@ review-ui (app/store/cosmos/deployment.py) and tests/test_deployment.py keeps th
 ids (``chart``, ``page-<id>``) always hold a chart's newest run. The first time a chart is written under a new
 version, its documents are first copied to ``chart@<old>`` / ``page-<id>@<old>``, so every deployment's output is
 kept. Readers choose per chart: the version asked for, else the highest one not excluded ("latest").
-Postgres keeps no versions.
+Only Cosmos keeps versions.
 """
 from __future__ import annotations
 

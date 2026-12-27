@@ -40,7 +40,7 @@ def db_backend_info() -> dict:
 @router.get("/deployments")
 def deployments() -> dict:
     """The deployment versions with output on Cosmos (2026-12-27, user), oldest first, and this request's choice.
-    ``enabled`` false on Postgres, which keeps no versions."""
+    ``enabled`` false when the store keeps no versions."""
     from app.services import backend, deployment_choice
     from app.store.cosmos import deployment
 
