@@ -388,6 +388,7 @@ it kept (after - before), child processes, the container's memory and its limit,
   column says when that happened. For per-stage numbers, run with `BATCH_WORKERS=1`, or use
   queue workers, which run one chart each.
 - Code: `core-pipeline/common/memory_profile.py`, called around each stage by `apps/worker/runner.py`.
+- The one-worker test on the queue set-up, step by step: [`specials/MEMORY_TEST.md`](specials/MEMORY_TEST.md).
 
 ### The one-worker memory test (2026-12-26)
 
