@@ -1,4 +1,4 @@
-import { CONFIDENCE_FIELDS, setExtractedMatches, chartConfidence, featureConfidences, rawFeatureConfidences, isCriticalPageType, levelLabel, pageConfidence, pageLevelLabel, type ChartConfidence, type PageConfidence } from "./confidenceLevel";
+import { CONFIDENCE_FIELDS, setExtractedMatches, chartConfidence, featureConfidences, isCriticalPageType, levelLabel, pageConfidence, pageLevelLabel, type ChartConfidence, type PageConfidence } from "./confidenceLevel";
 import { chartSequencing, pageSequenceMarks, type SequencingTally } from "./sequencing";
 import { finalLlmView, finalView, lastBlankOrJunk } from "./finalView";
 import type { ImagingManifestDetails,
@@ -383,8 +383,6 @@ export type PageAccuracy = {
   confidence?: PageConfidence;
   /** Every feature's confidence, Blank / Junk pages included (Confidence Analysis). */
   features?: Record<string, number>;
-  /** Page Type / Codability confidences before their calibration curve (a refit's input). */
-  rawFeatures?: Record<string, number>;
   /** Blank / Junk as each side calls it (Yes = blank or junk), for its F1 by confidence (2026-12-15, user). */
   blankJunkCall?: { expected: boolean; predicted: boolean } | null;
   /** The page classifier's model / keyword agreement tier (A-E), for the Agreement view. */
@@ -1410,7 +1408,6 @@ export function scoreChart(
         values: pageValues(raw, doc.manifest),
         confidence: pageConfidence(raw),
         features: featureConfidences(raw),
-        rawFeatures: rawFeatureConfidences(raw),
         tier: raw.classificationTier ?? null,
         critical: isCriticalPageType(raw.finalPageType),
         blankJunkCall: null,
@@ -1464,7 +1461,6 @@ export function scoreChart(
       values: pageValues(raw, doc.manifest),
       confidence: pageConfidence(raw),
       features: featureConfidences(raw),
-      rawFeatures: rawFeatureConfidences(raw),
       tier: raw.classificationTier ?? null,
       critical: isCriticalPageType(raw.finalPageType),
       blankJunkCall: scored.blankJunk ?? null,

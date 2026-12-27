@@ -55,18 +55,6 @@ class _PipelineCharts:
         self._cosmos = backend.reads_cosmos() if settings is get_settings() else getattr(settings, "db_backend", "postgres") == "cosmos"
         self._docs: dict[str, ImagingDocumentResponse | None] = {}
         self._runs: dict[str, datetime | None] | None = {} if self._use_db else None
-        self._calibration: dict | None = None
-
-    def calibration(self) -> dict:
-        """The Page Type / Codability curves, read once (2026-11-25: Manual Review's confidences)."""
-        if self._calibration is None:
-            from app.services import confidence_calibration
-
-            self._calibration = (
-                confidence_calibration.load(self._settings.database_url, self._settings.db_schema)
-                if self._use_db or self._cosmos else {}
-            )
-        return self._calibration
 
     def _fetch_from(self, pdf_id: str) -> None:
         """This chart and the next unfetched ones, one query."""
@@ -85,7 +73,7 @@ class _PipelineCharts:
         """None when there is no output for the chart."""
         if self._cosmos:
             doc = self._cosmos_doc(pdf_id)
-            return excel_compare.database_system.system_csv([(pdf_id, doc)], self.calibration()) if doc else None
+            return excel_compare.database_system.system_csv([(pdf_id, doc)]) if doc else None
         if not self._use_db:
             return None  # the database is the only source (2026-11-07)
         if pdf_id not in self._docs:
@@ -94,7 +82,7 @@ class _PipelineCharts:
         if isinstance(doc, excel_compare.database_algo.FailedChart):
             # This chart is skipped, the comparison goes on (2026-11-25, user).
             raise ValueError(f"its pipeline output could not be read ({doc.detail})")
-        return excel_compare.database_system.system_csv([(pdf_id, doc)], self.calibration()) if doc else None
+        return excel_compare.database_system.system_csv([(pdf_id, doc)]) if doc else None
 
     def last_run(self, pdf_id: str) -> str | None:
         """ISO time of the chart's last pipeline run; None when never run."""

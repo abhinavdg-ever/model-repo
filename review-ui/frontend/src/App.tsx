@@ -13,7 +13,7 @@ import LoginPage from "./LoginPage";
 import UserProfileMenu from "./UserProfileMenu";
 import { readShowArchived, writeShowArchived } from "./tagArchive";
 import { readDeploymentChoice, writeDeploymentChoice, type DeploymentChoice } from "./deployment";
-import { fetchDbBackendInfo, fetchDeployments, getAppConfig, loadCalibration, type AppConfig, type OutputMode } from "./api";
+import { fetchDbBackendInfo, fetchDeployments, getAppConfig, type AppConfig, type OutputMode } from "./api";
 import { readDbChoice, readsFrom, storeLabel, writeDbChoice, type DbBackendInfo, type DbStore } from "./dbBackend";
 import { ClientViewContext, currentAccuracyBasis, isClientCopy, setScoreFinalOnly, setScoringAdmin } from "./clientView";
 import { clearSession, initialsOf, readSession, writeSession, type Session } from "./session";
@@ -170,9 +170,8 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    // The Page Type / Codability confidence curves load with the config, so the first scoring has them.
-    Promise.all([getAppConfig(), loadCalibration()])
-      .then(([cfg]) => {
+    getAppConfig()
+      .then((cfg) => {
         if (cancelled) return;
         setScoreFinalOnly(Boolean(cfg.client_view));
         if (cfg.client_view) {

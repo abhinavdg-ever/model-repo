@@ -4,6 +4,8 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * confidence_calibration dropped (2026-12-27, user): review-ui no longer reads or writes it;
+   schema/pending/2026-12-27_drop_confidence_calibration.sql drops it from an existing database.
  * Pruned (2026-12-27, user): Part 2 removed from schema.sql (chunks, rejection, invoice matching, ground_truth_csv,
    model registry, accuracy logs, manual_review, audit_log, their views, the rejection_logic stage); existing
    databases: pending/2026-12-27_drop_part2.sql. Columns nothing read stopped being written and are dropped by

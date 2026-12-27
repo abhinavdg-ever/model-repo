@@ -19,8 +19,8 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { CALIBRATED_FEATURES, CONFIDENCE_FIELDS, HIGH_AT, LOW_BELOW, STRICT_FEATURES, bandFor, chartScore, currentCalibration, fitKnots, levelLabel, metricScore, scoreLevel, type Level } from "./confidenceLevel";
-import { downloadXlsx, formatBatchLabel, formatRunLabel, getAccuracyReport, getAllQaGroundTruth, saveCalibration } from "./api";
+import { CONFIDENCE_FIELDS, HIGH_AT, LOW_BELOW, STRICT_FEATURES, bandFor, chartScore, levelLabel, metricScore, scoreLevel, type Level } from "./confidenceLevel";
+import { downloadXlsx, formatBatchLabel, formatRunLabel, getAccuracyReport, getAllQaGroundTruth } from "./api";
 import { accuracyTruth, isQaUser, setAccuracyTruth, type AccuracyTruth } from "./qaColumn";
 import { qaGroundTruth } from "./ImagingPanel";
 import { saveAccuracyOrder } from "./chartSequence";
@@ -48,7 +48,7 @@ import {
 } from "./columnFilter";
 import { formatRunAfter as fmtRunAfter, ranAfter, RunAfterForm } from "./runAfter";
 import { readGroundTruthSource } from "./groundTruthSource";
-import { currentAccuracyBasis, isClientCopy, isScoringAdmin, setAccuracyBasis, setFinalOverride, type AccuracyBasis } from "./clientView";
+import { currentAccuracyBasis, isClientCopy, setAccuracyBasis, setFinalOverride, type AccuracyBasis } from "./clientView";
 import {
   LIVE_METRICS,
   METRICS,
@@ -1162,59 +1162,6 @@ function metricBands(id: MetricId): [string, number][] {
 
 /** The scores, top first, for the accuracy-by-score tables. */
 const SCORES = [5, 4, 3, 2, 1] as const;
-
-/** 2026-11-24 (user): fit Page Type / Codability's confidence curves on these pages' raw
- * confidences and verdicts (yes 1, partial 0.5, no 0). feature -> {knots, pages}; a feature with
- * under 30 scored pages is left out. */
-function fitCalibration(rows: ChartAccuracy[]): Record<string, { knots: number[][]; pages: number }> {
-  const out: Record<string, { knots: number[][]; pages: number }> = {};
-  for (const feature of CALIBRATED_FEATURES) {
-    const metric = (Object.keys(METRIC_FEATURE) as MetricId[]).find((id) => METRIC_FEATURE[id] === feature);
-    if (!metric) continue;
-    const points: [number, number][] = [];
-    for (const row of rows) {
-      for (const page of row.pages) {
-        const verdict = page.scores[metric];
-        const raw = page.rawFeatures?.[feature];
-        if (raw == null || (verdict !== "yes" && verdict !== "maybe" && verdict !== "no")) continue;
-        points.push([raw, verdict === "yes" ? 1 : verdict === "maybe" ? 0.5 : 0]);
-      }
-    }
-    const knots = fitKnots(points);
-    if (knots) out[feature] = { knots, pages: points.length };
-  }
-  return out;
-}
-
-/** The pages the Accuracy view lists now (every filter and the search), for the profile menu's
- * Calibrate (2026-11-25, user: moved off the Confidence Analysis into the menu). */
-let calibrationRows: ChartAccuracy[] = [];
-
-export function calibrationStatus(): string {
-  const on = CALIBRATED_FEATURES.filter((f) => currentCalibration()[f]);
-  return on.length ? on.map((f) => (f === "page_type" ? "Page Type" : "Codability")).join(", ") : "off (raw confidence)";
-}
-
-export function isCalibrated(): boolean {
-  return CALIBRATED_FEATURES.some((f) => currentCalibration()[f]);
-}
-
-/** Fit (or, ``clear``, remove) the Page Type / Codability curves on the listed pages and save
- * them; the page reloads on success. Resolves to an error message, or null. */
-export async function runCalibration(clear: boolean): Promise<string | null> {
-  if (!isScoringAdmin()) return "Admins only.";
-  const features = clear
-    ? Object.fromEntries(CALIBRATED_FEATURES.map((f) => [f, { knots: [], pages: 0 }]))
-    : fitCalibration(calibrationRows);
-  if (!Object.keys(features).length) return "Not enough scored pages (30+ per metric) to calibrate.";
-  try {
-    await saveCalibration(features);
-    window.location.reload();
-    return null;
-  } catch (err: unknown) {
-    return `Could not save: ${err instanceof Error ? err.message : String(err)}`;
-  }
-}
 
 type ConfidenceTab = "overview" | "invoice" | "duplicate" | "sequencing" | "report" | "serviceYear" | MetricId;
 
@@ -3676,7 +3623,6 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
     );
     return matched.sort((a, b) => compareRows(a, b, sortKey, sortDir));
   }, [rows, query, filters, sortKey, sortDir]);
-  calibrationRows = filtered;
   // The donuts score the charts the table lists: every filter and the search apply.
   const overallByMetric = useMemo(() => {
     const out = {} as Record<MetricId, Tally>;

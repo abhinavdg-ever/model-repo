@@ -22,9 +22,7 @@ under 0.99, Low under 0.75**; the Confidence Analysis shows them in a 99-100% ba
 can colour the thumbnails by Page Confidence or by any one metric (e.g. Orientation), each by its own cuts. **DOS** is High from **0.75**
 (Medium 0.50 to under 0.75, Low under 0.50).
 
-**Calibration** (2026-11-24, user; review-ui): an admin can fit Page Type and Codability to their measured
-accuracy from the profile menu on the Accuracy view ("Calibrate Confidence" Off / On, admins; On fits on the charts listed, Off back to raw; refit: Off, then On); the curves (`confidence_calibration`; on Cosmos the `metrics` container, partition `confidence_calibration`) are applied
-on read, so the stored values stay the pipeline's. The Codability tab's **i** (Agreement) shows Page Type / Codability accuracy per
+**No calibration** (2026-12-27, user): every level comes from the fixed cut-offs above on the confidence the pipeline stored (the Page Type / Codability curves of 2026-11-24 are removed). The Codability tab's **i** (Agreement) shows Page Type / Codability accuracy per
 tier A-E. The Overview's band tables count pages by streams matched (0/7 .. 7/7) before Match / No Match.
 
 No confidence is shown below **0.30** (2026-12-04, user; was 0.20) (the floor; a lower value is raised to it). A field with no

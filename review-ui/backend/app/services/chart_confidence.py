@@ -130,7 +130,6 @@ def is_discharge_summary(page_type: Any) -> bool:
 
 def page_level(confidences: Any, blank_junk_or_duplicate: bool,
                measured: Any = None, page_type: Any = None,
-               calibration: Optional[dict[str, Any]] = None,
                review_fields: Any = None) -> Optional[tuple[str, float, bool]]:
     """(level, mean) of one page, or None when it has no feature with a confidence. ``measured``:
     stage 1's measured confidences, for Orientation when the Final ones lack it (as the
@@ -160,11 +159,6 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
         if value is not None:
             # 2026-11-24: 4 decimals before banding, as the frontend (round4): 0.79999... is 0.80.
             values[key] = round(value, 4)
-            if key in (calibration or {}):
-                # 2026-11-24 (user): Page Type / Codability through their fitted curve, as the frontend.
-                from app.services.confidence_calibration import apply
-
-                values[key] = apply(calibration[key], values[key])
             # 2026-11-30 (user): the Discharge Summary Codability cap (49%) is undone, as the frontend.
     return _scored(values, page_type)
 
@@ -192,7 +186,7 @@ def _real_date(value: Any) -> bool:
     return _found(value) and not str(value).strip().startswith("2222")
 
 
-def view_page_level(page: dict[str, Any], calibration: Optional[dict[str, Any]] = None) -> Optional[tuple[str, float, bool]]:
+def view_page_level(page: dict[str, Any]) -> Optional[tuple[str, float, bool]]:
     """One page's (level, score, critical) from a page shaped as the page view sends it
     (ImagingPageResult field names): line for line the frontend's pageConfidence on Final
     (confidenceLevel.ts, finalView.ts), so the History list's chart confidence is the one shown
@@ -229,9 +223,6 @@ def view_page_level(page: dict[str, Any], calibration: Optional[dict[str, Any]] 
             if value is None:
                 continue
             value = round(value, 4)
-        if key in (calibration or {}):
-            from app.services.confidence_calibration import apply
-            value = apply(calibration[key], value)
         values[key] = value
     return _scored(values, final_type)
 
@@ -345,8 +336,8 @@ def view_page(row: tuple) -> dict[str, Any]:
     if measured:
         page["measuredConfidences"] = {k: float(v) for k, v in measured.items() if _num(v) is not None}
     if has_final:
-        # Numbers only (2026-12-12): imaging_final.confidences also holds member_raw (nested, for
-        # calibration); ImagingPageResult.finalConfidences is {metric: number}, as rows.py reads it.
+        # Numbers only (2026-12-12): imaging_final.confidences also holds member_raw (nested);
+        # ImagingPageResult.finalConfidences is {metric: number}, as rows.py reads it.
         numeric = {k: float(v) for k, v in _confidences(final_conf).items()
                    if isinstance(v, (int, float)) and not isinstance(v, bool)}
         page.update(hasFinal=True, finalConfidences=numeric,
@@ -375,21 +366,13 @@ def view_pages(database_url: str, db_schema: str, names: list[str]) -> dict[str,
 
 
 def for_charts_postgres(database_url: str, db_schema: str, names: list[str]) -> dict[str, dict[str, Any]]:
-    from app.services import confidence_calibration
-
-    calibration = confidence_calibration.load(database_url, db_schema)
     pages = view_pages(database_url, db_schema, names)
-    return {name: chart_level(view_page_level(page, calibration) for page in pages.get(name, [])) for name in names}
+    return {name: chart_level(view_page_level(page) for page in pages.get(name, [])) for name in names}
 
 
 def for_charts_cosmos(names: list[str]) -> dict[str, dict[str, Any]]:
-    from app.core.config import get_settings
-    from app.services import backend, confidence_calibration
+    from app.services import backend
     from app.store.cosmos import summaries
-
-    # The Page Type / Codability curves, as the Postgres twin applies them (2026-11-25).
-    settings = get_settings()
-    calibration = confidence_calibration.load(settings.database_url, settings.db_schema)
 
     found = summaries.current(backend.cosmos(), names)
     out: dict[str, dict[str, Any]] = {}
@@ -400,5 +383,5 @@ def for_charts_cosmos(names: list[str]) -> dict[str, dict[str, Any]]:
             continue
         document = summaries.document(summary)
         # The chart view's own pages (2026-12-10, user): scored as the frontend scores them.
-        out[name] = chart_level(view_page_level(page.model_dump(), calibration) for page in document.pages)
+        out[name] = chart_level(view_page_level(page.model_dump()) for page in document.pages)
     return out

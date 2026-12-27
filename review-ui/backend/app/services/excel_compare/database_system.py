@@ -26,8 +26,7 @@ from app.core.schemas import ImagingDocumentResponse, ImagingPageResult
 from .field_comparator import ALTERNATE_FIELDS, ALTERNATE_PREFIX, CONFIDENCE_PREFIX
 
 # Manual Review column -> the Final confidence it shows in brackets (2026-11-25, user). Read as
-# the chart view reads them: Page Type / Codability through the calibration curve, a Discharge
-# Summary's Codability at most 49%, a member field not found 90% on a scored page (80% before 2026-12-01).
+# the chart view reads them (the stored confidence), a member field not found 90% on a scored page (80% before 2026-12-01).
 CONFIDENCE_KEYS = {
     "Extracted Name": "member_name",
     "Extracted DOB": "member_dob",
@@ -135,10 +134,9 @@ def _page_type(shown: str | None) -> tuple[str, str]:
     return text, text
 
 
-def confidence_columns(page: ImagingPageResult, calibration: dict | None = None) -> dict[str, str]:
+def confidence_columns(page: ImagingPageResult) -> dict[str, str]:
     """``Confidence: <field>`` -> whole percent, for the fields the page has a confidence for."""
     from app.services.chart_confidence import MEMBER_NOT_FOUND, _num
-    from app.services.confidence_calibration import apply
 
     final = page.finalConfidences or {}
     fallback = {"dos": page.dosConfidence, "page_type": page.pageTypeConfidence, "blank_junk": page.blankJunkConfidence}
@@ -153,13 +151,11 @@ def confidence_columns(page: ImagingPageResult, calibration: dict | None = None)
         if value is None:
             continue
         value = round(value, 4)
-        if key in (calibration or {}):
-            value = apply(calibration[key], value)
         out[CONFIDENCE_PREFIX + field] = str(round(value * 100))
     return out
 
 
-def system_csv(docs: Iterable[tuple[str, ImagingDocumentResponse]], calibration: dict | None = None) -> bytes:
+def system_csv(docs: Iterable[tuple[str, ImagingDocumentResponse]]) -> bytes:
     """The pipeline output as the CSV an uploaded Algo Generated file would be, plus each
     field's confidence (``Confidence: <field>``, never compared)."""
     buffer = io.StringIO()
@@ -200,7 +196,7 @@ def system_csv(docs: Iterable[tuple[str, ImagingDocumentResponse]], calibration:
                     ALTERNATE_PREFIX + "Page Type": own_type,
                     ALTERNATE_PREFIX + "Page Subtype": own_subtype,
                     ALTERNATE_PREFIX + "Codable / Non-Codable": _text(page.isCodeable),
-                    **confidence_columns(page, calibration),
+                    **confidence_columns(page),
                 }
             )
     return buffer.getvalue().encode("utf-8")

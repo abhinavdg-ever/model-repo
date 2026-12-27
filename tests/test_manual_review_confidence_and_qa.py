@@ -26,8 +26,8 @@ def _doc(*pages):
 
 def test_confidence_columns_read_as_the_chart_view():
     page = _page(finalConfidences={"page_type": 0.6, "codability": 0.9, "dos": 0.876, "member_name": 0.95})
-    cols = database_system.confidence_columns(page, {"page_type": [[0.0, 0.0], [1.0, 0.5]]})
-    assert cols["Confidence: Page Type"] == "30"          # through the curve
+    cols = database_system.confidence_columns(page)
+    assert cols["Confidence: Page Type"] == "60"          # as stored (no calibration since 2026-12-27)
     assert cols["Confidence: Codable / Non-Codable"] == "90"
     assert cols["Confidence: DOS From"] == cols["Confidence: DOS To"] == "88"
     assert cols["Confidence: Extracted Name"] == "95"

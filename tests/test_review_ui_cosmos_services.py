@@ -810,39 +810,8 @@ def test_several_provider_values_are_a_json_array_on_cosmos():
 
 
 # ---------------------------------------------------------------------------
-# 2026-11-25 (user: Cosmos only on AKS): calibration and QA ground truth on Cosmos
+# 2026-11-25 (user: Cosmos only on AKS): QA ground truth on Cosmos
 # ---------------------------------------------------------------------------
-
-KNOTS = [[0.2, 0.3], [0.6, 0.55], [0.9, 0.92]]
-
-
-def test_calibration_is_kept_in_cosmos(cosmos, containers):
-    from app.services import confidence_calibration as cal
-
-    cal._cache.clear()
-    table = cal.save("", "public", {"page_type": {"knots": KNOTS, "pages": 120}}, user_id=3)
-    assert table == {"page_type": KNOTS}
-    doc = containers["metrics"].read_item("page_type", partition_key="confidence_calibration")
-    assert (doc["feature"], doc["pages"], doc["user_id"]) == ("page_type", 120, 3)
-    cal._cache.clear()
-    assert cal.load("", "public") == {"page_type": KNOTS}
-    # Empty knots clear the curve (raw confidence again).
-    assert cal.save("", "public", {"page_type": {"knots": [], "pages": 0}}, user_id=3) == {}
-    assert not [k for k in containers["metrics"].items if k[0] == "confidence_calibration"]
-    with pytest.raises(ValueError):
-        cal.save("", "public", {"page_type": {"knots": KNOTS, "pages": 5}}, user_id=3)
-
-
-def test_calibration_route_works_without_postgres(cosmos, monkeypatch):
-    """GET /accuracy/calibration answers from Cosmos: no DATABASE_URL needed."""
-    from app.core.config import get_settings
-    from app.routers import accuracy
-    from app.services import confidence_calibration as cal
-
-    monkeypatch.setattr(backend, "store_usable", lambda settings, check=None: True)
-    cal._cache.clear()
-    cal.save("", "public", {"codability": {"knots": KNOTS, "pages": 40}}, user_id=None)
-    assert accuracy._calibration(get_settings(), fresh=True) == {"codability": KNOTS}
 
 
 def test_qa_ground_truth_is_kept_in_cosmos(cosmos, containers):
