@@ -50,7 +50,8 @@ CONTAINERS = {
 PAGES_INDEXING = {
     "indexingMode": "consistent",
     "includedPaths": [{"path": "/*"}],
-    "excludedPaths": [{"path": "/ocr/*"}, {"path": "/kv/*"}, {"path": "/text/*"}, {"path": '/"_etag"/?'}],
+    "excludedPaths": [{"path": "/common/ocr/*"}, {"path": "/evidence/additional_details/heading_candidates/*"},
+                      {"path": "/evidence/additional_details/extraction_fields/*"}, {"path": '/"_etag"/?'}],
 }
 MANAGED_IDENTITY = frozenset({"managed_identity", "managed-identity", "managed_entity", "mi", "msi"})
 
