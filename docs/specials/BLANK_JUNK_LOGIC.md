@@ -79,7 +79,7 @@ Then the page takes **one route**.
 
 ## 5. Pass 2 — Short route
 
-**Short** means no text line in the middle of the page (25%–75% of the height) and no ink there: the text sits only at the top, the bottom, or both. A page over 30% handwritten, or a visual page, takes the Visual / General route instead.
+**Short** means no text line in the middle of the page (25%–75% of the height) and no ink there: the text sits only at the top, the bottom, or both. **Header-only pages are short too** (2026-12-27, user): a page whose every text line repeats the previous or next page (at most 100 words, `contained_page.repeated_only_max_words`, not signed) takes the short route even when a tall running header ends past 25% or a stray mark leaves ink in the body, so S6 junks it instead of the model keeping a full patient / visit header. A page over 30% handwritten, or a visual page, takes the Visual / General route instead.
 
 **The page's own lines.** These are lines not on the previous / next page. A line is the neighbour's when it is part of a run of 2+ lines in the same order there, or part of the running header / footer matched from the page edge. Placeholders ("None recorded.", "N/A") are not content. Matching ignores case, spacing, page numbers and one differing number. Since 2026-11-29 matching is also fuzzy: two lines match when their keys, digits read as "#", are 85%+ alike (difflib ratio, canon `short.line_match_at`; lines of 8+ letters / digits), so an OCR-noisy copy of the running header, or the same line with another date, is the neighbour's.
 

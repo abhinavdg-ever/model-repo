@@ -649,6 +649,37 @@ def title_box_page(page_lines: list[str], own_lines: list[str], text: str, *, si
     return None
 
 
+HEADER_ONLY_MAX_WORDS = 100  # canon contained_page.repeated_only_max_words
+
+
+def header_only(pid: int, *, texts: dict[int, str], around: dict[int, tuple[Optional[int], Optional[int]]],
+                signed: set[int], engine_texts: Optional[dict[int, dict[str, str]]] = None) -> bool:
+    """A page that is only the previous / next page's lines (2026-12-27, user; 56173906_50752705
+    page 7): every text line repeats a neighbour (repeated_lines, same OCR engine when both have
+    one), at most repeated_only_max_words words, not signed. It goes to the short-page rules even
+    when a tall running header ends past the top band or a stray mark leaves ink in the body."""
+    if pid in signed:
+        return False
+    text = texts.get(pid) or ""
+    if not text.strip():
+        return False
+    cfg = method.canon().raw.get("contained_page") or {}
+    if len(re.findall(r"[A-Za-z0-9]+", text)) > int(cfg.get("repeated_only_max_words", HEADER_ONLY_MAX_WORDS)):
+        return False
+    mine_by = (engine_texts or {}).get(pid) or {}
+    for other_id in around.get(pid, (None, None)):
+        if other_id is None:
+            continue
+        theirs_by = (engine_texts or {}).get(other_id) or {}
+        engine = next((e for e in SAME_ENGINE_ORDER
+                       if (mine_by.get(e) or "").strip() and (theirs_by.get(e) or "").strip()), None)
+        mine, theirs = (mine_by[engine], theirs_by[engine]) if engine else (text, texts.get(other_id) or "")
+        flags = repeated_lines(mine, theirs)
+        if flags and all(flags):
+            return True
+    return False
+
+
 def short_verdict(
     pid: int,
     *,
@@ -692,7 +723,10 @@ def short_verdict(
     from modules.blank_junk import evidence, pn_headers
 
     own = inputs.get(pid)
-    if own is None or not is_short(own):
+    if own is None:
+        return None
+    if not is_short(own) and not header_only(pid, texts=texts, around=around, signed=signed,
+                                             engine_texts=engine_texts):
         return None
     # A handwritten (> 30%) or visual page keeps its own keeps (HW, R3V): OCR words of handwriting
     # or a picture say little about what the page adds.
