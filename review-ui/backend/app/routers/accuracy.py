@@ -1,6 +1,7 @@
 """The accuracy report."""
 
 import logging
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from app.core.config import Settings, get_settings
 from app.core.schemas import AccuracyReportResponse
@@ -22,14 +23,16 @@ def get_accuracy(
         description="latest = newest value from any source; bulk_upload = each page's latest spreadsheet load, manual edits hidden.",
     ),
     refresh: bool = Query(default=False, description="Rebuild instead of reusing the last minute's report."),
+    basis: Literal["final", "extracted"] = Query(default="final", description="Score Final or Extracted values."),
+    with_document: bool = Query(default=False, description="Also send each chart's document (QA scoring)."),
     settings: Settings = Depends(get_settings),
 ) -> AccuracyReportResponse:
-    """Saved scores. A chart whose results changed comes back unscored, with a slim document.
+    """Each chart scored on the backend (``scored``, 2026-12-27); the document only with ``with_document``.
     Reused for up to a minute (see accuracy_cache.REPORT_TTL_SEC) unless ``refresh``."""
     if not store_usable(settings, database_url_usable):
         raise HTTPException(status_code=503, detail="Database is not configured")
     try:
-        return load_report(settings, ground_truth, fresh=refresh)
+        return load_report(settings, ground_truth, fresh=refresh, basis=basis, with_document=with_document)
     except NotOnCosmos as exc:
         raise HTTPException(status_code=501, detail=exc.detail) from exc
     except Exception as exc:

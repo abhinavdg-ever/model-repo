@@ -737,15 +737,19 @@ def test_the_accuracy_report_reads_cosmos(cosmos, containers, monkeypatch):
     app.dependency_overrides[current_user] = lambda: SignedInUser(id=1, username="a", name="a", role="admin")
     client = TestClient(app)
     accuracy_cache.clear_report_cache()
-    res = client.get("/api/accuracy", params={"refresh": True})
+    res = client.get("/api/accuracy", params={"refresh": True, "with_document": True})
     assert res.status_code == 200, res.text
     chart = res.json()["charts"][0]
     assert chart["chartName"] == "C1" and chart["lastVerifiedAt"]
+    assert chart["scored"]["metrics"]["pageType"]["scored"] == 2      # scored on the backend (2026-12-27)
+    slim = client.get("/api/accuracy").json()["charts"][0]
+    assert slim["document"] is None and slim["scored"]["chartName"] == "C1"
     truth = {p["pageNumber"]: (p.get("groundTruth") or {}).get("pageType") for p in chart["document"]["pages"]}
     assert truth == {1: "Progress Note", 2: None, 3: "Lab"}
     assert chart["document"]["pages"][0]["memberName"]           # pipeline values come along
     accuracy_cache.clear_report_cache()
-    bulk = client.get("/api/accuracy", params={"ground_truth": "bulk_upload", "refresh": True}).json()
+    bulk = client.get("/api/accuracy", params={"ground_truth": "bulk_upload", "refresh": True,
+                                               "with_document": True}).json()
     truth = {p["pageNumber"]: (p.get("groundTruth") or {}).get("pageType") for p in bulk["charts"][0]["document"]["pages"]}
     assert truth == {1: "Consult", 2: None, 3: None}
 
@@ -863,3 +867,26 @@ def test_qa_every_field_on_cosmos(cosmos, containers):
     assert "orientation" not in qa.chart_pages("", "public", "c2")["4"]
     assert qa.all_pages("", "public") == {"c2": qa.chart_pages("", "public", "c2")}
 
+
+
+def test_scores_are_stored_per_choice_and_reused(cosmos, containers):
+    """2026-12-27 (user): the chart's accuracy is scored on the backend and kept in metrics (partition "score"):
+    per metric Match / Partial / No Match / not scored at page and chart level, page values left out."""
+    from app.store.cosmos import scores, summaries
+
+    _write_chart(containers)
+    cosmos.upsert_page_ground_truth("C1", 1, None, {"page_type": "Progress Note"}, None)
+    summary = summaries.current(cosmos)["C1"]
+    document = summaries.document(summary).model_dump(mode="json")
+    result = scores.scored(cosmos, summary, document, ground_truth="latest", basis="final", final="final")
+    key = ("score", "score-C1-latest-final-final")
+    stored = containers["metrics"].items[key]
+    assert stored["fingerprint"] == summary["fingerprint"] and set(stored["metrics"]) >= {"pageType", "dos", "member"}
+    assert all("values" not in p for p in stored["pages"]) and all("values" in p for p in result["pages"])
+    assert result["pages"][0]["scores"]["pageType"] in ("yes", "maybe", "no", None)
+
+    containers["metrics"].items[key]["metrics"]["pageType"]["yes"] = 99   # reused while the fingerprint holds
+    again = scores.scored(cosmos, summary, document, ground_truth="latest", basis="final", final="final")
+    assert again["metrics"]["pageType"]["yes"] == 99
+    other = scores.scored(cosmos, summary, document, ground_truth="latest", basis="extracted", final="final")
+    assert other["metrics"]["pageType"]["yes"] != 99 and ("score", "score-C1-latest-extracted-final") in containers["metrics"].items

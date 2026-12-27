@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { CONFIDENCE_FIELDS, HIGH_AT, LOW_BELOW, STRICT_FEATURES, bandFor, chartScore, levelLabel, metricScore, scoreLevel, type Level } from "./confidenceLevel";
-import { downloadXlsx, formatBatchLabel, formatRunLabel, getAccuracyReport, getAllQaGroundTruth } from "./api";
+import { downloadXlsx, formatBatchLabel, formatRunLabel, getAccuracyReport, getAllQaGroundTruth, type ImagingDocumentResponse } from "./api";
 import { accuracyTruth, isQaUser, setAccuracyTruth, type AccuracyTruth } from "./qaColumn";
 import { qaGroundTruth } from "./ImagingPanel";
 import { saveAccuracyOrder } from "./chartSequence";
@@ -48,7 +48,7 @@ import {
 } from "./columnFilter";
 import { formatRunAfter as fmtRunAfter, ranAfter, RunAfterForm } from "./runAfter";
 import { readGroundTruthSource } from "./groundTruthSource";
-import { currentAccuracyBasis, isClientCopy, setAccuracyBasis, setFinalOverride, type AccuracyBasis } from "./clientView";
+import { currentAccuracyBasis, isClientCopy, scoringMode, setAccuracyBasis, setFinalOverride, type AccuracyBasis } from "./clientView";
 import {
   LIVE_METRICS,
   METRICS,
@@ -3549,15 +3549,21 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
       setError(null);
       try {
         // Refresh (reloads > 0) skips the backend's minute-long reuse.
-        const report = await getAccuracyReport(reloads > 0);
+        // 2026-12-27 (user): scored on the backend; QA scoring (the testing user) still scores in the browser.
+        const report = await getAccuracyReport(
+          reloads > 0,
+          scoringMode() === "extracted" ? "extracted" : "final",
+          truth === "qa",
+        );
         // QA scoring (the testing user): each page's QA entry as its ground truth; a chart
         // with no QA is left out, a page with none is not scored.
         const qa = truth === "qa" ? (await getAllQaGroundTruth()).charts ?? {} : null;
         if (cancelled) return;
         const scored: ChartAccuracy[] = [];
         for (const chart of report.charts) {
-          if (!chart.document) continue;
-          let document = chart.document;
+          const fromBackend = !qa && chart.scored ? (chart.scored as ChartAccuracy) : null;
+          if (!fromBackend && !chart.document) continue;
+          let document = chart.document as ImagingDocumentResponse;
           if (qa) {
             const pagesQa = qa[chart.chartId] ?? qa[chart.chartName];
             if (!pagesQa) continue;
@@ -3569,7 +3575,9 @@ export default function AccuracyView({ onBack, onOpenChart, chartHref }: Props) 
               }),
             };
           }
-          const row = scoreChart(chart.chartId, chart.chartName, document, chart.confidencePages ?? []);
+          const row = fromBackend
+            ? { ...fromBackend, chartId: chart.chartId, chartName: chart.chartName }
+            : scoreChart(chart.chartId, chart.chartName, document, chart.confidencePages ?? []);
           row.lastUpdatedAt = chart.lastUpdatedAt ?? null;
           row.lastVerifiedAt = chart.lastVerifiedAt ?? null;
           row.runId = chart.runId ?? null;

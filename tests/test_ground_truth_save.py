@@ -92,7 +92,10 @@ def test_accuracy_report_is_reused_for_a_minute(monkeypatch):
     from app.services import accuracy_cache
 
     built = []
-    monkeypatch.setattr(accuracy_cache, "_build_report", lambda _settings, source: built.append(source) or object())
+    from app.core.schemas import AccuracyReportResponse
+
+    monkeypatch.setattr(accuracy_cache, "_build_report",
+                        lambda _settings, source: built.append(source) or AccuracyReportResponse())
     accuracy_cache.clear_report_cache()
     settings = SimpleNamespace(database_url="postgresql://x/db", db_schema="public")
 
