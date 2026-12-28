@@ -135,3 +135,22 @@ def test_entra_interactive_chains_managed_identity_cli_then_browser(monkeypatch,
     monkeypatch.setenv("COSMOS_AUTH", "entra_interactive")
     assert cosmos_store.cosmos_auth() == "entra_interactive"
     assert cosmos_store.cosmos_credential() == "blob-chain"
+
+
+def test_db_utilities_clear_takes_core_pipeline_entra_interactive(monkeypatch):
+    """2026-12-28 (user): db-utilities (clear, manifest, ground truth) signs in to Cosmos as core-pipeline does."""
+    import importlib
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    _sys.path.insert(0, str(_Path(__file__).resolve().parents[1] / "db-utilities"))
+    dbcosmos = importlib.import_module("dbutil.cosmos")
+    from common.db import cosmos_store
+
+    monkeypatch.setenv("COSMOS_AUTH", "entra_interactive")
+    monkeypatch.setattr(cosmos_store, "cosmos_credential", lambda where=".env": ("core", where))
+    assert dbcosmos.cosmos_auth() == "core"
+    assert dbcosmos.cosmos_credential("db-utilities/.env") == ("core", "db-utilities/.env")
+    monkeypatch.setenv("COSMOS_AUTH", "key")
+    monkeypatch.setenv("COSMOS_KEY", "k")
+    assert dbcosmos.cosmos_credential() == "k"

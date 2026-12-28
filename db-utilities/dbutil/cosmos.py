@@ -222,22 +222,43 @@ _ = Optional  # typing re-export guard
 # the host's managed identity (COSMOS_AUTH=managed_identity: no key; COSMOS_CLIENT_ID, else
 # AZURE_CLIENT_ID, names a user-assigned identity, blank = system-assigned). The identity needs
 # the data-plane role "Cosmos DB Built-in Data Contributor" on the account.
+# 2026-12-28 (user: "clear doesnt' have entra interactive mode for cosmos?"): every other COSMOS_AUTH
+# (entra_interactive, entra, service_principal) is core-pipeline's own sign-in, as copy-to-cosmos uses --
+# run with core-pipeline's venv from db-utilities.
 COSMOS_MANAGED_IDENTITY = frozenset({"managed_identity", "managed-identity", "managed_entity", "mi", "msi"})
 
 
 def cosmos_auth() -> str:
     auth = (os.environ.get("COSMOS_AUTH") or "key").strip().lower()
-    return "managed_identity" if auth in COSMOS_MANAGED_IDENTITY else "key"
+    if auth in COSMOS_MANAGED_IDENTITY:
+        return "managed_identity"
+    return "key" if auth in {"", "key"} else "core"
 
 
 def cosmos_credential(where: str = ".env") -> Any:
-    """The credential CosmosClient takes: the key, or a ManagedIdentityCredential."""
-    if cosmos_auth() == "managed_identity":
+    """The credential CosmosClient takes: the key, a ManagedIdentityCredential, or core-pipeline's
+    (``common.db.cosmos_store.cosmos_credential``) for entra_interactive / entra / service_principal."""
+    auth = cosmos_auth()
+    if auth == "core":
+        import sys
+        from pathlib import Path
+
+        core = str(Path(__file__).resolve().parents[2] / "core-pipeline")
+        if core not in sys.path:
+            sys.path.insert(0, core)
+        try:
+            from common.db.cosmos_store import cosmos_credential as core_credential
+        except ImportError as exc:
+            raise RuntimeError(
+                f"COSMOS_AUTH={os.environ.get('COSMOS_AUTH')} uses core-pipeline's sign-in: run from db-utilities "
+                "with ../core-pipeline/.venv/bin/python") from exc
+        return core_credential(where)
+    if auth == "managed_identity":
         from azure.identity import ManagedIdentityCredential
 
         client_id = (os.environ.get("COSMOS_CLIENT_ID") or os.environ.get("AZURE_CLIENT_ID") or "").strip()
         return ManagedIdentityCredential(client_id=client_id) if client_id else ManagedIdentityCredential()
     key = (os.environ.get("COSMOS_KEY") or "").strip()
     if not key:
-        raise RuntimeError(f"Cosmos needs COSMOS_KEY (or COSMOS_AUTH=managed_identity) in {where}")
+        raise RuntimeError(f"Cosmos needs COSMOS_KEY (or COSMOS_AUTH=managed_identity / entra_interactive) in {where}")
     return key
