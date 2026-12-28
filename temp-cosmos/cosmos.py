@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""TEMPORARY (2026-12-28, user): Cosmos read / write test, counts and clear. Delete this folder when done.
+"""TEMPORARY (2026-12-28, user): Cosmos read / write test, counts, clear, and the Postgres <-> Cosmos copies.
+Delete this folder when done.
 
-Standalone (needs only azure-cosmos and azure-identity): copy this folder anywhere, then
+Standalone: copy this folder anywhere (vendor/ holds the copy code from core-pipeline common/db and
+db-utilities, so the documents match what the pipeline writes), then
 
     python -m venv .venv && .venv\\Scripts\\activate      (bash: source .venv/bin/activate)
     pip install -r requirements.txt
@@ -14,6 +16,8 @@ Standalone (needs only azure-cosmos and azure-identity): copy this folder anywhe
     python cosmos.py clear --all                  # what would be deleted (counts only)
     python cosmos.py clear --all --everything --yes
     python cosmos.py clear --chart-list charts.txt --yes
+    python cosmos.py copy-to-cosmos --chart-list charts.txt [--dry-run]     # Postgres -> Cosmos (needs DATABASE_URL)
+    python cosmos.py copy-to-postgres --chart-list charts.txt [--dry-run]   # Cosmos -> Postgres
 
 Settings: .env next to this script (or --env FILE; the environment wins):
     COSMOS_ENDPOINT   https://<account>.documents.azure.com:443/
@@ -220,6 +224,20 @@ def clear(charts, everything: bool, yes: bool, no_prompt: bool) -> int:
     return 0
 
 
+def copy(job: str, rest: list[str]) -> int:
+    """db-utilities' own copy (charts whole), with core-pipeline's Cosmos store code from vendor/."""
+    vendor = HERE / "vendor"
+    os.environ["CORE_PIPELINE_DIR"] = str(vendor)   # copy_to_cosmos finds common/db/cosmos_store.py there
+    sys.path.insert(0, str(vendor))
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    for name in ("azure", "urllib3", "msal"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    logging.getLogger("azure.identity").setLevel(logging.ERROR)
+    from importlib import import_module
+
+    return int(import_module("dbutil." + job.replace("-", "_")).main(rest) or 0)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--env", default=str(HERE / ".env"), help="settings file (default .env next to this script)")
@@ -235,8 +253,15 @@ def main(argv: list[str] | None = None) -> int:
     cl.add_argument("--everything", action="store_true", help="also manifest and ground_truth")
     cl.add_argument("--yes", action="store_true", help="delete")
     cl.add_argument("--no-prompt", action="store_true", help="do not ask for the database name")
-    args = ap.parse_args(argv)
+    for job in ("copy-to-cosmos", "copy-to-postgres"):
+        sub.add_parser(job, add_help=False,
+                       help=f"{job}: every option after it is passed on (--chart-list, --all, --dry-run, --deployment)")
+    args, extra = ap.parse_known_args(argv)
     load_env(Path(args.env))
+    if args.command in ("copy-to-cosmos", "copy-to-postgres"):
+        return copy(args.command, extra)
+    if extra:
+        ap.error("unrecognized arguments: " + " ".join(extra))
     if args.command == "whoami":
         return whoami()
     if args.command == "check":

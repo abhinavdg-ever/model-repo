@@ -1,24 +1,33 @@
 # temp-cosmos (temporary, 2026-12-28)
 
-Standalone Cosmos read / write test, counts and clear: `cosmos.py`, needs only `azure-cosmos` and `azure-identity`.
-Copy this folder anywhere.
+Standalone: copy this folder anywhere. `cosmos.py` = Cosmos read / write test, counts, clear, and the
+Postgres <-> Cosmos copies. `vendor/` holds the copy code (core-pipeline `common/db`, db-utilities `dbutil`), so
+the documents match what the pipeline writes.
 
 Windows (Command Prompt), inside the folder:
 ```
 py -3.12 -m venv .venv
 .venv\Scripts\activate.bat
 pip install -r requirements.txt
-copy .env.example .env          (fill in COSMOS_ENDPOINT; COSMOS_AUTH=entra)
+copy .env.example .env            fill in COSMOS_ENDPOINT, and DATABASE_URL for the copies
+copy charts.txt.example charts.txt   one chart name per line
 az login
 
-python cosmos.py whoami                  the principal id Cosmos sees (give it to the admin for the role)
-python cosmos.py check --read-only       read every container
-python cosmos.py check                   read + write + delete a probe document in every container
-python cosmos.py counts                  documents per container
+python cosmos.py whoami                   the principal id Cosmos sees (give it to the admin for the role)
+python cosmos.py check --read-only        read every container
+python cosmos.py check                    read + write + delete a probe document in every container
+python cosmos.py counts                   documents per container
 python cosmos.py clear --all --everything            counts only
 python cosmos.py clear --all --everything --yes      deletes (asks for the database name)
+python cosmos.py copy-to-cosmos --chart-list charts.txt --dry-run
+python cosmos.py copy-to-cosmos --chart-list charts.txt
+python cosmos.py copy-to-postgres --chart-list charts.txt --dry-run
 ```
 
-Write / delete needs **Cosmos DB Built-in Data Contributor** for the principal `whoami` prints.
-`clear` deletes documents only (charts, pages, runs, cost / summary metrics; `--everything` also manifest and
-ground_truth); users, `_meta`, `_service` and the containers themselves stay.
+- `COSMOS_AUTH`: `entra` = your `az login` user (managed identity left out); `managed_identity` on the VM;
+  `browser`; `key` + `COSMOS_KEY`.
+- Write / delete / copy into Cosmos needs **Cosmos DB Built-in Data Contributor** for the principal `whoami` prints.
+- The copies need Postgres reachable (`DATABASE_URL`), e.g. 172.20.4.170:5432 from the VM network.
+- `clear` deletes documents only (charts, pages, runs, cost / summary metrics; `--everything` also manifest and
+  ground_truth); users, `_meta`, `_service` and the containers themselves stay.
+- Copy options are db-utilities': `--chart-list`, `--all`, `--dry-run`, `--deployment 1.1`, `--skip-existing`.
