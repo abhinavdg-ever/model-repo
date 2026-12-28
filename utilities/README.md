@@ -200,6 +200,7 @@ python ../utilities/tag_chart.py 1234 1235 52743839_44976074 --tag Pilot --tag R
 python ../utilities/tag_chart.py --from-file charts.txt --tag Pilot     # one chart per line
 python ../utilities/tag_chart.py 1234 --remove Pilot                    # or --clear
 python ../utilities/tag_chart.py --from-file charts.txt --remove Pilot  # remove from a set, 500 per commit
+python ../utilities/tag_chart.py --remove Pilot                         # no chart list: every chart that has it
 python ../utilities/tag_chart.py --from-file charts.txt --tag New --remove Old --batch-size 1000
 python ../utilities/tag_chart.py 1234                                   # show its tags
 python ../utilities/tag_chart.py --list-tags                            # every tag, with counts

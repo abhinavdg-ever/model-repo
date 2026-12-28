@@ -131,3 +131,23 @@ def test_the_utility_removes_and_adds_in_batches_of_500(monkeypatch, tmp_path):
     conn.batches = 0
     assert _run(tool, conn, ["--from-file", str(path), "--tag", "New"], monkeypatch) == 0
     assert conn.batches == 0  # already as asked: nothing written
+
+
+def test_remove_without_a_chart_list_takes_every_chart_with_the_tag(monkeypatch):
+    tool = _tool()
+    conn = _FakeConn(3, ["Pilot"])
+    conn.rows[2][1] = ["Other"]
+    real = conn.execute
+
+    def execute(sql, params=None):
+        if sql.startswith("SELECT id FROM chart_list WHERE EXISTS"):
+            class _R:
+                def fetchall(self_inner):
+                    return [(i,) for i, r in sorted(conn.rows.items()) if any(t.lower() in params[0] for t in r[1])]
+            return _R()
+        return real(sql, params)
+    conn.execute = execute
+    assert _run(tool, conn, ["--remove", "PILOT"], monkeypatch) == 0
+    assert conn.rows[1][1] == [] and conn.rows[3][1] == [] and conn.rows[2][1] == ["Other"]
+    with pytest.raises(SystemExit):  # --tag still needs charts
+        _run(tool, conn, ["--tag", "New"], monkeypatch)

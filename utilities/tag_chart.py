@@ -14,6 +14,7 @@ Examples::
     python ../utilities/tag_chart.py --from-file charts.txt --tag Pilot  # one chart per line
     python ../utilities/tag_chart.py 1234 --remove Pilot
     python ../utilities/tag_chart.py --from-file charts.txt --remove Pilot   # remove from a set
+    python ../utilities/tag_chart.py --remove Pilot                          # from every chart that has it
     python ../utilities/tag_chart.py --from-file charts.txt --tag New --remove Old --batch-size 500
     python ../utilities/tag_chart.py 1234 --clear
     python ../utilities/tag_chart.py 1234                               # show its tags
@@ -134,8 +135,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     charts = list(args.charts) + (read_chart_file(args.from_file) if args.from_file else [])
-    if not charts and not args.list_tags:
-        parser.error("name at least one chart (id or name), or --from-file, or --list-tags")
+    # 2026-12-28 (user): --remove with no chart list removes the tag(s) from every chart that has them.
+    every_tagged = not charts and bool(args.remove) and not args.tag and not args.clear
+    if not charts and not args.list_tags and not every_tagged:
+        parser.error("name at least one chart (id or name), or --from-file, or --list-tags "
+                     "(only --remove may run without charts: every chart with the tag)")
     changing = bool(args.tag or args.remove or args.clear)
 
     import psycopg
@@ -153,6 +157,12 @@ def main(argv: list[str] | None = None) -> int:
             if not charts:
                 return 0
 
+        if every_tagged:
+            gone = [t.casefold() for t in clean_tags(args.remove)]
+            charts = [str(chart_id) for (chart_id,) in conn.execute(
+                "SELECT id FROM chart_list WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(tags) AS t "
+                "WHERE lower(t) = ANY(%s)) ORDER BY id", (gone,)).fetchall()]
+            print(f"{len(charts)} chart(s) carry {', '.join(clean_tags(args.remove))}", file=sys.stderr)
         size = max(1, args.batch_size)
         batches = [charts[i:i + size] for i in range(0, len(charts), size)]
         known: dict[str, str] = {}
