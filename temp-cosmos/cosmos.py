@@ -195,7 +195,7 @@ def _metrics(container, charts):
     return out
 
 
-def clear(charts, everything: bool, yes: bool, no_prompt: bool) -> int:
+def clear(charts, everything: bool, yes: bool, no_prompt: bool, workers: int = 32) -> int:
     from azure.core.exceptions import ResourceNotFoundError
 
     db = database()
@@ -210,17 +210,32 @@ def clear(charts, everything: bool, yes: bool, no_prompt: bool) -> int:
     if not no_prompt and input(f"Cannot be undone. Type the database name ({name}) to delete: ").strip() != name:
         print("not deleted")
         return 1
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    # 2026-12-28 (user: "delete so slow?"): deletes run in parallel (--workers, default 32); a throttled
+    # delete (429) is retried by the SDK.
     for container_name, items in plan.items():
-        container, n = db.get_container_client(container_name), 0
-        for item in items:
+        container, n, failed = db.get_container_client(container_name), 0, 0
+
+        def one(item, container=container):
             try:
                 container.delete_item(item["id"], partition_key=item.get("pk", item["chart_name"]))
-                n += 1
+                return True
             except ResourceNotFoundError:
-                continue
-            if n % 500 == 0:
-                print(f"  {container_name}: {n}/{len(items)}")
-        print(f"  {container_name}: deleted {n}")
+                return False
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(one, item) for item in items]
+            for done, future in enumerate(as_completed(futures), 1):
+                try:
+                    n += bool(future.result())
+                except Exception as exc:  # noqa: BLE001 - keep going, report at the end
+                    failed += 1
+                    if failed <= 3:
+                        print(f"  {container_name}: FAILED {_short(exc)}")
+                if done % 1000 == 0:
+                    print(f"  {container_name}: {done}/{len(items)}")
+        print(f"  {container_name}: deleted {n}" + (f", {failed} failed (run again)" if failed else ""))
     return 0
 
 
@@ -269,6 +284,7 @@ def main(argv: list[str] | None = None) -> int:
     cl.add_argument("--everything", action="store_true", help="also manifest and ground_truth")
     cl.add_argument("--yes", action="store_true", help="delete")
     cl.add_argument("--no-prompt", action="store_true", help="do not ask for the database name")
+    cl.add_argument("--workers", type=int, default=32, help="deletes in parallel (default 32)")
     for job in ("copy-to-cosmos", "copy-to-postgres"):
         sub.add_parser(job, add_help=False,
                        help=f"{job}: every option after it is passed on (--chart-list, --all, --dry-run, --deployment)")
@@ -287,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
     charts = None if args.all else read_names(str(_here_file(args.chart_list)))
     if charts == []:
         sys.exit("no chart names in the list")
-    return clear(charts, args.everything, args.yes, args.no_prompt)
+    return clear(charts, args.everything, args.yes, args.no_prompt, args.workers)
 
 
 if __name__ == "__main__":

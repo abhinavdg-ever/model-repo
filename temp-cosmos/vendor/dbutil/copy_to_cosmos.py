@@ -516,6 +516,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="Postgres counts only; write nothing")
     ap.add_argument("--skip-existing", action="store_true", help="skip charts Cosmos already has")
     ap.add_argument("--limit", type=int, help="at most this many charts")
+    ap.add_argument("--workers", type=int, default=8, help="charts copied in parallel (default 8)")
     ap.add_argument("--failed-file", help="the live mirror's failed list (default: core-pipeline log folder)")
     args = ap.parse_args(argv)
     listed: Optional[list[str]] = None
@@ -592,23 +593,49 @@ def main(argv: list[str] | None = None) -> int:
         if store is not None:
             print(f"Cosmos id counter at {raise_id_counter(conn, store)} (above every Postgres id)")
         ok = bad = skipped = 0
-        for chart in charts:
+        # temp-cosmos (2026-12-28, user: "copy also right?"): charts are copied in parallel (--workers, default 8),
+        # each worker with its own Postgres connection and Cosmos store.
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        local = threading.local()
+        lock = threading.Lock()
+
+        def one(chart):
+            nonlocal ok, bad, skipped
             name = chart["chart_name"]
-            if args.skip_existing and store is not None:
-                store.load_chart(name)
-                if name in store.charts_by_name:
-                    skipped += 1
-                    continue
-            good, expected, got = migrate_chart(conn, store, chart, dry_run=args.dry_run)
-            if args.dry_run:
-                print(f"{name}: {expected['pages']} pages, {sum(v for k, v in expected.items() if k != 'pages')} result rows")
-            elif good:
-                ok += 1
-                print(f"{name}: copied, counts match ({expected['pages']} pages)")
-            else:
-                bad += 1
-                diff = {k: (expected.get(k), got.get(k)) for k in expected if expected.get(k) != got.get(k)}
-                print(f"{name}: COUNT MISMATCH postgres vs cosmos {diff}")
+            mine = None
+            if store is not None:
+                if not hasattr(local, "store"):
+                    local.store = CosmosStore(_containers())
+                mine = local.store
+            if args.skip_existing and mine is not None:
+                mine.load_chart(name)
+                if name in mine.charts_by_name:
+                    with lock:
+                        skipped += 1
+                    return
+            with connect() as own:
+                good, expected, got = migrate_chart(own, mine, chart, dry_run=args.dry_run)
+            with lock:
+                if args.dry_run:
+                    print(f"{name}: {expected['pages']} pages, {sum(v for k, v in expected.items() if k != 'pages')} result rows")
+                elif good:
+                    ok += 1
+                    print(f"{name}: copied, counts match ({expected['pages']} pages)")
+                else:
+                    bad += 1
+                    diff = {k: (expected.get(k), got.get(k)) for k in expected if expected.get(k) != got.get(k)}
+                    print(f"{name}: COUNT MISMATCH postgres vs cosmos {diff}")
+
+        with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+            for future in [pool.submit(one, chart) for chart in charts]:
+                try:
+                    future.result()
+                except Exception as exc:  # noqa: BLE001 - one chart must not stop the others
+                    with lock:
+                        bad += 1
+                        print(f"FAILED: {exc}")
         extra = migrate_manifest_and_ground_truth(
             conn, store, sorted({c["chart_name"] for c in charts} | gt_only), dry_run=args.dry_run)
         users = migrate_users(conn, dry_run=args.dry_run) if sync_users else 0
