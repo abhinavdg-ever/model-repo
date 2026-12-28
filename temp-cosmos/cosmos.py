@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""TEMPORARY (2026-12-28, user): Cosmos test / count / clear / copy in one place. Delete this folder when done.
+"""TEMPORARY (2026-12-28, user): Cosmos read / write test, counts and clear. Delete this folder when done.
 
-Run from the repo root with core-pipeline's Python (the copies use core-pipeline's code):
+Standalone (needs only azure-cosmos and azure-identity): copy this folder anywhere, then
 
-    python temp-cosmos/cosmos.py whoami                       # the principal id Cosmos sees
-    python temp-cosmos/cosmos.py check --read-only            # can you read every container?
-    python temp-cosmos/cosmos.py check                        # read + write + delete a probe in every container
-    python temp-cosmos/cosmos.py counts                       # documents per container
-    python temp-cosmos/cosmos.py clear --all                  # what would be deleted (counts only)
-    python temp-cosmos/cosmos.py clear --all --everything --yes
-    python temp-cosmos/cosmos.py clear --chart-list temp-cosmos/charts.txt --yes
-    python temp-cosmos/cosmos.py copy-to-cosmos --chart-list temp-cosmos/charts.txt [--dry-run]
-    python temp-cosmos/cosmos.py copy-to-postgres --chart-list temp-cosmos/charts.txt [--dry-run]
+    python -m venv .venv && .venv\\Scripts\\activate      (bash: source .venv/bin/activate)
+    pip install -r requirements.txt
+    copy .env.example .env                               (bash: cp) and fill it in
 
-Settings: db-utilities/.env (or --env FILE; the environment wins); the copies also need DATABASE_URL:
+    python cosmos.py whoami                       # the principal id Cosmos sees
+    python cosmos.py check --read-only            # can you read every container?
+    python cosmos.py check                        # read + write + delete a probe in every container
+    python cosmos.py counts                       # documents per container
+    python cosmos.py clear --all                  # what would be deleted (counts only)
+    python cosmos.py clear --all --everything --yes
+    python cosmos.py clear --chart-list charts.txt --yes
+
+Settings: .env next to this script (or --env FILE; the environment wins):
     COSMOS_ENDPOINT   https://<account>.documents.azure.com:443/
     COSMOS_DATABASE   imaging
     COSMOS_AUTH       entra (default: your `az login` user, managed identity left out)
@@ -97,7 +99,7 @@ def database():
 
     endpoint = setting("COSMOS_ENDPOINT")
     if not endpoint:
-        sys.exit("COSMOS_ENDPOINT is not set (db-utilities/.env)")
+        sys.exit("COSMOS_ENDPOINT is not set (.env)")
     name = setting("COSMOS_DATABASE", "imaging")
     print(f"database: {name}")
     return CosmosClient(endpoint, credential=credential()).get_database_client(name)
@@ -218,23 +220,9 @@ def clear(charts, everything: bool, yes: bool, no_prompt: bool) -> int:
     return 0
 
 
-def copy(job: str, rest: list[str]) -> int:
-    """db-utilities' own copy (Postgres <-> Cosmos, charts whole), which writes what core-pipeline writes."""
-    for path in (HERE.parent / "db-utilities", HERE.parent / "core-pipeline"):
-        sys.path.insert(0, str(path))
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    for name in ("azure", "urllib3", "msal"):
-        logging.getLogger(name).setLevel(logging.WARNING)
-    logging.getLogger("azure.identity").setLevel(logging.ERROR)
-    from importlib import import_module
-
-    module = import_module("dbutil." + job.replace("-", "_"))
-    return int(module.main(rest) or 0)
-
-
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--env", default=str(HERE.parent / "db-utilities" / ".env"), help="settings file (default db-utilities/.env)")
+    ap.add_argument("--env", default=str(HERE / ".env"), help="settings file (default .env next to this script)")
     sub = ap.add_subparsers(dest="command", required=True)
     sub.add_parser("whoami", help="the principal id you sign in as")
     c = sub.add_parser("check", help="read / write / delete a probe in every container")
@@ -247,15 +235,8 @@ def main(argv: list[str] | None = None) -> int:
     cl.add_argument("--everything", action="store_true", help="also manifest and ground_truth")
     cl.add_argument("--yes", action="store_true", help="delete")
     cl.add_argument("--no-prompt", action="store_true", help="do not ask for the database name")
-    for job in ("copy-to-cosmos", "copy-to-postgres"):
-        sub.add_parser(job, add_help=False,
-                       help=f"db-utilities {job}; every option after it is passed on (--chart-list, --all, --dry-run ...)")
-    args, extra = ap.parse_known_args(argv)
+    args = ap.parse_args(argv)
     load_env(Path(args.env))
-    if args.command in ("copy-to-cosmos", "copy-to-postgres"):
-        return copy(args.command, extra)
-    if extra:
-        ap.error("unrecognized arguments: " + " ".join(extra))
     if args.command == "whoami":
         return whoami()
     if args.command == "check":
