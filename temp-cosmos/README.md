@@ -10,7 +10,7 @@ py -3.12 -m venv .venv
 .venv\Scripts\activate.bat
 pip install -r requirements.txt
 copy .env.example .env            fill in COSMOS_ENDPOINT, and DATABASE_URL for the copies
-copy charts.txt.example charts.txt   one chart name per line
+notepad charts.txt                put your chart names in, one per line
 az login
 
 python cosmos.py whoami                   the principal id Cosmos sees (give it to the admin for the role)
@@ -19,9 +19,9 @@ python cosmos.py check                    read + write + delete a probe document
 python cosmos.py counts                   documents per container
 python cosmos.py clear --all --everything            counts only
 python cosmos.py clear --all --everything --yes      deletes (asks for the database name)
-python cosmos.py copy-to-cosmos --chart-list charts.txt --dry-run
-python cosmos.py copy-to-cosmos --chart-list charts.txt
-python cosmos.py copy-to-postgres --chart-list charts.txt --dry-run
+python cosmos.py copy-to-cosmos --dry-run       the charts in charts.txt
+python cosmos.py copy-to-cosmos
+python cosmos.py copy-to-postgres --dry-run
 ```
 
 - `COSMOS_AUTH`: `entra` = your `az login` user (managed identity left out); `managed_identity` on the VM;
@@ -30,4 +30,4 @@ python cosmos.py copy-to-postgres --chart-list charts.txt --dry-run
 - The copies need Postgres reachable (`DATABASE_URL`), e.g. 172.20.4.170:5432 from the VM network.
 - `clear` deletes documents only (charts, pages, runs, cost / summary metrics; `--everything` also manifest and
   ground_truth); users, `_meta`, `_service` and the containers themselves stay.
-- Copy options are db-utilities': `--chart-list`, `--all`, `--dry-run`, `--deployment 1.1`, `--skip-existing`.
+- `charts.txt` in this folder is the default list for the copies and `clear` (no `--all`). Copy options are db-utilities': `--chart-list`, `--all`, `--dry-run`, `--deployment 1.1`, `--skip-existing`.

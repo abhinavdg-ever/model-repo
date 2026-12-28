@@ -16,8 +16,8 @@ db-utilities, so the documents match what the pipeline writes), then
     python cosmos.py clear --all                  # what would be deleted (counts only)
     python cosmos.py clear --all --everything --yes
     python cosmos.py clear --chart-list charts.txt --yes
-    python cosmos.py copy-to-cosmos --chart-list charts.txt [--dry-run]     # Postgres -> Cosmos (needs DATABASE_URL)
-    python cosmos.py copy-to-postgres --chart-list charts.txt [--dry-run]   # Cosmos -> Postgres
+    python cosmos.py copy-to-cosmos [--dry-run]     # Postgres -> Cosmos, the charts in charts.txt (needs DATABASE_URL)
+    python cosmos.py copy-to-postgres [--dry-run]   # Cosmos -> Postgres, the charts in charts.txt
 
 Settings: .env next to this script (or --env FILE; the environment wins):
     COSMOS_ENDPOINT   https://<account>.documents.azure.com:443/
@@ -235,7 +235,22 @@ def copy(job: str, rest: list[str]) -> int:
     logging.getLogger("azure.identity").setLevel(logging.ERROR)
     from importlib import import_module
 
+    rest = list(rest)
+    # 2026-12-28 (user): charts.txt next to this script is the default list; a relative --chart-list is read
+    # from this folder when it is not in the current one.
+    if "--chart-list" in rest:
+        at = rest.index("--chart-list") + 1
+        if at < len(rest):
+            rest[at] = str(_here_file(rest[at]))
+    elif not set(rest) & {"--chart", "--all", "--changed-since", "--since-last", "-h", "--help"}:
+        rest += ["--chart-list", str(HERE / "charts.txt")]
+        print(f"charts: {HERE / 'charts.txt'}")
     return int(import_module("dbutil." + job.replace("-", "_")).main(rest) or 0)
+
+
+def _here_file(name: str) -> Path:
+    path = Path(name)
+    return path if path.is_file() or path.is_absolute() else HERE / name
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -247,9 +262,10 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--read-only", action="store_true")
     sub.add_parser("counts", help="documents per container")
     cl = sub.add_parser("clear", help="delete chart documents (counts only without --yes)")
-    which = cl.add_mutually_exclusive_group(required=True)
+    which = cl.add_mutually_exclusive_group()
     which.add_argument("--all", action="store_true", help="every chart")
-    which.add_argument("--chart-list", help="a .txt file, one chart name per line")
+    which.add_argument("--chart-list", default="charts.txt",
+                       help="a .txt file, one chart name per line (default charts.txt next to this script)")
     cl.add_argument("--everything", action="store_true", help="also manifest and ground_truth")
     cl.add_argument("--yes", action="store_true", help="delete")
     cl.add_argument("--no-prompt", action="store_true", help="do not ask for the database name")
@@ -268,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
         return check(args.read_only)
     if args.command == "counts":
         return counts()
-    charts = None if args.all else read_names(args.chart_list)
+    charts = None if args.all else read_names(str(_here_file(args.chart_list)))
     if charts == []:
         sys.exit("no chart names in the list")
     return clear(charts, args.everything, args.yes, args.no_prompt)
