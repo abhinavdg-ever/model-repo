@@ -1,4 +1,4 @@
-azure-cosmos>=4.7
+azure-cosmos>=4.17
 azure-identity>=1.15
 # the copies only
 psycopg[binary]>=3.1

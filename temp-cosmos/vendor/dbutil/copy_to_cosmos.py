@@ -494,7 +494,7 @@ def _container(name: str) -> Any:
 
     from common.db.cosmos_store import cosmos_credential
 
-    db = CosmosClient(os.environ["COSMOS_ENDPOINT"], credential=cosmos_credential()).get_database_client(
+    db = CosmosClient(os.environ["COSMOS_ENDPOINT"], credential=cosmos_credential(), retry_throttle_total=100, retry_throttle_backoff_max=300).get_database_client(
         (os.environ.get("COSMOS_DATABASE") or "imaging").strip())
     return db.get_container_client(name)
 
@@ -516,7 +516,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="Postgres counts only; write nothing")
     ap.add_argument("--skip-existing", action="store_true", help="skip charts Cosmos already has")
     ap.add_argument("--limit", type=int, help="at most this many charts")
-    ap.add_argument("--workers", type=int, default=8, help="charts copied in parallel (default 8)")
+    ap.add_argument("--workers", type=int, default=3, help="charts copied in parallel (default 3; lower it if Cosmos throttles)")
     ap.add_argument("--failed-file", help="the live mirror's failed list (default: core-pipeline log folder)")
     args = ap.parse_args(argv)
     listed: Optional[list[str]] = None
@@ -593,7 +593,7 @@ def main(argv: list[str] | None = None) -> int:
         if store is not None:
             print(f"Cosmos id counter at {raise_id_counter(conn, store)} (above every Postgres id)")
         ok = bad = skipped = 0
-        # temp-cosmos (2026-12-28, user: "copy also right?"): charts are copied in parallel (--workers, default 8),
+        # temp-cosmos (2026-12-28, user: "copy also right?"): charts are copied in parallel (--workers, default 3),
         # each worker with its own Postgres connection and Cosmos store.
         import threading
         from concurrent.futures import ThreadPoolExecutor

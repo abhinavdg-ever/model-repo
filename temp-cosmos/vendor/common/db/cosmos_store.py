@@ -826,7 +826,7 @@ def _containers() -> dict[str, Any]:
     endpoint = (os.environ.get("COSMOS_ENDPOINT") or "").strip()
     if not endpoint:
         raise RuntimeError("DB_BACKEND=cosmos / both needs COSMOS_ENDPOINT in .env")
-    database = CosmosClient(endpoint, credential=cosmos_credential()).get_database_client(
+    database = CosmosClient(endpoint, credential=cosmos_credential(), retry_throttle_total=100, retry_throttle_backoff_max=300).get_database_client(
         (os.environ.get("COSMOS_DATABASE") or "imaging").strip())
     return {name: database.get_container_client(name) for name in ("charts", "pages", "runs", "manifest", "metrics")}
 

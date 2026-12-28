@@ -106,7 +106,8 @@ def database():
         sys.exit("COSMOS_ENDPOINT is not set (.env)")
     name = setting("COSMOS_DATABASE", "imaging")
     print(f"database: {name}")
-    return CosmosClient(endpoint, credential=credential()).get_database_client(name)
+    # Throttled (429) requests are retried up to 100 times / 300 s (2026-12-29, user: "too many requests").
+    return CosmosClient(endpoint, credential=credential(), retry_throttle_total=100, retry_throttle_backoff_max=300).get_database_client(name)
 
 
 def whoami() -> int:
@@ -195,7 +196,7 @@ def _metrics(container, charts):
     return out
 
 
-def clear(charts, everything: bool, yes: bool, no_prompt: bool, workers: int = 32) -> int:
+def clear(charts, everything: bool, yes: bool, no_prompt: bool, workers: int = 8) -> int:
     from azure.core.exceptions import ResourceNotFoundError
 
     db = database()
@@ -212,7 +213,7 @@ def clear(charts, everything: bool, yes: bool, no_prompt: bool, workers: int = 3
         return 1
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
-    # 2026-12-28 (user: "delete so slow?"): deletes run in parallel (--workers, default 32); a throttled
+    # 2026-12-28 (user: "delete so slow?"): deletes run in parallel (--workers, default 8); a throttled
     # delete (429) is retried by the SDK.
     for container_name, items in plan.items():
         container, n, failed = db.get_container_client(container_name), 0, 0
@@ -284,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
     cl.add_argument("--everything", action="store_true", help="also manifest and ground_truth")
     cl.add_argument("--yes", action="store_true", help="delete")
     cl.add_argument("--no-prompt", action="store_true", help="do not ask for the database name")
-    cl.add_argument("--workers", type=int, default=32, help="deletes in parallel (default 32)")
+    cl.add_argument("--workers", type=int, default=8, help="deletes in parallel (default 8; lower it if Cosmos throttles)")
     for job in ("copy-to-cosmos", "copy-to-postgres"):
         sub.add_parser(job, add_help=False,
                        help=f"{job}: every option after it is passed on (--chart-list, --all, --dry-run, --deployment)")
