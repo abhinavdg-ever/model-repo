@@ -219,11 +219,23 @@ def clear(charts, everything: bool, yes: bool, no_prompt: bool, workers: int = 8
         container, n, failed = db.get_container_client(container_name), 0, 0
 
         def one(item, container=container):
-            try:
-                container.delete_item(item["id"], partition_key=item.get("pk", item["chart_name"]))
-                return True
-            except ResourceNotFoundError:
-                return False
+            import time
+
+            # A throttled delete (429) waits as long as Cosmos asks (else 1 s, 2 s ... 30 s) and tries again,
+            # up to 60 times (2026-12-29, user).
+            for attempt in range(60):
+                try:
+                    container.delete_item(item["id"], partition_key=item.get("pk", item["chart_name"]))
+                    return True
+                except ResourceNotFoundError:
+                    return False
+                except Exception as exc:  # noqa: BLE001
+                    if getattr(exc, "status_code", None) != 429:
+                        raise
+                    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+                    wait_ms = float(headers.get("x-ms-retry-after-ms") or 0)
+                    time.sleep(max(wait_ms / 1000.0, min(30.0, 1.0 + attempt)))
+            raise RuntimeError(f"{item['id']}: still throttled after 60 tries")
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = [pool.submit(one, item) for item in items]
