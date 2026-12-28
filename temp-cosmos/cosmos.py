@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""TEMPORARY (2026-12-28, user): Cosmos test / count / clear / copy in one place. Delete this folder when done.
+
+Run from the repo root with core-pipeline's Python (the copies use core-pipeline's code):
+
+    python temp-cosmos/cosmos.py whoami                       # the principal id Cosmos sees
+    python temp-cosmos/cosmos.py check --read-only            # can you read every container?
+    python temp-cosmos/cosmos.py check                        # read + write + delete a probe in every container
+    python temp-cosmos/cosmos.py counts                       # documents per container
+    python temp-cosmos/cosmos.py clear --all                  # what would be deleted (counts only)
+    python temp-cosmos/cosmos.py clear --all --everything --yes
+    python temp-cosmos/cosmos.py clear --chart-list temp-cosmos/charts.txt --yes
+    python temp-cosmos/cosmos.py copy-to-cosmos --chart-list temp-cosmos/charts.txt [--dry-run]
+    python temp-cosmos/cosmos.py copy-to-postgres --chart-list temp-cosmos/charts.txt [--dry-run]
+
+Settings: db-utilities/.env (or --env FILE; the environment wins); the copies also need DATABASE_URL:
+    COSMOS_ENDPOINT   https://<account>.documents.azure.com:443/
+    COSMOS_DATABASE   imaging
+    COSMOS_AUTH       entra (default: your `az login` user, managed identity left out)
+                      | managed_identity (the VM's identity; COSMOS_CLIENT_ID for a user-assigned one)
+                      | browser (a browser sign-in) | key (COSMOS_KEY)
+
+clear removes every chart's documents from charts, pages, runs and the charts' cost / summary documents in
+metrics; --everything also the manifest and ground_truth. Users, the id counter (_meta) and service documents
+(_service) always stay. Containers are never deleted, only documents. Without --yes it only counts.
+Writing or deleting needs the data-plane role "Cosmos DB Built-in Data Contributor" on the account.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import logging
+import os
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+# Container -> partition key field.
+CONTAINERS = {"charts": "chart_name", "pages": "chart_name", "runs": "chart_name", "manifest": "chart_name",
+              "ground_truth": "chart_name", "metrics": "period", "users": "id"}
+DATA = ("charts", "pages", "runs")
+REFERENCE = ("manifest", "ground_truth")
+KEEP = ("_meta", "_service")
+METRICS_PERIODS = ("cost", "summary")
+SCOPE = "https://cosmos.azure.com/.default"
+
+for _name in ("azure", "urllib3", "msal"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
+logging.getLogger("azure.identity").setLevel(logging.ERROR)
+
+
+def load_env(path: Path) -> None:
+    """KEY=VALUE lines into the environment; a variable already set wins."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def setting(name: str, default: str = "") -> str:
+    return (os.environ.get(name) or "").strip() or default
+
+
+def credential():
+    auth = setting("COSMOS_AUTH", "entra").lower()
+    if auth == "key":
+        key = setting("COSMOS_KEY")
+        if not key:
+            sys.exit("COSMOS_AUTH=key needs COSMOS_KEY")
+        print("sign-in: account key")
+        return key
+    if auth in ("managed_identity", "mi", "msi"):
+        from azure.identity import ManagedIdentityCredential
+
+        cid = setting("COSMOS_CLIENT_ID") or setting("AZURE_CLIENT_ID")
+        print(f"sign-in: managed identity ({'user-assigned' if cid else 'system-assigned'})")
+        return ManagedIdentityCredential(client_id=cid) if cid else ManagedIdentityCredential()
+    if auth in ("browser", "interactive", "entra_interactive"):
+        from azure.identity import InteractiveBrowserCredential
+
+        print("sign-in: browser")
+        return InteractiveBrowserCredential()
+    from azure.identity import DefaultAzureCredential
+
+    print("sign-in: Entra ID, your az login user (managed identity left out)")
+    return DefaultAzureCredential(exclude_managed_identity_credential=True,
+                                  exclude_interactive_browser_credential=True)
+
+
+def database():
+    from azure.cosmos import CosmosClient
+
+    endpoint = setting("COSMOS_ENDPOINT")
+    if not endpoint:
+        sys.exit("COSMOS_ENDPOINT is not set (db-utilities/.env)")
+    name = setting("COSMOS_DATABASE", "imaging")
+    print(f"database: {name}")
+    return CosmosClient(endpoint, credential=credential()).get_database_client(name)
+
+
+def whoami() -> int:
+    cred = credential()
+    if isinstance(cred, str):
+        print("account key: no principal")
+        return 0
+    token = cred.get_token(SCOPE).token
+    part = token.split(".")[1]
+    claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+    print(f"principal id (oid): {claims.get('oid')}")
+    print(f"name: {claims.get('upn') or claims.get('unique_name') or claims.get('app_displayname') or '-'}")
+    print(f"tenant: {claims.get('tid')}")
+    return 0
+
+
+def _short(exc: Exception) -> str:
+    text = str(getattr(exc, "message", "") or exc).splitlines()[0]
+    code = getattr(exc, "status_code", "")
+    return f"{code} {text[:160]}".strip()
+
+
+def check(read_only: bool) -> int:
+    db = database()
+    failed = 0
+    for name in CONTAINERS:
+        container = db.get_container_client(name)
+        try:
+            container.read()
+            list(container.query_items("SELECT TOP 1 c.id FROM c", enable_cross_partition_query=True))
+            if read_only:
+                print(f"  {name:13s} read ok")
+                continue
+            field = CONTAINERS[name]
+            value = "_probe-cosmos-tool" if field == "id" else "_probe"
+            container.upsert_item({"id": "_probe-cosmos-tool", field: value, "type": "probe"})
+            container.read_item("_probe-cosmos-tool", partition_key=value)
+            container.delete_item("_probe-cosmos-tool", partition_key=value)
+            print(f"  {name:13s} read / write / delete ok")
+        except Exception as exc:  # noqa: BLE001 - report every container
+            failed += 1
+            print(f"  {name:13s} FAILED: {_short(exc)}")
+    print("all containers passed" if not failed else f"{failed} container(s) failed")
+    return 1 if failed else 0
+
+
+def counts() -> int:
+    db = database()
+    for name in CONTAINERS:
+        try:
+            n = list(db.get_container_client(name).query_items(
+                "SELECT VALUE COUNT(1) FROM c", enable_cross_partition_query=True))
+            print(f"  {name:13s} {sum(n)}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"  {name:13s} FAILED: {_short(exc)}")
+    return 0
+
+
+def read_names(path: str | None) -> list[str] | None:
+    if not path:
+        return None
+    names: list[str] = []
+    for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        line = line.split("#", 1)[0]
+        names += [n.strip() for n in line.replace("\t", ",").split(",") if n.strip()]
+    return list(dict.fromkeys(names))
+
+
+def _items(container, charts):
+    if charts is None:
+        return list(container.query_items(
+            "SELECT c.id, c.chart_name FROM c WHERE NOT ARRAY_CONTAINS(@keep, c.chart_name)",
+            parameters=[{"name": "@keep", "value": list(KEEP)}], enable_cross_partition_query=True))
+    out = []
+    for name in charts:
+        out += list(container.query_items("SELECT c.id, c.chart_name FROM c", partition_key=name))
+    return out
+
+
+def _metrics(container, charts):
+    out = []
+    for period in METRICS_PERIODS:
+        for doc in container.query_items("SELECT c.id, c.chart_name FROM c", partition_key=period):
+            if charts is None or doc.get("chart_name") in charts:
+                out.append({**doc, "pk": period})
+    return out
+
+
+def clear(charts, everything: bool, yes: bool, no_prompt: bool) -> int:
+    from azure.core.exceptions import ResourceNotFoundError
+
+    db = database()
+    plan = {n: _items(db.get_container_client(n), charts) for n in DATA + (REFERENCE if everything else ())}
+    plan["metrics"] = _metrics(db.get_container_client("metrics"), charts)
+    scope = "every chart" if charts is None else f"{len(charts)} chart(s)"
+    print(f"{scope}: " + ", ".join(f"{k} {len(v)}" for k, v in plan.items()))
+    if not yes:
+        print("counts only: add --yes to delete")
+        return 0
+    name = setting("COSMOS_DATABASE", "imaging")
+    if not no_prompt and input(f"Cannot be undone. Type the database name ({name}) to delete: ").strip() != name:
+        print("not deleted")
+        return 1
+    for container_name, items in plan.items():
+        container, n = db.get_container_client(container_name), 0
+        for item in items:
+            try:
+                container.delete_item(item["id"], partition_key=item.get("pk", item["chart_name"]))
+                n += 1
+            except ResourceNotFoundError:
+                continue
+            if n % 500 == 0:
+                print(f"  {container_name}: {n}/{len(items)}")
+        print(f"  {container_name}: deleted {n}")
+    return 0
+
+
+def copy(job: str, rest: list[str]) -> int:
+    """db-utilities' own copy (Postgres <-> Cosmos, charts whole), which writes what core-pipeline writes."""
+    for path in (HERE.parent / "db-utilities", HERE.parent / "core-pipeline"):
+        sys.path.insert(0, str(path))
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    for name in ("azure", "urllib3", "msal"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    logging.getLogger("azure.identity").setLevel(logging.ERROR)
+    from importlib import import_module
+
+    module = import_module("dbutil." + job.replace("-", "_"))
+    return int(module.main(rest) or 0)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--env", default=str(HERE.parent / "db-utilities" / ".env"), help="settings file (default db-utilities/.env)")
+    sub = ap.add_subparsers(dest="command", required=True)
+    sub.add_parser("whoami", help="the principal id you sign in as")
+    c = sub.add_parser("check", help="read / write / delete a probe in every container")
+    c.add_argument("--read-only", action="store_true")
+    sub.add_parser("counts", help="documents per container")
+    cl = sub.add_parser("clear", help="delete chart documents (counts only without --yes)")
+    which = cl.add_mutually_exclusive_group(required=True)
+    which.add_argument("--all", action="store_true", help="every chart")
+    which.add_argument("--chart-list", help="a .txt file, one chart name per line")
+    cl.add_argument("--everything", action="store_true", help="also manifest and ground_truth")
+    cl.add_argument("--yes", action="store_true", help="delete")
+    cl.add_argument("--no-prompt", action="store_true", help="do not ask for the database name")
+    for job in ("copy-to-cosmos", "copy-to-postgres"):
+        sub.add_parser(job, add_help=False,
+                       help=f"db-utilities {job}; every option after it is passed on (--chart-list, --all, --dry-run ...)")
+    args, extra = ap.parse_known_args(argv)
+    load_env(Path(args.env))
+    if args.command in ("copy-to-cosmos", "copy-to-postgres"):
+        return copy(args.command, extra)
+    if extra:
+        ap.error("unrecognized arguments: " + " ".join(extra))
+    if args.command == "whoami":
+        return whoami()
+    if args.command == "check":
+        return check(args.read_only)
+    if args.command == "counts":
+        return counts()
+    charts = None if args.all else read_names(args.chart_list)
+    if charts == []:
+        sys.exit("no chart names in the list")
+    return clear(charts, args.everything, args.yes, args.no_prompt)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
