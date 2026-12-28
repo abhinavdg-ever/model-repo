@@ -8,15 +8,15 @@ Acceptance (all member_id keys):
       * digits/letters with hyphens: 134-26-2945, 000859374-1473, D24-58988
       * masked SSN only when last 4 digits exist: XXX-XX-0594 (reject xxx-xx-xxxx)
   - Reject phones as printed ((330) 376-7416, 330-376-7416), any number right after a
-    phone / fax label, and slash-dates. A bare 10-digit number is an ID (MRN 3502262043).
-  - A system code printed onto the ID is dropped: '3502776450(EV)' -> 3502776450.
+    phone / fax label, and slash-dates. A bare 10-digit number is an ID (MRN 2345678901).
+  - A system code printed onto the ID is dropped: '1234567890(EV)' -> 1234567890.
   - A key that ends its line reads the ID wrapped to the start of the next line
-    ('... MRN: 3502776450(EV)  FIN:' / '86013950877').
+    ('... MRN: 1234567890(EV)  FIN:' / '98765432101').
 
 Chart is hash-required (Chart# / Chart # only). Similar OCR keys match via fuzzy matcher.
 No keyless member-id extraction — only catalog key hits. An untrusted key counts only when
 it reads an ID a trusted key already read on the page. A number glued into the key word
-('(ID #718,', 'MRN:88234.0') is the value, and '(ID #…)' is trusted on its own.
+('(ID #718,', 'MRN:12345.0') is the value, and '(ID #…)' is trusted on its own.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ from ..util.model import predict
 
 LABELS = ["ID", "identifier"]
 # A phone number as printed: (330) 376-7416, 330-376-7416, 330.376.7416. A bare 10-digit number
-# is an ID (MRN 3502262043, 0000284763) unless a phone label is printed right before it.
+# is an ID (MRN 2345678901, 0000123456) unless a phone label is printed right before it.
 _PHONE = re.compile(r"^(?:\(\d{3}\)\s?\d{3}[-.\s]?\d{4}|\d{3}[-.\s]\d{3}[-.\s]?\d{4})$")
 _PHONE_LABEL = re.compile(r"(?i)^(?:phone|ph|tel|telephone|fax|cell|mobile|pager)\b\W*")
 _SLASH_DATE = re.compile(r"^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$")
@@ -40,7 +40,7 @@ _EDGE_CHARS = "#.,;:|'\"`‘’“”"
 _EDGE = re.compile(rf"^[{re.escape(_EDGE_CHARS)}()\[\]]+|[{re.escape(_EDGE_CHARS)}()\[\]]+$")
 # Must contain at least one digit; letters and internal hyphens optional.
 _ID_SHAPE = re.compile(r"^(?=.*\d)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
-# MRNs printed as 88234.0 or 88234.0-1. A short decimal (3.14) is not an id.
+# MRNs printed as 12345.0 or 12345.0-1. A short decimal (3.14) is not an id.
 _DECIMAL_ID = re.compile(r"^\d{4,}\.\d+(?:-[A-Za-z0-9]+)?$")
 _ALPHA_ONLY = re.compile(r"^[A-Za-z]+$")
 # Masked SSN-style: xxx-xx-1234 / XXX-XX-0594 — keep only when last 4 are digits.
@@ -148,9 +148,9 @@ def _word_gap(sentence: str, key_at: tuple[int, int], token_at: tuple[int, int])
     return len(middle.split()), after, char_gap
 
 
-# The id sits in the key's own word: '(ID #718,' or 'MRN:88234.0'.
+# The id sits in the key's own word: '(ID #718,' or 'MRN:12345.0'.
 _GLUED_ID = re.compile(r"(?i)[#:]\s*([A-Za-z0-9]+(?:[.\-][A-Za-z0-9]+)*)")
-# A system / facility code printed onto the id: '3502776450(EV)' is the MRN 3502776450.
+# A system / facility code printed onto the id: '1234567890(EV)' is the MRN 1234567890.
 _CODE_SUFFIX = re.compile(r"\([A-Za-z]{1,6}\)[^A-Za-z0-9]*$")
 
 
@@ -182,10 +182,10 @@ def geometry_confidence(word_gap: int) -> float:
 def _owned_value(hit: KeyHit, hits: list[KeyHit]):
     """Which window positions this key may read: a value belongs to the label printed before it
     on its own line, so a key never takes another label's value whatever the distance.
-      - on the key's line: no other label between them ('MRN: 3502262043(EV)  FIN: 84021092972'
+      - on the key's line: no other label between them ('MRN: 2345678901(EV)  FIN: 87654321012'
         gives FIN only the second), and a value left of the key has no label before it;
-      - on another line: no label before the value on its line ('SSN:' over 'MRN: MM0000005272',
-        'MRN.' over 'BIRTH DATE. 12211999') and no label stacked between the key and the value
+      - on another line: no label before the value on its line ('SSN:' over 'MRN: MM0000001234',
+        'MRN.' over 'BIRTH DATE. 01021970') and no label stacked between the key and the value
         ('MRN' / 'Birthday:' / value). A table row under its header has no label: unchanged.
     Takes (start, end) in the window sentence, like nearest()."""
     height = max(hit.box.height(), 1.0)
@@ -313,7 +313,7 @@ def _column_value(hit: KeyHit, words: list[Word]) -> str:
 
 def _wrapped_value(hit: KeyHit, hits: list[KeyHit], words: list[Word]) -> tuple[str, Word] | None:
     """The ID of a key that ends its line, printed at the start of the next line: a long header
-    line wrapped ('Patient: Doe, Jane  MRN: 3502776450(EV)  FIN:' / '86013950877').
+    line wrapped ('Patient: Doe, Jane  MRN: 1234567890(EV)  FIN:' / '98765432101').
 
     Only when the key's line is not a row of bare labels (it holds a digit, or the key has its
     colon) and the ID stands alone at the next line's left margin (or a label follows it)."""
@@ -470,7 +470,7 @@ def one_per_value(rows: list[IdHit]) -> list[IdHit]:
 
 def confirmed_repeats(hits: list[KeyHit], rows: list[IdHit], words: list[Word] | None) -> list[IdHit]:
     """Untrusted keys whose ID is one a trusted key already read on the page: a lone mid-page
-    '(MRN 20766549)' repeats the header's MRN."""
+    '(MRN 12345678)' repeats the header's MRN."""
     known = {_normalize(row.value).casefold() for row in rows if row.accepted and row.value}
     repeats = []
     for hit in hits:
@@ -491,7 +491,7 @@ def _key_letters(key: str) -> str:
     return re.sub(r"[^a-z]", "", key.casefold())
 
 
-# An age printed by the patient's name ('Tenney, Rick 83Y, M').
+# An age printed by the patient's name ('Smith, John 83Y, M').
 _AGE = re.compile(r"(?i)^\d{1,3}\s?y$")
 _STATES = frozenset(
     "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ "

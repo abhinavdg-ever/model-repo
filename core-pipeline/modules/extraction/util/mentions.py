@@ -5,7 +5,7 @@ value_words). mention_runs finds every occurrence of a value (dates in any forma
 either order). repeat_mentions turns the other occurrences of an accepted DOB or Name into
 keyless copies (source 'repeat', never selected): the reviews label every mention,
 and a value repeated in a header, a footer or a table is the same patient's value. A name
-inside a sentence ('Emma Young is a 73 year old') is prose, not a mention.
+inside a sentence ('Jane Smith is a 73 year old') is prose, not a mention.
 """
 
 from __future__ import annotations
@@ -25,10 +25,15 @@ PERSON_FIELDS = frozenset({"name", "provider_name"})
 REPEAT_FIELDS = frozenset({"dob", "name"})
 REPEAT_KEY = "Repeated Value"
 REPEAT_SOURCE = "repeat"
+# A name read beside a print stamp ('Smith, John A Printed at 1/2/2025'). It is an extra
+# candidate: page counts, record counts and the trained versions' scores are made without it.
+PRINT_SOURCE = "print_line"
+# The detail of a name read at a form's 'Print Name' label (Member_Name.prefer_named_patient).
+FORM_DETAIL = "form"
 
 
 def value_parts(text: str) -> list[str]:
-    """Alphanumeric parts, with glued words apart ('JohnsonRobert' -> johnson, robert)."""
+    """Alphanumeric parts, with glued words apart ('SmithJohn' -> smith, john)."""
     return _PARTS.findall(spaced(text or "").casefold())
 
 
@@ -144,7 +149,7 @@ def _marker(field: str, value: str) -> str:
 
 def _in_prose(run: list[Word], words: list[Word]) -> bool:
     """The name is the subject of a sentence: a lowercase word follows it on its line
-    ('Emma Young is a 73 year old'), unlike a label line ('Young Emma (MRN 20766549)')."""
+    ('Jane Smith is a 73 year old'), unlike a label line ('Smith Jane (MRN 12345678)')."""
     position = {word.index: at for at, word in enumerate(words)}.get(run[-1].index)
     if position is None or position + 1 >= len(words):
         return False
@@ -157,10 +162,14 @@ def repeat_mentions(field: str, rows: list, words: list[Word], page_h: float) ->
     """Keyless copies of the field's accepted values at their other occurrences on the page.
 
     A copy keeps the row's value, gets key REPEAT_KEY, source REPEAT_SOURCE, the band it sits
-    in as region, and value_at = the words it was found at (read by locate_value).
+    in as region, and value_at = the words it was found at (read by locate_value). A copy of a
+    print stamp's name keeps that source.
     """
     if field not in REPEAT_FIELDS:
         return []
+    # Names beside a print stamp come last, so the copies of the other names are found as without them.
+    stamps = [row for row in rows if row.source == PRINT_SOURCE]
+    rows = [row for row in rows if row.source != PRINT_SOURCE]
     taken: set[int] = set()
     for row in rows:
         if getattr(row, "value", ""):
@@ -168,7 +177,9 @@ def repeat_mentions(field: str, rows: list, words: list[Word], page_h: float) ->
     text = union_boxes([word.box for word in words])
     copies: list = []
     seen: set[str] = set()
-    for row in rows:
+    for row in [*rows, *stamps]:
+        if row.source == PRINT_SOURCE:
+            taken.update(word.index for word in row.value_at)
         if not (row.accepted and row.value) or row.source == "split_part":
             continue
         marker = _marker(field, row.value)
@@ -188,7 +199,7 @@ def repeat_mentions(field: str, rows: list, words: list[Word], page_h: float) ->
                 sentence=" ".join(word.content for word in run),
                 selected=False,
                 accepted=True,
-                source=REPEAT_SOURCE,
+                source=PRINT_SOURCE if row.source == PRINT_SOURCE else REPEAT_SOURCE,
                 key_hit=None,
             )
             copy.value_at = run

@@ -406,7 +406,7 @@ def _signer_in(signature: Box, near: list[Word], line_h: float, patients: set[st
         row_text = " ".join(word.content for word in near if abs(word.box.cy - name_cy) <= 0.6 * line_h)
         next_text = " ".join(word.content for word in near if 0.6 * line_h < word.box.cy - name_cy <= 1.6 * line_h)
         # The patient's own block: a record label on the name's row, or a birth date and age on the
-        # row under it ('Rogers Timothy' over '11/17/1942 71 years M').
+        # row under it ('Smith John' over '01/02/1950 74 years M').
         patient_line = bool(_PATIENT_LINE.search(row_text)) or bool(_AGE_LINE.search(next_text))
         if (
             (name.has_credential or person >= _PERSON_MIN)

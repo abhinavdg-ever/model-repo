@@ -3,7 +3,7 @@
 Sorting words by line position interleaves neighbouring lines, so extractors
 that read "key value" phrases walk words in OCR index order instead. Some OCR
 words are whole lines ("Electronically signed by Davis, Alfred H III, PA") or
-glue names at a comma ("BULLER,BRETT"); both are split into sub-word tokens
+glue names at a comma ("SMITH,JOHN"); both are split into sub-word tokens
 whose character offsets index into the printed sentence.
 """
 
@@ -15,12 +15,12 @@ from dataclasses import dataclass
 from .geometry import Box, Word
 from .names import is_not_name
 
-# A colon splits a key from a value glued into one OCR word ('Ptnt:Marija', 'MRN:88234.0'), and
-# an opening bracket starts a new token ('David(MRN' -> 'David', '(MRN').
+# A colon splits a key from a value glued into one OCR word ('Ptnt:John', 'MRN:12345.0'), and
+# an opening bracket starts a new token ('John(MRN' -> 'John', '(MRN').
 _SUB_TOKEN = re.compile(r"\(?[^\s,:(]+,*|:+|,+|\(")
 
-# OCR drops the space between two capitalized words ('JohnsonRobert', 'Webb, PaulDate of Birth',
-# 'GloriaVega'). A capital after a lowercase letter starts a new word when both sides are words of
+# OCR drops the space between two capitalized words ('SmithJohn', 'Smith, JohnDate of Birth',
+# 'JaneSmith'). A capital after a lowercase letter starts a new word when both sides are words of
 # three letters or more: 'McDonald', 'DeAngelo', 'LeBlanc' have a shorter left side, and
 # 'MacArthur', 'VanDyke', 'FitzGerald' start with a surname prefix, so they stay whole.
 _GLUED = re.compile(r"(?<=[a-z])(?=[A-Z][a-z]{2})")
@@ -34,7 +34,7 @@ def glued_breaks(text: str) -> list[int]:
     if is_not_name(text):
         return []
     breaks: list[int] = []
-    # A DOB label glued to the word before it ('OZIOMEK, JAMESDOB: 02/17/1941', 'Jamesdob').
+    # A DOB label glued to the word before it ('SMITH, JOHNDOB: 01/02/1950', 'Johndob').
     dob = _GLUED_DOB.search(text)
     if dob:
         return [dob.start()]
@@ -49,7 +49,7 @@ def glued_breaks(text: str) -> list[int]:
 
 
 def spaced(text: str) -> str:
-    """The text with a space put back where OCR glued two words ('JohnsonRobert' -> 'Johnson Robert')."""
+    """The text with a space put back where OCR glued two words ('SmithJohn' -> 'Smith John')."""
     out: list[str] = []
     for part in re.split(r"(\s+)", text):
         cuts = [0, *glued_breaks(part), len(part)]

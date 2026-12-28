@@ -41,8 +41,8 @@ _DATE_BODY = (
 )
 
 # A date ends at a word boundary, where OCR glued the next label onto its last digit
-# ('DOB: 06/28/1995Encounter Date: 11/14/2024'), or where a four-digit year runs into a clock
-# time ('01/13/202514:30'). Any other digit after it still blocks ('06/28/19951').
+# ('DOB: 01/02/1970Encounter Date: 11/14/2024'), or where a four-digit year runs into a clock
+# time ('01/13/202514:30'). Any other digit after it still blocks ('01/02/19701').
 _END = r"(?:\b|(?<=\d)(?=[A-Za-z])|(?<=\d{4})(?=\d{1,2}:\d{2}))"
 
 # OCR reads the comma after the day as a dot, with a space before the four-digit year ('Encounter

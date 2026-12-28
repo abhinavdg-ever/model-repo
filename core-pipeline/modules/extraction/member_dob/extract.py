@@ -6,7 +6,10 @@ Improvements from Data/examp/dob.csv:
   - Value must normalize to a real calendar date (noise like names/page labels rejected)
   - Keyless DOB in header/footer (of the image or the text's extent) only for a date at least
     two years older than the page's other dates, so visit / print dates are not read as a DOB
-  - A patient line that says the birth date in words ('Emma Rodriguez - 79 y.o. Male; born Nov. 27,
+  - A birth label the key search missed or spells otherwise ('Date Of Birth', 'BIRCH' over a
+    table column), and a date printed without breaks beside it ('010270'), on a page whose keys gave
+    no DOB (extract_label_dates)
+  - A patient line that says the birth date in words ('John Smith - 79 y.o. Male; born Jan. 02,
     1945') anywhere on a page that gave no other DOB (extract_born_dates)
   - Similar-key matching comes from Util.keys OCR fuzzy (all fields)
 """
@@ -66,6 +69,8 @@ class DobHit:
     selected: bool = False
     source: str = "ner"
     key_hit: KeyHit | None = field(default=None, repr=False, compare=False)
+    # The date was read with nothing missing in its print.
+    whole: bool = field(default=True, repr=False, compare=False)
 
 
 def is_dob_value(text: str) -> bool:
@@ -271,9 +276,9 @@ def _full_year(value: str) -> bool:
 
 
 def _person_touches(words: list[Word], *, at_end: bool) -> bool:
-    """A person name of two words or more that ends right before the date ('MariaAvila 08/13/1996')
-    or starts right after it ('12/25/1980 Park, Charles'). A name further off on the row is
-    someone else's ('Name: Diana. Marital Status: Married., 10/31/2022')."""
+    """A person name of two words or more that ends right before the date ('JohnSmith 01/02/1970')
+    or starts right after it ('01/02/1970 Smith, John'). A name further off on the row is
+    someone else's ('Name: Jane. Marital Status: Married., 10/31/2022')."""
     text = spaced(" ".join(word.content for word in words))
     if not text:
         return False
@@ -355,7 +360,7 @@ _BORN = re.compile(
 _BORN_MONTH_DATE = re.compile(rf"(?i)({_MONTH})(\.?)[\s,]*(\d{{1,2}})(?:st|nd|rd|th)?[\s.,]*(\d{{4}})(?!\d)")
 # Someone else's birth told on the patient's page ('Her daughter Mary was born 03/04/1990').
 _RELATIVE = re.compile(
-    r"(?i)\b(?:baby|babies|infant|newborn|child|children|kids?|sons?|daughters?|twins?|mother|father|mom|dad|"
+    r"(?i)\b(?:baby|babies|infant|newborn|child|children|kids?|sons?|daughters?|twins?|mother|father|mom|dad|maternal|paternal|"
     r"parents?|wife|husband|spouse|partner|brothers?|sisters?|siblings?|grand\w+|aunt|uncle|cousin|niece|nephew)\b"
 )
 _BORN_CONTEXT = 12
@@ -463,6 +468,304 @@ def extract_born_dates(words: list[Word], page_h: float, names: list[str]) -> li
     return found
 
 
+LABEL_SOURCE = "birth_label"
+LABEL_KEY = "Birth Label"
+_MONTH_NUMBER = {name: at for at, name in enumerate(
+    ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1
+)}
+# DOB misread by a letter in a label printed in capitals. Real words and codes (SOB, FOB, COB, LOB)
+# stay out, and one of these counts only beside other patient details.
+_DOB_MISREAD = frozenset({"JOB", "XOB", "DQB", "0OB", "OOB", "DO8", "D08"})
+# 'D O B', 'D/O/B': the letters printed apart.
+_DOB_APART = re.compile(r"(?<![A-Za-z])[Dd]\s?[./ ]\s?[Oo0]\s?[./ ]\s?[Bb](?![A-Za-z])")
+# 'Date of' before a birth word in lower case, OCR misreads included ('Dato of barth', 'Date o2 bith').
+_DATE_OF = re.compile(r"(?:^|[^A-Za-z])[A-Z][A-Za-z]{3}\s+[Oo0]\w\s+$")
+# The rest of the label after its birth word: 'Date', 'Dt', '/Age', '/Sex', a format hint '(mm/dd/yyyy)'.
+_LABEL_DATE = re.compile(r"(?i)\W{0,2}(?:date|day|dt)(?![a-z])")
+_LABEL_REST = re.compile(
+    r"(?i)(?:\W{0,2}(?:age|sex|gender)(?![a-z]))*(?:\W{0,3}mm\W?dd\W?yy(?:yy)?(?![a-z]))?[\s:;.,#()|=*\-–/]*"
+)
+# Whose birth date a label names when it is not the patient's.
+_OTHER_PERSON = re.compile(r"(?i)\b(?:sub\w{0,2}cr\w+|insured|guarantor|holder|dependent|beneficiary)")
+# How a birth date can be printed beside its label, besides the forms Util.dates reads: without
+# breaks, with dots or spaces, with the age run into the year, with a slash dropped or read as a digit.
+_YEAR4 = r"(?:19|20)\d{2}"
+_LABEL_FORMS = tuple(
+    re.compile(form) for form in (
+        rf"(?P<m>\d{{1,2}})[/.-](?P<d>\d{{1,2}})[/.-](?P<y>{_YEAR4})(?=\d{{1,3}}\s*(?i:y))",
+        rf"(?P<m>\d{{1,2}})\s?[/. -]\s?(?P<d>\d{{1,2}})\s?[/. -]\s?(?P<y>{_YEAR4})(?!\d)",
+        r"(?P<m>\d{1,2})[/.-](?P<d>\d{1,2})[/.-](?P<y>\d{2})(?![\d/.-]\d|\d)",
+        rf"(?P<m>\d{{2}})/(?P<d>\d{{2}})[1-9]?(?P<y>{_YEAR4})(?!\d)",
+        rf"(?P<m>\d{{2}})(?P<d>\d{{2}})/(?P<y>{_YEAR4})(?!\d)",
+        rf"(?P<m>\d{{2}})(?P<d>\d{{2}})(?P<y>{_YEAR4})(?![\d/]|-\d)",
+        rf"(?P<y>{_YEAR4})(?P<m>\d{{2}})(?P<d>\d{{2}})(?![\d/]|-\d)",
+        r"(?P<m>\d{2})(?P<d>\d{2})(?P<y>\d{2})(?![\d/]|-\d)",
+        rf"(?P<d>\d{{1,2}})[\s./-]?(?P<mon>(?i:{_MONTH}))[\s.,/-]*(?P<y>{_YEAR4}|\d{{2}})(?![\d:])",
+        rf"(?P<mon>(?i:{_MONTH}))[\s./-]*(?P<d>\d{{1,2}})[\s.,/-]*(?P<y>{_YEAR4})(?!\d)",
+    )
+)
+# A date read with one slash missing ('0102/1970'): the print was hard to read, so its digits can be
+# wrong too, and it gives way to a date read whole.
+_SLASH_LOST = re.compile(r"\d+/\d+")
+
+
+def person_cover(raws: list[dict], start: int, end: int) -> float:
+    """Share of text[start:end] the person model reads as a person. A 'Last, First' name often comes
+    back as two spans, one on each side of the comma, so spans are added up."""
+    covered: set[int] = set()
+    for raw in raws:
+        left, right = raw.get("start"), raw.get("end")
+        if isinstance(left, int) and isinstance(right, int) and float(raw.get("score") or 0) >= _PERSON_MIN:
+            covered.update(range(max(start, left), min(end, right)))
+    return len(covered) / (end - start) if end > start else 0.0
+
+
+def _name_right_before(words: list[Word]) -> bool:
+    """The words end with a 'Last, First' name ('Smith, John JOB 01/02/1970')."""
+    text = spaced(" ".join(word.content for word in words))
+    name = re.search(r"[A-Z][A-Za-z'-]+[,.]\s*[A-Z][A-Za-z'-]+(?:\s+[A-Z]\.?)?\s*$", text)
+    return name is not None and person_cover(predict(text, ["person"]), name.start(), len(text.rstrip())) >= 0.7
+
+
+def _birth_year(year: str, month: int, day: int, dates: list[date], numbers: set[int]) -> date | None:
+    """The birth date for a printed year. A two-digit year is in the 2000s when that is not after the
+    page's own dates, else in the 1900s. A person a hundred years old needs the age printed beside it:
+    '090424' on a 2024 page is a visit date, not a birth in 1924."""
+    def made(full: int) -> date | None:
+        try:
+            return date(full, month, day)
+        except ValueError:
+            return None
+
+    if len(year) == 4:
+        return made(int(year))
+    latest = max([day_ for day_ in dates if day_ <= date.today()], default=date.today())
+    recent, past = made(2000 + int(year)), made(1900 + int(year))
+
+    def age(born: date) -> int:
+        return latest.year - born.year - ((latest.month, latest.day) < (born.month, born.day))
+
+    def printed(born: date | None) -> bool:
+        return born is not None and any(abs(age(born) - number) <= 1 for number in numbers)
+
+    if recent is None or recent > latest or (printed(past) and not printed(recent)):
+        return past
+    return recent
+
+
+def _possible_birth(born: date | None, dates: list[date]) -> bool:
+    return born is not None and born.year >= 1900 and _old_enough(born, dates)
+
+
+def _label_date(text: str, dates: list[date], numbers: set[int]) -> tuple[str, int, int]:
+    """The birth date printed right at the start of the text after a label, as MM/DD/YYYY (as
+    printed when Util.dates reads it whole), and where it starts and ends in the text."""
+    first = next(iter(find_dates(text)), None)
+    if first is not None and first.start(1) == 0 and _full_year(first.group(1)):
+        value = normalize_date(first.group(1))
+        born = _as_date(value)
+        return (value, 0, first.end(1)) if _possible_birth(born, dates) else ("", 0, 0)
+    for form in _LABEL_FORMS:
+        found = form.match(text)
+        if found is None:
+            continue
+        parts = found.groupdict()
+        month = _MONTH_NUMBER[parts["mon"][:3].casefold()] if parts.get("mon") else int(parts["m"])
+        born = _birth_year(parts["y"], month, int(parts["d"]), dates, numbers)
+        if not _possible_birth(born, dates):
+            continue
+        # A bare number before the date itself is an id ('DOB 123456 01/02/1970').
+        if found.group(0).isdigit():
+            rest = text[found.end():]
+            after = next(iter(find_dates(rest.lstrip())), None)
+            if after is not None and after.start(1) == 0 and is_birth_date(after.group(1), dates) and _full_year(after.group(1)):
+                shift = found.end() + len(rest) - len(rest.lstrip())
+                return normalize_date(after.group(1)), shift, shift + after.end(1)
+        return born.strftime("%m/%d/%Y"), 0, found.end()
+    return "", 0, 0
+
+
+def _birth_labels(line: str) -> list[tuple[int, int, bool]]:
+    """Birth labels printed in a line: where each starts and ends, and whether it is a DOB misread
+    that needs other patient details beside it."""
+    found: list[tuple[int, int, bool]] = [(match.start(), match.end(), False) for match in _DOB_APART.finditer(line)]
+    for match in re.finditer(r"[A-Za-z0-9]+", line):
+        part = match.group(0).casefold()
+        # A label starts with a capital, or follows 'Date of'; 'birth' in a sentence, 'Dobson' and
+        # 'born' (read by extract_born_dates) are not labels.
+        if match.group(0) in _DOB_MISREAD:
+            found.append((match.start(), match.end(), True))
+        elif part.startswith("born") or part == "girth":
+            continue
+        elif not match.group(0)[0].isupper() and not _DATE_OF.search(line[: match.start()]):
+            continue
+        elif part.startswith("dob") and not re.fullmatch(r"dob(?:age|sex|birth|irth|date|dt|\d+)*", part):
+            continue
+        elif _is_birth_label(part) or part.endswith(("ofbirth", "birthdate", "birthdt")) or part == "nacimiento":
+            end = match.start() + 3 if re.fullmatch(r"dob\d+", part) else match.end()
+            found.append((match.start(), end, False))
+    return sorted(set(found))
+
+
+def _line_text(row: list[Word]) -> tuple[str, list[int]]:
+    """A row as one text, and where each word starts in it."""
+    line, starts = "", []
+    for word in row:
+        starts.append(len(line) + (1 if line else 0))
+        line = f"{line} {word.content}" if line else word.content
+    return line, starts
+
+
+def _under_label(label: Box, row: list[Word], below: list[list[Word]]) -> tuple[list[Word], int] | None:
+    """The row right under a column heading, and the word of it that stands under that heading and
+    under no other one nearer ('BIRTH ADMIT' over '010270 090424')."""
+    height = max(label.height(), 1.0)
+    for lower in below:
+        gap = union_boxes([word.box for word in lower]).cy - label.cy
+        if gap > 2.5 * height:
+            return None
+        column = [at for at, word in enumerate(lower) if word.box.right > label.left and word.box.left < label.right]
+        if not column:
+            continue
+        at = min(column, key=lambda index: abs(lower[index].box.cx - label.cx))
+        reach = abs(lower[at].box.cx - label.cx)
+        others = [word for word in row if word.box.right <= label.left or word.box.left >= label.right]
+        if any(abs(word.box.cx - lower[at].box.cx) < reach for word in others):
+            return None
+        return lower, at
+    return None
+
+
+def extract_label_dates(words: list[Word], page_h: float) -> list[DobHit]:
+    """The date a birth label names, anywhere on the page, for labels and date forms the catalog keys
+    do not read: right after the label on its line, or under it when it heads a table column. The
+    label is matched by its birth word as printed, OCR misreads included, so a spelling missing from
+    the catalog still counts. The date must be years older than the page's other dates, and a label
+    naming someone else's birth (a relative, the subscriber) is skipped. Dates with a slash missing
+    are returned only when no label's date was read whole."""
+    found: list[DobHit] = []
+    seen: dict[str, DobHit] = {}
+    if not words:
+        return found
+    dates = page_dates(words)
+    text_box = union_boxes([word.box for word in words])
+    rows = group_lines(words)
+    for at, row in enumerate(rows):
+        line, starts = _line_text(row)
+        for start, end, weak in _birth_labels(line):
+            first = max(i for i, offset in enumerate(starts) if offset <= start)
+            last = max(i for i, offset in enumerate(starts) if offset < end)
+            before = row[max(0, first - 4) : first]
+            whose = " ".join(word.content for word in before)
+            if _RELATIVE.search(whose) or _OTHER_PERSON.search(whose):
+                continue
+            numbers = {int(n) for word in row for n in re.findall(r"(?<!\d)\d{1,3}(?!\d)", word.content)}
+            # A tilted page can put two printed lines in one row: a word that starts before the label
+            # ends is on the other line.
+            edge = row[last].box.right - 0.5 * max(row[last].box.height(), 1.0)
+            line_words = row[: last + 1] + [word for word in row[last + 1 :] if word.box.left >= edge]
+            own, line_starts = _line_text(line_words)
+            named = own[start:end].casefold()
+            rest = end + (match.end() if not named.startswith("dob") and (match := _LABEL_DATE.match(own[end:])) else 0)
+            rest += _LABEL_REST.match(own[rest:]).end()
+            value, date_at, date_end = _label_date(own[rest:], dates, numbers)
+            under = None
+            if value:
+                date_at, date_end = rest + date_at, rest + date_end
+            elif not weak:
+                label = union_boxes([word.box for word in row[first : last + 1]])
+                under = _under_label(label, row, rows[at + 1 : at + 3])
+                if under is None:
+                    continue
+                line_words, position = under
+                lower, line_starts = _line_text(line_words)
+                numbers |= {int(n) for n in re.findall(r"(?<!\d)\d{1,3}(?!\d)", lower)}
+                offset = line_starts[position]
+                value, date_at, date_end = _label_date(lower[offset:], dates, numbers)
+                date_at, date_end = offset + date_at, offset + date_end
+            if not value:
+                continue
+            printed = (own if under is None else lower)[date_at:date_end]
+            whole = _SLASH_LOST.fullmatch(printed) is None
+            if canonical_date(value) in seen:
+                seen[canonical_date(value)].whole |= whole
+                continue
+            used = [
+                word for word, offset in zip(line_words, line_starts)
+                if offset < date_end and offset + len(word.content) > date_at
+            ]
+            after = [word for word in row[last + 1 :] if word not in used][:3]
+            if weak and not _demographic(before, after) and not _name_right_before(before):
+                continue
+            band = edge_band(union_boxes([word.box for word in used]), page_h, text_box)
+            hit = DobHit(
+                key=LABEL_KEY,
+                region=f"keyless_{band}" if band else "mid",
+                sentence=line if under is None else f"{line} | {_line_text(line_words)[0]}",
+                ner_text=" ".join(word.content for word in used),
+                value=value,
+                score=0.8,
+                accepted=True,
+                source=LABEL_SOURCE,
+            )
+            hit.value_at = used
+            hit.label_at = {word.index for word in row[first : last + 1]}
+            hit.whole = whole
+            seen[canonical_date(value)] = hit
+            found.append(hit)
+    return [hit for hit in found if hit.whole] or found
+
+
+def _impossible(value: str) -> bool:
+    """A numeric date that is on no calendar ('12/97/1970', a misread '12/07/1970')."""
+    return re.fullmatch(r"\d{1,2}[/-]\d{1,2}[/-]\d{2,4}", value) is not None and _as_date(value) is None
+
+
+def _beside_label(row: DobHit, words: list[Word]) -> bool:
+    """The row's date is printed in its key's own word or as the next word on the key's line."""
+    hit = row.key_hit
+    if hit is None:
+        return False
+    target = canonical_date(row.value)
+    height = max(hit.box.height(), 1.0)
+    after = sorted(
+        (word for word in words if word.index not in hit.word_indexes
+         and abs(word.box.cy - hit.box.cy) <= 0.6 * height and word.box.left >= hit.box.right - 0.5 * height),
+        key=lambda word: word.box.left,
+    )
+    # Up to four words after the key: a colon of its own, and a date of three words ('Mar 5, 2025').
+    near = " ".join(word.content for word in [*(word for word in words if word.index in hit.word_indexes), *after[:4]])
+    return any(canonical_date(match.group(1)) == target for match in find_dates(near))
+
+
+def _doubtful(row: DobHit, words: list[Word], dates: list[date]) -> bool:
+    """A key's date that is no birth date by its age and is not printed beside the key: the key's own
+    date was misread, and another line's date was nearest ('DOB:01/021970' over a medication started
+    '5/14/25'). A newborn's date stands beside its label, so it is not doubted."""
+    if _impossible(row.value):
+        return True
+    born = _as_date(row.value)
+    return born is not None and not _old_enough(born, dates) and not _beside_label(row, words)
+
+
+def _on_their_keys(rows: list[DobHit], found: list[DobHit]) -> list[DobHit]:
+    """Put each label date on the key row that has the same label (the key was found, but its date
+    could not be read); the rest are returned as rows of their own."""
+    free: list[DobHit] = []
+    for hit in found:
+        row = next(
+            (row for row in rows if not row.accepted and row.key_hit is not None
+             and getattr(hit, "label_at", set()).intersection(row.key_hit.word_indexes)),
+            None,
+        )
+        if row is None:
+            free.append(hit)
+            continue
+        row.ner_text, row.value, row.score, row.source = hit.ner_text, hit.value, hit.score, hit.source
+        row.accepted, row.value_at = True, hit.value_at
+    return free
+
+
 _DATE_KEY_FIELDS = frozenset({"dob", "dos"})
 
 
@@ -485,7 +788,7 @@ def _reaches(key: Box, value: Box) -> bool:
 
 def _nearest_below(row: DobHit, hit: KeyHit, words: list[Word], hits: list[KeyHit]) -> None:
     """A DOB key whose box holds no date: its value printed further along its row, or on the next
-    two rows wherever they start ('Age: 59 Years DOB:' over '07/24/1984 Sex: Female'). The
+    two rows wherever they start ('Age: 59 Years DOB:' over '01/02/1966 Sex: Female'). The
     nearest date wins, unless another date key (DOS, a second DOB) that can reach it is nearer."""
     dates_on_page = page_dates(words)
     others = [other.box for other in hits if other is not hit and other.field in _DATE_KEY_FIELDS]
@@ -516,13 +819,27 @@ def _nearest_below(row: DobHit, hit: KeyHit, words: list[Word], hits: list[KeyHi
 def extract_page(
     hits: list[KeyHit], words: list[Word], page_w: float, page_h: float, names: list[str] | None = None
 ) -> list[DobHit]:
-    """Keyed DOB at every DOB key, then keyless header/footer dates if no key gave one, then (no
-    date yet) a DOB key's value printed outside its box (_nearest_below), then (still none) the date
-    after 'born' beside the member's name (names: the member names read on the page)."""
+    """Keyed DOB at every DOB key. Then, each only if nothing gave a date so far: the date a birth
+    label names, however label and date are printed (extract_label_dates, which also replaces keyed
+    dates when all of them are _doubtful), keyless header/footer dates, a DOB key's value printed
+    outside its box (_nearest_below), and the date after 'born' beside the member's name (names: the
+    member names read on the page)."""
     del page_w
     from ..util.keys import extract_field_keys
 
     rows = extract_field_keys(hits, "dob", extract_box)
+    accepted = [row for row in rows if row.accepted and row.value]
+    dates = page_dates(words) if accepted else []
+    if all(_doubtful(row, words, dates) for row in accepted):
+        found = extract_label_dates(words, page_h)
+        if found and not found[0].whole:
+            # Hard to read: a date printed whole beside the name in the header or footer comes first.
+            found = [hit for hit in extract_keyless_edge_dates(words, page_h) if hit.accepted and hit.value] or found
+        if found:
+            # Only doubtful dates were read so far: they give way to the date a label names.
+            for row in rows:
+                row.accepted, row.value, row.score = False, "", 0.0
+        rows.extend(_on_their_keys(rows, found))
     if not any(row.accepted and row.value for row in rows):
         rows.extend(extract_keyless_edge_dates(words, page_h))
     if not any(row.accepted and row.value for row in rows):
@@ -552,13 +869,14 @@ def mark_selected(rows: list[DobHit]) -> None:
 
 
 def fill_born_after_model(log):
-    """After a trained model's pick: a page where it picked no DOB takes the date the rules read after
-    'born'. The model was never trained on that source, so its low score for it means nothing."""
+    """After a trained model's pick: a page where it picked no DOB takes the date the rules read beside a
+    birth label or after 'born'. The model was never trained on those sources, so its low score for them
+    means nothing."""
     if "model_selected" not in log.columns:
         return log
     yes = {"1", "True", "true", "1.0"}
     dob = log[(log["field"] == "dob") & (log["model_selected"].astype(str) != "")]
-    born = (dob["rule_source"].astype(str) == BORN_SOURCE) & dob["rule_selected"].astype(str).isin(yes)
+    born = dob["rule_source"].astype(str).isin({BORN_SOURCE, LABEL_SOURCE}) & dob["rule_selected"].astype(str).isin(yes)
     if not born.any():
         return log
     picked = dob["model_selected"].astype(str).isin(yes)
@@ -574,7 +892,7 @@ def _name_parts(value: str) -> list[str]:
 
 
 def _same_person(left: str, right: str) -> bool:
-    """Two name readings share a name word (one OCR letter apart): 'Grant Albert' / 'Gran, Albert'."""
+    """Two name readings share a name word (one OCR letter apart): 'Smith John' / 'Smit, John'."""
     return any(edit_distance(a, b) <= 1 for a in _name_parts(left) for b in _name_parts(right))
 
 
@@ -582,7 +900,7 @@ def follow_patient(log):
     """After a trained model's pick, on a page that shows two people (two accepted names that share
     no name word): the page's patient is the one whose name the model is most confident of, and its
     DOB is that person's. When the model's DOB is printed nearer the other person's name ('Client:
-    Paulette K... DOB: 03/03/1945' in the footer, 'Legal Name: Kimberly A...' with her 'BirthDate'
+    Jane S... DOB: 01/02/1950' in the footer, 'Legal Name: Mary J...' with her 'BirthDate'
     in the body), the accepted DOB printed nearest the chosen name is taken instead."""
     import pandas as pd
 

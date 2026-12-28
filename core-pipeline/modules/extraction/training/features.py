@@ -32,7 +32,7 @@ from ..util import config
 from ..util.dates import find_dates
 from ..util.geometry import Box, Word, median_height, union_boxes
 from ..util.keys import KV_ROOT, KeyHit
-from ..util.mentions import locate_value
+from ..util.mentions import FORM_DETAIL, PRINT_SOURCE, locate_value
 
 from .normalize import normalize
 
@@ -260,6 +260,9 @@ def field_value(field: str, row) -> tuple[str, str]:
         return row.value, row.tier
     if field == "provider_name":
         return row.value, row.profile
+    if field == "name":
+        # Where it was read, for prefer_named_patient; the models do not see it.
+        return row.value, FORM_DETAIL if getattr(row, "form", False) else ""
     return row.value, ""
 
 
@@ -428,13 +431,15 @@ def page_rows(record_id: str, page_count: int, result, fields: list[str]) -> lis
         rows = result.rows.get(field) or []
         values = [field_value(field, row) for row in rows]
         norms = [normalize(field, value, detail) for value, detail in values]
-        accepted_norms = [norm for row, norm in zip(rows, norms) if row.accepted and norm]
+        # A name beside a print stamp is an extra candidate, left out of the counts the models read.
+        counted = [getattr(row, "source", "") != PRINT_SOURCE for row in rows]
+        accepted_norms = [norm for row, norm, own in zip(rows, norms, counted) if own and row.accepted and norm]
         base = {
             **identity,
             "field": field,
             "n_field_keys": sum(hit.field == field for hit in result.hits),
-            "n_field_candidates": len(rows),
-            "n_field_accepted": sum(bool(row.accepted) for row in rows),
+            "n_field_candidates": sum(counted),
+            "n_field_accepted": sum(bool(row.accepted) for row, own in zip(rows, counted) if own),
             "page_distinct_values": len(set(accepted_norms)),
         }
         if not rows:
@@ -525,6 +530,8 @@ def document_rows(result, run_id: str, model_version: str, fields: list[str]) ->
     field_pages: dict[str, set[str]] = {}
     for row in rows:
         if row.get("is_placeholder") or not row.get("rule_accepted") or not row.get("value_norm"):
+            continue
+        if row.get("rule_source") == PRINT_SOURCE:
             continue
         pages_with.setdefault((row["field"], row["value_norm"]), set()).add(row["page_number"])
         field_pages.setdefault(row["field"], set()).add(row["page_number"])

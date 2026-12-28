@@ -27,6 +27,8 @@ Rules from Data/examp/dos.csv (keys and tiers live in DOS/keys.json):
   - Keyless: header/footer only, only when no keyed DOS; dates followed by a clock
     time (fax/print stamps), fax/signature/print lines, prose lines and page labels
     are skipped.
+  - A lab report's table of times ('ORDERED  COLLECTED  REC'D  RESULTED' over a row of dates): the
+    date under the collected column, when no other key gave a visit date (_collected_rows).
   - One date read by two keys is one pair (drop_shared_values); a note-type label of
     another field followed by a date on its line ('Progress Note: <provider> 07/24/2024')
     gives that date.
@@ -46,7 +48,7 @@ from ..util.dates import (
     find_dates,
     normalize_date,
 )
-from ..util.geometry import FOOTER_FRAC, HEADER_FRAC, Word, is_edge_region, median_height, region_of, union_boxes
+from ..util.geometry import FOOTER_FRAC, HEADER_FRAC, Box, Word, group_lines, is_edge_region, median_height, region_of, union_boxes
 from ..util.keys import KeyHit, linked, load_key_tiers, trusted_field_hits
 from ..util.tokens import Token, edit_distance, key_token_span, ordered_tokens, same_line
 
@@ -54,7 +56,7 @@ TIER_RANK = {"service": 0, "admit": 1, "discharge": 1, "weak": 2, "keyless": 3}
 _MIN_YEAR = 2000
 _MAX_GAP_WORDS = 6
 _WEAK_GAP_WORDS = 1
-# Weak keys whose date comes after other details on their line ('Encounter info: 49537160,
+# Weak keys whose date comes after other details on their line ('Encounter info: 12345678,
 # BDWMC, Observation, 06/11/2025 - 06/18/2025'): they read as far along it as a service key.
 _WEAK_LINE_KEYS = frozenset({"encounter info", "encounter information"})
 _BELOW_LINES = 4.0
@@ -358,6 +360,62 @@ def _reach(hit: KeyHit, words: list[Word]) -> list[Word]:
     return list(chosen.values())
 
 
+def _overlap(box: Box, other: Box) -> float:
+    """How far two boxes share the same columns of the page (negative: the gap between them)."""
+    return min(box.right, other.right) - max(box.left, other.left)
+
+
+def _date_under(
+    label: Box, others: list[Word], below: list[list[Word]], blocked: set[str]
+) -> tuple[_Span, list[Token], list[Word]] | None:
+    """The date printed right under a column heading, and the row it is in: the first thing under
+    that heading, and under it more than under any other heading of its row (others)."""
+    height = max(label.height(), 1.0)
+    for lower in below:
+        if union_boxes([word.box for word in lower]).cy - label.cy > 3.0 * height:
+            return None
+        under = [word for word in lower if _overlap(label, word.box) > 0]
+        if not under:
+            continue
+        first = min(under, key=lambda word: word.box.left)
+        tokens, text = ordered_tokens([word for word in lower if word.box.left >= first.box.left])
+        span = next((span for span in date_spans(text, blocked) if span.start == 0), None)
+        covered = _span_tokens(tokens, span) if span is not None else []
+        if not covered or span.dos_from != span.dos_to:
+            return None
+        date_box = covered[0].word.box
+        if any(_overlap(date_box, other.box) >= _overlap(label, date_box) for other in others):
+            return None
+        return span, covered, lower
+    return None
+
+
+def _under_heading(
+    hit: KeyHit, read: list[Token], words: list[Word], blocked: set[str]
+) -> tuple[_Span, list[Token]] | None:
+    """The date under a key that heads a table column, when the date read on its line (read) stands
+    past other headings and belongs to one of them ('Date of Service  Status Change Date  Status
+    Signed 01/03/2020' over '01/02/2020 9:45 am ...'). A key with a colon, or with anything but
+    label words before the date, keeps the date on its line."""
+    lines = group_lines(words)
+    at = next((n for n, line in enumerate(lines) if set(hit.word_indexes) <= {word.index for word in line}), None)
+    if at is None or not read:
+        return None
+    key_words = [word for word in lines[at] if word.index in set(hit.word_indexes)]
+    others = [word for word in lines[at] if word.index not in set(hit.word_indexes)]
+    label = union_boxes([word.box for word in key_words])
+    height = max(label.height(), 1.0)
+    end = min(token.word.box.left for token in read)
+    between = [word for word in others if label.right - 0.3 * height <= word.box.left < end]
+    if len(between) < 2 or any(ch.isdigit() or ch == ":" for word in key_words + between for ch in word.content):
+        return None
+    # Headings start with a capital; a sentence between the key and its date does not.
+    if not all(word.content[:1].isupper() for word in between if word.content[:1].isalpha()):
+        return None
+    found = _date_under(label, others, lines[at + 1 : at + 3], blocked)
+    return found[:2] if found is not None else None
+
+
 def extract_box(hit: KeyHit, tier: str, blocked: set[str], words: list[Word] | None = None) -> DosHit:
     tokens, text = ordered_tokens(_reach(hit, words) if words else hit.value_words)
     blank = DosHit(key=hit.key, region=hit.region, sentence=text, tier=tier)
@@ -370,6 +428,11 @@ def extract_box(hit: KeyHit, tier: str, blocked: set[str], words: list[Word] | N
     if picked is None:
         return blank
     span, score, source = picked
+    covered = _span_tokens(tokens, span)
+    if source == "same_line" and tier in _VISIT_TIERS and words:
+        under = _under_heading(hit, covered, words, blocked)
+        if under is not None:
+            (span, covered), score, source = under, 0.8, "below"
     row = DosHit(
         key=hit.key,
         region=hit.region,
@@ -383,7 +446,7 @@ def extract_box(hit: KeyHit, tier: str, blocked: set[str], words: list[Word] | N
         source=source,
     )
     # The same date is often printed twice on a line ('(Order Date - 12/13/2023) (Collection Date - 12/13/2023)').
-    row.value_at = [token.word for token in _span_tokens(tokens, span)]
+    row.value_at = [token.word for token in covered]
     return row
 
 
@@ -580,19 +643,21 @@ def prefer_service_label(log):
 
 
 EFFECTIVE_SOURCE = "effective_time"
+COLLECTED_SOURCE = "collected_column"
 
 
 def prefer_effective_time(log):
     """After a trained model's pick: on a page where the rules selected a note's 'Effective Date:'
-    with its clock time (_effective_rows), the model's pick gives way to it unless the model picked
-    another service, admit or discharge date. The model was never trained on that row, so a low
-    score for it means nothing, while a generic 'Date' (a print footer) or a keyless date it would
-    pick instead is no visit date."""
+    with its clock time (_effective_rows) or the date under a lab's collected column
+    (_collected_rows), the model's pick gives way to it unless the model picked another service,
+    admit or discharge date. The model was never trained on those rows, so a low score for them
+    means nothing, while a generic 'Date' (a print footer) or a keyless date it would pick instead
+    is no visit date."""
     if "model_selected" not in log.columns:
         return log
     yes = {"1", "True", "true", "1.0"}
     dos = log[(log["field"] == "dos") & (log["model_selected"].astype(str) != "")]
-    effective = (dos["rule_source"].astype(str) == EFFECTIVE_SOURCE) & dos["rule_selected"].astype(str).isin(yes)
+    effective = dos["rule_source"].astype(str).isin({EFFECTIVE_SOURCE, COLLECTED_SOURCE}) & dos["rule_selected"].astype(str).isin(yes)
     if not effective.any():
         return log
     picked = dos["model_selected"].astype(str).isin(yes)
@@ -735,6 +800,67 @@ def _effective_rows(words: list[Word], blocked: set[str], page_h: float) -> list
                 source="effective_time",
             )
             row.value_at = value_words
+            rows.append(row)
+    return rows
+
+
+# The other times of a specimen, printed beside the collected column in a lab report's header row.
+_SPECIMEN_TIMES = ("ordered", "received", "recd", "resulted", "reported", "verified", "accessioned", "released")
+_VISIT_TIERS = frozenset({"service", "admit", "discharge"})
+
+
+def _like(word: str, target: str) -> bool:
+    """The word printed as a heading (with a capital), or a misread of it by one letter ('VERIFZED')."""
+    letters = re.sub(r"[^A-Za-z0-9]", "", word)
+    if not letters[:1].isupper():
+        return False
+    part = letters.casefold()
+    return part == target or (len(target) >= 7 and edit_distance(part, target) <= 1)
+
+
+def _collected_label(line: list[Word], at: int) -> int | None:
+    """Where a collected column's label that starts at line[at] ends: 'COLLECTED', or 'Collection' /
+    'Collect' with 'Date' or 'Time' after it ('Collection Method' names no time)."""
+    if not (_like(line[at].content, "collected") or _like(line[at].content, "collection") or _like(line[at].content, "collect")):
+        return None
+    end = at
+    while end + 1 < len(line) and set(_parts_of(line[end + 1].content)) <= {"date", "time", "dt"} and end < at + 3:
+        end += 1
+    return end if end > at or _like(line[at].content, "collected") else None
+
+
+def _collected_rows(words: list[Word], blocked: set[str], page_h: float) -> list[DosHit]:
+    """The date under the collected column of a lab report's row of specimen times ('ORDERED
+    COLLECTED  REC'D  RESULTED' over '9/04/24 1252  9/04/24 1053 ...'), as a service row: a lab's
+    date of service is the day the specimen was collected."""
+    rows: list[DosHit] = []
+    lines = group_lines(words)
+    for number, line in enumerate(lines):
+        for at in range(len(line)):
+            end = _collected_label(line, at)
+            if end is None or any(ch.isdigit() for word in line for ch in word.content):
+                continue
+            others = [word for index, word in enumerate(line) if not at <= index <= end]
+            if not any(_like(word.content, target) for word in others for target in _SPECIMEN_TIMES):
+                continue
+            label = union_boxes([word.box for word in line[at : end + 1]])
+            found = _date_under(label, others, lines[number + 1 : number + 3], blocked)
+            if found is None:
+                continue
+            span, covered, lower = found
+            row = DosHit(
+                key="Collected",
+                region=region_of(label, union_boxes([token.word.box for token in covered]), page_h),
+                sentence=" ".join(word.content for word in [*line, *lower]),
+                tier="service",
+                value=span.value,
+                dos_from=span.dos_from,
+                dos_to=span.dos_to,
+                score=0.85,
+                accepted=True,
+                source=COLLECTED_SOURCE,
+            )
+            row.value_at = [token.word for token in covered]
             rows.append(row)
     return rows
 
@@ -967,11 +1093,11 @@ def extract_page(hits: list[KeyHit], words: list[Word], page_h: float, dob_rows:
     another time than this visit give no row, and their dates (and amended dates) are no one's.
     A key that is a table's repeated cell value (_table_cell) gives no row either."""
     tiers = load_key_tiers("dos")
-    # The page's DOB is never its DOS: the DOB keys' own dates, and every DOB the DOB step accepted
-    # (a value printed apart from its key, a keyless header DOB).
-    blocked = _dob_values(hits) | {
+    # The page's DOB is never its DOS: every DOB the DOB step accepted (at a key, apart from its key,
+    # keyless), or the DOB keys' own dates when it accepted none.
+    blocked = {
         canonical_date(row.value) for row in dob_rows or [] if getattr(row, "accepted", False) and row.value
-    }
+    } or _dob_values(hits)
     cells = {
         id(hit) for hit in hits
         if hit.field == "dos" and (_table_cell(hit, words) or _column_qualified(hit, words))
@@ -995,6 +1121,8 @@ def extract_page(hits: list[KeyHit], words: list[Word], page_h: float, dob_rows:
         + _effective_rows(words, blocked, page_h)
     )
     rows = [row for row in rows if not excluded.intersection(_value_indexes(row))]
+    if not any(row.accepted and row.tier in _VISIT_TIERS for row in rows):
+        rows.extend(_collected_rows(words, blocked, page_h))
     if not any(row.accepted for row in rows):
         rows.extend(
             row for row in extract_keyless(words, page_h, blocked)

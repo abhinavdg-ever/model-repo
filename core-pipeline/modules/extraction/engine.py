@@ -131,6 +131,7 @@ def extract_chart(record_id: str, pages: list[dict[str, Any]]) -> "pipeline.Docu
     from .electronic_signature.handwritten import fill_after_model
 
     from .member_dob.extract import fill_born_after_model, follow_patient
+    from .member_name.extract import fill_print_names, prefer_named_patient
     from .page_no.extract import prefer_document_page
 
     # A page where the version picked no signer takes the handwritten signer the rules found.
@@ -140,7 +141,12 @@ def extract_chart(record_id: str, pages: list[dict[str, Any]]) -> "pipeline.Docu
     log = fill_after_model(prefer_effective_time(prefer_service_label(
         pair_admit_discharge(load_version(version).apply(result.candidates(record_id, version))))))
     # 2026-12-16 drop: a page where the model picked no DOB takes the date the rules read after 'born'.
-    log = prefer_document_page(follow_patient(fill_born_after_model(log)))
+    # 2026-12-28 drop: a name at a form's 'Print Name' label gives way to the name at a patient label
+    # or beside the DOB / ID; a name beside a print stamp is added last (a trained version only).
+    log = follow_patient(prefer_named_patient(fill_born_after_model(log)))
+    if version != "v0":
+        log = fill_print_names(log)
+    log = prefer_document_page(log)
     pipeline.apply_model_selection(result, log)
     logger.info(
         "extraction %s: %d page(s) in %.1fs (model %s)",

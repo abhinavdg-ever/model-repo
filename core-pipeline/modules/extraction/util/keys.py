@@ -58,7 +58,7 @@ _FUZZY = {
 
 # Keys whose alphanumeric form must appear with '#' (Chart / Chart# / Chart #) or their colon (Chart:).
 _HASH_REQUIRED = frozenset({"chart"})
-# Common words that are a key only when printed with their colon ('For: Diaz Sarah').
+# Common words that are a key only when printed with their colon ('For: Smith Jane').
 _COLON_REQUIRED = frozenset({"for", "scribe", "technician", "re", "visit", "appointment", "collected"})
 # Whole prose words a multi-word spelling variant of a key may not contain (unless the key has them).
 _PROSE_WORDS = frozenset(
@@ -326,7 +326,7 @@ def _word_stream(words: list[Word]) -> list[tuple[str, int]]:
     stream: list[tuple[str, int]] = []
     for word in words:
         for part in _parts(word.content):
-            # A DOB label glued to the name before it ('JAMESDOB:') is its own part.
+            # A DOB label glued to the name before it ('JOHNDOB:') is its own part.
             if len(part) >= 6 and part.endswith("dob") and part[:-3].isalpha():
                 stream.extend([(part[:-3], word.index), ("dob", word.index)])
                 continue
@@ -340,7 +340,7 @@ def _span_has_hash(words: list[Word], indexes: list[int]) -> bool:
 
 
 def _span_has_colon(words: list[Word], indexes: list[int], key: str) -> bool:
-    """The key's last word is printed with a colon right after it ('Chart: 521867')."""
+    """The key's last word is printed with a colon right after it ('Chart: 123456')."""
     parts = _parts(key)
     if not parts:
         return False
@@ -449,7 +449,7 @@ def _name_context_ok(words: list[Word], indexes: list[int], key: str) -> bool:
             return False
     if parts != ["name"]:
         return True
-    # 'Name: Diaz Sarah' is a label even when the word before it is not Legal/Patient/...
+    # 'Name: Smith Jane' is a label even when the word before it is not Legal/Patient/...
     if _span_has_colon(words, indexes, key):
         return True
     first = positions.get(indexes[0])
@@ -630,7 +630,7 @@ def _fuzzy_words_ok(
     words: list[Word], indexes: list[int], parts: list[str], field: str, target: str, at_word_start: bool
 ) -> bool:
     """A spelling variant is a key only in words that could be one: not in the middle of a
-    whole line read as one OCR word ('Pälient: Thomas David' starts one, a sentence doesn't),
+    whole line read as one OCR word ('Pälient: Smith John' starts one, a sentence doesn't),
     not a possessive ('patient's' ≠ 'Patient ID'), and a short ID acronym only in capitals
     ('MAN' for MRN, never 'Main')."""
     contents = [word.content for word in words if word.index in set(indexes)]
@@ -880,7 +880,7 @@ def _strong_in_same_band(hits: list[KeyHit], group: list[int], hit: KeyHit) -> b
 
 def _labels_in_own_word(hit: KeyHit, by_index: dict[int, Word] | None, fields: set[str]) -> bool:
     """A key of `fields` printed with its colon in the same OCR word after this key: a line
-    read as one word ('Patient: OZIOMEK, JAMES DOB: 02/17/1941') holds only one key hit."""
+    read as one word ('Patient: SMITH, JOHN DOB: 01/02/1950') holds only one key hit."""
     if not by_index:
         return False
     text = " ".join(by_index[index].content for index in hit.word_indexes if index in by_index)

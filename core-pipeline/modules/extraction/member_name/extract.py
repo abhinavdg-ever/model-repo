@@ -2,13 +2,13 @@
 
 Rules from Data/examp/mname.csv:
   - Words are read in raw OCR order (sorting by line position interleaves lines).
-  - Value is the name as printed ("Williams, David E", "MARKO, Nicole J", "Thomas Emma Jr."),
+  - Value is the name as printed ("Smith, John E", "SMITH, Jane J", "Smith John Jr."),
     minus leading titles (MR./MRS./MS./DR.) and quoted nicknames ("Russ").
   - Keyed: name right after the key on its line, else the column-aligned name just below
-    (table headers). Keyed "Last + initial" ("Anderson S") is allowed. Mid-page keyed names
+    (table headers). Keyed "Last + initial" ("Smith J") is allowed. Mid-page keyed names
     need NER support.
   - The name stops at a line end, a digit, "(", a word ending in ":", a word that belongs
-    to another key on the page ("Thomas David | Admil Dale"), or a word that is never part of
+    to another key on the page ("Smith John | Admil Dale"), or a word that is never part of
     a name (Util/not_name_words.txt: "John Smith Provider" -> "John Smith").
   - Last Name + First Name keys on one page combine into one name.
   - Insured Name only wins when no patient-type key gave a name.
@@ -16,6 +16,9 @@ Rules from Data/examp/mname.csv:
     anchor on its line, or be NER-backed; provider names (credential after, "by:"/"Dr"
     before) and clinic/header words are rejected.
   - Keyless running header: the name that starts a header line with 'Page N' and a date.
+  - Keyless print stamp in the header or footer: the name printed right before 'Printed at / on / by'
+    ('Smith, John A Printed at 1/2/2025'), or on the header line right above a stamp that
+    starts its own line. A name after the stamp is the user who printed the page.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ import re
 from dataclasses import dataclass, field
 
 from ..electronic_signature.extract import is_credential
-from ..member_dob.extract import is_birth_date, page_dates
+from ..member_dob.extract import is_birth_date, page_dates, person_cover
 from ..member_id.extract import is_member_id_value
 from ..util.keys import KeyHit, linked
 from ..util.names import is_not_name
@@ -40,8 +43,9 @@ from ..util.geometry import (
     region_priority,
     union_boxes,
 )
-from ..util.dates import find_dates
-from ..util.tokens import Token, key_token_span, ordered_tokens, same_line, spaced
+from ..util.dates import _MONTH, find_dates
+from ..util.mentions import FORM_DETAIL, PRINT_SOURCE
+from ..util.tokens import Token, edit_distance, key_token_span, ordered_tokens, same_line, spaced
 from ..util.window import expand_for_key, words_in_box
 
 LABELS = ["person"]
@@ -112,6 +116,8 @@ class NameHit:
     selected: bool = False
     source: str = "ner"
     key_hit: KeyHit | None = field(default=None, repr=False, compare=False)
+    # Read at a form's 'Print Name' label: whoever filled in the form (see _at_form_label).
+    form: bool = False
 
 
 @dataclass
@@ -172,7 +178,7 @@ def _parse(
         if not _is_name_word(stripped) or len(core) >= _MAX_CORE:
             break
         if len(core) >= 2 and _title_case(core[-1]) and _all_caps(stripped):
-            # 'Benjamin David DAGENE' ends the name; 'Young Margaret ANO SHIN ...' is a caps heading.
+            # 'John Allen SMITH' ends the name; 'Smith Jane ANO SHIN ...' is a caps heading.
             following = tokens[index + 1] if index + 1 < len(tokens) else None
             if (
                 following is not None
@@ -215,7 +221,7 @@ def _stop_positions(tokens: list[Token], hits: list[KeyHit], skip: KeyHit | None
 
 
 def _ner_support(raws: list[dict], start: int, end: int) -> tuple[str, float]:
-    """Best person span covering most of [start, end) ('Young Margaret ANO' ≠ 'ANO SHIN')."""
+    """Best person span covering most of [start, end) ('Smith Jane ANO' ≠ 'ANO SHIN')."""
     best_text, best_score = "", 0.0
     for raw in raws:
         raw_start, raw_end = raw.get("start"), raw.get("end")
@@ -255,7 +261,7 @@ def _row_start(tokens: list[Token], key_last: int, stops: set[int], line_h: floa
 
 def _below_starts(tokens: list[Token], key_first: int, key_last: int, line_h: float) -> list[int]:
     """Leftmost token in the key's column on each line just below it, nearest line first
-    (a centred header sits over the middle of its value: 'Name' over 'Miller Jennifer')."""
+    (a centred header sits over the middle of its value: 'Name' over 'Smith Jane')."""
     key_left = tokens[key_first].word.box.left
     key_right = tokens[key_last].word.box.right
     key_bottom = max(tokens[pos].word.box.bottom for pos in range(key_first, key_last + 1))
@@ -402,7 +408,7 @@ def extract_keyless(
             continue
         ner_text, ner_score = _ner_support(raws, tokens[parsed.first].start, tokens[parsed.last].end)
         same_row = abs(tokens[parsed.last].word.box.cy - anchor_cy) <= 0.6 * line_h
-        # Words of other lines read in between ('Stephen V Valerie Fuller, D.O. DOB') don't count.
+        # Words of other lines read in between ('John V Mary Jones, D.O. DOB') don't count.
         between = sum(
             1 for token in tokens[parsed.last + 1 : anchor_first]
             if abs(token.word.box.cy - anchor_cy) <= 0.6 * line_h
@@ -438,7 +444,7 @@ def extract_keyless(
 
 def extract_running_header(words, page_h: float, hits: list[KeyHit]) -> NameHit | None:
     """A printed record's running header: the name that starts the header line holding a
-    'Page N' label and a date ('Sarah S Phillips DD 04/01/2024 Page #3')."""
+    'Page N' label and a date ('Jane S Smith DD 04/01/2024 Page #3')."""
     text_box = union_boxes([word.box for word in words])
     for at, word in enumerate(words[:-1]):
         if word.content.strip(":").casefold() != "page" or not _PAGE_NUMBER.fullmatch(words[at + 1].content):
@@ -490,8 +496,8 @@ def _reads_as_person(value: str) -> bool:
             return True
     return False
 
-# The close of a bracketed record number after the name ('Myers David (MRN 70167294)'), even when
-# OCR misreads the label ('Lane. James Ear.1720238)').
+# The close of a bracketed record number after the name ('Smith John (MRN 12345678)'), even when
+# OCR misreads the label ('Smith. John Ear.1234567)').
 _ID_CLOSE = re.compile(r"\d{5,}\)$")
 
 
@@ -521,7 +527,7 @@ def _line_groups(words, page_h: float) -> list[tuple[str, list]]:
 
 
 def _born_after(tokens: list[Token], parsed: _Parsed, births: set[int], text: str) -> bool:
-    """The name is printed right before a birth date ('2 GloriaVega 01/17/1946') and the person
+    """The name is printed right before a birth date ('2 JaneSmith 01/02/1950') and the person
     model reads it as a person (a procedure line 'Hip Replacement 04/04/2018' is not one)."""
     if parsed.last + 1 not in births:
         return False
@@ -535,7 +541,7 @@ def extract_edge_lines(words, page_h: float, hits: list[KeyHit]) -> list[NameHit
     """A header or footer line that is a demographic strip: a person name next to a date,
     an id, or a label (MRN, DOB, Page), and no credential on the line (that is a provider).
     A label counts only as printed ('Patient', 'MRN:'), not inside prose ('the patient and I').
-    With no label or id, a person name right before a birth date ('2 GloriaVega 01/17/1946')."""
+    With no label or id, a person name right before a birth date ('2 JaneSmith 01/02/1950')."""
     found: list[NameHit] = []
     dates_on_page = page_dates(words)
     for band, line in _line_groups(words, page_h):
@@ -606,6 +612,130 @@ def extract_edge_lines(words, page_h: float, hits: list[KeyHit]) -> list[NameHit
     return found
 
 
+_PRINT_WORDS = frozenset({"print", "prints", "printed", "printout", "reprinted"})
+# Words one or two letters from 'printed' that are words of their own.
+_NOT_PRINTED = frozenset({"painted", "pointed", "pained", "primed", "priced", "prided", "pinned", "planted"})
+_STAMP_AFTER = re.compile(r"(?i)^(?:by|at|on|date|dt|time|date/time|:.*|\d.*)$")
+# What may stand between the name and the stamp: a record number with its label ('(MRN 123456)',
+# '(MR # 12345678901)') and the stamp's own 'Date'.
+_BEFORE_STAMP = re.compile(r"(?i)^[(\[]?(?:mrn|mr|fin|acct|account|id|no|date|date/time|last|#|[a-z#]{0,4}\d{4,}|\W+)\W*$")
+# Staff named by their part in the record, besides _PROVIDER_BEFORE.
+_STAFF_BEFORE = frozenset(
+    {"reviewed", "approved", "verified", "entered", "performed", "user", "staff", "nurse", "tech",
+     "technologist", "technician", "interpreter", "consultant", "surgeon", "scribe", "clinician"}
+)
+_STAMP_ONLY = re.compile(
+    rf"(?i)^(?:by|at|on|date|dt|time|page|of|am|pm|[a-z]?[ecmp][sd]t|{_MONTH}|[\W\d]+|\d[\d/:.,-]*(?:am|pm)?)\W*$"
+)
+
+
+# Share of a printed name the person model must read as a person (spans on both sides of a comma).
+_PERSON_COVER = 0.7
+
+
+def _is_print_word(text: str) -> bool:
+    """'Printed', 'Print' and their OCR misreads ('Pninted', 'Pnnted', 'Prinled', 'Printeo')."""
+    word = re.sub(r"[^a-z]", "", text.casefold())
+    if word in _PRINT_WORDS or word.startswith("printed"):
+        return True
+    return word[:1] == "p" and 6 <= len(word) <= 8 and word not in _NOT_PRINTED and edit_distance(word, "printed") <= 2
+
+
+def _stamp_at(tokens: list[Token], text: str) -> int | None:
+    """Where a print stamp starts in a line: the print word with 'by', 'at', 'on', 'date' or a
+    number right after it. 'Print Name' on a form and the word in a sentence are no stamp."""
+    for index, token in enumerate(tokens):
+        if not _is_print_word(token.text):
+            continue
+        after = tokens[index + 1].text if index + 1 < len(tokens) else ""
+        if _STAMP_AFTER.match(after) or (find_dates(text[token.end :]) and token.text.casefold().startswith("printed")):
+            return index
+    return None
+
+
+def _name_ending(tokens: list[Token], end: int, text: str, line_h: float, hits: list[KeyHit]) -> _Parsed | None:
+    """The longest person name whose last word is tokens[end], backed by the person model; never a
+    provider's or a staff member's."""
+    # The word after the name can look like a name word too ('Pninted').
+    stops = _stop_positions(tokens, hits, None) | {end + 1}
+    for start in range(max(0, end - _MAX_CORE), end):
+        parsed = _parse(tokens, start, line_h, stops, allow_initial=False)
+        if parsed is None or parsed.last != end or parsed.credential_after:
+            continue
+        before = _word_before(tokens, parsed.first)
+        if before in _PROVIDER_BEFORE or before in _STAFF_BEFORE or is_credential(before.upper()):
+            continue
+        # The name is judged by itself: a misread stamp after it ('Pnnted') confuses the model.
+        name = spaced(_printed(tokens, parsed, text))
+        if person_cover(predict(name, LABELS), 0, len(name)) >= _PERSON_COVER:
+            return parsed
+    return None
+
+
+def extract_print_lines(words, page_h: float, hits: list[KeyHit]) -> list[NameHit]:
+    """The person whose record was printed, from a print stamp in the header or footer: the name
+    right before the stamp on its line (a record number may stand between), or the name that ends the
+    header line right above a stamp printed on a line of its own."""
+    found: list[NameHit] = []
+    lines = _line_groups(words, page_h)
+    for at, (band, line) in enumerate(lines):
+        tokens, text = ordered_tokens(line)
+        stamp = _stamp_at(tokens, text)
+        if stamp is None:
+            continue
+        end = stamp - 1
+        while end >= 0 and _BEFORE_STAMP.match(tokens[end].text):
+            end -= 1
+        if end < 0 and stamp == 0 and band == "header" and at and lines[at - 1][0] == band:
+            above = lines[at - 1][1]
+            height = max(median_height(line), median_height(above), 1.0)
+            near = union_boxes([word.box for word in line]).cy - union_boxes([word.box for word in above]).cy <= 2.5 * height
+            if not near or not all(_STAMP_ONLY.match(token.text) for token in tokens[1:]):
+                continue
+            tokens, text = ordered_tokens(above)
+            end = len(tokens) - 1
+        if end < 1:
+            continue
+        parsed = _name_ending(tokens, end, text, median_height(line), hits)
+        if parsed is None:
+            continue
+        value = _printed(tokens, parsed, text)
+        row = NameHit(
+            key="near:Printed",
+            region=f"keyless_{band}",
+            sentence=text,
+            ner_text=value,
+            value=value,
+            score=0.8,
+            accepted=True,
+            source=PRINT_SOURCE,
+        )
+        row.value_at = [token.word for token in tokens[parsed.first : parsed.last + 1]]
+        found.append(row)
+    return found
+
+
+def fill_print_names(log):
+    """After a trained model's pick. The model was never trained on print stamps, so it does not score
+    them: each stays a candidate beside the names the model accepted, and is the page's name only
+    where the model picked none."""
+    names = log[log["field"] == "name"]
+    stamps = names["rule_source"].astype(str) == PRINT_SOURCE
+    scored = names["model_selected"].astype(str) != ""
+    if not stamps.any() or (stamps & scored).any():
+        return log
+    yes = {"1", "True", "true", "1.0"}
+    picked = names["model_selected"].astype(str).isin(yes)
+    for (_, _, _), page in names.groupby(["record_id", "file_name", "page_number"], sort=False):
+        mine = page.index[stamps[page.index]]
+        if not len(mine):
+            continue
+        log.loc[mine, "model_accepted"], log.loc[mine, "model_selected"] = "1", "0"
+        if not picked[page.index].any():
+            log.loc[mine[:1], "model_selected"] = "1"
+    return log
+
+
 def propagate_names(pages) -> None:
     """Copy a record's established patient name onto later pages that print it but have no
     name key. One strong read (a selected keyed name) is enough; prose mentions are skipped."""
@@ -639,10 +769,13 @@ def propagate_names(pages) -> None:
     value = exemplars[marker]
     for page in pages:
         rows = page.rows.setdefault("name", [])
-        if any(row.accepted and _canon(getattr(row, "value", "")) == marker for row in rows):
+        # The record's own name replaces the same name read beside a print stamp.
+        stamps = [row for row in rows if row.source == PRINT_SOURCE and _canon(row.value) == marker]
+        others = [row for row in rows if not any(row is stamp for stamp in stamps)]
+        if any(row.accepted and _canon(getattr(row, "value", "")) == marker for row in others):
             continue
         taken: set[int] = set()
-        for row in rows:
+        for row in others:
             if getattr(row, "value", ""):
                 taken.update(word.index for word in locate_value("name", row, row.value, page.words))
         for run in mention_runs("name", value, page.words):
@@ -668,11 +801,101 @@ def propagate_names(pages) -> None:
                 source="record",
             )
             copy.value_at = run
-            rows.append(copy)
+            others.append(copy)
+            rows[:] = others
+
+
+# A form's label for the name of the person who signs it: 'Print Name', 'Printed Name', 'Name (Please Print)'.
+_FORM_LABEL = (
+    r"(?i:\bprint(?:ed)?[\s-]*(?:(?:full|legal|your)\s+)?names?\b|\bnames?\W{0,3}(?:please\s+)?print(?:ed)?\b)"
+)
+_FORM_BEFORE = re.compile(_FORM_LABEL + r"[\W_]*$")
+_FORM_AFTER = re.compile(r"[\s,;(_-]*" + _FORM_LABEL + r"(?!\s*:)")
+_FORM_OF_PATIENT = re.compile(r"(?i)\b(?:patient|ptnt|pt|member|client|resident)\b")
+_FORM_OF_OTHER = re.compile(
+    r"(?i)\b(?:guardian|representative|rep|parent|responsible|witness|agent|proxy|relative|spouse|interpreter|staff|or)\b"
+)
+# How a name is read when the page itself says it is the patient's: at a name key, or beside the DOB or ID.
+_PATIENT_SOURCES = frozenset({"after_key", "below_key", "split_combined", "keyless_adjacent"})
+
+
+def _at_form_label(row: NameHit, words) -> bool:
+    """The name stands at a form's 'Print Name' label, before it or after it ('John Smith Print Name
+    Date', 'Print Name: John Smith'), so it is whoever filled in the form: the patient, a relative or a
+    witness. A label that says it is the patient's ('Patient Print Name', 'Patient Signature ____ Print
+    Name') is a patient label like any other."""
+    from ..util.mentions import locate_value
+
+    def line_of(box) -> list:
+        height = max(box.height(), 1.0)
+        near = [word for word in words if abs(word.box.cy - box.cy) < 0.6 * height]
+        return sorted(near, key=lambda word: word.box.left)
+
+    def form(label: str) -> bool:
+        return not _FORM_OF_PATIENT.search(label) or bool(_FORM_OF_OTHER.search(label))
+
+    run = locate_value("name", row, row.value, words)
+    if run:
+        line = spaced(" ".join(word.content for word in line_of(union_boxes([word.box for word in run]))))
+        name = re.search(r"\W*".join(re.escape(part) for part in re.findall(r"[A-Za-z]+", row.value)), line)
+        if name is not None:
+            before, after = line[: name.start()], line[name.end() :]
+            if _FORM_BEFORE.search(before):
+                return form(before)
+            if _FORM_AFTER.match(after):
+                return form(before + after)
+    hit = row.key_hit
+    if hit is None or row.source != "below_key":
+        return False
+    # The label stands over the name.
+    line = line_of(hit.box)
+    key_end = sum(word.box.left < hit.box.right for word in line)
+    texts = [" ".join(word.content for word in line[:end]) for end in range(key_end, key_end + 3)]
+    label = next((text for text in texts if _FORM_BEFORE.search(text)), None)
+    return label is not None and form(label)
+
+
+def _same_name(left: str, right: str) -> bool:
+    """Every word of the shorter name is in the other one, one OCR letter apart at most: 'John Smith' /
+    'Smith, John A'. A shared surname alone is a relative ('Mary Smith' signing for 'John Smith')."""
+    short, other = sorted((_canon(left).split(), _canon(right).split()), key=len)
+    return bool(short) and all(any(edit_distance(word, match) <= 1 for match in other) for word in short)
+
+
+def prefer_named_patient(log):
+    """After a trained model's pick: a name read at a form's 'Print Name' label gives way to another
+    person's name that the model accepted at a patient label or beside the DOB or ID. It stays the
+    page's name where there is no such name."""
+    import pandas as pd
+
+    if "model_selected" not in log.columns or "detail" not in log.columns:
+        return log
+    yes = {"1", "True", "true", "1.0"}
+    names = log[(log["field"] == "name") & (log["is_placeholder"].astype(str) != "1") & (log["value"].astype(str) != "")]
+    form = names["detail"].astype(str) == FORM_DETAIL
+    if not form.any():
+        return log
+    patient = (
+        ~form & names["rule_source"].astype(str).isin(_PATIENT_SOURCES) & names["model_accepted"].astype(str).isin(yes)
+        & ~names["key"].astype(str).str.strip().str.casefold().isin(_INSURED_KEYS)
+    )
+    picked = names["model_selected"].astype(str).isin(yes)
+    score = pd.to_numeric(names["model_score"], errors="coerce").fillna(0.0)
+    for _, page in names.groupby(["record_id", "file_name", "page_number"], sort=False):
+        chosen = page.index[picked[page.index] & form[page.index]]
+        others = page.index[patient[page.index]]
+        if chosen.empty or others.empty:
+            continue
+        signer = str(names.at[chosen[0], "value"])
+        if any(_same_name(signer, str(names.at[index, "value"])) for index in others):
+            continue
+        log.loc[page.index, "model_selected"] = "0"
+        log.loc[score[others].idxmax(), "model_selected"] = "1"
+    return log
 
 
 def _canon(value: str) -> str:
-    """Order-free comparison key: 'Gonzalez, Nicole' == 'Nicole Gonzalez'."""
+    """Order-free comparison key: 'Smith, Jane' == 'Jane Smith'."""
     words = [word.casefold() for word in re.findall(r"[A-Za-z]{2,}", value)]
     return " ".join(sorted(words))
 
@@ -716,12 +939,17 @@ def merge_page_names(keyed: list[NameHit], keyless: list[NameHit]) -> list[NameH
 
 
 def mark_selected(rows: list[NameHit]) -> None:
-    """Header/footer first, then the most common name, then score. Insured Name is a fallback."""
+    """Header/footer first, then the most common name, then score. Insured Name is a fallback, a name
+    beside a print stamp the last one, and a name at a form's 'Print Name' label gives way to one at a
+    patient label or beside the DOB or ID."""
     accepted = [
         row for row in rows if row.accepted and row.value and row.source != "split_part"
     ]
+    accepted = [row for row in accepted if row.source != PRINT_SOURCE] or accepted
     patient = [row for row in accepted if row.key.strip().casefold() not in _INSURED_KEYS]
     accepted = patient or accepted
+    if any(row.source in _PATIENT_SOURCES and not row.form for row in accepted):
+        accepted = [row for row in accepted if not row.form]
     if not accepted:
         return
     edge = [row for row in accepted if is_edge_region(row.region)]
@@ -788,7 +1016,10 @@ def extract_page(
             )
         )
     keyless.extend(extract_edge_lines(words, page_h, hits))
+    keyless.extend(extract_print_lines(words, page_h, hits))
 
     rows = merge_page_names(keyed, keyless)
+    for row in rows:
+        row.form = bool(row.accepted and row.value) and row.source != PRINT_SOURCE and _at_form_label(row, words)
     mark_selected(rows)
     return rows

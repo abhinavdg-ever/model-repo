@@ -41,6 +41,7 @@ import pandas as pd
 from ..heading.extract import DETECTORS, common_heading
 from ..member_id.id_types import guess_id_type
 from ..util import config
+from ..util.mentions import PRINT_SOURCE
 
 NUMERIC = [
     "rule_score", "rule_accepted", "rule_selected",
@@ -281,7 +282,11 @@ class Version:
             if column not in log.columns:
                 log[column] = ""
         for field, model in self.fields.items():
-            rows = prepare(log[log["field"] == field])
+            mine = log["field"] == field
+            if PRINT_SOURCE not in model.categories.get("rule_source", []):
+                # Trained before print stamps were read: they are left to fill_print_names, unscored.
+                mine &= log["rule_source"].astype(str) != PRINT_SOURCE
+            rows = prepare(log[mine])
             if rows.empty:
                 continue
             probs, chosen, levels = self.score(rows, field)
@@ -327,12 +332,18 @@ def apply_models(log: pd.DataFrame, version: str, heading_version: str | None = 
     from ..dos.extract import pair_admit_discharge, prefer_effective_time, prefer_service_label
     from ..electronic_signature.handwritten import fill_after_model
     from ..member_dob.extract import fill_born_after_model, follow_patient
+    from ..member_name.extract import fill_print_names, prefer_named_patient
     from ..page_no.extract import prefer_document_page
 
     # A note's 'Effective Date:' with its clock time beats a generic or keyless date.
     # A page where the version picked no signer takes the handwritten signer the rules found.
-    # A page where it picked no DOB takes the date the rules read after 'born'.
+    # A page where it picked no DOB takes the date the rules read beside a birth label or after 'born'.
+    # A name at a form's 'Print Name' label gives way to the name at a patient label or beside the DOB / ID.
     # A page showing two people gives the DOB of the person whose name the version picked.
+    # A name beside a print stamp is added last, so it changes none of the picks above.
     # A fax counter gives way to the document's own page label.
     log = fill_after_model(prefer_effective_time(prefer_service_label(pair_admit_discharge(log))))
-    return prefer_document_page(follow_patient(fill_born_after_model(log)))
+    log = follow_patient(prefer_named_patient(fill_born_after_model(log)))
+    if version and version != "v0" and has_version(version, "kv"):
+        log = fill_print_names(log)
+    return prefer_document_page(log)
