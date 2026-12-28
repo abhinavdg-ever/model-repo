@@ -190,11 +190,17 @@ python utilities/harvest_keys.py --field all     # every staged field
 its chart name. Tagging leaves the chart's Last Run At alone. The column is added on first use
 (or run `schema/migrations/2026-11-07.sql`).
 
+Adding and removing both run in batches (2026-12-28): the charts are looked up and committed 500 at a
+time (`--batch-size`), each batch its own transaction, with progress per batch. If it stops part way,
+the earlier batches stay committed; run it again, and charts already as asked are skipped.
+
 ```bash
 python ../utilities/tag_chart.py 1234 --tag "Pilot"
 python ../utilities/tag_chart.py 1234 1235 52743839_44976074 --tag Pilot --tag Recheck
 python ../utilities/tag_chart.py --from-file charts.txt --tag Pilot     # one chart per line
 python ../utilities/tag_chart.py 1234 --remove Pilot                    # or --clear
+python ../utilities/tag_chart.py --from-file charts.txt --remove Pilot  # remove from a set, 500 per commit
+python ../utilities/tag_chart.py --from-file charts.txt --tag New --remove Old --batch-size 1000
 python ../utilities/tag_chart.py 1234                                   # show its tags
 python ../utilities/tag_chart.py --list-tags                            # every tag, with counts
 ```

@@ -13,9 +13,15 @@ Examples::
     python ../utilities/tag_chart.py 1234 1235 52743839_44976074 --tag Pilot --tag "Recheck"
     python ../utilities/tag_chart.py --from-file charts.txt --tag Pilot  # one chart per line
     python ../utilities/tag_chart.py 1234 --remove Pilot
+    python ../utilities/tag_chart.py --from-file charts.txt --remove Pilot   # remove from a set
+    python ../utilities/tag_chart.py --from-file charts.txt --tag New --remove Old --batch-size 500
     python ../utilities/tag_chart.py 1234 --clear
     python ../utilities/tag_chart.py 1234                               # show its tags
     python ../utilities/tag_chart.py --list-tags                        # every tag in use
+
+Adding and removing both work in batches (2026-12-28, user): the charts are looked up and written
+--batch-size at a time (500), each batch committed on its own, so a long list shows progress and a
+failure keeps the batches already committed (re-running is safe: a chart already as asked is skipped).
 
 Needs DATABASE_URL (env or core-pipeline/.env). The column is added when missing
 (schema/migrations/2026-11-07.sql).
@@ -43,6 +49,7 @@ MAX_TAG_CHARS = 60
 MAX_TAGS = 20
 ADD_COLUMN = "ALTER TABLE chart_list ADD COLUMN IF NOT EXISTS tags JSONB NOT NULL DEFAULT '[]'::jsonb"
 TRIGGER = "trg_chart_list_updated_at"
+BATCH_SIZE = 500
 
 
 def clean_tags(tags: list[str]) -> list[str]:
@@ -87,6 +94,33 @@ def _database_url() -> str:
     return url.replace("postgresql+psycopg://", "postgresql://")
 
 
+def _rows(conn, batch: list[str]) -> list[tuple]:
+    """chart_list rows for one batch of ids / names."""
+    ids = [int(c) for c in batch if c.isdigit()]
+    names = [c for c in batch if not c.isdigit()]
+    return conn.execute(
+        "SELECT id, chart_name, tags FROM chart_list WHERE id = ANY(%s) OR chart_name = ANY(%s) ORDER BY id",
+        (ids, names),
+    ).fetchall()
+
+
+def _write(conn, updates: list[tuple], *, committed: int) -> None:
+    """One batch in its own transaction. Tagging is not a run: keep updated_at (Last Run At); the
+    trigger is off only inside the transaction. A role that may not alter chart_list stops here."""
+    import psycopg
+
+    conn.commit()  # end the read's implicit transaction, so the block below commits on its own
+    try:
+        with conn.transaction():
+            conn.execute(f"ALTER TABLE chart_list DISABLE TRIGGER {TRIGGER}")
+            for chart_id, _, _, after in updates:
+                conn.execute("UPDATE chart_list SET tags = %s::jsonb WHERE id = %s", (json.dumps(after), chart_id))
+            conn.execute(f"ALTER TABLE chart_list ENABLE TRIGGER {TRIGGER}")
+    except psycopg.errors.InsufficientPrivilege:
+        sys.exit("not allowed to pause chart_list's updated_at trigger: run as the table owner "
+                 f"({committed} chart(s) in earlier batches were committed; this batch was not)")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Tag charts (chart_list.tags).")
     parser.add_argument("charts", nargs="*", help="chart_list ids or chart names")
@@ -95,6 +129,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--remove", action="append", default=[], help="tag to remove (repeatable)")
     parser.add_argument("--clear", action="store_true", help="remove every tag first")
     parser.add_argument("--list-tags", action="store_true", help="print every tag in use, with its chart count")
+    parser.add_argument("--batch-size", type=int, default=BATCH_SIZE,
+                        help=f"charts looked up and committed per batch (default {BATCH_SIZE})")
     args = parser.parse_args(argv)
 
     charts = list(args.charts) + (read_chart_file(args.from_file) if args.from_file else [])
@@ -117,49 +153,46 @@ def main(argv: list[str] | None = None) -> int:
             if not charts:
                 return 0
 
-        ids = [int(c) for c in charts if c.isdigit()]
-        names = [c for c in charts if not c.isdigit()]
-        rows = conn.execute(
-            "SELECT id, chart_name, tags FROM chart_list WHERE id = ANY(%s) OR chart_name = ANY(%s) ORDER BY id",
-            (ids, names),
-        ).fetchall()
-        found = {str(r[0]) for r in rows} | {r[1] for r in rows}
-        missing = [c for c in charts if c not in found]
-        for chart in missing:
-            print(f"not found: {chart}", file=sys.stderr)
-
-        if not changing:
+        size = max(1, args.batch_size)
+        batches = [charts[i:i + size] for i in range(0, len(charts), size)]
+        known: dict[str, str] = {}
+        if changing:
+            known = {
+                t.casefold(): t
+                for (t,) in conn.execute(
+                    "SELECT DISTINCT ON (lower(t)) t FROM chart_list, jsonb_array_elements_text(tags) AS t "
+                    "ORDER BY lower(t), t"
+                ).fetchall()
+            }
+        missing: list[str] = []
+        changed = unchanged = 0
+        for number, batch in enumerate(batches, 1):
+            rows = _rows(conn, batch)
+            found = {str(r[0]) for r in rows} | {r[1] for r in rows}
+            lost = [c for c in batch if c not in found]
+            missing += lost
+            for chart in lost:
+                print(f"not found: {chart}", file=sys.stderr)
+            if not changing:
+                for chart_id, name, tags in rows:
+                    print(f"{chart_id}\t{name}\t{', '.join(tags or []) or '(no tags)'}")
+                continue
+            updates = []
             for chart_id, name, tags in rows:
-                print(f"{chart_id}\t{name}\t{', '.join(tags or []) or '(no tags)'}")
-            return 1 if missing else 0
-
-        known = {
-            t.casefold(): t
-            for (t,) in conn.execute(
-                "SELECT DISTINCT ON (lower(t)) t FROM chart_list, jsonb_array_elements_text(tags) AS t ORDER BY lower(t), t"
-            ).fetchall()
-        }
-        updates = []
-        for chart_id, name, tags in rows:
-            after = next_tags(list(tags or []), add=args.tag, remove=args.remove, clear=args.clear, known=known)
-            if after != list(tags or []):
-                updates.append((chart_id, name, list(tags or []), after))
-
-        if updates:
-            # Tagging is not a run: keep updated_at (Last Run At). The trigger is off only inside
-            # this transaction; a role that may not alter chart_list stops here, nothing written.
-            try:
-                with conn.transaction():
-                    conn.execute(f"ALTER TABLE chart_list DISABLE TRIGGER {TRIGGER}")
-                    for chart_id, _, _, after in updates:
-                        conn.execute("UPDATE chart_list SET tags = %s::jsonb WHERE id = %s", (json.dumps(after), chart_id))
-                    conn.execute(f"ALTER TABLE chart_list ENABLE TRIGGER {TRIGGER}")
-            except psycopg.errors.InsufficientPrivilege:
-                sys.exit("not allowed to pause chart_list's updated_at trigger: run as the table owner "
-                         "(nothing was changed)")
-        for chart_id, name, before, after in updates:
-            print(f"{chart_id}\t{name}\t{', '.join(before) or '(none)'} -> {', '.join(after) or '(none)'}")
-        print(f"{len(updates)} chart(s) changed, {len(rows) - len(updates)} already as asked, {len(missing)} not found")
+                after = next_tags(list(tags or []), add=args.tag, remove=args.remove, clear=args.clear, known=known)
+                if after != list(tags or []):
+                    updates.append((chart_id, name, list(tags or []), after))
+            if updates:
+                _write(conn, updates, committed=changed)
+            for chart_id, name, before, after in updates:
+                print(f"{chart_id}\t{name}\t{', '.join(before) or '(none)'} -> {', '.join(after) or '(none)'}")
+            changed += len(updates)
+            unchanged += len(rows) - len(updates)
+            if len(batches) > 1:
+                print(f"batch {number}/{len(batches)} committed: {len(updates)} changed "
+                      f"({changed} so far)", file=sys.stderr)
+        if changing:
+            print(f"{changed} chart(s) changed, {unchanged} already as asked, {len(missing)} not found")
     return 1 if missing else 0
 
 

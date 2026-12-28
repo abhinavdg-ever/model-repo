@@ -58,3 +58,76 @@ def test_the_utility_reads_a_chart_file(tmp_path):
     path = tmp_path / "charts.txt"
     path.write_text("1234\n# note\n52743839_44976074, 1235  # trailing\n1234\n", encoding="utf-8")
     assert _tool().read_chart_file(str(path)) == ["1234", "52743839_44976074", "1235"]
+
+
+class _FakeConn:
+    """Enough of a psycopg connection for tag_chart.main: chart_list in memory, commits counted."""
+
+    def __init__(self, n: int, tags):
+        self.rows = {i: [f"chart_{i}", list(tags)] for i in range(1, n + 1)}
+        self.commits = 0
+        self.batches = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def commit(self):
+        self.commits += 1
+
+    def transaction(self):
+        conn = self
+
+        class _Tx:
+            def __enter__(self):
+                return None
+
+            def __exit__(self, *exc):
+                conn.batches += 1
+                return False
+        return _Tx()
+
+    def execute(self, sql, params=None):
+        import json
+
+        class _Result:
+            def __init__(self, rows):
+                self._rows = rows
+
+            def fetchall(self):
+                return self._rows
+        if sql.startswith("SELECT id, chart_name, tags"):
+            ids, names = params
+            return _Result([(i, r[0], r[1]) for i, r in sorted(self.rows.items()) if i in ids or r[0] in names])
+        if sql.startswith("UPDATE chart_list SET tags"):
+            self.rows[params[1]][1] = json.loads(params[0])
+        return _Result([])
+
+
+def _run(tool, conn, argv, monkeypatch):
+    import types
+
+    fake = types.ModuleType("psycopg")
+    fake.connect = lambda url: conn
+    fake.errors = types.SimpleNamespace(InsufficientPrivilege=PermissionError)
+    monkeypatch.setitem(sys.modules, "psycopg", fake)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://placeholder")
+    return tool.main(argv)
+
+
+def test_the_utility_removes_and_adds_in_batches_of_500(monkeypatch, tmp_path):
+    tool = _tool()
+    path = tmp_path / "charts.txt"
+    path.write_text("\n".join(f"chart_{i}" for i in range(1, 1201)), encoding="utf-8")
+    conn = _FakeConn(1200, ["Pilot", "Keep"])
+    assert _run(tool, conn, ["--from-file", str(path), "--remove", "pilot"], monkeypatch) == 0
+    assert conn.batches == 3  # 500 + 500 + 200, each its own transaction
+    assert all(r[1] == ["Keep"] for r in conn.rows.values())
+    conn.batches = 0
+    assert _run(tool, conn, ["--from-file", str(path), "--tag", "New", "--batch-size", "1000"], monkeypatch) == 0
+    assert conn.batches == 2 and all(r[1] == ["Keep", "New"] for r in conn.rows.values())
+    conn.batches = 0
+    assert _run(tool, conn, ["--from-file", str(path), "--tag", "New"], monkeypatch) == 0
+    assert conn.batches == 0  # already as asked: nothing written
