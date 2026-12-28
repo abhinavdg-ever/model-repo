@@ -45,6 +45,11 @@ def main(argv: list[str] | None = None) -> int:
         print(__doc__)
         return 0 if argv[:1] in ([], ["-h"], ["--help"]) else 2
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    # 2026-12-28 (user: "lot of warnings are coming for cosmos ... Response headers"): the Azure SDK logs every
+    # request's and response's headers at INFO; only its warnings and errors are shown, as in core-pipeline.
+    for name in ("azure", "urllib3", "msal", "httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    logging.getLogger("azure.identity").setLevel(logging.ERROR)  # the credential chain's ~20-line WARNING
     from importlib import import_module
 
     return int(import_module(JOBS[argv[0]]).main(argv[1:]) or 0)

@@ -10,6 +10,8 @@
   entra_interactive   (2026-11-19, user) the managed identity, then `az login`, then a browser
                       prompt as the last resort; the sign-in is remembered in ~/.advantmed/ and
                       shared with core-pipeline (the same token cache and record)
+  az_login            (2026-12-28, user) the user signed in with `az login`, the managed identity left out
+                      (on an Azure VM whose identity can only read)
 
 Every Entra ID sign-in needs the Cosmos data-plane role "Cosmos DB Built-in Data Contributor"."""
 from __future__ import annotations
@@ -19,6 +21,7 @@ from typing import Any
 MANAGED_IDENTITY = frozenset({"managed_identity", "managed-identity", "managed_entity", "mi", "msi"})
 SERVICE_PRINCIPAL = frozenset({"service_principal", "service-principal", "sp", "client_secret", "app"})
 ENTRA = frozenset({"entra", "entra_id", "entra-id", "aad", "azure_ad", "default"})
+AZ_LOGIN = frozenset({"az_login", "az-login", "azlogin", "cli", "azure_cli", "local", "is_local", "user"})
 ENTRA_INTERACTIVE = frozenset({"entra_interactive", "entra-interactive", "interactive", "browser"})
 # core-pipeline's names (common/db/blob_store.py): one sign-in per machine for both services.
 TOKEN_CACHE = "advantmed_blob_storage"
@@ -35,6 +38,8 @@ def mode(auth: str | None) -> str:
         return "entra"
     if value in ENTRA_INTERACTIVE:
         return "entra_interactive"
+    if value in AZ_LOGIN:
+        return "az_login"
     return "key"
 
 
@@ -49,7 +54,7 @@ def configured(endpoint: str | None, key: str | None, auth: str | None,
     if not (endpoint or "").strip():
         return False
     kind = mode(auth)
-    if kind in {"managed_identity", "entra", "entra_interactive"}:
+    if kind in {"managed_identity", "entra", "entra_interactive", "az_login"}:
         return True
     if kind == "service_principal":
         return all((v or "").strip() for v in (tenant_id, client_id, client_secret))
@@ -72,6 +77,11 @@ def credential(key: str | None, auth: str | None, client_id: str | None = None,
                                       client_secret=(client_secret or "").strip())
     if kind == "entra_interactive":
         return interactive_chain(cid)
+    if kind == "az_login":
+        from azure.identity import DefaultAzureCredential
+
+        return DefaultAzureCredential(exclude_managed_identity_credential=True,
+                                      exclude_interactive_browser_credential=True)
     if kind == "entra":
         from azure.identity import DefaultAzureCredential
 

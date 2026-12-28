@@ -154,3 +154,22 @@ def test_db_utilities_clear_takes_core_pipeline_entra_interactive(monkeypatch):
     monkeypatch.setenv("COSMOS_AUTH", "key")
     monkeypatch.setenv("COSMOS_KEY", "k")
     assert dbcosmos.cosmos_credential() == "k"
+
+
+def test_az_login_leaves_the_managed_identity_out(monkeypatch):
+    """2026-12-28 (user): COSMOS_AUTH=az_login = the `az login` user (CosmosDbFactory IsLocal=true): on an Azure VM
+    whose managed identity can only read, the managed identity must not answer first."""
+    import azure.identity as identity
+    from common.db import cosmos_store
+
+    seen = {}
+
+    class _Default:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setattr(identity, "DefaultAzureCredential", _Default)
+    monkeypatch.setenv("COSMOS_AUTH", "az_login")
+    assert cosmos_store.cosmos_auth() == "az_login"
+    cosmos_store.cosmos_credential()
+    assert seen == {"exclude_managed_identity_credential": True, "exclude_interactive_browser_credential": True}

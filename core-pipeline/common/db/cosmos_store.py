@@ -843,10 +843,14 @@ def _containers() -> dict[str, Any]:
 #                          prompt as the last resort: the VM answers with its identity and never
 #                          sees a prompt; a laptop signs in once (remembered in ~/.advantmed/,
 #                          shared with Blob's entra_interactive)
+#   az_login               (2026-12-28, user: the CosmosDbFactory IsLocal=true sign-in) the user signed in with
+#                          `az login` (DefaultAzureCredential without the managed identity and the browser): on an
+#                          Azure VM / laptop whose managed identity can only read, the signed-in user's role is used
 # Every Entra ID sign-in needs the data-plane role "Cosmos DB Built-in Data Contributor".
 COSMOS_MANAGED_IDENTITY = frozenset({"managed_identity", "managed-identity", "managed_entity", "mi", "msi"})
 COSMOS_SERVICE_PRINCIPAL = frozenset({"service_principal", "service-principal", "sp", "client_secret", "app"})
 COSMOS_ENTRA = frozenset({"entra", "entra_id", "entra-id", "aad", "azure_ad", "default"})
+COSMOS_AZ_LOGIN = frozenset({"az_login", "az-login", "azlogin", "cli", "azure_cli", "local", "is_local", "user"})
 COSMOS_ENTRA_INTERACTIVE = frozenset({"entra_interactive", "entra-interactive", "interactive", "browser"})
 
 
@@ -868,6 +872,8 @@ def cosmos_auth() -> str:
         return "entra"
     if auth in COSMOS_ENTRA_INTERACTIVE:
         return "entra_interactive"
+    if auth in COSMOS_AZ_LOGIN:
+        return "az_login"
     return "key"
 
 
@@ -895,6 +901,12 @@ def cosmos_credential(where: str = ".env") -> Any:
         from common.db.blob_store import _interactive_credential
 
         return _interactive_credential()
+    if auth == "az_login":
+        from azure.identity import DefaultAzureCredential
+
+        # The managed identity left out: on an Azure VM it would answer before `az login`.
+        return DefaultAzureCredential(exclude_managed_identity_credential=True,
+                                      exclude_interactive_browser_credential=True)
     if auth == "entra":
         from azure.identity import DefaultAzureCredential
 
@@ -904,5 +916,5 @@ def cosmos_credential(where: str = ".env") -> Any:
         return DefaultAzureCredential(**kwargs)
     key = (os.environ.get("COSMOS_KEY") or "").strip()
     if not key:
-        raise RuntimeError(f"Cosmos needs COSMOS_KEY (or COSMOS_AUTH=managed_identity / service_principal / entra / entra_interactive) in {where}")
+        raise RuntimeError(f"Cosmos needs COSMOS_KEY (or COSMOS_AUTH=managed_identity / service_principal / entra / entra_interactive / az_login) in {where}")
     return key
