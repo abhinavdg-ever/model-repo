@@ -369,6 +369,30 @@ def model_name_conflict(page: Any, staged_page: Any = None) -> Optional[dict[str
                  and " ".join(str(row.get("value") or "").split()).casefold() == others[0].casefold()), None)
 
 
+def print_name_conflict(staged_page: Any = None) -> bool:
+    """2026-12-28 (user: "if printed name is there and another is picked with high confidence - LLM is
+    triggered to check for 2 names"): the page has a name read beside a print stamp ('... Printed at',
+    Extraction drop 2026-12-28, source ``print_line``, unscored) and another person's name that the
+    model accepted above flags.M2.model_score_above (0.75): M2, the page goes to the LLM."""
+    from common.llm_flags import threshold
+    from modules.extraction.util.mentions import PRINT_SOURCE
+    from modules.member.engine import names_conflict
+
+    if staged_page is None:
+        return False
+    rows = [r for r in staged_page.rows("name") if isinstance(r, dict) and r.get("accepted")
+            and " ".join(str(r.get("value") or "").split())]
+    printed = [" ".join(str(r["value"]).split()) for r in rows
+               if r.get("source") == PRINT_SOURCE and is_person_name(r["value"])]
+    if not printed:
+        return False
+    above = float(threshold("M2", "model_score_above", 0.75))
+    picked = [" ".join(str(r["value"]).split()) for r in rows
+              if r.get("source") != PRINT_SOURCE and r.get("model_score") is not None
+              and float(r["model_score"]) > above and is_person_name(r["value"])]
+    return any(names_conflict(p, o) for p in printed for o in picked)
+
+
 # 2026-12-14 (user; 67991985_56071247 page 16: "Patient Consent Form" read as the patient "Consent Form"): a value
 # naming a document, not a person, is never a contender or another name.
 NOT_A_PERSON = re.compile(
@@ -519,7 +543,7 @@ def llm_flags_for(page: Any, staged_page: Any = None, *, member_name: Any = None
     # pick already lowers the name's confidence, member_field_raw).
     if len(people) > 1:
         out.append(flag("M2", confidence, people=len(people)))
-    elif model_name_conflict(page, staged_page) is not None:
+    elif model_name_conflict(page, staged_page) is not None or print_name_conflict(staged_page):
         out.append(flag("M2", confidence, people=2))
     if len(dates) > 1:
         out.append(flag("M4", confidence, dobs=len(dates)))
