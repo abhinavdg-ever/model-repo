@@ -10,8 +10,8 @@
 
 Settings come from core-pipeline/.env (``--env`` for another file; the environment wins):
 COSMOS_ENDPOINT, COSMOS_DATABASE, COSMOS_AUTH (key | managed_identity | service_principal | entra |
-entra_interactive: managed identity, then `az login`, then a browser prompt once per machine; az_login:
-the `az login` user only, the managed identity left out),
+entra_interactive: managed identity, then `az login`, then a browser prompt once per machine; entra: the
+`az login` user only, the managed identity left out),
 COSMOS_KEY, COSMOS_CLIENT_ID / COSMOS_TENANT_ID / COSMOS_CLIENT_SECRET (each else its AZURE_*
 setting). No value is ever printed.
 
@@ -74,8 +74,7 @@ def setting(name: str, default: str = "") -> str:
 
 
 SERVICE_PRINCIPAL = frozenset({"service_principal", "service-principal", "sp", "client_secret", "app"})
-ENTRA = frozenset({"entra", "entra_id", "entra-id", "aad", "azure_ad", "default"})
-AZ_LOGIN = frozenset({"az_login", "az-login", "azlogin", "cli", "azure_cli", "local", "is_local", "user"})
+ENTRA = frozenset({"entra", "entra_id", "entra-id", "aad", "azure_ad", "default", "az_login", "az-login", "azlogin", "cli", "azure_cli", "local", "is_local", "user"})
 
 
 def auth_mode() -> str:
@@ -84,8 +83,6 @@ def auth_mode() -> str:
         return "managed_identity"
     if auth in SERVICE_PRINCIPAL:
         return "service_principal"
-    if auth in AZ_LOGIN:
-        return "az_login"
     return "entra" if auth in ENTRA else "key"
 
 
@@ -112,20 +109,12 @@ def credential() -> Any:
             sys.exit("COSMOS_AUTH=service_principal needs COSMOS_TENANT_ID, COSMOS_CLIENT_ID, COSMOS_CLIENT_SECRET")
         print("sign-in: Entra ID app registration (service principal)")
         return ClientSecretCredential(tenant_id=tenant, client_id=client_id, client_secret=secret)
-    if mode == "az_login":
-        from azure.identity import DefaultAzureCredential
-
-        print("sign-in: the user signed in with az login (managed identity left out)")
-        return DefaultAzureCredential(exclude_managed_identity_credential=True,
-                                      exclude_interactive_browser_credential=True)
     if mode == "entra":
         from azure.identity import DefaultAzureCredential
 
-        print("sign-in: Entra ID (DefaultAzureCredential: environment, managed identity, az login)")
-        kwargs: dict[str, Any] = {"exclude_interactive_browser_credential": True}
-        if client_id:
-            kwargs["managed_identity_client_id"] = client_id
-        return DefaultAzureCredential(**kwargs)
+        print("sign-in: Entra ID, the user signed in with az login (managed identity left out)")
+        return DefaultAzureCredential(exclude_managed_identity_credential=True,
+                                      exclude_interactive_browser_credential=True)
     key = setting("COSMOS_KEY")
     if not key:
         sys.exit("COSMOS_KEY is empty and COSMOS_AUTH is key")
