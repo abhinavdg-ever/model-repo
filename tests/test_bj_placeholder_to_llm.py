@@ -19,4 +19,5 @@ def _detect(text):
 
 
 def test_an_ordinary_note_does_not():
-    assert _detect("Assessment and Plan\nHypertension, stable. Continue lisinopril.") is None
+    # 2026-12-29 (user): every kept short page gets the cover question, not the placeholder one.
+    assert _detect("Assessment and Plan\nHypertension, stable. Continue lisinopril.").task == "bj_short_kept"

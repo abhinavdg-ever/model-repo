@@ -1656,6 +1656,13 @@ EMR_COVER_FIELDS = re.compile(r"(?i)\b(?:document\s+type|service\s+date\s*/\s*ti
 # 2026-12-20 (user: "They have Consents, Graph, Notes or words like that as headers"): the EMR's category bar.
 EMR_COVER_TITLE = re.compile(r"(?i)^\W*(?:scanned\s+)?(?:documents?|consents?|graphs?|notes?|forms?|correspondence|media|"
                              r"images?|results?|reports?|scanned\s+documents?)\W*$")
+# 2026-12-29 (user: "the cover pages should have been junked"; 57913236_48260707 page 25): an EMR export's section
+# divider -- "Encounters and Procedures", "Clinical Encounter Summaries", "Encounter Documents", "Imaging Results" --
+# with at most EMR_DIVIDER_TAIL lines (the footer) under the last one.
+EMR_DIVIDER_TITLE = re.compile(r"(?i)^\W*(?:encounters?(?:\s+(?:and|&)\s+procedures)?|procedures|"
+                               r"(?:(?:clinical|encounter|imaging|lab|radiology)\s+){1,2}"
+                               r"(?:summaries|documents|results|reports))\W*$")
+EMR_DIVIDER_TAIL = 2
 EMR_COVER_TITLE_TAIL = 4  # the bar is among the page's last lines: nothing but the footer below it
 EMR_COVER_MAX_WORDS = 150
 
@@ -1676,6 +1683,9 @@ def emr_document_cover(text: str) -> Optional[str]:
     for i, line in enumerate(lines):
         if EMR_COVER_TITLE.match(line.strip().strip("#*|").strip()) and i >= len(lines) - EMR_COVER_TITLE_TAIL:
             return f"a '{line.strip().strip('#*|').strip()[:30]}' bar with nothing below it"
+    dividers = [i for i, line in enumerate(lines) if EMR_DIVIDER_TITLE.match(line.strip().strip("#*|").strip())]
+    if dividers and dividers[-1] >= len(lines) - 1 - EMR_DIVIDER_TAIL:
+        return f"a '{lines[dividers[-1]].strip().strip('#*|').strip()[:30]}' section divider with nothing below it"
     return None
 
 
@@ -2157,6 +2167,11 @@ def _keep_invoice(verdict: Verdict, inputs: PageInputs) -> Verdict:
                    strength=rule_strength(CODE_INVOICE, INVOICE_RULE, p_keep, p_junk))
 
 
+LAB_TITLE = re.compile(r"(?i)\b(?:lab(?:oratory)?|chemistry|hematology|cbc|cmp|bmp)\s+results?\b")
+LAB_VALUE_LINE = re.compile(r"(?m)^\W*\d{1,4}(?:\.\d{1,3})?\s*(?:[HL*]|mg/dl|mmol/l|g/dl|%)?\W*$", re.IGNORECASE)
+LAB_TITLE_MIN_VALUES = 3
+
+
 def lab_result_words(inputs: PageInputs) -> Optional[list[str]]:
     """2026-11-04 (user): the words that make a page a lab result -- one term of every group
     in canon ``lab_keep.all_of`` (Lab, Reference Range, Value) -- or None."""
@@ -2164,6 +2179,11 @@ def lab_result_words(inputs: PageInputs) -> Optional[list[str]]:
     if not cfg.get("enabled", True):
         return None
     text = f"{inputs.text or ''}\n{inputs.prelim_text or ''}"
+    # 2026-12-29 (user: "lab results shouldn't have been junked"; 65330264_55449229 page 55, an unreadable
+    # "Lab Results (continued)" table): a Lab Results title with LAB_TITLE_MIN_VALUES result values is a lab result too.
+    title = LAB_TITLE.search(text)
+    if title and len(LAB_VALUE_LINE.findall(text)) >= LAB_TITLE_MIN_VALUES:
+        return [" ".join(title.group(0).split()), "result values"]
     found: list[str] = []
     for group in cfg.get("all_of") or []:
         pattern = _terms(group)

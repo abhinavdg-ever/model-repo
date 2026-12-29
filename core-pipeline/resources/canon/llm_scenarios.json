@@ -773,6 +773,133 @@
    }
   },
   {
+   "id": "bj.short_kept",
+   "case": "B13",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 15.7,
+   "trigger": "Every short page the rules kept (2026-12-29, user: \"Short page No - Send previous and next pages too.. Ask if it is cover then ask it to mark it as Junk. If it has information like encounter date and all not present in next page it shouldn't be junked\")",
+   "sends": "previous + this + next page",
+   "input": "image_pair",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: The rules kept this short page. Is it only a cover or title page for what follows\n(junk, Cover Page), or does it hold information of its own (main)?\nYOU GET: per item, the previous page's image, this page's image, then the next page's image.\nDECIDE:\n1. Set aside the FRAME (the running header band, the footer, stamps, a \"click here to view\" link).\n2. The rest of the previous page's note, box or list carried over: main, continues_note true.\n3. Information the next page does not already show -- an encounter or visit date, a provider, vitals,\n   results, a diagnosis, any line MAIN lists that is not repeated on the next page: main.\n4. Only a title, a section name or a cover for what starts on the next page, with nothing of its own\n   that the next page lacks: junk, Cover Page, covers_next_page true.\n5. Nothing left but the frame: junk, Cover Page.\n6. Unsure: main.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\",\n \"junk_subtype\": string | null, \"continues_note\": true | false,\n \"covers_next_page\": true | false, \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: kept by {rule}; {word_count} words; model said {model_class};\nprevious page {prev_verdict}, {prev_type}; next page {next_verdict}, {next_type}.\nIMAGE: {k_prev}, {k}, {k_next}",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "main",
+      "junk"
+     ],
+     "null": false
+    },
+    "junk_subtype": {
+     "type": "string",
+     "null": true
+    },
+    "continues_note": {
+     "type": "bool",
+     "null": false
+    },
+    "covers_next_page": {
+     "type": "bool",
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "bj.unreadable_junked",
+   "case": "B14",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 15.8,
+   "trigger": "A junked page whose OCR engines agree on under 50% of its words (2026-12-29, user: \"Non readable Junk Page -> ... ensure this is also sent to LLM\")",
+   "sends": "this page",
+   "input": "small_image",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: This page was junked, but its text could not be read well by OCR. Look at the image:\nis it clinical content (main) or junk?\nYOU GET: per item, this page's image.\nDECIDE:\n1. Set aside the FRAME.\n2. Anything MAIN lists -- a lab or results table (even a continued one with values only), a note,\n   vitals, medications, a report, a tracing: main.\n3. A cover, fax sheet, request letter, card, bill or form with no patient care in it: junk, with its\n   junk_subtype.\n4. Unsure: main.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\",\n \"junk_subtype\": string | null, \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: current verdict {verdict}; OCR engines agree on {match} of words; {word_count} words;\nmodel said {model_class}.\nIMAGE: {k}",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "main",
+      "junk"
+     ],
+     "null": false
+    },
+    "junk_subtype": {
+     "type": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
+   "id": "bj.unsure",
+   "case": "B15",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 15.9,
+   "trigger": "Any page not sent above whose blank / junk confidence is under 50% (2026-12-29, user: \"Low confidence Blank Junk isn't sent to LLM? < some threshold\")",
+   "sends": "previous + this + next page",
+   "input": "image_pair",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: The rules were unsure whether this page is main, junk or blank. Decide from the image.\nYOU GET: per item, the previous page's image, this page's image, then the next page's image.\nDECIDE:\n1. Set aside the FRAME.\n2. Anything MAIN lists on this page, or the previous page's note, box or list carried on: main\n   (continues_note true when it carries the note on).\n3. Otherwise a JUNK kind (a label, sticker or barcode alone, a cover, a fax sheet, a card ...): junk,\n   with its junk_subtype.\n4. No text at all, or only stamps: blank.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\" | \"blank\",\n \"junk_subtype\": string | null, \"continues_note\": true | false, \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: current verdict {verdict} at {confidence}; {word_count} words; model said {model_class};\nprevious page {prev_verdict}; next page {next_verdict}.\nIMAGE: {k_prev}, {k}, {k_next}",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "main",
+      "junk",
+      "blank"
+     ],
+     "null": false
+    },
+    "junk_subtype": {
+     "type": "string",
+     "null": true
+    },
+    "continues_note": {
+     "type": "bool",
+     "null": false
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
    "id": "pt.others",
    "case": "P1",
    "metric": "page_type",

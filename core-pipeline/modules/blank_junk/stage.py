@@ -620,7 +620,11 @@ def care_timeline_tail(page_lines: list[str], previous_text: str) -> Optional[st
 
 
 # 2026-12-16 (user): a document title in a header box -- "Operative Note", "Office Note", "Infusion Billing Report".
-TITLE_BOX = re.compile(r"(?i)^\W*(?:[A-Za-z/&]+\s+){0,4}(?:notes?|report|summary|consultation|consult)\W*$")
+TITLE_BOX = re.compile(r"(?i)^\W*(?:[A-Za-z/&]+\s+){0,4}(?:notes?|reports?|summary|summaries|consultations?|consults?|"
+                       # 2026-12-29 (user: "the cover pages should have been junked"; 57913236_48260707 page 25): an EMR
+                       # export's section divider -- "Encounters and Procedures" / "Clinical Encounter Summaries",
+                       # "Encounter Documents", "Imaging Results" -- over a blank page.
+                       r"procedures|encounters|documents|results)\W*$")
 # 2026-12-16 (user: "Wasn't infusion billing report not meant to be Junked?"): a billing / invoice page is never junked
 # (every invoice is Main, 2026-12-14), so its title never makes a title box.
 BILLING_TITLE = re.compile(r"(?i)\b(?:bill(?:ing)?|invoice|statement|charges?|payments?|account|claims?|financial)\b")
@@ -641,10 +645,13 @@ def title_box_page(page_lines: list[str], own_lines: list[str], text: str, *, si
         line = page_lines[i]
         body = line.strip().strip("#*|").strip()
         top = position(line) if position else None
-        if (top is not None and top >= TITLE_BOX_FOOTER_FROM) or running_marker_line(line):
+        if top is not None and top >= TITLE_BOX_FOOTER_FROM:
             continue  # footer: below the title is allowed
+        # The title before the running-line test: "Clinical Encounter Summaries" reads as a running label (2026-12-29).
         if TITLE_BOX.match(body) and len(body.split()) <= 5 and not BILLING_TITLE.search(body):
             return body
+        if running_marker_line(line):
+            continue
         return None  # the last line above the footer is not a title
     return None
 
@@ -826,8 +833,12 @@ def short_verdict(
             theirs_flags = [a or b for a, b in zip(theirs_flags, flags)]
             edges = repeated_lines(base_text, other_text, own, inputs.get(other_id), edges_only=True)
             edge_flags = [a or b for a, b in zip(edge_flags, edges)]
+    # 2026-12-29 (user: 57913236_48260707 page 36, the banner and "click here to view original file"): a stamp line
+    # (canon short_page.ignore_line_patterns) is not the page's own content either.
+    stamps = method.canon().ignore_lines
     own_lines = [line for line, theirs in zip(page_lines, edge_flags)
-                 if not theirs and not EMPTY_VALUE_LINE.match(line.strip())]
+                 if not theirs and not EMPTY_VALUE_LINE.match(line.strip())
+                 and not any(pattern.search(line.strip()) for pattern in stamps)]
     block_lines = [line for line, theirs, edge in zip(page_lines, theirs_flags, edge_flags)
                    if theirs and not edge and not EMPTY_VALUE_LINE.match(line.strip())]
     repeated_keys = [_line_key(line) for line, theirs in zip(page_lines, edge_flags) if theirs]

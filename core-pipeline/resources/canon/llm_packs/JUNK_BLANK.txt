@@ -10,6 +10,9 @@ MAIN, never junk:
   note and does not make the page main
 - contents / index or separator page -> Others
 - only the FRAME, or a title for the next page -> Cover Page
+- an empty table or section whose only entry says nothing is there ("No Records
+  Found", "None recorded", "No data available") -> Others; an empty record is not
+  content and never makes the page main
 - ID or insurance card, front or back -> Cards
 BLANK: no text at all, or only stamps (page number, fax or print line).
 Change the verdict you were given only at confidence 0.90 or more.

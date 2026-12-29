@@ -38,9 +38,11 @@ def test_a_short_page_junked_for_continuation_goes():
 
 def test_nothing_else_goes():
     assert detect(row("not_blank_junk", is_short=True, short_rule="S7", p_junk=0.5, confidence=0.3)) is None
-    assert detect(row("junk", "Others", confidence=0.3, p_junk=0.2)) is None  # long, low confidence
+    assert detect(row("junk", "Others", confidence=0.6, p_junk=0.2)) is None  # long, 50%+ sure
     assert detect(row("blank", stats={"visual": True})) is None
-    assert detect(row("not_blank_junk", confidence=0.2, p_junk=0.9)) is None
+    assert detect(row("not_blank_junk", confidence=0.6, p_junk=0.9)) is None
+    # 2026-12-29 (user): under 50% sure goes (bj_unsure).
+    assert detect(row("junk", "Others", confidence=0.3, p_junk=0.2)).task == "bj_unsure"
 
 
 def test_a_page_over_half_handwritten_never_goes():
@@ -131,7 +133,7 @@ def test_a_visual_page_kept_or_blank_under_50_percent_goes():
     assert detect(row("not_blank_junk", confidence=0.45, stats={"visual": True})).task == "bj_visual_unsure"
     assert detect(row("blank", confidence=0.3, stats={"visual": True})).task == "bj_visual_unsure"
     assert detect(row("not_blank_junk", confidence=0.5, stats={"visual": True})) is None
-    assert detect(row("not_blank_junk", confidence=0.3)) is None  # not visual
+    assert detect(row("not_blank_junk", confidence=0.3)).task == "bj_unsure"  # not visual: the general question
     case = detect(row("not_blank_junk", confidence=0.4, stats={"visual": True}))
     sid, facts, images = lc.scenario_facts(case, row("not_blank_junk", confidence=0.4, stats={"visual": True}), None, None)
     assert sid == "bj.visual_unsure" and facts["confidence"] == 0.4 and images == ("this",)
