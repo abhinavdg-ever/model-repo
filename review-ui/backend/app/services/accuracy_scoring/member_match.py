@@ -28,6 +28,9 @@ def _same_name(a: str, b: str) -> bool:
     """The same name, allowing one letter of OCR error in a name of five letters or more."""
     if a == b:
         return True
+    # 2026-12-29 (user): a capital I and a small l look alike on a scan ("AI Pacino" = "Al Pacino").
+    if a.replace("l", "i") == b.replace("l", "i"):
+        return True
     if b in VARIANTS.get(a, ()):
         return True
     return len(a) >= 5 and len(b) >= 5 and edit_distance(a, b) <= 1
@@ -57,7 +60,7 @@ def name_matches_manifest(found: Any, manifest: Any) -> bool:
     if not expected or not seen:
         return False
     full = [n for n in expected if any(len(w) > 1 and _same_name(w, n) for w in seen)]
-    initials = [n for n in expected if n not in full and any(len(w) == 1 and w == n[0] for w in seen)]
+    initials = [n for n in expected if n not in full and any(len(w) == 1 and w.replace("l", "i") == n[0].replace("l", "i") for w in seen)]
     extra = [w for w in seen if len(w) > 1 and not any(_same_name(w, n) for n in expected)]
     if len(full) == len(expected):
         return True

@@ -101,16 +101,22 @@ def _compact(text: str) -> str:
     return re.sub(r"[^0-9a-z]", "", text.casefold())
 
 
+def ocr_same(a: str, b: str) -> bool:
+    """2026-12-29 (user: "AI Pacino" read for "Al Pacino" came out No): a capital I and a small l look
+    alike on a scan, so they count as one letter when name words are compared."""
+    return a.casefold().replace("l", "i") == b.casefold().replace("l", "i")
+
+
 def is_full(token: str, name: str) -> bool:
     """The token is the whole name part. A part of several words ("Le Blanc", "De La Cruz")
     also matches written as one ("LeBlanc"), and as its words side by side (merge_compound)
     (2026-10-27, user)."""
     if not name:
         return False
-    if token.casefold() == name.casefold():
+    if ocr_same(token, name):
         return True
     if len(tokenize(name)) > 1:
-        return _compact(token) == _compact(name)
+        return ocr_same(_compact(token), _compact(name))
     # A nickname of the name (Bill for William), by the variants canon.
     return len(token) > 1 and same_first_name(token, name)
 
@@ -145,7 +151,7 @@ def merge_compound(span: list[str], *names: str) -> list[str]:
 
 
 def is_initial(token: str, name: str) -> bool:
-    return bool(name) and len(token) == 1 and token.isalpha() and token.casefold() == name[0].casefold()
+    return bool(name) and len(token) == 1 and token.isalpha() and ocr_same(token, name[0])
 
 
 def is_any_initial(token: str) -> bool:

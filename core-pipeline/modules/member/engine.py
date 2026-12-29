@@ -375,6 +375,8 @@ def _same_word(a: str, b: str) -> bool:
     """One name word against another: equal, an initial of it, or an OCR slip (ratio >= 0.85)."""
     from difflib import SequenceMatcher
 
+    # 2026-12-29 (user): a capital I and a small l are one letter on a scan ("AI" = "Al").
+    a, b = a.replace("l", "i"), b.replace("l", "i")
     if a == b:
         return True
     if len(a) == 1 or len(b) == 1:

@@ -45,6 +45,8 @@ function distance(a: string, b: string): number {
 /** The same name, allowing one letter of OCR error in a name of five letters or more. */
 function sameName(a: string, b: string): boolean {
   if (a === b) return true;
+  // 2026-12-29 (user: "AI Pacino" against "Al Pacino" came out No): a capital I and a small l look alike on a scan.
+  if (a.replace(/l/g, "i") === b.replace(/l/g, "i")) return true;
   if (VARIANTS.get(a)?.has(b)) return true;
   return a.length >= 5 && b.length >= 5 && distance(a, b) <= 1;
 }
@@ -76,7 +78,7 @@ export function nameMatchesManifest(found: string | null | undefined, manifest: 
   if (expected.length === 0 || seen.length === 0) return false;
   const full = expected.filter((name) => seen.some((word) => word.length > 1 && sameName(word, name)));
   const initials = expected.filter(
-    (name) => !full.includes(name) && seen.some((word) => word.length === 1 && word === name[0]),
+    (name) => !full.includes(name) && seen.some((word) => word.length === 1 && word.replace(/l/g, "i") === name[0].replace(/l/g, "i")),
   );
   const extra = seen.filter((word) => word.length > 1 && !expected.some((name) => sameName(word, name)));
   if (full.length === expected.length) return true;

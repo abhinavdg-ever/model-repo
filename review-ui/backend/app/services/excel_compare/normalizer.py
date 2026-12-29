@@ -361,6 +361,9 @@ def _one_edit(a, b):
 def _same_name(a, b):
     if a == b or b in _NAME_VARIANTS.get(a, ()):
         return True
+    # 2026-12-29 (user): a capital I and a small l look alike on a scan ("AI Pacino" = "Al Pacino").
+    if a.replace("l", "i") == b.replace("l", "i"):
+        return True
     return len(a) >= 5 and len(b) >= 5 and _one_edit(a, b)
 
 
@@ -374,7 +377,7 @@ def names_match(expected, found):
     full = [name for name in wanted if any(len(word) > 1 and _same_name(word, name) for word in seen)]
     initials = [
         name for name in wanted
-        if name not in full and any(len(word) == 1 and word == name[0] for word in seen)
+        if name not in full and any(len(word) == 1 and word.replace("l", "i") == name[0].replace("l", "i") for word in seen)
     ]
     extra = [word for word in seen if len(word) > 1 and not any(_same_name(word, name) for name in wanted)]
     if len(full) == len(wanted):
