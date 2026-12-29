@@ -4392,8 +4392,8 @@ export default function ImagingPanel({
       <div className="imaging-panel-stack">
         {isScoringAdmin() ? (
           <>
-            <LlmCallsDebug page={currentPage} />
             <CandidateDebug extraction={extraction} loading={sectionHeadersLoading} />
+            <LlmCallsDebug page={currentPage} />
           </>
         ) : null}
       </div>
