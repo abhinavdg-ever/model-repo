@@ -56,3 +56,9 @@ def test_a_blank_junk_answer_reads_as_words():
     junk = llm_calls({"blank_junk": {"method": "llm", "flag": "junk", "junk_subtype": "Cover Page"}})[0]
     assert junk["answer"] == "Junk (Cover Page)"
 
+
+def test_a_member_answer_shows_every_name_the_llm_gave():
+    row = llm_calls({"member": {"method": "llm", "match": False, "name": "Jane Roe", "other_names": ["John Roe"],
+                                "dob": "1950-01-01"}})[0]
+    assert "Jane Roe / John Roe" in row["answer"]
+

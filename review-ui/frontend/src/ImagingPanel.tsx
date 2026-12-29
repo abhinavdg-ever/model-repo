@@ -5211,7 +5211,8 @@ function CandidateDebug({
   extraction: ExtractionReviewResponse | null | undefined;
   loading: boolean;
 }) {
-  const fields = extraction?.candidates ?? [];
+  // 2026-12-29 (user: "Dont show Provider Name and Credentials in the Debug. Signature alone is enough").
+  const fields = (extraction?.candidates ?? []).filter((f) => !/provider[_ ]?(name|credential)/i.test(`${f.id} ${f.label}`));
   return (
     <div className="section-coords-panel">
       <div className="section-coords-title">Key/Value Candidates (top 5)</div>

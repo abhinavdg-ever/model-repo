@@ -782,7 +782,9 @@ def _llm_answer(key: str, entry: dict[str, Any]) -> str:
         return " · ".join(b for b in bits if b)
     if key == "member":
         bits = [f"match {_yes_no(entry.get('match'))}" if entry.get("match") is not None else "",
-                str(entry.get("name") or ""), "; ".join(str(d) for d in entry.get("dob_list") or []) or str(entry.get("dob") or "")]
+                # 2026-12-29 (user: "show both names if sent"): the page's name and every other name the LLM gave.
+                " / ".join(n for n in dict.fromkeys([str(entry.get("name") or ""), *(str(o) for o in entry.get("other_names") or [])]) if n),
+                "; ".join(str(d) for d in entry.get("dob_list") or []) or str(entry.get("dob") or "")]
         return " · ".join(b for b in bits if b)
     if key == "rotation":
         return f"{entry['turn']}°" if entry.get("turn") is not None else ""
