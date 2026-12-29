@@ -824,6 +824,7 @@ _LLM_WHY: dict[str, tuple[str, str]] = {
     "bj.short_kept": ("B13", "Short page kept: cover?"),
     "bj.unreadable_junked": ("B14", "Unreadable page junked"),
     "bj.unsure": ("B15", "Low blank / junk confidence"),
+    "bj.placeholder": ("B16", "Note not downloaded, kept"),
     "pt.others": ("P1", "Page type Others"),
     "pt.overruled": ("P2", "Keyword overruled"),
     "pt.table_in_note": ("P3", "Table inside a note?"),

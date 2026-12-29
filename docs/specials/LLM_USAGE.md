@@ -121,9 +121,10 @@ A switched-off check keeps the stage's own value. `curl localhost:8001/health` n
 | `bj_short_kept` (B13, `bj.short_kept`) | Every short page the rules kept (2026-12-29): a cover / title for what follows -> Junk / Cover Page; information the next page lacks (encounter date, provider, results) -> Main | previous + this + next page |
 | `bj_unreadable_junked` (B14, `bj.unreadable_junked`) | A junked page whose OCR engines agree on under 50% of words (2026-12-29): main if it holds clinical content (a lab table included) | this page |
 | `bj_unsure` (B15, `bj.unsure`) | Any other page with blank / junk confidence under 50% (2026-12-29); may junk a kept long page only with 50 words or fewer | previous + this + next page |
+| `bj_placeholder` (B16, `bj.placeholder`) | A kept page with a "note not downloaded / not retrieved" line (R4g did not fire: the model leaned keep), 2026-12-29 | this page |
 | `bj_invoice` | Off since 2026-12-21 (user: "No double check please!"): a page typed Invoice is checked by the page type LLM only (flag T3) | -- |
 
-  The prompts `bj_blank_with_text`, `bj_header_only`, `bj_fax_cover`, `bj_placeholder` and `bj_overturned` still exist (Part 3) but nothing sends them since 2026-12-16.
+  The prompts `bj_blank_with_text`, `bj_header_only`, `bj_fax_cover` and `bj_overturned` still exist (Part 3) but nothing sends them since 2026-12-16.
 * **Answer:** `verdict` (main / junk / blank, or card_front / card_back / not_card, cover / not_cover, contents / not_contents), `junk_subtype`, `continues_note`, confidence, reason.
 * **Use:** `blank_junk_classification.llm_*` and `staging/llm_answers.json`; Final (LLM) takes it. Later stages read it through `common.db.get_blank_junk_final`.
 * **Separate, manual:** `python -m modules.blank_junk.llm_review <chart>` (`modules/blank_junk/llm_review.py`) sends pages marked `review_llm_bj` with the previous and next pages and writes `staging/blank_junk_llm_review.json` only; nothing in the database changes. Its prompt is built in that file, not in `llm_prompts.json`.

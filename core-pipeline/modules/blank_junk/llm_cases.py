@@ -86,7 +86,8 @@ GROUP = 3
 SCENARIOS = {"bj_card": "bj.card", "bj_low_confidence": "bj.visual_junked", "bj_contents": "bj.contents",
              "bj_title_cover": "bj.short_header_end", "bj_spill_over": "bj.short_junked", "bj_invoice": "bj.invoice",
              "bj_visual_unsure": "bj.visual_unsure", "bj_short_kept": "bj.short_kept",
-             "bj_unreadable_junked": "bj.unreadable_junked", "bj_unsure": "bj.unsure"}
+             "bj_unreadable_junked": "bj.unreadable_junked", "bj_unsure": "bj.unsure",
+             "bj_placeholder": "bj.placeholder"}
 ROLES = {"this": "this", "previous": "prev", "next": "next"}
 SCENARIO_IMAGES = {"bj.short_header_end": ("this", "next"), "bj.short_junked": ("previous", "this"),
                    "bj.short_kept": ("previous", "this", "next"), "bj.unsure": ("previous", "this", "next")}
@@ -128,6 +129,9 @@ def scenario_facts(case: Case, row: dict[str, Any], prev_row: Optional[dict[str,
                  "header_position": "the top", "verdict": verdict, "model_class": _model_class(row),
                  "next_verdict": _verdict(next_row) if next_row else "none (last page)",
                  "next_type": (next_row or {}).get("subtype") or "unknown"}
+    elif sid == "bj.placeholder":
+        facts = {"placeholder": case.values.get("placeholder") or "note not downloaded", "verdict": verdict,
+                 "model_class": _model_class(row)}
     elif sid == "bj.unsure":
         facts = {"verdict": verdict, "confidence": round(float(row.get("confidence") or 0.0), 2), "word_count": words,
                  "model_class": _model_class(row), "prev_verdict": case.values.get("prev_verdict") or "none",
@@ -387,6 +391,14 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # these three cases and nothing else -- no Blank page, no kept short page, no long page.
     stats = votes.get("stats") or {}
     prev_verdict = _verdict(previous_row)
+    # 0) 2026-12-29 (user: "Please do!"; 65318080_55889703 p54, "Note Not Downloaded" kept by its signature because the
+    # model's p(junk) was 12%, under R4g's 50%): a kept page with a "note not downloaded" line asks the LLM.
+    if flag == "not_blank_junk":
+        from modules.blank_junk import method
+
+        missing = method.placeholder_line(text)
+        if missing:
+            return Case("bj_placeholder", ("this",), {"placeholder": missing, "prev_verdict": prev_verdict})
     # 1) A visual page marked Junk (Cards: the card question).
     if flag == "junk" and (bool(stats.get("visual")) or stats.get("document_type") == "visual"):
         if row.get("subtype") == "Cards":
@@ -686,7 +698,7 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
             value = None
         # 2026-12-15 (user): never junks an electronically signed page, a placeholder for a missing note aside.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
-                and cases[pid].values.get("e_signed")):
+                and cases[pid].values.get("e_signed") and cases[pid].task != "bj_placeholder"):
             got = {**got, "error": "a signed page is never junked (only a 'note not downloaded' one)"}
             value = None
         # 2026-12-14 (user): an answer that junks a page it itself reads as signed is not used.

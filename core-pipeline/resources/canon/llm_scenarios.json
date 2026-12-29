@@ -900,6 +900,44 @@
    }
   },
   {
+   "id": "bj.placeholder",
+   "case": "B16",
+   "metric": "blank_junk",
+   "call_group": 3,
+   "order": 15.95,
+   "trigger": "A kept page with a 'note not downloaded / not retrieved' line, which rule R4g left because the model leaned keep (2026-12-29, user: \"Please do!\")",
+   "sends": "this page",
+   "input": "small_image",
+   "cap": "uncapped",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: This page says a note is not in the chart (\"Note Not Downloaded\", \"has not been retrieved\").\nIs it only a placeholder for the missing note (junk) or does it hold clinical content of its own (main)?\nYOU GET: per item, this page's image.\nDECIDE:\n1. Set aside the FRAME.\n2. The provider, specialty, dates and e-signature line around the placeholder describe the missing\n   note: they do not make the page main.\n3. Nothing else of its own: junk, Others.\n4. Clinical content of its own beside the placeholder (a note body, results, vitals, a diagnosis\n   list): main.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\",\n \"junk_subtype\": string | null, \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: placeholder line \"{placeholder}\"; current verdict {verdict}; model said {model_class}.\nIMAGE: {k}",
+   "image_px": 1024,
+   "answer": {
+    "verdict": {
+     "type": "enum",
+     "values": [
+      "main",
+      "junk"
+     ],
+     "null": false
+    },
+    "junk_subtype": {
+     "type": "string",
+     "null": true
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
    "id": "pt.others",
    "case": "P1",
    "metric": "page_type",
