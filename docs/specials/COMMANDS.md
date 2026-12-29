@@ -143,6 +143,23 @@ python clone_client_db.py --charts-file "C:\Projects\Imaging Pipeline v2\review-
 `--dry-run` counts only. Modes: `--update` (replace those charts), `--add` (only new ones),
 `--replace` (whole client DB). `--since <date>` instead of a list.
 
+### Pull the client's ground truth back into ours (Windows, cmd.exe, in `utilities\`)
+
+```bat
+set "CLIENT_DATABASE_URL=postgresql+psycopg://aiuser:<DB_PASSWORD>@172.20.4.170:5432/imaging_outputs_client"
+set "DATABASE_URL=postgresql+psycopg://aiuser:<DB_PASSWORD>@172.20.4.170:5432/imaging_outputs"
+
+python pull_client_ground_truth.py                                   &REM dry run: what would change
+python pull_client_ground_truth.py --apply --backup                  &REM back up ours, then copy
+python pull_client_ground_truth.py --apply --charts-file "C:\Projects\Imaging Pipeline v2\review-ui\data\pipeline\charts.txt"
+python pull_client_ground_truth.py --apply --add-users               &REM also create the client's reviewers (inactive)
+python pull_client_ground_truth.py --list-backups
+python pull_client_ground_truth.py --restore gt_backup_<YYYYMMDD_HHMMSS>   &REM undo
+```
+
+Copies page ground truth, chart ground truth, encounter reviews, the Reviewed mark and QA files, chart by
+chart (only charts the client has ground truth for); ours for those charts is replaced. Postgres only.
+
 ## 8. Tag charts (Windows, cmd.exe, in `utilities\`)
 
 ```bat
