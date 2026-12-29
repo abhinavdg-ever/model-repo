@@ -269,8 +269,8 @@ def member_field_raw(page: Any, staged_page: Any = None) -> dict[str, tuple[Opti
         own, source = out.get(field_id) or (None, "not_found")
         if own is not None and others:
             # 2026-12-29 (user): a weaker second name (weak_second_name) lowers it by flags.M2.weak_drop (0.15).
-            weak = field_id == "name" and _weak_other(page, staged_page, get(page, "detected_name", "extracted_name"))
-            drop = float(threshold("M2", "weak_drop", 0.15)) if weak else conf.MULTIPLE_DROP
+            drop = (_name_drop(page, staged_page, get(page, "detected_name", "extracted_name"))
+                    if field_id == "name" else conf.MULTIPLE_DROP)
             out[field_id] = (conf.highest_less([own, *others], drop), source)
     return out
 
@@ -366,13 +366,30 @@ def _penalty_rows(staged_page: Any) -> list[dict[str, Any]]:
     return rows + weak
 
 
-def _weak_other(page: Any, staged_page: Any, name: Any) -> bool:
-    """Every other person beside ``name`` came in only through ``weak_second_name``."""
+def _name_drop(page: Any, staged_page: Any, name: Any) -> float:
+    """How far another person beside ``name`` lowers the name confidence (2026-12-29, user), by the strongest of them:
+    model above flags.M2.weak_below (0.75) or KV Extract's own pick of another person -> 0.10; above the LLM cut
+    (flags.M2.model_score_above, 0.50) -> flags.M2.weak_drop (0.15); an accepted one under the cut, not sent ("<50 - take
+    5% off") -> flags.M2.under_cut_drop (0.05)."""
+    from common.llm_flags import threshold
+    from modules import confidence as conf
     from modules.member.engine import names_conflict
 
     name = " ".join(str(name or "").split())
     rows = [r for r in _penalty_rows(staged_page) if name and names_conflict(" ".join(str(r["value"]).split()), name)]
-    return bool(rows) and model_name_conflict(page, staged_page) is None and all(weak_second_name(r) for r in rows)
+    if model_name_conflict(page, staged_page) is not None or any(not weak_second_name(r) for r in rows):
+        return conf.MULTIPLE_DROP
+    cut = float(threshold("M2", "model_score_above", 0.50))
+    if any(float(r["model_score"]) > cut for r in rows):
+        return float(threshold("M2", "weak_drop", 0.15))
+    return float(threshold("M2", "under_cut_drop", 0.05))
+
+
+def _weak_other(page: Any, staged_page: Any, name: Any) -> bool:
+    """Every other person beside ``name`` is at or under flags.M2.weak_below (0.75)."""
+    from modules import confidence as conf
+
+    return _name_drop(page, staged_page, name) != conf.MULTIPLE_DROP
 
 
 def _other_dobs(staged_page: Any, dob: Any) -> list[float]:

@@ -17,7 +17,7 @@ def _row(value, score, model, key="near:DOB"):
 
 def test_weak_second_name_band():
     assert stage.weak_second_name(_row("Fred Roe", 0.84, 0.60))
-    assert stage.weak_second_name(_row("Fred Roe", 0.84, 0.30))       # under 0.50: not asked, still 15 points
+    assert stage.weak_second_name(_row("Fred Roe", 0.84, 0.30))       # under 0.50: not asked, 5 points
     assert not stage.weak_second_name(_row("Fred Roe", 0.84, 0.90))   # a strong second name: 10 points
 
 
@@ -34,10 +34,12 @@ def test_a_weak_second_person_costs_15_points():
     assert not stage._weak_other({"other_names": []}, Staged([_row("Jane Roe", 0.95, 1.0), _row("Fred Roe", 0.84, 0.90)]), "Jane Roe")
 
 
-def test_an_accepted_second_name_under_half_still_costs_15_points():
-    """2026-12-29 (user: "even for <50% second name - penalize confidence")."""
+def test_an_accepted_second_name_under_half_costs_5_points():
+    """2026-12-29 (user: "even for <50% second name - penalize confidence"; "<50 - take 5% off")."""
     staged = Staged([_row("Jane Roe", 0.95, 1.0), _row("Fred Roe", 0.84, 0.30)])
-    assert stage._weak_other({"other_names": []}, staged, "Jane Roe")
+    assert stage._name_drop({"other_names": []}, staged, "Jane Roe") == 0.05
+    assert stage._name_drop({"other_names": []}, Staged([_row("Jane Roe", 0.95, 1.0), _row("Fred Roe", 0.84, 0.60)]), "Jane Roe") == 0.15
+    assert stage._name_drop({"other_names": []}, Staged([_row("Jane Roe", 0.95, 1.0), _row("Fred Roe", 0.84, 0.90)]), "Jane Roe") == 0.10
     assert stage._other_names({"other_names": []}, staged, "Jane Roe")
     not_accepted = Staged([_row("Jane Roe", 0.95, 1.0), {**_row("Fred Roe", 0.84, 0.30), "accepted": False}])
     assert not stage._other_names({"other_names": []}, not_accepted, "Jane Roe")

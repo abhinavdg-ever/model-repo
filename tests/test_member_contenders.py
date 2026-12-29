@@ -82,7 +82,7 @@ def test_m2_two_people_among_the_contenders():
     raw = lambda score: member_field_raw({"extracted_name": "Kimberly Anderson", "name_confidence": 0.95},
                                          _Staged({"name": [_row("Paulette Kordinak", score)]}))["name"][0]
     assert raw(0.85) == 0.75     # the whole-page name's 0.60 and the 85% name: the highest less 10
-    assert raw(0.5) == 0.45      # 2026-12-29 (user: "even for <50% second name - penalize"): 0.60 less 15
+    assert raw(0.5) == 0.55      # 2026-12-29 (user: "<50 - take 5% off"): not over the 0.50 cut, 0.60 less 5
     # A value that is no person's name never counts, however sure the model is.
     assert "M2" not in _codes(page, _Staged({"name": [_row("Consent Form", 0.95)]}), **MEMBER)
     # A page name that is not the member's is no direct match.
