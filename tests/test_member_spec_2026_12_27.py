@@ -136,4 +136,4 @@ def test_labelled_forms_give_one_name_manifest_form_else_the_plain_one():
     got = final_stage.check_member({"names": ["Mary Roe", "Jane Smith"], "dobs": ["1950-01-02"]}, _final(), MEMBER, original)
     assert got["name"] == "Jane Smith" and not got["other_names"] and got["match"] is True
     pack = (ROOT / "core-pipeline/resources/canon/llm_packs/PATIENT.txt").read_text(encoding="utf-8")
-    assert "use it with caution" in pack and "Never give both forms." in pack
+    assert "use it with caution" in pack and "give BOTH forms" in pack

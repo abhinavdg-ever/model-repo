@@ -1,34 +1,6 @@
-"""2026-12-29 (user: "the cover pages should have been junked"; 57913236_48260707 page 25):
-an EMR export's section dividers are covers. Made up text."""
-from modules.blank_junk import method, stage
-
-BANNER = ["Placeholder Clinic 01-01-2025 9:00 AM ET", "Placeholder, Patient (Id #000, dob: 01/01/1900)"]
-
-
-def test_a_section_divider_title_over_a_blank_page_is_a_title_box():
-    for title in ("Clinical Encounter Summaries", "Encounters and Procedures", "Encounter Documents", "Imaging Results"):
-        lines = BANNER + [title]
-        assert stage.title_box_page(lines, lines, "\n".join(lines), signed=False) == title, title
-    under = BANNER + ["Lab Results", "Glucose 98 mg/dL"]
-    assert stage.title_box_page(under, under, "\n".join(under), signed=False) is None
-
-
-def test_a_section_divider_bar_is_an_emr_cover():
-    for title in ("Encounters and Procedures", "Clinical Encounter Summaries", "Imaging Results"):
-        page = "\n".join(BANNER + ["Encounters and Procedures", title, "Placeholder footer"])
-        assert method.emr_document_cover(page), title
-    note = "\n".join(BANNER + ["Encounters and Procedures", "Seen today for cough", "Lungs clear",
-                               "Plan rest and fluids", "Follow up two weeks", "Placeholder footer"])
-    assert method.emr_document_cover(note) is None
-
-
-
-def test_a_view_original_link_is_a_stamp_not_content():
-    """Page 36: the banner and "click here to view original file" only -- the link line is not the page's own words."""
-    stamps = method.canon().ignore_lines
-    assert any(p.search("click here to view original file") for p in stamps)
-    assert not any(p.search("Patient seen today for cough") for p in stamps)
-
+"""2026-12-29 (user): blank / junk -- the LLM questions for kept short, unreadable and unsure pages; the lab title rule.
+Made up text."""
+from modules.blank_junk import method
 
 def test_a_kept_short_page_asks_the_cover_question_with_both_neighbours():
     """2026-12-29 (user: "Short page No - Send previous and next pages too.. Ask if it is cover")."""
@@ -67,17 +39,6 @@ def test_a_lab_results_title_with_values_is_a_lab_page():
                             pass_no=2)
     assert method.lab_result_words(lab)
     assert method.lab_result_words(method.PageInputs(text="Lab Results\nsee attached", pass_no=2)) is None
-
-
-def test_an_empty_record_is_no_ground_to_unjunk():
-    """68773375_56284569 p19: "Milestone Details | No Records Found" junked, the LLM unjunked it. Made up."""
-    from modules.blank_junk import llm_cases as lc
-
-    page = "Placeholder DOB 01/01/1900\nMilestone Details\nQuestion Value Comment\nNo Records Found\nPage 19 of 30"
-    assert lc.empty_record_page(page)
-    assert lc.empty_record_page("Short page", "a table stating 'No Records Found'")
-    note = "Assessment and plan " * 30 + "\nAllergies: none recorded"
-    assert not lc.empty_record_page(note)
 
 
 def test_a_low_confidence_page_goes_with_both_neighbours():

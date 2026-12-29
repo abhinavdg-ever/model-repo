@@ -776,13 +776,6 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     names = [n for n in names if not (cases.alias_name(n, page_text) and member_name and names_conflict(n, member_name))]
     # 2026-12-27 (user, member spec): labelled forms of one person are one patient, the manifest's form kept -- also
     # when the label carries the member's form ("Mary Roe (Legal name: Jane Smith)": Mary Roe is the same patient).
-    # 2026-12-29 (user: "Member LLM screwing up"; 57913236_48260707 p74, "Young Gregg L (Legal name: Sue Ann Young | ..."
-    # read as Young Gregg L only): a name whose alias label on the page carries the member's form is the member.
-    if member_name and not any(not names_conflict(n, member_name) for n in names):
-        for i, n in enumerate(names):
-            form = cases.labelled_form(n, page_text)
-            if form and not names_conflict(form, member_name):
-                names[i] = form
     member_forms = [n for n in names if member_name and not names_conflict(n, member_name)]
     names = [n for n in names if not (member_name and names_conflict(n, member_name)
                                       and any(cases.labels_as(n, m, page_text) for m in member_forms))]

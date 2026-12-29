@@ -1,24 +1,25 @@
-"""2026-12-29 (user: "Member LLM screwing up"): the LLM gives only the plain name of
-"Roe Mary K (Legal name: Jane Smith | ...)" -- the labelled form is the member's, so the page is the member's.
-Made-up names."""
-from modules.llm_assist import cases
+"""2026-12-29 (user): for "Plain Name (Legal name: Other Name)" the LLM gives both forms; the code keeps the one that
+matches the manifest, else the plain name. Made-up names."""
 from modules.llm_assist.final_stage import check_member
 
 TEXT = "Clinic 08-19-2025\nRoe Mary K (Legal name: Jane Smith | (Id #000, dob: 01/01/1900)\nImaging Result\n"
+BOTH = {"names": ["Roe Mary K", "Jane Smith"], "dobs": ["1900-01-01"], "confidence": 0.9, "reason": "header"}
 
 
-def test_the_labelled_form_is_read():
-    assert cases.labelled_form("Roe Mary K", TEXT) == "Jane Smith"
-    assert cases.labelled_form("Jane Smith", TEXT) is None
-    assert cases.labelled_form("Roe Mary K", "Roe Mary K (Legal name: Jane Smith DOB 01/01/1900") == "Jane Smith"
-    assert cases.labelled_form("Roe Mary K", "Roe Mary K (Legal name: Jane Smith Id #0") == "Jane Smith"
+def _check(member):
+    return check_member(BOTH, {}, {"provided_name": member, "provided_dob": "1900-01-01"}, TEXT)
 
 
-def test_the_plain_name_of_a_labelled_member_is_the_member():
-    found = {"names": ["Roe Mary K"], "dobs": ["1900-01-01"], "confidence": 0.9, "reason": "header"}
-    res = check_member(found, {"member_name": "Jane Smith"}, {"provided_name": "Jane Smith", "provided_dob": "1900-01-01"},
-                       TEXT)
+def test_the_labelled_form_matching_the_manifest_is_kept():
+    res = _check("Jane Smith")
     assert res["match"] is True and res["name"] == "Jane Smith" and not res["two_people"]
-    other = {"names": ["Bob Stone"], "dobs": [], "confidence": 0.9, "reason": "header"}
-    text = TEXT + "Bob Stone seen today\n"
-    assert check_member(other, {}, {"provided_name": "Jane Smith"}, text)["match"] is False
+
+
+def test_the_plain_form_matching_the_manifest_is_kept():
+    res = _check("Mary K Roe")
+    assert res["match"] is True and not res["two_people"]
+
+
+def test_neither_matching_keeps_the_plain_name():
+    res = _check("Bob Stone")
+    assert res["match"] is False and not res["two_people"] and res["name"] == "Roe Mary K"

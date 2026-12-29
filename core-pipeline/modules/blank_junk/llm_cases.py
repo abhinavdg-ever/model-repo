@@ -458,21 +458,6 @@ def _few_words(text: Optional[str]) -> bool:
     return len(re.findall(r"[A-Za-z0-9]+", text or "")) <= UNSURE_FEW_WORDS
 
 
-EMPTY_RECORD = re.compile(r"(?i)\b(?:no\s+(?:records?|results?|data|information|entries|items)\s+(?:were\s+)?"
-                          r"(?:found|available|recorded|on\s+file|to\s+display)|none\s+(?:recorded|documented|on\s+file)|"
-                          r"nothing\s+to\s+display|no\s+known\s+entries)\b")
-EMPTY_RECORD_MAX_WORDS = 80
-
-
-def empty_record_page(text: str, reason: Any = None) -> bool:
-    """The page (at most EMPTY_RECORD_MAX_WORDS words) says its record is empty ("No Records Found"), or the LLM's
-    own reason rests on such a phrase."""
-    words = len(re.findall(r"[A-Za-z0-9]+", text or ""))
-    if EMPTY_RECORD.search(str(reason or "")) and words <= 2 * EMPTY_RECORD_MAX_WORDS:
-        return True
-    return bool(EMPTY_RECORD.search(text or "")) and words <= EMPTY_RECORD_MAX_WORDS
-
-
 def _invoice_worded(text: Optional[str]) -> bool:
     """An invoice keyword on the page, and not a payment terms page (2026-12-23, user: "Junked payment terms
     shouldnt come as invoice")."""
@@ -698,13 +683,6 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")
                 and ((row.get("votes") or {}).get("short_rule") == "S1" or cases[pid].values.get("carried_list"))):
             got = {**got, "error": "a page carrying the previous page's section on is never junked"}
-            value = None
-        # 2026-12-29 (user: "Wrongly Unjunked.. Any records or anything not found not good ground to overturn";
-        # 68773375_56284569 p19, a "Milestone Details" table reading "No Records Found"): a junked page whose own
-        # words are only an empty record is never made Main by the LLM.
-        if (value is not None and value["flag"] == "not_blank_junk" and row.get("flag") == "junk"
-                and empty_record_page(own_texts.get(pid) or "", (got.get("json") or {}).get("reason"))):
-            got = {**got, "error": "an empty record ('No Records Found') is no ground to unjunk"}
             value = None
         # 2026-12-15 (user): never junks an electronically signed page, a placeholder for a missing note aside.
         if (value is not None and value["flag"] in ("blank", "junk") and row.get("flag") not in ("blank", "junk")

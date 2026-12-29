@@ -10,7 +10,7 @@ forms of one person and to tell the member from another person. Never
 copy a name or DOB from it that the page lacks; never call someone the
 member only because MANIFEST names them.
 A name with a labelled form (Name (Legal name: Name), Preferred, AKA,
-maiden, original name) is ONE patient: give ONE name -- the form that
-matches MANIFEST, labelled or not; if neither matches, the plain
-(unlabelled) name. Never give both forms.
+maiden, original name) is ONE patient printed two ways: give BOTH forms,
+each exactly as printed -- the plain name and the labelled one. The pair
+is one patient, never two.
 Two different DOBs printed for the patient: give both.
