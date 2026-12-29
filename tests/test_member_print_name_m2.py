@@ -41,7 +41,7 @@ def test_a_printed_name_and_another_picked_name_fire_m2():
 
 def test_no_m2_without_the_printed_name_or_below_the_cut():
     assert "M2" not in _codes([_picked("John Doe", 0.9)])
-    assert "M2" not in _codes([PRINTED, _picked("John Doe", 0.7)])
+    assert "M2" not in _codes([PRINTED, _picked("John Doe", 0.45)])  # under the 0.50 cut (2026-12-29)
 
 
 def test_no_m2_when_the_printed_name_is_the_same_person():

@@ -1,4 +1,5 @@
-"""2026-12-29 (user): a second name with rule score > 0.70 and model > 0.50 goes to the LLM and costs 15 points."""
+"""2026-12-29 (user: "that 75 i want to make it 50% simple"): a second name above model 0.50 goes to the LLM; one at
+or under 0.75 costs the name 15 points, not 10."""
 from modules.member import stage
 
 
@@ -14,23 +15,29 @@ def _row(value, score, model, key="near:DOB"):
     return {"value": value, "score": score, "model_score": model, "key": key, "accepted": True}
 
 
-def test_weak_second_name_cut():
+def test_weak_second_name_band():
     assert stage.weak_second_name(_row("Fred Roe", 0.84, 0.60))
-    assert not stage.weak_second_name(_row("Fred Roe", 0.84, 0.30))   # model under 0.50
-    assert not stage.weak_second_name(_row("Fred Roe", 0.65, 0.60))   # rule score under 0.70
-    assert not stage.weak_second_name(_row("Fred Roe", 0.84, 0.90))   # the strong route already has it
+    assert stage.weak_second_name(_row("Fred Roe", 0.84, 0.30))       # under 0.50: not asked, still 15 points
+    assert not stage.weak_second_name(_row("Fred Roe", 0.84, 0.90))   # a strong second name: 10 points
 
 
-def test_a_weak_second_person_is_an_llm_contender_but_not_extracted():
+def test_a_second_person_above_half_is_an_llm_contender_but_not_extracted():
     rows = [_row("Jane Roe", 0.95, 1.0), _row("Fred Roe", 0.84, 0.60)]
-    people, _ = stage.contenders("Jane Roe", None, "Jane Roe", None, rows, [])
-    assert len(people) == 2
-    people, _ = stage.contenders("Jane Roe", None, "Jane Roe", None, rows, [], above=stage.extracted_cut())
-    assert len(people) == 1
+    assert len(stage.contenders("Jane Roe", None, "Jane Roe", None, rows, [])[0]) == 2
+    assert len(stage.contenders("Jane Roe", None, "Jane Roe", None, rows, [], above=stage.extracted_cut())[0]) == 1
+    rows = [_row("Jane Roe", 0.95, 1.0), _row("Fred Roe", 0.84, 0.30)]
+    assert len(stage.contenders("Jane Roe", None, "Jane Roe", None, rows, [])[0]) == 1
 
 
-def test_a_weak_second_person_lowers_the_name_confidence_by_15():
-    staged = Staged([_row("Jane Roe", 0.95, 1.0), _row("Fred Roe", 0.84, 0.60)])
+def test_a_weak_second_person_costs_15_points():
+    assert stage._weak_other({"other_names": []}, Staged([_row("Jane Roe", 0.95, 1.0), _row("Fred Roe", 0.84, 0.60)]), "Jane Roe")
+    assert not stage._weak_other({"other_names": []}, Staged([_row("Jane Roe", 0.95, 1.0), _row("Fred Roe", 0.84, 0.90)]), "Jane Roe")
+
+
+def test_an_accepted_second_name_under_half_still_costs_15_points():
+    """2026-12-29 (user: "even for <50% second name - penalize confidence")."""
+    staged = Staged([_row("Jane Roe", 0.95, 1.0), _row("Fred Roe", 0.84, 0.30)])
     assert stage._weak_other({"other_names": []}, staged, "Jane Roe")
-    staged = Staged([_row("Jane Roe", 0.95, 1.0), _row("Fred Roe", 0.84, 0.90)])
-    assert not stage._weak_other({"other_names": []}, staged, "Jane Roe")
+    assert stage._other_names({"other_names": []}, staged, "Jane Roe")
+    not_accepted = Staged([_row("Jane Roe", 0.95, 1.0), {**_row("Fred Roe", 0.84, 0.30), "accepted": False}])
+    assert not stage._other_names({"other_names": []}, not_accepted, "Jane Roe")

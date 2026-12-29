@@ -42,14 +42,14 @@ def _final():
 def test_the_canon_cuts():
     canon = json.loads((ROOT / "core-pipeline/resources/canon/llm_canon.json").read_text(encoding="utf-8"))
     flags = canon.get("flags", canon)
-    assert flags["M2"]["model_score_above"] == 0.75 and flags["M2"]["extracted_score_above"] == 0.98
+    assert flags["M2"]["model_score_above"] == 0.50 and flags["M4"]["model_score_above"] == 0.75 and flags["M2"]["extracted_score_above"] == 0.98
     assert flags["M4"]["enabled"] is True
 
 
 def test_a_second_name_above_0_75_fires_m2():
     page = {"extracted_name": "Jane Smith", "extracted_dob": "1950-01-02", "confidence": 0.95}
-    assert "M2" in _codes(page, _Staged({"name": [_row("John Doe", 0.76)]}))
-    assert "M2" not in _codes(page, _Staged({"name": [_row("John Doe", 0.74)]}))
+    assert "M2" in _codes(page, _Staged({"name": [_row("John Doe", 0.51)]}))  # the cut is 0.50 since 2026-12-29
+    assert "M2" not in _codes(page, _Staged({"name": [_row("John Doe", 0.49)]}))
 
 
 def test_a_second_dob_above_0_75_fires_m4():

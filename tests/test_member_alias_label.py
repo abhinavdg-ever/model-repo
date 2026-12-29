@@ -36,3 +36,12 @@ def test_a_one_letter_ocr_misread_still_counts_as_on_the_page():
     found = {"names": ["Roe Kastenia E"], "dobs": [], "confidence": 0.9, "reason": "header"}
     res = check_member(found, {}, {"provided_name": "Jane Smith"}, text)
     assert res["match"] is False and res["name"]
+
+
+def test_a_name_the_ocr_cut_short_is_kept_when_its_dob_is_printed():
+    """2026-12-29 (user): the OCR has "Roe, D 08/24/1968", the LLM read "Jane D. Roe" -- kept (No), not Not Found."""
+    found = {"names": ["Jane D. Roe"], "dobs": ["1968-08-24"], "confidence": 0.9, "reason": "header"}
+    res = check_member(found, {}, {"provided_name": "Ann Smith"}, "Roe, D 08/24/1968")
+    assert res["match"] is False and res["name"] == "Jane D Roe"
+    no_dob = {"names": ["Jane D. Roe"], "dobs": [], "confidence": 0.9, "reason": "header"}
+    assert check_member(no_dob, {}, {"provided_name": "Ann Smith"}, "Roe, D 08/24/1968")["name"] is None

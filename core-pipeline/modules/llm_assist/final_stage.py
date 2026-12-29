@@ -762,8 +762,18 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     # 2026-12-20 (user: "Member changes/suggestions not reflecting"; page 8, handwritten "Wilson Clark", DOB "Jul. 14 -
     # 47"): on a page the OCR cannot read (handwritten, mixed, scanned for a name) the LLM reads the image, so its
     # name and DOB are not required to be in the OCR text.
-    names = [n if read_from_image and not cases.name_on_page(n, page_text) else widened(n)
-             for n in names if n and (read_from_image or cases.name_on_page(n, page_text))]
+    # 2026-12-29 (user: "Carla D Morgan is removed ... shows not found"): the OCR may lose part of a printed name
+    # ("Morgan, D"). A name whose surname-length word (3+ letters) is on the page, given with a DOB that is printed on
+    # the page, is kept as the LLM read it.
+    dob_printed = any(cases.date_on_page(cases.iso(_text(d)), page_text)
+                      for d in found.get("dobs") or [] if isinstance(d, (dict, str)))
+
+    def anchored(n: str) -> bool:
+        page_words = set(re.findall(r"[a-z]+", (page_text or "").casefold()))
+        return dob_printed and any(len(w) >= 3 and w in page_words for w in re.findall(r"[a-z]+", n.casefold()))
+
+    names = [n if (read_from_image or anchored(n)) and not cases.name_on_page(n, page_text) else widened(n)
+             for n in names if n and (read_from_image or cases.name_on_page(n, page_text) or anchored(n))]
     names = list(dict.fromkeys(names))
     dobs = {cases.iso(_text(d)) for d in found.get("dobs") or [] if isinstance(d, (dict, str))}
     dobs.discard(None)
