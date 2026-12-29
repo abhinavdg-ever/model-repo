@@ -129,6 +129,18 @@ def labels_as(name: str, form: str, text: str) -> bool:
     return bool(a and b) and re.search(rf"(?i){a}\W{{0,4}}{_ALIAS_LABEL}\W{{0,4}}{b}", text or "") is not None
 
 
+def labelled_form(name: str, text: str) -> Optional[str]:
+    """The other form printed after ``name``'s alias label ("Young Gregg L (Legal name: Sue Ann Young | ..." ->
+    "Sue Ann Young"), up to three words; None when the page prints none (2026-12-29, user)."""
+    words = re.findall(r"[A-Za-z]+", name or "")
+    if not words:
+        return None
+    body = r"\W+".join(re.escape(w) for w in words)
+    found = re.search(rf"(?i){body}\W{{0,4}}{_ALIAS_LABEL}\W{{0,4}}([A-Za-z][A-Za-z'.-]*(?:[ ,]+[A-Za-z][A-Za-z'.-]*){{0,3}})",
+                      text or "")
+    return " ".join(found.group(1).replace(",", " ").split()) if found else None
+
+
 def alias_name(name: str, text: str) -> bool:
     """The name is printed right after an alias label ("(Legal name: Elizabeth McCall)"): the patient's other
     name, not another patient."""
