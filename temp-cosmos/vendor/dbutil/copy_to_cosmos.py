@@ -499,6 +499,33 @@ def _container(name: str) -> Any:
     return db.get_container_client(name)
 
 
+def copy_cost(conn, store, chart, *, dry_run: bool) -> bool:
+    """temp-cosmos (2026-12-29, user: "metrics also not getting migrated"): the chart's chart_llm_cost row -> its
+    ``cost-<chart>`` document in ``metrics`` (CosmosStore._save_cost, as a pipeline run writes it). The summary and
+    score documents in ``metrics`` are review-ui caches, rebuilt when a chart is first opened."""
+    from datetime import date, datetime
+    from decimal import Decimal
+
+    try:
+        row = conn.execute("SELECT * FROM chart_llm_cost WHERE chart_id = %s", (chart["id"],)).fetchone()
+    except Exception:  # noqa: BLE001 - an older database without the table
+        conn.rollback()
+        return False
+    if not row or dry_run or store is None:
+        return bool(row)
+    clean = {}
+    for key, value in dict(row).items():
+        if key in ("id", "created_at", "updated_at"):
+            continue
+        if isinstance(value, Decimal):
+            value = float(value)
+        elif isinstance(value, (datetime, date)):
+            value = value.isoformat()
+        clean[key] = value
+    store._save_cost(clean)
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     pick = ap.add_mutually_exclusive_group()
@@ -554,7 +581,7 @@ def main(argv: list[str] | None = None) -> int:
         started = conn.execute("SELECT now() AS t").fetchone()["t"].astimezone(timezone.utc).isoformat(timespec="seconds")
         gt_only: set[str] = set()
         since = None
-        sync_users = bool(args.all)
+        sync_users = True   # temp-cosmos (2026-12-29, user: "users should get migrated"): every copy, not only --all
         if incremental:
             if args.since_last:
                 since = load_state().get("last_sync_started")
@@ -617,12 +644,13 @@ def main(argv: list[str] | None = None) -> int:
                     return
             with connect() as own:
                 good, expected, got = migrate_chart(own, mine, chart, dry_run=args.dry_run)
+                cost = copy_cost(own, mine, chart, dry_run=args.dry_run)
             with lock:
                 if args.dry_run:
                     print(f"{name}: {expected['pages']} pages, {sum(v for k, v in expected.items() if k != 'pages')} result rows")
                 elif good:
                     ok += 1
-                    print(f"{name}: copied, counts match ({expected['pages']} pages)")
+                    print(f"{name}: copied, counts match ({expected['pages']} pages){', cost' if cost else ''}")
                 else:
                     bad += 1
                     diff = {k: (expected.get(k), got.get(k)) for k in expected if expected.get(k) != got.get(k)}
