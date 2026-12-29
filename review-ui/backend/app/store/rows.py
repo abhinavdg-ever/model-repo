@@ -787,7 +787,11 @@ def _llm_answer(key: str, entry: dict[str, Any]) -> str:
     if key == "readability":
         return "Readable" if entry.get("is_readable") is True else "Not readable" if entry.get("is_readable") is False else ""
     if key == "blank_junk":
-        return str(entry.get("flag") or "")
+        # 2026-12-29 (user: "Not able to understand this response"): Main / Junk (subtype) / Blank, not the stored code.
+        flag = str(entry.get("flag") or "")
+        label = {"not_blank_junk": "Main (not junk)", "junk": "Junk", "blank": "Blank", "duplicate": "Duplicate"}.get(flag, flag)
+        subtype = str(entry.get("junk_subtype") or "")
+        return f"{label} ({subtype})" if flag == "junk" and subtype else label
     if key == "duplicate":
         if entry.get("duplicate") is None:
             return ""

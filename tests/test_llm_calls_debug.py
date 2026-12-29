@@ -47,3 +47,12 @@ def test_encounter_stage_keeps_the_asked_type_on_a_refused_change():
     _kept, refused = encounter_stage.check([{"page": 5, "to": "Invoice > Others", "reason": "a bill"}],
                                            {5: 10}, finals, {10: "Progress Note"})
     assert all("why" in r for r in refused)
+
+
+def test_a_blank_junk_answer_reads_as_words():
+    rows = {r["metric"]: r for r in llm_calls({
+        "blank_junk": {"method": "llm", "flag": "not_blank_junk", "agrees": False, "confidence": 0.9, "reason": "r"}})}
+    assert next(iter(rows.values()))["answer"] == "Main (not junk)"
+    junk = llm_calls({"blank_junk": {"method": "llm", "flag": "junk", "junk_subtype": "Cover Page"}})[0]
+    assert junk["answer"] == "Junk (Cover Page)"
+
