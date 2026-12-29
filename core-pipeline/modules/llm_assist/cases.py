@@ -138,7 +138,18 @@ def labelled_form(name: str, text: str) -> Optional[str]:
     body = r"\W+".join(re.escape(w) for w in words)
     found = re.search(rf"(?i){body}\W{{0,4}}{_ALIAS_LABEL}\W{{0,4}}([A-Za-z][A-Za-z'.-]*(?:[ ,]+[A-Za-z][A-Za-z'.-]*){{0,3}})",
                       text or "")
-    return " ".join(found.group(1).replace(",", " ").split()) if found else None
+    if not found:
+        return None
+    # The name only: stop at a label word that follows it ("Jane Smith DOB 01/01/1900", "Jane Smith Id #0").
+    kept = []
+    for word in found.group(1).replace(",", " ").split():
+        if word.strip(".").lower() in _AFTER_NAME_LABELS:
+            break
+        kept.append(word)
+    return " ".join(kept) or None
+
+
+_AFTER_NAME_LABELS = {"dob", "id", "mrn", "acct", "account", "age", "sex", "gender", "dos", "pt", "patient", "ssn", "phone"}
 
 
 def alias_name(name: str, text: str) -> bool:

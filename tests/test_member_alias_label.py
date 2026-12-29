@@ -10,6 +10,8 @@ TEXT = "Clinic 08-19-2025\nRoe Mary K (Legal name: Jane Smith | (Id #000, dob: 0
 def test_the_labelled_form_is_read():
     assert cases.labelled_form("Roe Mary K", TEXT) == "Jane Smith"
     assert cases.labelled_form("Jane Smith", TEXT) is None
+    assert cases.labelled_form("Roe Mary K", "Roe Mary K (Legal name: Jane Smith DOB 01/01/1900") == "Jane Smith"
+    assert cases.labelled_form("Roe Mary K", "Roe Mary K (Legal name: Jane Smith Id #0") == "Jane Smith"
 
 
 def test_the_plain_name_of_a_labelled_member_is_the_member():
