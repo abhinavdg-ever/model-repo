@@ -2171,6 +2171,17 @@ export default function FolderViewer({
                   >
                     Additional
                   </button>
+                  {isScoringAdmin() ? (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={imagingTab === "debug"}
+                      className={imagingTab === "debug" ? "active" : ""}
+                      onClick={() => openImagingTab("debug")}
+                    >
+                      Debug
+                    </button>
+                  ) : null}
                 </div>
               )}
             </div>

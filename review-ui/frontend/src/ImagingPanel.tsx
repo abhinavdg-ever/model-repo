@@ -123,7 +123,7 @@ export function fillDocDosForDownload(pages: ImagingPageResult[]): ImagingPageRe
     });
 }
 
-type ImagingTab = "page" | "sequencing" | "encounter" | "doc" | "member" | "additional";
+type ImagingTab = "page" | "sequencing" | "encounter" | "doc" | "member" | "additional" | "debug";
 
 type Props = {
   tab: ImagingTab;
@@ -4387,6 +4387,13 @@ export default function ImagingPanel({
   extractedPages = null,
   fullView = false,
 }: Props) {
+  if (tab === "debug") {
+    return (
+      <div className="imaging-panel-stack">
+        {isScoringAdmin() ? <CandidateDebug extraction={extraction} loading={sectionHeadersLoading} /> : null}
+      </div>
+    );
+  }
   if (tab === "additional") {
     return (
       <div className="imaging-panel-stack">
@@ -5079,7 +5086,6 @@ function ExtractedList({
               </span>
             )}
           </div>
-          {isScoringAdmin() ? <CandidateDebug extraction={extraction} /> : null}
         </div>
       )}
     </div>
@@ -5088,14 +5094,23 @@ function ExtractedList({
 
 const pct = (value: number | null) => (value == null ? "—" : `${Math.round(value * 100)}%`);
 
-/** Admins only (2026-12-29, user): under Section Headers, every key/value field's top 5
- * candidates with the rules' score and the model's, from the page's staged extraction. */
-function CandidateDebug({ extraction }: { extraction: ExtractionReviewResponse | null | undefined }) {
+/** The Debug tab, admins only (2026-12-29, user: its own tab next to Additional): every key/value
+ * field's top 5 candidates with the rules' score and the model's, from the page's staged extraction. */
+function CandidateDebug({
+  extraction,
+  loading,
+}: {
+  extraction: ExtractionReviewResponse | null | undefined;
+  loading: boolean;
+}) {
   const fields = extraction?.candidates ?? [];
   return (
-    <div className="section-coords-row section-headers-row kv-debug">
-      <span className="section-coords-text">Debug · Key/Value Candidates (top 5)</span>
-      {fields.length === 0 ? (
+    <div className="section-coords-panel">
+      <div className="section-coords-title">Key/Value Candidates (top 5)</div>
+      <div className="section-coords-list kv-debug">
+      {loading ? (
+        <p className="section-coords-empty">Loading extracted fields…</p>
+      ) : fields.length === 0 ? (
         <span>Not stored for this page (re-run the chart to fill it)</span>
       ) : (
         fields.map((field) => (
@@ -5134,6 +5149,7 @@ function CandidateDebug({ extraction }: { extraction: ExtractionReviewResponse |
           </div>
         ))
       )}
+      </div>
     </div>
   );
 }

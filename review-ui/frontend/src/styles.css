@@ -8114,7 +8114,8 @@ html[data-full-view] .topbar {
 }
 
 /* Admins' key/value candidates under Additional (2026-12-29). */
-.kv-debug-field { display: flex; flex-direction: column; gap: 0.2rem; }
+.kv-debug { gap: 0.6rem; }
+.kv-debug-field { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.4rem 0.55rem; border-radius: 5px; background: var(--surface-2, #f6f8f9); font-size: 0.8rem; }
 .kv-debug-label { font-weight: 600; color: var(--text, #1c2b33); }
 .kv-debug-more, .kv-debug-none { font-weight: 400; color: var(--muted, #5a6b74); }
 .kv-debug-table { width: 100%; border-collapse: collapse; font-size: 0.74rem; }
