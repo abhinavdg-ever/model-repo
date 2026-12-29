@@ -428,6 +428,8 @@ class ImagingPageResult(BaseModel):
     reviewFields: list[str] | None = None
     # The stages' own confidences that have no other field.
     blankJunkConfidence: float | None = None
+    # 2026-12-29 (user): the blank / junk rule's stored reason (with the model's chances), for the Debug tab.
+    blankJunkWhy: str | None = None
     encounterConfidence: float | None = None
     sequenceConfidence: float | None = None
     # None = classification not run → UI shows NA

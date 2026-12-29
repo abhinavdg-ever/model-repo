@@ -54,3 +54,13 @@ def test_a_low_confidence_page_goes_with_both_neighbours():
     assert lc.scenario_facts(case, {"flag": "not_blank_junk", "confidence": 0.3, "votes": {}}, None, None)[2] == \
         ("previous", "this", "next")
     assert go(0.80) is None
+
+
+def test_the_stored_reason_carries_the_model_chances():
+    """2026-12-29 (user: "Debug Tab - Add blank Junk Reasoning too please! With model Details")."""
+    from modules.blank_junk.stage import reason_with_model
+
+    votes = {"bert": {"p_keep": 0.85, "p_junk": 0.12, "p_blank": 0.02, "label": "JUNK_OTHERS"}}
+    assert reason_with_model("G3: signed -> Main", votes) == \
+        "G3: signed -> Main | model: keep 85% / junk 12% / blank 2% (JUNK_OTHERS)"
+    assert reason_with_model("R1: blank", {"bert": {"note": "unavailable"}}) == "R1: blank"

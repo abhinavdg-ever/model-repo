@@ -545,6 +545,8 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 if conf is not None:
                     fields["pageTypeConfidence"] = float(conf)
                     fields["blankJunkConfidence"] = float(conf)
+                if reason:
+                    fields["blankJunkWhy"] = str(reason)[:600]
                 if best is not None:
                     fields["duplicateConfidence"] = float(best)
 

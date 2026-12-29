@@ -4393,6 +4393,7 @@ export default function ImagingPanel({
         {isScoringAdmin() ? (
           <>
             <CandidateDebug extraction={extraction} loading={sectionHeadersLoading} />
+            <BlankJunkDebug page={currentPage} />
             <LlmCallsDebug page={currentPage} />
           </>
         ) : null}
@@ -5099,6 +5100,54 @@ function ExtractedList({
 
 /** The Debug tab's LLM calls (admins, 2026-12-29, user): for each metric the LLM was asked about on this page, why
  * it was asked, whether its answer was used, the answer, whether it agrees with Final, its confidence and reason. */
+/** 2026-12-29 (user: "Debug Tab - Add blank Junk Reasoning too please! With model Details"): the rules' decision,
+ * the check that decided and why, and the blank / junk model's keep / junk / blank chances (stored after " | model: "). */
+function BlankJunkDebug({ page }: { page: ImagingPageResult | null }) {
+  const stored = page?.blankJunkWhy ?? "";
+  const [why, model] = stored.includes(" | model: ") ? stored.split(" | model: ", 2) : [stored, ""];
+  const rule = /^\s*([A-Z][A-Z0-9_]*\d*[a-z]?)\s*[:(]/.exec(why)?.[1] ?? "";
+  return (
+    <div className="section-coords-panel">
+      <div className="section-coords-title">Blank / Junk (rules)</div>
+      <div className="section-coords-list kv-debug">
+        {!page || !stored ? (
+          <p className="section-coords-empty">No blank / junk reason stored for this page</p>
+        ) : (
+          <div className="kv-debug-field">
+            <table className="kv-debug-table">
+              <colgroup>
+                <col className="llm-col-metric" />
+                <col className="llm-col-status" />
+                <col className="llm-col-small" />
+                <col className="llm-col-answer" />
+                <col className="bj-col-why" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>Decision</th>
+                  <th>Rule</th>
+                  <th>Conf.</th>
+                  <th>Model (keep / junk / blank)</th>
+                  <th>Why</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>{page.blankOrJunk || "—"}</td>
+                  <td>{rule || "—"}</td>
+                  <td>{pct(page.blankJunkConfidence ?? null)}</td>
+                  <td>{model || "not stored (re-run blank_junk)"}</td>
+                  <td>{why.trim() || "—"}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function LlmCallsDebug({ page }: { page: ImagingPageResult | null }) {
   const calls = page?.llmCalls ?? [];
   return (

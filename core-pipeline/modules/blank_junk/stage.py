@@ -2217,6 +2217,22 @@ def _pass_entry(row: dict[str, Any], pass_no: int) -> dict[str, Any]:
     return entry
 
 
+MODEL_MARK = " | model: "
+
+
+def reason_with_model(reason: Optional[str], votes: Optional[dict[str, Any]]) -> Optional[str]:
+    """2026-12-29 (user: "Debug Tab - Add blank Junk Reasoning too please! With model Details"): the stored reason
+    ends with the blank / junk model's chances, " | model: keep 85% / junk 12% / blank 2% (Others)", when it ran."""
+    bert = (votes or {}).get("bert") or {}
+    if not isinstance(bert, dict) or bert.get("p_keep") is None:
+        return reason
+    tail = (f"keep {float(bert['p_keep']):.0%} / junk {float(bert.get('p_junk') or 0):.0%} / "
+            f"blank {float(bert.get('p_blank') or 0):.0%}")
+    if bert.get("label"):
+        tail += f" ({bert['label']})"
+    return f"{reason or ''}{MODEL_MARK}{tail}"
+
+
 BLANK_JUNK_ABOUT = {
     "what": "Is each page Blank, Junk, a Duplicate, or a content page kept for coding? 'summary' has one "
             "plain-English row per page; 'pages' below has every check of both passes for debugging.",
@@ -2663,7 +2679,7 @@ def _run_pass(
                         junk_subtype=row["subtype"],
                         duplicate_of_page_id=row["duplicate_of"],
                         confidence=row["confidence"],
-                        reason=row["reason"],
+                        reason=reason_with_model(row.get("reason"), row.get("votes")),
                         duplicate_confidence=row.get("duplicate_confidence"),
                     )
                 except Exception as exc:  # one bad page must not sink the chart (2026-11-04, user)

@@ -353,6 +353,7 @@ export type ImagingPageResult = {
   /** The Final values below the review line. */
   reviewFields?: string[] | null;
   blankJunkConfidence?: number | null;
+  blankJunkWhy?: string | null;
   encounterConfidence?: number | null;
   sequenceConfidence?: number | null;
   /** null = not classified yet → UI shows NA; else "Yes (Blank)" | "Yes (Junk)" | "No" */
