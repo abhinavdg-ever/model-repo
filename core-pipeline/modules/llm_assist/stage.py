@@ -373,12 +373,22 @@ _DATE_RE = re.compile(r"\b(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}
                       r"[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\.?,?\s+\d{4})\b")
 
 
+_GLUED_RE = re.compile(r"\b\d(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4})\b")
+
+
 def dates_on_page(text: str) -> set[str]:
     out = set()
     for raw in _DATE_RE.findall(text or ""):
         found = cases.iso(raw)
         if found:
             out.add(found)
+    # 2026-12-29 (user; "Nota de Progreso - 1 8/15/2024" read as "18/15/2024", the LLM: ambiguous invalid date):
+    # a number glued to the front of a date makes it impossible; without that first digit it is the date.
+    for m in _GLUED_RE.finditer(text or ""):
+        if not cases.iso(m.group(0)):
+            found = cases.iso(m.group(1))
+            if found:
+                out.add(found)
     return out
 
 

@@ -155,7 +155,7 @@
       "presentation date",
       "service period",
       "certification period",
-      "cert period"
+      "cert period", "fecha de servicio", "fecha del servicio", "fecha de visita", "fecha de la visita", "fecha de consulta", "fecha de la consulta", "fecha de atencion", "fecha de cita"
     ],
     "admit": [
       "admit date",
@@ -180,6 +180,8 @@
     "examination date",
     "exam"
   ],
+  "llm_proof_keys": ["fecha de servicio", "fecha del servicio", "fecha de visita", "fecha de la visita", "fecha de consulta", "fecha de la consulta", "fecha de atencion", "fecha de cita", "nota de progreso", "nota de evolucion", "progress note", "office visit"],
+  "note_llm_proof_keys": "2026-12-29 (user; a Spanish note titled 'Nota de Progreso - 1 8/15/2024', LLM: ambiguous invalid date string): more keys a DOS answer's proof may name -- the Spanish date-of-service labels and a note's title with its date (DOS_RULES: else the note's header date). The Spanish labels are also encounter labels above (D4: a DOS label with no date read).",
   "note_exam_keys": "2026-11-01 (user): an exam date (a study's date quoted on a note) is a priority group of its own, 'exam': last on Progress Note and discharge pages, with service on lab and other pages.",
   "amended_words": [
     "amended",

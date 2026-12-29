@@ -658,6 +658,15 @@ def neighbour_flags(order: list[str], dos: dict[str, Optional[str]], families: d
     return out
 
 
+_ANY_DATE_RE = re.compile(r"\b\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4}\b")
+_BIRTH_RE = re.compile(r"\b(dob|d\.o\.b|birth|born|nacimiento|f\.?\s?nac)", re.IGNORECASE)
+
+
+def _undated_note_has_date(page_text: str) -> bool:
+    """D12: a date printed on a line that is not a birth-date line."""
+    return any(_ANY_DATE_RE.search(line) and not _BIRTH_RE.search(line) for line in (page_text or "").splitlines())
+
+
 def llm_flags(page_text: str, found: Optional[PageDate], candidates: list[dict[str, Any]], kind: str,
               prof: DosProfile) -> list[dict[str, Any]]:
     """D1-D5 (2026-12-06, user; llm_canon.json flags): the very bad, unsure DOS picks for the LLM
@@ -669,7 +678,9 @@ def llm_flags(page_text: str, found: Optional[PageDate], candidates: list[dict[s
     D3 the pick is a date before 2020 taken by the old-date rule;
     D4 a DOS label is on the page but no date was read;
     D5 2+ different dates in the page kind's top key/value priority group and the pick under 0.50;
-    D7 two different dates each scored above 0.80 (2026-12-13, user): always sent.
+    D7 two different dates each scored above 0.80 (2026-12-13, user): always sent;
+    D12 a Progress Note page with no DOS that still prints a date (not a birth date) (2026-12-29, user:
+        a Spanish note title "Nota de Progreso - 1 8/15/2024" was never read).
     """
     from common.llm_flags import flag, threshold
 
@@ -690,6 +701,8 @@ def llm_flags(page_text: str, found: Optional[PageDate], candidates: list[dict[s
                       if prof.label_class.get(_letters(m.group(0).lower())) == "encounter"), None)
         if label:
             out.append(flag("D4", None, **numbers, label=label[:40]))
+        elif kind == "note" and threshold("D12", "enabled", True) and _undated_note_has_date(page_text):
+            out.append(flag("D12", None, **numbers))
     if found is not None and found.strong_rivals:
         out.append(flag("D7", conf_, **numbers, rivals=found.strong_rivals, gap=found.strong_gap))
     groups = prof.kv_priority.get(kind) or prof.kv_priority.get("other") or []

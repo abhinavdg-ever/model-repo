@@ -80,7 +80,8 @@ def dos_keys() -> list[str]:
     out: list[str] = []
     for group in ("service", "weak", "admit", "discharge", "collected", "received"):
         out += [str(k) for k in dos.get(group) or []]
-    return out + [str(k) for k in dos_canon.get("exam_keys") or []]
+    # 2026-12-29 (user): plus llm_proof_keys -- Spanish date-of-service labels and note titles ("Nota de Progreso").
+    return out + [str(k) for k in dos_canon.get("exam_keys") or []] + [str(k) for k in dos_canon.get("llm_proof_keys") or []]
 
 
 def page_type_paths() -> list[str]:

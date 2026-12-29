@@ -407,7 +407,8 @@ def questions(pid: int, final_row: dict[str, Any], cont: dict[int, dict[str, Any
         out["signature"] = list(dict.fromkeys(sig))
     dos: list[str] = []
     for f in cart.get("dos") or ():
-        dos.append({"D6": "differs from previous pages", "D7": "two strong dates"}.get(str(f.get("code")), "low confidence"))
+        dos.append({"D4": "a date-of-service label but no date read", "D6": "differs from previous pages",
+                    "D7": "two strong dates", "D12": "a Progress Note with no date of service"}.get(str(f.get("code")), "low confidence"))
     own = (cases.iso((extracted_dos or {}).get("date_of_service_from")), cases.iso((extracted_dos or {}).get("date_of_service_to")))
     final = (cases.iso(final_row.get("dos_from")), cases.iso(final_row.get("dos_to")))
     if extracted_dos is not None and (final[0] or own[0]) and (final[0], final[1] or final[0]) != (own[0], own[1] or own[0]):
@@ -496,7 +497,10 @@ SIG_REASON = {"signature mid-note": "sig.mid_note", "last page of the note unsig
               "no signature found": "sig.credentials_no_sig", "low confidence": "sig.low_conf"}
 DOS_REASON = {"two encounters on the page": "dos.split_page", "two strong dates": "dos.two_strong",
               "Final differs from Extracted": "dos.final_vs_extracted", "differs from previous pages": "dos.neighbours",
-              "low confidence": "dos.low"}
+              "low confidence": "dos.low",
+              # 2026-12-29 (user: a Spanish "Nota de Progreso" page with no DOS read): D4 / D12, no date read.
+              "a date-of-service label but no date read": "dos.no_date",
+              "a Progress Note with no date of service": "dos.no_date"}
 MEMBER_CODE = {"M2": "mem.two_people", "M5": "mem.regex_only", "M3": "mem.partial_match", "M4": "mem.two_dobs",
                "M1": "mem.low_name"}
 LIST_PAGE_TYPES = ("immunization", "demographic", "problem list", "medication record")

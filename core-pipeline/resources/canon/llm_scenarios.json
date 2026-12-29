@@ -2214,7 +2214,7 @@
    "case": "D10",
    "metric": "dos",
    "call_group": 7,
-   "order": 48,
+   "order": 49,
    "trigger": "DOS confidence under 0.60 (D1)",
    "sends": "text, or the image for an image page",
    "input": "text",
@@ -2272,7 +2272,7 @@
    "case": "D11",
    "metric": "dos",
    "call_group": 7,
-   "order": 49,
+   "order": 50,
    "trigger": "Every handwritten page (over 25% handwriting, or kind Handwritten / Visual / Uncertain) (2026-12-20, user: \"All handwritten pages goes for verification on member, provider and DOS for sure\"; was only with no Final DOS)",
    "sends": "image",
    "input": "full_image",
@@ -2330,7 +2330,7 @@
    "case": null,
    "metric": "chart",
    "call_group": 8,
-   "order": 50,
+   "order": 51,
    "trigger": "Every chart",
    "sends": "the page list",
    "input": "page_list",
@@ -2351,7 +2351,7 @@
    "case": "DU1",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 51,
+   "order": 52,
    "trigger": "Case 4d near copy (2026-12-23, user: 'Duplicates: logic and LLM calls'): two encounters with the same Final DOS and the same page count (or one apart) whose page pairs are all 0.90+ but one is under 0.98 or hard-blocked; group score 0.90+. The answer applies to every page of the copy encounter",
    "sends": "the first page of each encounter, then the mismatched pairs (up to 3), 1536 px",
    "input": "image_pair",
@@ -2394,7 +2394,7 @@
    "case": "DU2",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 52,
+   "order": 53,
    "trigger": "Case 4a / 4b (2026-12-23, user): the shorter encounter's body sits inside the longer, in order (4a, the longer adds pages), or the same visit printed with other page breaks (4b); group score (the shorter stream's 5-grams found in order in the longer) 0.90+. The longer encounter is the original; the answer applies to every page of the copy encounter",
    "sends": "the first page of each encounter, then up to 3 mapped pairs (the Assessment / Plan page first), 1536 px",
    "input": "image_pair",
@@ -2437,7 +2437,7 @@
    "case": "DU3",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 53,
+   "order": 54,
    "trigger": "Case 4c partial copy (2026-12-23, user): a run of 2+ pages of one encounter repeats inside another (each page 0.90+ of its words in order there, the run 0.90+). The answer applies to the pages in the run",
    "sends": "the run's mapped pairs, up to 4 (a/b, c/d, e/f, g/h), 1536 px",
    "input": "image_pair",
@@ -2480,7 +2480,7 @@
    "case": "DU4",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 54,
+   "order": 55,
    "trigger": "Case 2 (2026-12-23, user): a standalone page (its own encounter) that matches another 0.95 to under 1.00; a short page (100 body words or fewer) at 100% whose previous page is a duplicate; a handwritten or poorly read page with ink 0.90+ and text 0.80+",
    "sends": "both pages, 1536 px",
    "input": "image_pair",
@@ -2523,7 +2523,7 @@
    "case": "DU5",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 55,
+   "order": 56,
    "trigger": "Case 3 (2026-12-23, user): a Junk page repeating another Junk page, or a Main page copying one -- not short 0.95-0.98, or short (a cover, fax cover, separator) when its previous page is a duplicate",
    "sends": "both pages and B's previous page, 1536 px",
    "input": "image_pair",
@@ -2566,7 +2566,7 @@
    "case": "DU6",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 56,
+   "order": 57,
    "trigger": "Case 4e loose page (2026-12-23, user): a standalone page whose words sit 0.95+ in order inside one page of a multi-page encounter",
    "sends": "both pages, 1536 px",
    "input": "image_pair",
@@ -2609,7 +2609,7 @@
    "case": "DU7",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 57,
+   "order": 58,
    "trigger": "A hard block that may be an OCR misread (2026-12-23, user): a differing date / number 2 characters or fewer apart, the signer read differently, ink overlap 75-90% on a short / form / handwritten page, or the same image hash with other OCR text",
    "sends": "both pages, 1536 px",
    "input": "image_pair",
@@ -2652,7 +2652,7 @@
    "case": "DU8",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 58,
+   "order": 59,
    "trigger": "Case 2 (2026-12-23, user): 3 or more standalone pages that all match each other, one of the pairs not sure; one item says which pages copy which",
    "sends": "the group's pages, up to 4, earliest first",
    "input": "image_pair",
@@ -2687,7 +2687,7 @@
    "case": "DU9",
    "metric": "duplicates",
    "call_group": 9,
-   "order": 59,
+   "order": 60,
    "trigger": "A page repeated inside its own encounter (scanned twice in one note) at 0.98+ (2026-12-23, user)",
    "sends": "both pages and the encounter's first page, 1536 px",
    "input": "image_pair",
@@ -2722,6 +2722,64 @@
     "reason": {
      "type": "string",
      "null": false
+    }
+   }
+  },
+  {
+   "id": "dos.no_date",
+   "case": "D12",
+   "metric": "dos",
+   "call_group": 7,
+   "order": 48,
+   "trigger": "No date of service was read: a Progress Note page that still prints a date (not a birth date), or a page with a date-of-service label but no date (D4) -- 2026-12-29, user",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "budget",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: No date of service was read on this page. Is one printed here?\nDECIDE:\n1. A date beside a DOS key in the body (any language: Fecha de servicio,\n   Fecha de visita ...); else the note's title or header date (Progress\n   Note / Nota de Progreso <date>), quoted as proof.\n2. A date made impossible only by a number glued to its front (\"- 1\n   8/15/2024\" read as \"18/15/2024\") is the valid date that remains.\n3. Only list, table, birth, print or signature dates: not_found.",
+   "user": "FACTS: dates read {candidates}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "dos_from": {
+     "type": "date",
+     "null": true
+    },
+    "dos_to": {
+     "type": "date",
+     "null": true
+    },
+    "not_found": {
+     "type": "bool"
+    },
+    "wrong_because": {
+     "type": "enum",
+     "values": [
+      "dob",
+      "print_stamp",
+      "fax_stamp",
+      "signature_date",
+      "future_or_next_visit",
+      "list_date",
+      "table_date",
+      "header_mismatch",
+      "admit_discharge_header",
+      "not_explicit",
+      "before_2015",
+      "not_on_page",
+      "other"
+     ],
+     "null": true
+    },
+    "proof": {
+     "type": "proof",
+     "null": true
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "reason": {
+     "type": "string"
     }
    }
   }

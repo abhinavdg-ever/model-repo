@@ -22,6 +22,14 @@ birth, a print or fax stamp, a next-visit or follow-up date, an amended
 date, a date before 2015, a signature date (the signature date is used only
 when no page of the encounter has a DOS, and that is set after this
 check, never here).
+READING: keys may be in Spanish -- Fecha de servicio / de visita / de
+consulta / de atencion = Date of Service; Nota de Progreso = Progress Note
+(its title date is the note's header date). OCR may glue a number to the
+front of a date ("Nota de Progreso - 1 8/15/2024" read as "18/15/2024"): a
+date that is impossible only because of one extra leading digit is the valid
+date that remains (2024-08-15); give it, with that line as proof. Never
+answer not_found only because a date string is malformed when such a valid
+date remains.
 Only a date on THIS page counts. To change the date you were given, quote
 its page line and key in "proof"; no proof, keep the date.
 ANSWER per item: {"id": "...", "dos_from": "YYYY-MM-DD" | null,
