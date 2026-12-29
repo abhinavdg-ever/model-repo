@@ -415,6 +415,9 @@ class ImagingPageResult(BaseModel):
     # 2026-12-12 (overhaul): Final (LLM) -- {pageType, dosFrom, dosTo, providerSignature, providerName,
     # providerCredentials, memberMatch, confidences, reasons}, only the fields the LLM answered.
     finalLlm: dict[str, Any] | None = None
+    # 2026-12-29 (user): the Debug tab's LLM calls (rows.llm_calls): metric, status, answer, agrees, confidence,
+    # reason, why it was asked, model.
+    llmCalls: list[dict[str, Any]] | None = None
     finalDosFrom: str | None = None
     finalDosTo: str | None = None
     # Each Final value's confidence on the one scale (imaging_final.confidences, 2026-10-25:

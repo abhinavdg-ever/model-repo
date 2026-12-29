@@ -144,6 +144,18 @@ export type ExtractionFieldRow = {
   ground_truth: string;
 };
 
+/** One LLM question about a page: its answer, whether it agrees with Final, its reason and why it was asked. */
+export type LlmCall = {
+  metric: string;
+  status: string;
+  answer: string;
+  agrees: boolean | null;
+  confidence: number | null;
+  reason: string;
+  why: string;
+  model: string;
+};
+
 /** One key/value hit the extraction considered (admins' debug list, 2026-12-29). */
 export type ExtractionCandidate = {
   text: string;
@@ -301,6 +313,8 @@ export type ImagingPageResult = {
   hasFinalLlm?: boolean | null;
   /** 2026-12-13: Final (LLM)'s member match (Yes / No); No when the LLM found a second patient. */
   finalMemberMatch?: string | null;
+  /** The Debug tab's LLM calls (admins, 2026-12-29): per metric, from imaging_final_llm.llm_detail. */
+  llmCalls?: LlmCall[] | null;
   finalLlm?: {
     pageType?: string | null;
     codeable?: string | null;

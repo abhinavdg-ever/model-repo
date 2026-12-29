@@ -745,11 +745,91 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields = _ensure(str(page_name))
                 fields["hasFinalLlm"] = True
                 fields["finalLlm"] = final_llm_fields(*values)
+                fields["llmCalls"] = llm_calls(values[FINAL_LLM_OVERLAY_COLUMNS.index("llm_detail")]) or None
     except Exception as exc:
         logger.warning("imaging overlay unavailable for %s: %s", folder_id, exc)
         return by_page
 
     return by_page
+
+
+# 2026-12-29 (user): the Debug tab's LLM calls -- per metric the answer, whether it agrees with Final, the LLM's
+# reason and why it was asked, from imaging_final_llm.llm_detail (no page text is stored there).
+_LLM_METRICS = {
+    "rotation": "Rotation", "readability": "Readability", "blank_junk": "Blank / Junk", "duplicate": "Duplicate",
+    "page_type": "Page Type", "encounter_page_type": "Page Type (encounter check)", "dos": "Date of Service",
+    "signature": "Provider Signature", "member": "Member",
+}
+_LLM_STATUS = {"llm": "Used", "not_found": "Used (Not Found)", "non_codable": "Used (Non-Codable)",
+               "rejected": "Not used", "not_sent": "Not sent"}
+
+
+def _yes_no(value: Any) -> str:
+    return "" if value is None else "Yes" if value else "No"
+
+
+def _llm_answer(key: str, entry: dict[str, Any]) -> str:
+    """The LLM's answer for one metric, in a few words."""
+    if key == "dos":
+        start, end = entry.get("from"), entry.get("to")
+        if entry.get("method") == "not_found" or (not start and entry.get("method") == "llm"):
+            return "Not Found"
+        return f"{start} – {end}" if start and end and end != start else str(start or "")
+    if key == "signature":
+        bits = [_yes_no(entry.get("signed")), str(entry.get("name") or ""), str(entry.get("credentials") or "")]
+        return " · ".join(b for b in bits if b)
+    if key == "member":
+        bits = [f"match {_yes_no(entry.get('match'))}" if entry.get("match") is not None else "",
+                str(entry.get("name") or ""), "; ".join(str(d) for d in entry.get("dob_list") or []) or str(entry.get("dob") or "")]
+        return " · ".join(b for b in bits if b)
+    if key == "rotation":
+        return f"{entry['turn']}°" if entry.get("turn") is not None else ""
+    if key == "readability":
+        return "Readable" if entry.get("is_readable") is True else "Not readable" if entry.get("is_readable") is False else ""
+    if key == "blank_junk":
+        return str(entry.get("flag") or "")
+    if key == "duplicate":
+        if entry.get("duplicate") is None:
+            return ""
+        return f"Yes, of {entry.get('original_page_name')}" if entry.get("duplicate") and entry.get("original_page_name") \
+            else _yes_no(entry.get("duplicate"))
+    if key in ("page_type", "encounter_page_type"):
+        if entry.get("junk"):
+            return "Junk"
+        return compose_page_type(entry.get("page_type"), entry.get("page_subtype")) or ""
+    return ""
+
+
+def llm_calls(detail: Any) -> list[dict[str, Any]]:
+    """One row per metric in ``llm_detail``: metric, status, answer, agrees, confidence, reason, why it was asked."""
+    if isinstance(detail, str):
+        import json
+
+        try:
+            detail = json.loads(detail)
+        except ValueError:
+            detail = None
+    out: list[dict[str, Any]] = []
+    for key, entry in (detail or {}).items() if isinstance(detail, dict) else []:
+        if not isinstance(entry, dict):
+            continue
+        flags = entry.get("flags")
+        why = [str(entry.get("scenario") or ""), str(entry.get("task") or ""),
+               ", ".join(str(f) for f in flags) if isinstance(flags, list) else str(flags or "")]
+        if entry.get("method") == "not_sent":
+            why.append(f"not sent: {entry.get('why') or ''}".strip())
+        confidence = entry.get("confidence")
+        out.append({
+            "metric": _LLM_METRICS.get(key, key.replace("_", " ").title()),
+            "status": _LLM_STATUS.get(str(entry.get("method") or ""), str(entry.get("method") or "")),
+            "answer": _llm_answer(key, entry),
+            "agrees": entry.get("agrees") if isinstance(entry.get("agrees"), bool) else None,
+            "confidence": float(confidence) if isinstance(confidence, (int, float)) else None,
+            "reason": str(entry.get("reason") or entry.get("error") or "")[:300],
+            "why": " · ".join(w for w in dict.fromkeys(why) if w),
+            "model": str(entry.get("model") or ""),
+        })
+    return out
 
 
 # The imaging_final_llm columns the overlay reads, in final_llm_fields' order (both stores).

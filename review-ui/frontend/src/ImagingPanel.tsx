@@ -4390,7 +4390,12 @@ export default function ImagingPanel({
   if (tab === "debug") {
     return (
       <div className="imaging-panel-stack">
-        {isScoringAdmin() ? <CandidateDebug extraction={extraction} loading={sectionHeadersLoading} /> : null}
+        {isScoringAdmin() ? (
+          <>
+            <LlmCallsDebug page={currentPage} />
+            <CandidateDebug extraction={extraction} loading={sectionHeadersLoading} />
+          </>
+        ) : null}
       </div>
     );
   }
@@ -5088,6 +5093,51 @@ function ExtractedList({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** The Debug tab's LLM calls (admins, 2026-12-29, user): for each metric the LLM was asked about on this page, why
+ * it was asked, whether its answer was used, the answer, whether it agrees with Final, its confidence and reason. */
+function LlmCallsDebug({ page }: { page: ImagingPageResult | null }) {
+  const calls = page?.llmCalls ?? [];
+  return (
+    <div className="section-coords-panel">
+      <div className="section-coords-title">LLM Calls</div>
+      <div className="section-coords-list kv-debug">
+        {calls.length === 0 ? (
+          <p className="section-coords-empty">No LLM call on this page</p>
+        ) : (
+          <div className="kv-debug-field">
+            <table className="kv-debug-table">
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th>Why asked</th>
+                  <th>Status</th>
+                  <th>Answer</th>
+                  <th>Agrees</th>
+                  <th>Conf.</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {calls.map((c, i) => (
+                  <tr key={`${c.metric}-${i}`} className={c.status.startsWith("Used") ? "is-selected" : ""} title={c.model ? `model: ${c.model}` : undefined}>
+                    <td>{c.metric}</td>
+                    <td>{c.why || "—"}</td>
+                    <td>{c.status || "—"}</td>
+                    <td>{c.answer || "—"}</td>
+                    <td>{c.agrees == null ? "—" : c.agrees ? "Yes" : "No"}</td>
+                    <td>{pct(c.confidence)}</td>
+                    <td>{c.reason || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
