@@ -10,7 +10,7 @@ py -3.12 -m venv .venv
 .venv\Scripts\activate.bat
 pip install -r requirements.txt
 copy .env.example .env            fill in COSMOS_ENDPOINT, and DATABASE_URL for the copies
-notepad charts.txt                put your chart names in, one per line
+notepad charts.txt                create it: your chart names, one per line (not in git)
 az login
 
 python cosmos.py whoami                   the principal id Cosmos sees (give it to the admin for the role)
