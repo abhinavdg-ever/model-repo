@@ -51,6 +51,43 @@ KEEP = ("_meta", "_service")
 METRICS_PERIODS = ("cost", "summary")
 SCOPE = "https://cosmos.azure.com/.default"
 
+def _patient_cosmos() -> None:
+    """2026-12-29 (user: 429 Too Many Requests in clear and copy): every Cosmos item call -- upsert, create,
+    replace, patch, read, delete, batch -- waits as long as Cosmos asks (else 1 s, 2 s ... 30 s) when throttled
+    and tries again, up to 60 times. Covers this script and the copy code in vendor/."""
+    import functools
+    import time
+
+    try:
+        from azure.cosmos import ContainerProxy
+    except ImportError:
+        return
+    if getattr(ContainerProxy, "_patient", False):
+        return
+
+    def patient(method):
+        @functools.wraps(method)
+        def call(self, *args, **kwargs):
+            for attempt in range(60):
+                try:
+                    return method(self, *args, **kwargs)
+                except Exception as exc:  # noqa: BLE001
+                    if getattr(exc, "status_code", None) != 429 or attempt == 59:
+                        raise
+                    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+                    wait_ms = float(headers.get("x-ms-retry-after-ms") or 0)
+                    time.sleep(max(wait_ms / 1000.0, min(30.0, 1.0 + attempt)))
+        return call
+
+    for name in ("upsert_item", "create_item", "replace_item", "patch_item", "read_item", "delete_item",
+                 "execute_item_batch"):
+        if hasattr(ContainerProxy, name):
+            setattr(ContainerProxy, name, patient(getattr(ContainerProxy, name)))
+    ContainerProxy._patient = True
+
+
+_patient_cosmos()
+
 for _name in ("azure", "urllib3", "msal"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 logging.getLogger("azure.identity").setLevel(logging.ERROR)

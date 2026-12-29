@@ -31,6 +31,6 @@ python cosmos.py copy-to-postgres --dry-run
 - `clear` deletes documents only (charts, pages, runs, cost / summary metrics; `--everything` also manifest and
   ground_truth); users, `_meta`, `_service` and the containers themselves stay.
 - `charts.txt` in this folder is the default list for the copies and `clear` (no `--all`). Copy options are db-utilities': `--chart-list`, `--all`, `--dry-run`, `--deployment 1.1`, `--skip-existing`.
-- Speed: `clear` deletes 8 documents at a time, the copy does 3 charts at a time (`--workers N` for either). Throttled
+- Speed: `clear` deletes 8 documents at a time, the copy does 2 charts at a time (`--workers N` for either). Throttled
   requests (429 Too Many Requests) are retried for up to 5 minutes; if they still fail, use `--workers 2` or `1`.
 - Stop anytime with Ctrl+C (twice if it waits); both are safe to run again: clear deletes what is left, the copy replaces each chart whole.
