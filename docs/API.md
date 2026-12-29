@@ -530,6 +530,7 @@ A request that carries the urgent key goes on its own queue, and every worker ch
    - `SERVICEBUS_QUEUE_URGENT=chart-fast-lane`
    - `URGENT_API_KEY=<a long random value>`
    - `URGENT_WAIT_SECONDS=1`
+   - `SERVICEBUS_CONNECTION_STRING_URGENT=<connection string>` when `SERVICEBUS_CONNECTION_STRING` ends in `;EntityPath=chart-runs` (a key for that one queue: workers log "The queue name provided does not match the EntityPath"). Make it in Azure: `chart-fast-lane` → Shared access policies → + Add, Send + Listen, copy its primary connection string. Empty: the fast lane uses `SERVICEBUS_CONNECTION_STRING`, which must then be a namespace-level key (no EntityPath).
 3. Restart the API and the workers. A worker's start-up log shows `urgent queue: chart-fast-lane ... (checked first, before every chart)`.
 
 **Use it:** add the header `X-Urgent-Key: <URGENT_API_KEY>` to any run call: `run`, `batch-run`, `rerun`, `first-run`, `batch-run-tag` or `batch-run-cluster`. The body is the same as without it.

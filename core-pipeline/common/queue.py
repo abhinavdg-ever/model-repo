@@ -55,9 +55,17 @@ def get_client() -> Any:
 
 def connection_for(queue: Optional[str]) -> str:
     """The connection string for ``queue``: SERVICEBUS_CONNECTION_STRING_LARGE for the large
-    queue when it is set (a key scoped to that queue), else SERVICEBUS_CONNECTION_STRING."""
-    from common.config import SERVICEBUS_CONNECTION_STRING_LARGE, SERVICEBUS_QUEUE_LARGE
+    queue and SERVICEBUS_CONNECTION_STRING_URGENT for the fast lane when set (keys scoped to
+    that queue), else SERVICEBUS_CONNECTION_STRING."""
+    from common.config import (
+        SERVICEBUS_CONNECTION_STRING_LARGE,
+        SERVICEBUS_CONNECTION_STRING_URGENT,
+        SERVICEBUS_QUEUE_LARGE,
+        SERVICEBUS_QUEUE_URGENT,
+    )
 
+    if queue and SERVICEBUS_QUEUE_URGENT and queue == SERVICEBUS_QUEUE_URGENT and SERVICEBUS_CONNECTION_STRING_URGENT:
+        return SERVICEBUS_CONNECTION_STRING_URGENT
     if queue and SERVICEBUS_QUEUE_LARGE and queue == SERVICEBUS_QUEUE_LARGE and SERVICEBUS_CONNECTION_STRING_LARGE:
         return SERVICEBUS_CONNECTION_STRING_LARGE
     return settings()[0]

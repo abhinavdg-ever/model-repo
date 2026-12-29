@@ -123,3 +123,18 @@ def test_swagger_shows_the_fast_lane_key_on_each_run_api():
     assert "X-Urgent-Key" not in str(schema["paths"]["/api/charts/register"]["post"].get("parameters", []))
     assert schema["components"]["securitySchemes"]["ApiKey"]["name"] == "X-API-Key"
     assert "security" not in schema["paths"]["/health"]["get"]
+
+
+def test_the_fast_lane_can_have_its_own_key(monkeypatch):
+    """2026-12-29, user: a key scoped to chart-runs (EntityPath) cannot read the fast lane, so it may have its own."""
+    from common import config
+    from common import queue as q
+
+    monkeypatch.setattr(config, "SERVICEBUS_CONNECTION_STRING", "Endpoint=sb://ns/;EntityPath=chart-runs")
+    monkeypatch.setattr(config, "SERVICEBUS_QUEUE", "chart-runs")
+    monkeypatch.setattr(config, "SERVICEBUS_QUEUE_URGENT", "chart-fast-lane")
+    monkeypatch.setattr(config, "SERVICEBUS_CONNECTION_STRING_URGENT", "Endpoint=sb://ns/;EntityPath=chart-fast-lane")
+    assert q.connection_for("chart-fast-lane").endswith("=chart-fast-lane")
+    assert q.connection_for("chart-runs").endswith("=chart-runs")
+    monkeypatch.setattr(config, "SERVICEBUS_CONNECTION_STRING_URGENT", "")
+    assert q.connection_for("chart-fast-lane").endswith("=chart-runs")
