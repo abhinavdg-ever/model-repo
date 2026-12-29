@@ -98,10 +98,32 @@ def first_last(name: str, text: str = "") -> str:
 
 
 def name_on_page(name: str, text: str) -> bool:
-    """Every word of the LLM's name is on the page (it may not invent one)."""
+    """Every word of the LLM's name is on the page (it may not invent one). 2026-12-29 (user: "Not found when LLM is
+    giving name"; the LLM read "Kastenia" where the OCR has "Kastania"): a word of MISREAD_MIN_LETTERS or more letters
+    also counts when a page word is one letter away (an OCR misread)."""
     words = re.findall(r"[a-z]+", (name or "").casefold())
     page = set(re.findall(r"[a-z]+", (text or "").casefold()))
-    return bool(words) and all(w in page for w in words if len(w) > 1)
+
+    def found(word: str) -> bool:
+        if word in page:
+            return True
+        return len(word) >= MISREAD_MIN_LETTERS and any(abs(len(p) - len(word)) <= 1 and _one_edit(word, p) for p in page)
+
+    return bool(words) and all(found(w) for w in words if len(w) > 1)
+
+
+MISREAD_MIN_LETTERS = 5
+
+
+def _one_edit(a: str, b: str) -> bool:
+    """``a`` and ``b`` differ by at most one letter changed, added or dropped."""
+    if a == b:
+        return True
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    if len(a) > len(b):
+        a, b = b, a
+    return any(b[:i] + b[i + 1:] == a for i in range(len(b)))
 
 
 def date_on_page(value: Any, text: str) -> bool:

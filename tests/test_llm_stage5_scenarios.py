@@ -299,7 +299,7 @@ def test_a_handwritten_page_keeps_the_member_the_llm_read_off_the_image():
 
     found = {"names": ["Wilson Clark"], "dobs": ["1947-07-14"], "confidence": 0.97, "reason": "read"}
     member = {"provided_name": "Sandra Wilson Clark", "provided_dob": "1947-07-14"}
-    text = "Paciente Wilsn Clrk Fecha Nacimiento Jul 14 47"
+    text = "Paciente W C Fecha Nacimiento Jul 14 47"  # 2026-12-29: a one-letter misread now counts, so the OCR has no name
     assert check_member(found, {}, member, text)["names"] == 0
     got = check_member(found, {}, member, text, read_from_image=True)
     assert got["names"] == 1 and got["dob"] == "1947-07-14"

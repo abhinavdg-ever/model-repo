@@ -23,3 +23,16 @@ def test_the_plain_form_matching_the_manifest_is_kept():
 def test_neither_matching_keeps_the_plain_name():
     res = _check("Bob Stone")
     assert res["match"] is False and not res["two_people"] and res["name"] == "Roe Mary K"
+
+
+def test_a_one_letter_ocr_misread_still_counts_as_on_the_page():
+    """2026-12-29 (user): the LLM read "Kastenia", the OCR has "Kastania" -- the name is kept (No), not Not Found."""
+    from modules.llm_assist import cases
+
+    text = "Patient: Roe Kastania E (Id 0)"
+    assert cases.name_on_page("Roe Kastenia E", text)
+    assert not cases.name_on_page("Roe Katherine E", text)
+    assert not cases.name_on_page("Ray Kastania E", "Patient: Roe Kastania E")  # short words stay exact
+    found = {"names": ["Roe Kastenia E"], "dobs": [], "confidence": 0.9, "reason": "header"}
+    res = check_member(found, {}, {"provided_name": "Jane Smith"}, text)
+    assert res["match"] is False and res["name"]
