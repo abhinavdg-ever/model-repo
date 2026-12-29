@@ -5079,7 +5079,60 @@ function ExtractedList({
               </span>
             )}
           </div>
+          {isScoringAdmin() ? <CandidateDebug extraction={extraction} /> : null}
         </div>
+      )}
+    </div>
+  );
+}
+
+const pct = (value: number | null) => (value == null ? "—" : `${Math.round(value * 100)}%`);
+
+/** Admins only (2026-12-29, user): under Section Headers, every key/value field's top 5
+ * candidates with the rules' score and the model's, from the page's staged extraction. */
+function CandidateDebug({ extraction }: { extraction: ExtractionReviewResponse | null | undefined }) {
+  const fields = extraction?.candidates ?? [];
+  return (
+    <div className="section-coords-row section-headers-row kv-debug">
+      <span className="section-coords-text">Debug · Key/Value Candidates (top 5)</span>
+      {fields.length === 0 ? (
+        <span>Not stored for this page (re-run the chart to fill it)</span>
+      ) : (
+        fields.map((field) => (
+          <div key={field.id} className="kv-debug-field">
+            <div className="kv-debug-label">
+              {field.label}
+              {field.total > field.candidates.length ? <span className="kv-debug-more"> · {field.total} found</span> : null}
+            </div>
+            {field.candidates.length === 0 ? (
+              <div className="kv-debug-none">None</div>
+            ) : (
+              <table className="kv-debug-table">
+                <thead>
+                  <tr>
+                    <th>Value</th>
+                    <th>Key</th>
+                    <th>Score</th>
+                    <th>Model</th>
+                    <th>Chosen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {field.candidates.map((c, i) => (
+                    <tr key={`${field.id}-${i}`} className={c.selected ? "is-selected" : c.accepted ? "is-accepted" : ""}
+                        title={[c.sentence, c.region && `region: ${c.region}`, c.source && `source: ${c.source}`].filter(Boolean).join("\n")}>
+                      <td>{c.text}</td>
+                      <td>{c.key || "—"}</td>
+                      <td>{pct(c.score)}</td>
+                      <td>{pct(c.model_score)}</td>
+                      <td>{c.selected ? "Selected" : c.accepted ? "Accepted" : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        ))
       )}
     </div>
   );

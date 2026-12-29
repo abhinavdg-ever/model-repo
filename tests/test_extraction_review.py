@@ -386,3 +386,24 @@ def test_production_reads_every_staged_field_from_extraction_fields():
     assert {f.id: f.extracted for f in review.fields}["name"] == "Jane Chen"
 
 
+
+
+def test_admin_candidates_top_five_by_score_one_per_value():
+    """2026-12-29 (user): admins see each key/value field's top 5 candidates with scores."""
+    from app.services.extraction_review import field_candidates, review_from_additional
+
+    names = [{"key": "Patient", "value": f"Name {i}", "score": i / 10, "accepted": i == 9, "selected": i == 9}
+             for i in range(1, 10)]
+    names.append({"key": "Name", "value": "Name 9", "score": 0.2})  # repeat value: counted once
+    page = {"fields": {"name": names,
+                       "dob": [{"key": "DOB", "value": "1950-01-02", "score": 0.4, "model_score": 0.95}]}}
+    by_id = {f.id: f for f in field_candidates(page)}
+    assert "heading_heron" not in by_id
+    top = by_id["name"].candidates
+    assert [c.text for c in top] == ["Name 9", "Name 8", "Name 7", "Name 6", "Name 5"]
+    assert top[0].selected and not top[1].accepted and by_id["name"].total == 9
+    assert by_id["dob"].candidates[0].model_score == 0.95
+    assert by_id["dos"].candidates == []
+    row = {"extraction_fields": page}
+    assert review_from_additional("c", "p.png", row).candidates == []
+    assert review_from_additional("c", "p.png", row, with_candidates=True).candidates

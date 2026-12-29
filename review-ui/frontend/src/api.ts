@@ -144,6 +144,26 @@ export type ExtractionFieldRow = {
   ground_truth: string;
 };
 
+/** One key/value hit the extraction considered (admins' debug list, 2026-12-29). */
+export type ExtractionCandidate = {
+  text: string;
+  key: string;
+  region: string;
+  sentence: string;
+  score: number | null;
+  model_score: number | null;
+  accepted: boolean;
+  selected: boolean;
+  source: string;
+};
+
+export type ExtractionCandidateField = {
+  id: string;
+  label: string;
+  total: number;
+  candidates: ExtractionCandidate[];
+};
+
 export type ExtractionReviewResponse = {
   folder_id: string;
   available: boolean;
@@ -151,6 +171,8 @@ export type ExtractionReviewResponse = {
   page_file: string;
   fields: ExtractionFieldRow[];
   section_headers: OcrSectionHeader[];
+  /** Admins only (empty otherwise): each key/value field's top 5 candidates with scores. */
+  candidates?: ExtractionCandidateField[];
 };
 
 /** Every page's extraction review for a chart, by page file name. */

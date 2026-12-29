@@ -594,6 +594,29 @@ class AnnotationListResponse(BaseModel):
     rows: list[AnnotationRow] = Field(default_factory=list)
 
 
+class ExtractionCandidate(BaseModel):
+    """One key/value hit the extraction considered: its value, the rules' score and the model's."""
+
+    text: str
+    key: str = ""
+    region: str = ""
+    sentence: str = ""
+    score: float | None = None
+    model_score: float | None = None
+    accepted: bool = False
+    selected: bool = False
+    source: str = ""
+
+
+class ExtractionCandidateField(BaseModel):
+    """A field's best candidates (admins' debug list under Additional, 2026-12-29)."""
+
+    id: str
+    label: str
+    total: int = 0
+    candidates: list[ExtractionCandidate] = Field(default_factory=list)
+
+
 class ExtractionReviewResponse(BaseModel):
     folder_id: str
     available: bool
@@ -601,6 +624,8 @@ class ExtractionReviewResponse(BaseModel):
     page_file: str = ""
     fields: list[ExtractionFieldRow] = Field(default_factory=list)
     section_headers: list[OcrSectionHeader] = Field(default_factory=list)
+    # Admins only (empty for everyone else): each key/value field's top candidates with scores.
+    candidates: list[ExtractionCandidateField] = Field(default_factory=list)
 
 
 class ExtractionPagesResponse(BaseModel):

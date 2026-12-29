@@ -15,6 +15,8 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from app.core.schemas import (
+    ExtractionCandidate,
+    ExtractionCandidateField,
     ExtractionFieldRow,
     ExtractionPagesResponse,
     ExtractionReviewResponse,
@@ -248,6 +250,51 @@ def field_rows(page: dict | None) -> list[ExtractionFieldRow]:
             )
         )
     return rows
+
+
+# 2026-12-29 (user): admins see, under Additional, every key/value field's top candidates with
+# the rules' score and the model's ("Debug"), read from the staged page (extraction_fields).
+CANDIDATE_LIMIT = 5
+_SENTENCE_MAX = 160
+
+
+def _candidate_text(field_id: str, hit: dict) -> str:
+    if field_id == "provider_credentials":
+        return str(hit.get("value") or hit.get("credential") or "").strip()
+    return _hit_text(field_id, hit)
+
+
+def field_candidates(page: dict | None, limit: int = CANDIDATE_LIMIT) -> list[ExtractionCandidateField]:
+    """Each key/value field's best ``limit`` candidates, highest score first (the model's when it
+    has one, else the rules'); one per value. Headings are left out (Section Headers shows them)."""
+    fields = _page_fields(page)
+    out: list[ExtractionCandidateField] = []
+    for field_id, label in _FIELDS:
+        if field_id == "heading_heron":
+            continue
+        rows = [row for row in fields.get(field_id) or [] if isinstance(row, dict)]
+        ranked = sorted(rows, key=lambda row: (_row_score(row), bool(row.get("selected"))), reverse=True)
+        seen: set[str] = set()
+        picked: list[ExtractionCandidate] = []
+        for row in ranked:
+            text = _candidate_text(field_id, row)
+            if not text or text.casefold() in seen:
+                continue
+            seen.add(text.casefold())
+            if len(picked) < limit:
+                picked.append(ExtractionCandidate(
+                    text=text,
+                    key=display_key(str(row.get("key") or "")),
+                    region=str(row.get("region") or ""),
+                    sentence=str(row.get("sentence") or "")[:_SENTENCE_MAX],
+                    score=_number(row.get("score")),
+                    model_score=_number(row.get("model_score")),
+                    accepted=bool(row.get("accepted")),
+                    selected=bool(row.get("accepted")) and bool(row.get("selected", True)),
+                    source=str(row.get("source") or ""),
+                ))
+        out.append(ExtractionCandidateField(id=field_id, label=label, total=len(seen), candidates=picked))
+    return out
 
 
 def _fraction(value: float, span: float) -> float:
@@ -678,7 +725,7 @@ def _stored_headers(items: object) -> list[OcrSectionHeader]:
 
 
 def review_from_additional(
-    folder_id: str, page_file: str, row: dict | None
+    folder_id: str, page_file: str, row: dict | None, with_candidates: bool = False
 ) -> ExtractionReviewResponse:
     """One page's additional_page_details row as the Additional tab's response. A row with
     ``extraction_fields`` carries every staged field; an older row has only Page Number and
@@ -702,6 +749,7 @@ def review_from_additional(
             page_file=page_file,
             fields=field_rows(staged_page),
             section_headers=heron_headers(staged_page),
+            candidates=field_candidates(staged_page) if with_candidates else [],
         )
     candidates = row.get("heading_candidates")
     staged = candidates if isinstance(candidates, dict) and candidates.get("fields") else None
@@ -760,21 +808,21 @@ def _additional_rows(database_url: str, db_schema: str, folder_id: str) -> dict[
 
 
 def load_extraction_review_from_db(
-    database_url: str, db_schema: str, folder_id: str, page_file: str
+    database_url: str, db_schema: str, folder_id: str, page_file: str, with_candidates: bool = False
 ) -> ExtractionReviewResponse:
     """Production Mode's Additional tab, from additional_page_details. A database without
     the table, or one that cannot be read, answers 'not available' rather than failing."""
     pages = _additional_rows(database_url, db_schema, folder_id)
-    return review_from_additional(folder_id, page_file, _page_for(pages, page_file))
+    return review_from_additional(folder_id, page_file, _page_for(pages, page_file), with_candidates)
 
 
 def load_extraction_pages_from_db(
-    database_url: str, db_schema: str, folder_id: str
+    database_url: str, db_schema: str, folder_id: str, with_candidates: bool = False
 ) -> ExtractionPagesResponse:
     """Production Mode: every page's review from additional_page_details, one query."""
     rows = _additional_rows(database_url, db_schema, folder_id)
     return ExtractionPagesResponse(
         folder_id=folder_id,
         available=bool(rows),
-        pages={name: review_from_additional(folder_id, name, row) for name, row in rows.items()},
+        pages={name: review_from_additional(folder_id, name, row, with_candidates) for name, row in rows.items()},
     )
