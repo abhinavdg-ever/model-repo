@@ -18,7 +18,7 @@ def test_encounter_check_refuses_a_visual_page_in_a_progress_note():
     finals = {7: {"page_type": "Progress Note", "page_subtype": "Physical Exam"}}
     changes = [{"page": 3, "to": "Progress Note > Assessment and Plan", "reason": "x"}]
     kept, refused = encounter_stage.check(changes, {3: 7}, finals, {7: "Progress Note"}, frozenset({7}))
-    assert not kept and refused == [{"page": 3, "why": "a visual page inside a Progress Note"}]
+    assert not kept and [{k: r[k] for k in ("page", "why")} for r in refused] == [{"page": 3, "why": "a visual page inside a Progress Note"}]
 
 
 def test_page_list_marks_visual_pages():

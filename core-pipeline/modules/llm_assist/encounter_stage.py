@@ -63,7 +63,7 @@ def changed_by_final(row: dict[str, Any]) -> bool:
             detail = None
     return isinstance(detail, dict) and any(
         isinstance(d, dict) and d.get("method") in ("llm", "not_found", "non_codable") and d.get("agrees") is False
-        for k, d in detail.items() if k != "page_type")
+        for k, d in detail.items() if k not in ("page_type", "encounter_page_type"))
 
 
 def parts(encounters: list[list[int]], max_pages: int) -> list[list[list[int]]]:
@@ -126,10 +126,12 @@ def check(changes: Any, part_pages: dict[Any, int], finals: dict[int, dict[str, 
         own = path_of(finals[pid])
         # 2026-12-13 (user): a visual page inside a Progress Note encounter is never changed.
         if pid in visual and encounter_family.get(pid) == "Progress Note":
-            refused.append({"page": c.get("page"), "why": "a visual page inside a Progress Note"})
+            refused.append({"page": c.get("page"), "why": "a visual page inside a Progress Note", "to": to,
+                            "reason": str(c.get("reason") or "")[:300]})
             continue
         if pid in encounter_family and family(to) not in (family(own), encounter_family.get(pid)):
-            refused.append({"page": c.get("page"), "why": "an unrelated family"})
+            refused.append({"page": c.get("page"), "why": "an unrelated family", "to": to,
+                            "reason": str(c.get("reason") or "")[:300]})
             continue
         if page_type_names(to) != (finals[pid].get("page_type"), finals[pid].get("page_subtype") or "Others"):
             kept[pid] = {"to": to, "from": own, "reason": str(c.get("reason") or "")[:300]}
@@ -217,6 +219,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         visual = frozenset(p["id"] for p in pages if page_kind(quality.get(p["id"]) or {}) == "visual")
         on = bool(status("page_type")["ready"])
         kept: dict[int, dict[str, Any]] = {}
+        # 2026-12-29 (user: "encounter not called stored?"): every page the check looked at keeps its verdict in
+        # llm_detail.encounter_page_type -- "checked" (its type fits its encounter) or "rejected" (a change refused) --
+        # not only the pages it changed, so the Debug tab shows the call.
+        looked: dict[int, dict[str, Any]] = {}
         check_rows: list[dict[str, Any]] = []
         calls = 0
         for part in parts(ordered, int(settings()["max_pages"])) if on and ordered else []:
@@ -225,8 +231,18 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             calls += 1
             found = (got.get("json") or {}).get("changes") if "error" not in got else None
             ok, refused = check(found, part_pages, finals, encounter_family, visual)
+            stamp = {"model": got.get("model"), "prompt_version": got.get("prompt_version"),
+                     "scenario": "chart.type_consistency"}
             for pid, change in ok.items():
                 kept[pid] = {**change, "model": got.get("model"), "prompt_version": got.get("prompt_version")}
+            if found is not None:
+                for pid in part_pages.values():
+                    looked[pid] = {"method": "checked", "agrees": True, "reason": "its type fits its encounter", **stamp}
+                for r in refused:
+                    pid = part_pages.get(r.get("page")) or part_pages.get(str(r.get("page")))
+                    if pid is not None:
+                        looked[pid] = {"method": "rejected", "to": r.get("to"), "error": r.get("why"),
+                                       "reason": r.get("reason") or "", **stamp}
             first = {"id": part[0][0], "page_name": "", "page_number": numbers.get(part[0][0])}
             check_rows.append(llm_checks.row(STAGE, first, "encounter_consistency", case=f"{sum(map(len, part))} pages",
                                              sent=True, answer=got,
@@ -239,15 +255,19 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 if pid not in finals:
                     continue
                 change = kept.get(pid)
-                if change:
+                if change or pid in looked:
                     detail = finals[pid].get("llm_detail")
                     if isinstance(detail, str):
                         import json
 
                         detail = json.loads(detail or "{}")
                     detail = dict(detail) if isinstance(detail, dict) else {}
+                if not change and pid in looked:
+                    detail["encounter_page_type"] = looked[pid]
+                    set_imaging_final_llm(conn, chart_id=chart_id, page_id=pid, values={"llm_detail": detail})
+                if change:
                     l1, l2 = page_type_names(change["to"])
-                    detail["encounter_page_type"] = {"method": "llm", **change}
+                    detail["encounter_page_type"] = {"method": "llm", "agrees": False, "scenario": "chart.type_consistency", **change}
                     values = {"page_type": l1, "page_subtype": l2, "llm_detail": detail, **codability_of(l1, l2)}
                     # 2026-12-13 (user): the new type's fixed specialty, if it has one (type_specialty.py).
                     from modules.page_classify.type_specialty import fixed_specialty

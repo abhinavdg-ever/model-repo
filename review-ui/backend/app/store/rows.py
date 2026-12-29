@@ -760,7 +760,7 @@ _LLM_METRICS = {
     "page_type": "Page Type", "encounter_page_type": "Page Type (encounter check)", "dos": "Date of Service",
     "signature": "Provider Signature", "member": "Member",
 }
-_LLM_STATUS = {"llm": "Used", "not_found": "Used (Not Found)", "non_codable": "Used (Non-Codable)",
+_LLM_STATUS = {"checked": "Checked, no change", "llm": "Used", "not_found": "Used (Not Found)", "non_codable": "Used (Non-Codable)",
                "rejected": "Not used", "not_sent": "Not sent"}
 
 
@@ -793,6 +793,8 @@ def _llm_answer(key: str, entry: dict[str, Any]) -> str:
             return ""
         return f"Yes, of {entry.get('original_page_name')}" if entry.get("duplicate") and entry.get("original_page_name") \
             else _yes_no(entry.get("duplicate"))
+    if key == "encounter_page_type":
+        return "No change" if entry.get("method") == "checked" else str(entry.get("to") or "")
     if key in ("page_type", "encounter_page_type"):
         if entry.get("junk"):
             return "Junk"
@@ -825,7 +827,8 @@ def llm_calls(detail: Any) -> list[dict[str, Any]]:
             "answer": _llm_answer(key, entry),
             "agrees": entry.get("agrees") if isinstance(entry.get("agrees"), bool) else None,
             "confidence": float(confidence) if isinstance(confidence, (int, float)) else None,
-            "reason": str(entry.get("reason") or entry.get("error") or "")[:300],
+            "reason": (f"{entry['reason']} -- not used: {entry['error']}" if entry.get("reason") and entry.get("error")
+                       else str(entry.get("reason") or entry.get("error") or ""))[:300],
             "why": " · ".join(w for w in dict.fromkeys(why) if w),
             "model": str(entry.get("model") or ""),
         })
@@ -972,7 +975,7 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
     # failed) -- shown in a lighter gray than an answer.
     used = {"page_type" if k == "encounter_page_type" else k for k in detail if answered(k)}
     sent = sorted({"page_type" if k == "encounter_page_type" else k for k, v in detail.items()
-                   if isinstance(v, dict) and v.get("method") not in (None, "not_sent")} - used)
+                   if isinstance(v, dict) and v.get("method") not in (None, "not_sent", "checked")} - used)
     if sent:
         out["sent"] = sent
     # 2026-12-20 (user: "I just want the fields LLM was asked about the page in grey"): the questions whose answer

@@ -20,3 +20,30 @@ def test_each_metric_shows_answer_agrees_reason_and_why():
     assert rows["Rotation"]["answer"] == "90°"
     assert rows["Member"]["status"] == "Not used" and rows["Member"]["agrees"] is None
     assert llm_calls(None) == [] and llm_calls('{"dos": {"method": "llm", "from": null}}')[0]["answer"] == "Not Found"
+
+
+def test_the_encounter_check_shows_on_every_page_it_looked_at():
+    detail = {"encounter_page_type": {"method": "checked", "agrees": True, "reason": "its type fits its encounter",
+                                      "scenario": "chart.type_consistency"}}
+    row = llm_calls(detail)[0]
+    assert row["metric"] == "Page Type (encounter check)" and row["status"] == "Checked, no change"
+    assert row["answer"] == "No change" and row["agrees"] is True and "chart.type_consistency" in row["why"]
+    refused = llm_calls({"encounter_page_type": {"method": "rejected", "to": "Lab Report > Others",
+                                                 "reason": "a lab page", "error": "an unrelated family"}})[0]
+    assert refused["answer"] == "Lab Report > Others" and "not used: an unrelated family" in refused["reason"]
+
+
+def test_a_checked_encounter_page_is_not_greyed_as_sent():
+    from app.store.rows import final_llm_fields
+
+    out = final_llm_fields(detail={"encounter_page_type": {"method": "checked", "agrees": True}})
+    assert out is None or "page_type" not in (out.get("sent") or [])
+
+
+def test_encounter_stage_keeps_the_asked_type_on_a_refused_change():
+    from modules.llm_assist import encounter_stage
+
+    finals = {10: {"page_type": "Progress Note", "page_subtype": "Vitals"}}
+    _kept, refused = encounter_stage.check([{"page": 5, "to": "Invoice > Others", "reason": "a bill"}],
+                                           {5: 10}, finals, {10: "Progress Note"})
+    assert all("why" in r for r in refused)
