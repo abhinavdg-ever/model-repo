@@ -262,11 +262,16 @@ def member_field_raw(page: Any, staged_page: Any = None) -> dict[str, tuple[Opti
     # key / value name the model scores above flags.M2.model_score_above (0.75) -- makes the name's confidence
     # the highest of theirs less 10 points (2026-12-25, user; the lowest less 10 from 2026-12-13); another DOB
     # above it does the same for the DOB. (Was the average of the two names, 2026-12-02.)
+    from common.llm_flags import threshold
+
     for field_id, others in (("name", _other_names(page, staged_page, get(page, "detected_name", "extracted_name"))),
                              ("dob", _other_dobs(staged_page, get(page, "detected_dob", "extracted_dob")))):
         own, source = out.get(field_id) or (None, "not_found")
         if own is not None and others:
-            out[field_id] = (conf.highest_less([own, *others]), source)
+            # 2026-12-29 (user): a weaker second name (weak_second_name) lowers it by flags.M2.weak_drop (0.15).
+            weak = field_id == "name" and _weak_other(page, staged_page, get(page, "detected_name", "extracted_name"))
+            drop = float(threshold("M2", "weak_drop", 0.15)) if weak else conf.MULTIPLE_DROP
+            out[field_id] = (conf.highest_less([own, *others], drop), source)
     return out
 
 
@@ -303,6 +308,21 @@ def extracted_cut() -> float:
     return float(threshold("M2", "extracted_score_above", 0.98))
 
 
+def weak_second_name(row: dict[str, Any]) -> bool:
+    """2026-12-29 (user: "score is 80% and model is 30% so this is not sent"; "model score at 50% above only call LLM"):
+    a name row under the model cut (flags.M2.model_score_above) whose rule score is above flags.M2.weak_score_above (0.70)
+    and model score above flags.M2.weak_model_above (0.50): another person the LLM is asked about too."""
+    from common.llm_flags import threshold
+
+    try:
+        score, model = float(row.get("score")), float(row.get("model_score"))
+    except (TypeError, ValueError):
+        return False
+    return (model <= float(threshold("M2", "model_score_above", 0.75))
+            and score > float(threshold("M2", "weak_score_above", 0.70))
+            and model > float(threshold("M2", "weak_model_above", 0.50)))
+
+
 def _strong_rows(staged_page: Any, field: str) -> list[dict[str, Any]]:
     """The key / value rows of ``field`` read under a patient key (``patient_key``) that the model
     scores above flags.M2.model_score_above (0.75 since 2026-12-27; 2026-12-25, user: the cut that sends the page to the LLM). A
@@ -315,8 +335,9 @@ def _strong_rows(staged_page: Any, field: str) -> list[dict[str, Any]]:
     # lowers the confidence too, though Extracted shows it only above 0.98.
     above = float(threshold("M2", "model_score_above", 0.75))
     return [r for r in staged_page.rows(field) if isinstance(r, dict) and str(r.get("value") or "").strip()
-            and r.get("model_score") is not None and float(r["model_score"]) > above and patient_key(field, r)
-            and (field != "name" or is_person_name(r["value"]))]
+            and r.get("model_score") is not None
+            and (float(r["model_score"]) > above or (field == "name" and weak_second_name(r)))
+            and patient_key(field, r) and (field != "name" or is_person_name(r["value"]))]
 
 
 def _other_names(page: Any, staged_page: Any, name: Any) -> list[float]:
@@ -332,6 +353,15 @@ def _other_names(page: Any, staged_page: Any, name: Any) -> list[float]:
     if model is not None and all(model is not r for r in rows):
         rows.append(model)
     return [c for c in (row_confidence(r) for r in rows) if c is not None]
+
+
+def _weak_other(page: Any, staged_page: Any, name: Any) -> bool:
+    """Every other person beside ``name`` came in only through ``weak_second_name``."""
+    from modules.member.engine import names_conflict
+
+    name = " ".join(str(name or "").split())
+    rows = [r for r in _strong_rows(staged_page, "name") if name and names_conflict(" ".join(str(r["value"]).split()), name)]
+    return bool(rows) and model_name_conflict(page, staged_page) is None and all(weak_second_name(r) for r in rows)
 
 
 def _other_dobs(staged_page: Any, dob: Any) -> list[float]:
@@ -389,7 +419,7 @@ def print_name_conflict(staged_page: Any = None) -> bool:
     above = float(threshold("M2", "model_score_above", 0.75))
     picked = [" ".join(str(r["value"]).split()) for r in rows
               if r.get("source") != PRINT_SOURCE and r.get("model_score") is not None
-              and float(r["model_score"]) > above and is_person_name(r["value"])]
+              and (float(r["model_score"]) > above or weak_second_name(r)) and is_person_name(r["value"])]
     return any(names_conflict(p, o) for p in printed for o in picked)
 
 
@@ -467,6 +497,7 @@ def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows
     from modules.member.engine import distinct_people, names_conflict
 
     # ``above``: the cut (Extracted passes extracted_cut(), 0.98); else the LLM's, M2.model_score_above (0.75).
+    llm_cut = above is None  # 2026-12-29: weak_second_name counts for the LLM, never for Extracted (0.98)
     above = float(threshold("M2", "model_score_above", 0.75)) if above is None else above
 
     def iso(value: Any) -> Optional[str]:
@@ -483,7 +514,7 @@ def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows
             score = row.get("model_score")
             if field == "name" and not is_person_name(value):
                 continue
-            if value and score is not None and float(score) > above:
+            if value and score is not None and (float(score) > above or (llm_cut and field == "name" and weak_second_name(row))):
                 out.append(value)
         return out
 
