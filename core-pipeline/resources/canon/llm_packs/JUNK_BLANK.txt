@@ -14,5 +14,7 @@ MAIN, never junk:
   Found", "None recorded", "No data available") -> Others; an empty record is not
   content and never makes the page main
 - ID or insurance card, front or back -> Cards
+- a photograph (a person, a wound or body part, an exam or procedure scene) with
+  no clinical text of its own -> Others: a photo cannot be coded
 BLANK: no text at all, or only stamps (page number, fax or print line).
 Change the verdict you were given only at confidence 0.90 or more.

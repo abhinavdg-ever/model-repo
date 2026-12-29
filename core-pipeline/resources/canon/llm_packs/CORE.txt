@@ -4,5 +4,8 @@ Reply with ONE JSON object in exactly the shape asked, no prose.
 confidence 0-1: 0.95+ only when the page states it plainly.
 reason: one short sentence a reviewer can check on the page.
 The previous or next page, when given, is context: never take a value from it.
+When an item has a "this page" image beside a "prev" or "next page" image (each is
+labelled "IMAGE n: item ..., <role> page"), judge only what is printed on the this page. Never describe or count lines printed only on the
+previous or next page; your reason must name something visible on THIS page.
 The page may be in Spanish: read it as printed, answer in English, and
 quote proof lines as printed.
