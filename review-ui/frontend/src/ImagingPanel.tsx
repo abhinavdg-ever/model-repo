@@ -5110,6 +5110,15 @@ function LlmCallsDebug({ page }: { page: ImagingPageResult | null }) {
         ) : (
           <div className="kv-debug-field">
             <table className="kv-debug-table">
+              <colgroup>
+                <col className="llm-col-metric" />
+                <col className="llm-col-why" />
+                <col className="llm-col-status" />
+                <col className="llm-col-answer" />
+                <col className="llm-col-small" />
+                <col className="llm-col-small" />
+                <col className="llm-col-reason" />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Metric</th>
@@ -5161,7 +5170,7 @@ function CandidateDebug({
       {loading ? (
         <p className="section-coords-empty">Loading extracted fields…</p>
       ) : fields.length === 0 ? (
-        <span>Not stored for this page (re-run the chart to fill it)</span>
+        <p className="section-coords-empty">Not stored for this page (sign in again, else re-run kv_extract)</p>
       ) : (
         fields.map((field) => (
           <div key={field.id} className="kv-debug-field">
@@ -5173,6 +5182,13 @@ function CandidateDebug({
               <div className="kv-debug-none">None</div>
             ) : (
               <table className="kv-debug-table">
+                <colgroup>
+                  <col className="kv-col-value" />
+                  <col className="kv-col-key" />
+                  <col className="kv-col-num" />
+                  <col className="kv-col-num" />
+                  <col className="kv-col-chosen" />
+                </colgroup>
                 <thead>
                   <tr>
                     <th>Value</th>

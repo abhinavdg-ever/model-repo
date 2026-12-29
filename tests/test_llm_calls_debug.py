@@ -15,7 +15,7 @@ def test_each_metric_shows_answer_agrees_reason_and_why():
     rows = {r["metric"]: r for r in llm_calls(detail)}
     dos = rows["Date of Service"]
     assert dos["answer"] == "2024-08-15" and dos["agrees"] is False and dos["status"] == "Used"
-    assert "dos.no_date" in dos["why"] and "D12" in dos["why"] and dos["reason"].startswith("date")
+    assert dos["why"].startswith("No DOS") and "D12" in dos["why"] and dos["reason"].startswith("date")
     assert rows["Provider Signature"]["status"] == "Not sent" and "not chosen" in rows["Provider Signature"]["why"]
     assert rows["Rotation"]["answer"] == "90°"
     assert rows["Member"]["status"] == "Not used" and rows["Member"]["agrees"] is None
@@ -27,7 +27,7 @@ def test_the_encounter_check_shows_on_every_page_it_looked_at():
                                       "scenario": "chart.type_consistency"}}
     row = llm_calls(detail)[0]
     assert row["metric"] == "Page Type (encounter check)" and row["status"] == "Checked, no change"
-    assert row["answer"] == "No change" and row["agrees"] is True and "chart.type_consistency" in row["why"]
+    assert row["answer"] == "No change" and row["agrees"] is True and row["why"].startswith("Type vs encounter")
     refused = llm_calls({"encounter_page_type": {"method": "rejected", "to": "Lab Report > Others",
                                                  "reason": "a lab page", "error": "an unrelated family"}})[0]
     assert refused["answer"] == "Lab Report > Others" and "not used: an unrelated family" in refused["reason"]

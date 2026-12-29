@@ -8118,9 +8118,23 @@ html[data-full-view] .topbar {
 .kv-debug-field { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.4rem 0.55rem; border-radius: 5px; background: var(--surface-2, #f6f8f9); font-size: 0.8rem; }
 .kv-debug-label { font-weight: 600; color: var(--text, #1c2b33); }
 .kv-debug-more, .kv-debug-none { font-weight: 400; color: var(--muted, #5a6b74); }
-.kv-debug-table { width: 100%; border-collapse: collapse; font-size: 0.74rem; }
-.kv-debug-table th, .kv-debug-table td { text-align: left; padding: 0.15rem 0.35rem; border-bottom: 1px solid var(--border, #e3e8eb); }
+/* 2026-12-29 (user: "Align this please"): every field's table uses the same fixed columns. */
+.kv-debug-table { display: table; width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.74rem; }
+.kv-debug-table thead { display: table-header-group; }
+.kv-debug-table tbody { display: table-row-group; }
+.kv-debug-table tr { display: table-row; }
+.kv-debug-table th, .kv-debug-table td { display: table-cell; text-align: left; vertical-align: top; padding: 0.15rem 0.35rem;
+  border-bottom: 1px solid var(--border, #e3e8eb); overflow-wrap: anywhere; }
+.kv-debug-table .kv-col-value { width: 34%; }
+.kv-debug-table .kv-col-key { width: 26%; }
+.kv-debug-table .kv-col-num { width: 12%; }
+.kv-debug-table .kv-col-chosen { width: 16%; }
+.kv-debug-table .llm-col-metric { width: 11%; }
+.kv-debug-table .llm-col-why { width: 15%; }
+.kv-debug-table .llm-col-status { width: 11%; }
+.kv-debug-table .llm-col-answer { width: 18%; }
+.kv-debug-table .llm-col-small { width: 7%; }
+.kv-debug-table .llm-col-reason { width: 31%; }
 .kv-debug-table th { color: var(--muted, #5a6b74); font-weight: 500; }
-.kv-debug-table td:first-child { word-break: break-word; }
 .kv-debug-table tr.is-selected td { background: color-mix(in srgb, var(--brand-200, #cfe3ef) 35%, #fff); font-weight: 600; }
 .kv-debug-table tr.is-accepted td { background: color-mix(in srgb, var(--brand-200, #cfe3ef) 15%, #fff); }

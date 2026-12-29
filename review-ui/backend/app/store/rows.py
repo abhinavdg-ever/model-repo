@@ -802,6 +802,104 @@ def _llm_answer(key: str, entry: dict[str, Any]) -> str:
     return ""
 
 
+# 2026-12-29 (user: "Can why asked be more understandable"): each LLM scenario (core-pipeline
+# resources/canon/llm_scenarios.json) in plain words, with its case code.
+_LLM_WHY: dict[str, tuple[str, str]] = {
+    "rot.turn": ("R1", "Page may be turned"),
+    "read.edge_cut": ("Q2", "Page edge cuts the text"),
+    "read.low_match": ("Q1", "Low OCR match"),
+    "read.handwritten_low": ("Q3", "Handwritten page"),
+    "bj.blank_with_text": ("B1", "Blank but has text"),
+    "bj.visual_junked": ("B2", "Visual page junked"),
+    "bj.short_header_end": ("B3", "Short page ends in a title"),
+    "bj.few_own_words": ("B4", "Short page, few own words"),
+    "bj.short_junked": ("B5", "Short page junked"),
+    "bj.blank_band": ("B6", "Mostly empty page"),
+    "bj.card": ("B7", "Card words, unsure"),
+    "bj.contents": ("B8", "Contents page, unsure"),
+    "bj.fax_cover": ("B9", "Fax cover overruled"),
+    "bj.overturned": ("B10", "Rules vs model"),
+    "bj.invoice": ("B11", "Junked with invoice words"),
+    "bj.visual_unsure": ("B12", "Visual page, unsure"),
+    "bj.short_kept": ("B13", "Short page kept: cover?"),
+    "bj.unreadable_junked": ("B14", "Unreadable page junked"),
+    "bj.unsure": ("B15", "Low blank / junk confidence"),
+    "pt.others": ("P1", "Page type Others"),
+    "pt.overruled": ("P2", "Keyword overruled"),
+    "pt.table_in_note": ("P3", "Table inside a note?"),
+    "pt.discharge_vs_note": ("P4", "Discharge or visit note?"),
+    "pt.summary_kind": ("P5", "Summary kind unsure"),
+    "pt.final_vs_extracted": ("P6", "Final vs Extracted type"),
+    "pt.low_conf": ("P7", "Low page type confidence"),
+    "pt.spanish": ("P8", "Spanish page"),
+    "mem.two_people": ("M1", "Two patients named"),
+    "mem.regex_only": ("M2", "Member by text search only"),
+    "mem.partial_match": ("M3", "Partial name match"),
+    "mem.missed_first": ("M4", "No name / DOB on encounter start"),
+    "mem.two_dobs": ("M5", "Two DOBs"),
+    "mem.scan_name": ("M6", "Handwritten page"),
+    "mem.low_name": ("M7", "Low name confidence"),
+    "sig.note_end_unsigned": ("S1", "Note end unsigned"),
+    "sig.handwritten": ("S2", "Handwritten page"),
+    "sig.mid_note": ("S3", "Mid-note signature"),
+    "sig.credentials_no_sig": ("S4", "Credentials, no signature"),
+    "sig.weak_credential": ("S5", "Doubtful credential"),
+    "sig.low_conf": ("S6", "Low signature confidence"),
+    "sig.word_no_sig": ("S8", "'Signature' word, none found"),
+    "sig.non_codable": ("S7", "Non-Codable page signature"),
+    "dos.split_page": ("D1", "Two notes on one page"),
+    "dos.two_strong": ("D2", "Two strong DOS dates"),
+    "dos.list_page": ("D3", "DOS on a list page"),
+    "dos.sticky_header": ("D4", "DOS from header / footer"),
+    "dos.report_in_stay": ("D5", "Stay dates on a report"),
+    "dos.final_vs_extracted": ("D6", "Final vs Extracted DOS"),
+    "dos.neighbours": ("D7", "DOS differs from neighbours"),
+    "dos.many_dates": ("D8", "Several weak dates"),
+    "dos.weak_source": ("D9", "Weak DOS key"),
+    "dos.low": ("D10", "Low DOS confidence"),
+    "dos.handwritten": ("D11", "Handwritten page"),
+    "dos.no_date": ("D12", "No DOS, page has a date"),
+    "chart.type_consistency": ("", "Type vs encounter (chart)"),
+    "dup.near_copy": ("DU1", "Near-copy encounter"),
+    "dup.contained": ("DU2", "Encounter inside another"),
+    "dup.partial_copy": ("DU3", "Pages repeated elsewhere"),
+    "dup.standalone_near": ("DU4", "Near-copy page"),
+    "dup.junk_repeat": ("DU5", "Junk repeat"),
+    "dup.loose_page": ("DU6", "Loose page in encounter"),
+    "dup.blocked": ("DU7", "Copy blocked, maybe misread"),
+    "dup.group": ("DU8", "3+ matching pages"),
+    "dup.within_encounter": ("DU9", "Repeated in own encounter"),
+}
+_LLM_WHY_BY_CASE = {case: label for case, label in _LLM_WHY.values() if case}
+# Page-type flags that are not a scenario's case code.
+_LLM_WHY_BY_CASE.update({"T1": "Low page type confidence", "T2": "Page type Others",
+                         "T3": "Invoice check"})
+
+
+def _llm_why(entry: dict[str, Any]) -> str:
+    """Why the LLM was asked, in plain words: the scenario's label (its case code after it), the
+    flags no scenario covers, and why a question was not sent."""
+    parts: list[str] = []
+    scenario = str(entry.get("scenario") or "")
+    if scenario in _LLM_WHY:
+        case, label = _LLM_WHY[scenario]
+        parts.append(f"{label} ({case})" if case else label)
+    elif scenario:
+        parts.append(scenario)
+    flags = entry.get("flags")
+    for flag in flags if isinstance(flags, list) else ([flags] if flags else []):
+        code = str(flag).split(".")[1] if str(flag).startswith("flags.") else str(flag)
+        label = _LLM_WHY_BY_CASE.get(code)
+        text = f"{label} ({code})" if label else str(flag)
+        if not any(f"({code})" in part for part in parts) and text not in parts:
+            parts.append(text)
+    if not parts and entry.get("task"):
+        parts.append(str(entry["task"]).replace("_", " "))
+    if entry.get("method") == "not_sent":
+        parts.append(f"not sent: {entry.get('why') or 'no reason given'}")
+    return " · ".join(parts)
+
+
 def llm_calls(detail: Any) -> list[dict[str, Any]]:
     """One row per metric in ``llm_detail``: metric, status, answer, agrees, confidence, reason, why it was asked."""
     if isinstance(detail, str):
@@ -815,11 +913,6 @@ def llm_calls(detail: Any) -> list[dict[str, Any]]:
     for key, entry in (detail or {}).items() if isinstance(detail, dict) else []:
         if not isinstance(entry, dict):
             continue
-        flags = entry.get("flags")
-        why = [str(entry.get("scenario") or ""), str(entry.get("task") or ""),
-               ", ".join(str(f) for f in flags) if isinstance(flags, list) else str(flags or "")]
-        if entry.get("method") == "not_sent":
-            why.append(f"not sent: {entry.get('why') or ''}".strip())
         confidence = entry.get("confidence")
         out.append({
             "metric": _LLM_METRICS.get(key, key.replace("_", " ").title()),
@@ -829,7 +922,7 @@ def llm_calls(detail: Any) -> list[dict[str, Any]]:
             "confidence": float(confidence) if isinstance(confidence, (int, float)) else None,
             "reason": (f"{entry['reason']} -- not used: {entry['error']}" if entry.get("reason") and entry.get("error")
                        else str(entry.get("reason") or entry.get("error") or ""))[:300],
-            "why": " · ".join(w for w in dict.fromkeys(why) if w),
+            "why": _llm_why(entry),
             "model": str(entry.get("model") or ""),
         })
     return out
