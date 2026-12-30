@@ -13,7 +13,7 @@ import LoginPage from "./LoginPage";
 import UserProfileMenu from "./UserProfileMenu";
 import { readShowArchived, writeShowArchived } from "./tagArchive";
 import { readDeploymentChoice, writeDeploymentChoice, type DeploymentChoice } from "./deployment";
-import { fetchDbBackendInfo, getAppConfig, fetchDeployments, type AppConfig, type OutputMode } from "./api";
+import { fetchDbBackendInfo, getAppConfig, fetchDeployments, sessionStillValid, type AppConfig, type OutputMode } from "./api";
 import { readDbChoice, readsFrom, storeLabel, writeDbChoice, type DbBackendInfo, type DbStore } from "./dbBackend";
 import { ClientViewContext, currentAccuracyBasis, isClientCopy, setScoreFinalOnly, setScoringAdmin } from "./clientView";
 import { clearSession, initialsOf, readSession, writeSession, type Session } from "./session";
@@ -206,6 +206,31 @@ export default function App() {
     writeSession(next);
     setSession(next);
   }
+
+  // 2026-12-30 (user: KV results only after signing out and in): a sign-in the backend no longer accepts (expired,
+  // or the backend restarted without AUTH_SECRET) quietly hid admin-only data; check it on load, when the tab comes
+  // back and every 5 minutes, and show the sign-in page instead.
+  useEffect(() => {
+    if (!authed) return;
+    let stopped = false;
+    const check = () => {
+      sessionStillValid().then((ok) => {
+        if (!ok && !stopped) handleLogout();
+      });
+    };
+    check();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = window.setInterval(check, 5 * 60 * 1000);
+    return () => {
+      stopped = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleLogout is stable enough: it only clears state
+  }, [authed]);
 
   function handleLogout() {
     writeDbChoice(null);

@@ -585,6 +585,19 @@ export function fetchDeployments(): Promise<DeploymentInfo> {
   return api("/api/deployments");
 }
 
+/** 2026-12-30 (user: "I have to signout and sign in to see the KV results"): is the stored sign-in still accepted?
+ * False only on a 401 (expired, or the backend restarted without AUTH_SECRET); a network error is not a sign-out. */
+export async function sessionStillValid(): Promise<boolean> {
+  const token = readSession()?.token;
+  if (!token) return false;
+  try {
+    const res = await fetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } });
+    return res.status !== 401;
+  } catch {
+    return true;
+  }
+}
+
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   // Every request carries the signed-in user, so a ground-truth save records who made it.
   const token = readSession()?.token;
