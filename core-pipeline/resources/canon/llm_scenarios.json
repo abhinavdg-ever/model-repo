@@ -316,7 +316,7 @@
    "metric": "blank_junk",
    "call_group": 3,
    "order": 6,
-   "trigger": "A visual page (under 25 words) junked, not as Cards",
+   "trigger": "A visual page (under 25 words) junked, not as Cards; never an R2v page (Visual, no letter or digit in its text: its Junk / Others stands, 2026-12-30, user)",
    "sends": "this page’s own image, 1024 px",
    "input": "small_image",
    "cap": "uncapped",

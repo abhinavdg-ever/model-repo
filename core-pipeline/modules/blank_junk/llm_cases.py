@@ -368,6 +368,10 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # it, and every kept page with invoice wording, goes to the page type LLM (flag T3), which may junk it.
     if votes.get("rule") == "O2" or votes.get("invoice_evidence"):
         return None
+    # 2026-12-30 (user: "Stage 1 typed it Visual and the text has no letter or digit - Keep this junk - Dont pass to
+    # LLM in this case"): R2v's Junk / Others stands; it is never sent.
+    if votes.get("rule") == "R2v":
+        return None
     # 2026-12-21 (user: "No double check please!"): no blank / junk invoice question (bj_invoice off); only the page
     # type LLM checks a page typed Invoice.
     # 2026-12-21 (user: "a page junked by Junk - subtype invoice ... pass to Blank Junk LLM for check for junk. if still

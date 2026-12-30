@@ -104,7 +104,7 @@ is never blanked by R1a-R1c / R2v. The text rules R1e-R2b are skipped on a visua
 | R1a | Stage 1 found no ink (and no provider / date) | Blank | 1.00 (measured) |
 | R1b | Stage 1 typed the page Blank and the text has under 15 characters | Blank | 1.00 |
 | R1c | Not visual, no text at all | Blank | 1.00 |
-| R2v | Stage 1 typed it Visual and the text has no letter or digit | Junk / Others | 1.00 |
+| R2v | Stage 1 typed it Visual and the text has no letter or digit | Junk / Others, final: never sent to the LLM (2026-12-30) | 1.00 |
 | R1d | Page image: at most 1 text line in the top band (15%) and at most 1 in the bottom band (8%), at least one in all, no ink between; text ≤ 4 lines; no credential, not signed, no provider, no "signed by / electronically signed / signature:" line | Blank | 1.00 |
 | R1e | The word "blank" on a page under 30 characters | Blank | 0.95 |
 | R1f | "Intentionally left blank" / "this page left blank" / "blank page" / "no content on this page" / "page not used", page ≤ 25 words | Blank | 0.95 |
@@ -347,7 +347,8 @@ pages of that note are copies too"; copied-forward text. "Answer yes only at 0.9
 
 ### Which pages go (`detect`, in order)
 
-Never sent: duplicates; an R4g placeholder already junked; a page the invoice step kept (O2 / invoice evidence).
+Never sent: duplicates; an R4g placeholder already junked; a page the invoice step kept (O2 / invoice evidence); an
+R2v page (Visual, no letter or digit in its text: its Junk / Others stands, 2026-12-30).
 
 | # | Task → scenario (case) | Trigger | Images sent |
 |---|---|---|---|
@@ -356,7 +357,7 @@ Never sent: duplicates; an R4g placeholder already junked; a page the invoice st
 | -- | (stop) | Page over **50% handwritten**: nothing below is sent | |
 | 3 | `bj_placeholder` → `bj.placeholder` (B16) | **Kept** page with a "note not downloaded / not retrieved" line of ≤ 14 words | this |
 | 4 | `bj_card` → `bj.card` (B7) | Visual page junked as Cards | this |
-| 5 | `bj_low_confidence` → `bj.visual_junked` (B2) | Visual page junked (not Cards) | this |
+| 5 | `bj_low_confidence` → `bj.visual_junked` (B2) | Visual page junked (not Cards), except R2v | this |
 | 6 | `bj_visual_unsure` → `bj.visual_unsure` (B12) | Visual page kept or blanked with confidence under **0.50** | this |
 | 7 | `bj_card` → `bj.card` (B7) | Card found but page not junked; or any page junked as Cards | this |
 | 8 | `bj_contents` → `bj.contents` (B8) | Kept page that R4d found as a contents page (vetoed by p_keep, or `index_page` recorded) | this |

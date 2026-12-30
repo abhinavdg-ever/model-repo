@@ -180,4 +180,4 @@ call group's system prompt is `scenarios.group_system_prompt(group)`. Page type'
 
 
 
-**A visual page the rules are unsure of (B12 `bj.visual_unsure`, 2026-12-22, user).** A visual page that is kept or blank with a blank / junk confidence under 0.50 goes alone, as its image, to the blank / junk LLM (call group 3). A junked visual page already goes as B2.
+**A visual page the rules are unsure of (B12 `bj.visual_unsure`, 2026-12-22, user).** A visual page that is kept or blank with a blank / junk confidence under 0.50 goes alone, as its image, to the blank / junk LLM (call group 3). A junked visual page already goes as B2, except an R2v page (Visual, no letter or digit in its text), whose Junk / Others stands unasked (2026-12-30, user).

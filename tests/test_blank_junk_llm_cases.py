@@ -160,3 +160,12 @@ def test_the_live_cases_ask_their_scenarios_in_call_group_3(monkeypatch, tmp_pat
     assert seen["group"] == 3 and seen["asked"] == ["bj.short_junked"] and seen["roles"] == ["prev", "this"]
     assert seen["facts"]["bj.short_junked"]["rule"] == "S5" and seen["facts"]["bj.short_junked"]["word_count"] == 12
     assert kept[2]["flag"] == "not_blank_junk" and kept[2]["prompt_version"] == "v1"
+
+
+def test_a_visual_page_with_no_letter_or_digit_stays_junk_unasked():
+    """2026-12-30 (user: "Stage 1 typed it Visual and the text has no letter or digit - Keep this junk - Dont pass to
+    LLM"): R2v's Junk / Others is never sent; another visual junk page still is."""
+    r2v = row("junk", "Others", confidence=0.95, stats={"document_type": "visual", "visual": True}, rule="R2v")
+    assert detect(r2v, text="~ - .") is None
+    other = row("junk", "Others", confidence=0.95, stats={"document_type": "visual", "visual": True}, rule="R5")
+    assert detect(other, text="EKG strip") is not None
