@@ -370,6 +370,9 @@ export function sumExtras(rows: ExtraCounts[]): ExtraCounts {
 
 /** One page's verdict per metric (null = not scored) and its overall: Match when all seven
  * streams match, else No Match (``matches`` of seven). */
+/** A page's DOS From / To / Year verdicts, scored as the DOS metric scores the page (2026-12-30). */
+export type DosSides = { from: Verdict; to: Verdict; year: Verdict };
+
 export type PageAccuracy = {
   pageNumber: number;
   fileName: string;
@@ -379,6 +382,7 @@ export type PageAccuracy = {
   /** The values each metric compared, ground truth and pipeline, for the download's "with
    * values" option (2026-11-16, user). */
   values?: Record<string, string>;
+  dosSides?: DosSides | null;
   /** The page's confidence level and each metric's confidence (2026-11-19, user; download). */
   confidence?: PageConfidence;
   /** Every feature's confidence, Blank / Junk pages included (Confidence Analysis). */
@@ -867,6 +871,7 @@ function pageScores(
   member: ReturnType<typeof memberCall>;
   dos: PresenceCall | null;
   dosCells: string[];
+  dosSides: DosSides | null;
   invoiceCall: { expected: boolean; predicted: boolean } | null;
   dupCell: string | null;
   dupCall: { expected: boolean; predicted: boolean } | null;
@@ -1037,6 +1042,26 @@ function pageScores(
     dosCells.push(`page|${gtHas && pipeHas ? (dosCall.verdict === "yes" ? "match" : "wrong") : gtHas ? "gt_only" : pipeHas ? "pipe_only" : "none"}`);
   }
 
+  // 2026-12-30 (user: "Something is off with DOS accuracy in the confidence report"): DOS From / To / Year by the
+  // DOS metric's own rule -- a side the ground truth left empty is not graded, the Final / Extracted view is
+  // honoured -- so neither side nor the year can score below DOS itself.
+  const dosSides = ((): DosSides | null => {
+    if (dosSkipped || dos == null) return null;
+    if (gtNonVisit || !gtDated) return { from: dos, to: dos, year: dos };
+    const side = (own: GtBit[], fin: GtBit[]): Verdict => {
+      if (!labeled(own) && !labeled(fin)) return "yes";
+      const finalYes = labeled(fin) && grade(fin) === "yes";
+      const ownYes = labeled(own) && grade(own) === "yes";
+      return (extractedOnly ? ownYes : finalOnly ? finalYes : finalYes || ownYes) ? "yes" : "no";
+    };
+    const yearIn = (value: string | null | undefined) => /\b((?:19|20)\d{2})\b/.exec(text(value))?.[1] ?? "";
+    const gtYear = [...bits.dosFrom, ...bits.dosTo].map((b) => yearIn(b.label)).find(Boolean) ?? "";
+    const ownDates = [pipelineDate(page.dosFrom), pipelineDate(page.dosTo)];
+    const algoDates = extractedOnly ? ownDates : finalOnly ? [finalFrom, finalTo] : [finalFrom, finalTo, ...ownDates];
+    const year: Verdict = !gtYear ? dos : algoDates.some((d) => yearIn(d) === gtYear) ? "yes" : "no";
+    return { from: side(bits.dosFrom, finalBits.dosFrom), to: side(bits.dosTo, finalBits.dosTo), year };
+  })();
+
   const single = (field: GtBit[]): Verdict | null => (labeled(field) ? grade(field) : null);
 
   // Page type on every labelled page. Blank / junk is a type of its own (Blank/Junk) on
@@ -1125,6 +1150,7 @@ function pageScores(
     member: memberCalls,
     dos: dosSkipped ? null : dosCall,
     dosCells,
+    dosSides,
     codableCell,
     signature: signatureCalled,
     extractedOnly: extractedOnlyMatches(),
@@ -1460,6 +1486,7 @@ export function scoreChart(
       overall: pageOverall ? (pageOverall.verdict === "yes" ? "yes" : "no") : null,
       matches: pageOverall ? pageOverall.matches : null,
       values: pageValues(raw, doc.manifest),
+      dosSides: agreedBlankJunk ? null : scored.dosSides,
       confidence: pageConfidence(raw),
       features: featureConfidences(raw),
       tier: raw.classificationTier ?? null,
