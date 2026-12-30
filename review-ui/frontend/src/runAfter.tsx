@@ -138,37 +138,105 @@ function TimePicker({ value, onChange }: { value: string; onChange: (next: strin
   );
 }
 
-/** The Run after picker: Today / Yesterday / Last 7 days, a date and a time (12:00 AM unless
- *  changed), Clear and Apply. Mount it when the popover opens; it starts from ``value``. */
+const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+
+/** "YYYY-MM-DD" of a year, month (0-11) and day. */
+function ymd(y: number, m: number, d: number): string {
+  return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/** A month calendar picking a From day and an optional To day (2026-12-30, user: "opens like a calendar for to date
+ * and end date (optional) till now assumed"). First click sets From, a later day sets To, an earlier one restarts. */
+function RangeCalendar({
+  from,
+  until,
+  onPick,
+}: {
+  from: string;
+  until: string;
+  onPick: (from: string, until: string) => void;
+}) {
+  const today = indiaParts(null).date;
+  const seed = from || until || today;
+  const [month, setMonth] = useState(() => ({ y: Number(seed.slice(0, 4)), m: Number(seed.slice(5, 7)) - 1 }));
+  const first = new Date(Date.UTC(month.y, month.m, 1));
+  const lead = (first.getUTCDay() + 6) % 7; // Monday first
+  const days = new Date(Date.UTC(month.y, month.m + 1, 0)).getUTCDate();
+  const cells: (string | null)[] = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => ymd(month.y, month.m, i + 1))];
+  const shift = (n: number) => setMonth(({ y, m }) => ({ y: m + n < 0 ? y - 1 : m + n > 11 ? y + 1 : y, m: (m + n + 12) % 12 }));
+  const label = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(first);
+  function pick(day: string) {
+    if (!from || until || day < from) onPick(day, "");
+    else onPick(from, day);
+  }
+  return (
+    <div className="run-cal" role="group" aria-label="Pick a From and To date">
+      <div className="run-cal-head">
+        <button type="button" onClick={() => shift(-1)} aria-label="Previous month">‹</button>
+        <span>{label}</span>
+        <button type="button" onClick={() => shift(1)} aria-label="Next month">›</button>
+      </div>
+      <div className="run-cal-grid">
+        {WEEKDAYS.map((w) => <span key={w} className="run-cal-dow">{w}</span>)}
+        {cells.map((day, i) =>
+          day ? (
+            <button
+              key={day}
+              type="button"
+              disabled={day > today}
+              className={[
+                "run-cal-day",
+                day === from || day === until ? "is-end" : "",
+                from && until && day > from && day < until ? "is-in" : "",
+                day === today ? "is-today" : "",
+              ].filter(Boolean).join(" ")}
+              onClick={() => pick(day)}
+            >
+              {Number(day.slice(8))}
+            </button>
+          ) : (
+            <span key={`b${i}`} />
+          ),
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The Last Run At picker: Today / Yesterday / Last 7 days, a calendar for From and an optional To (empty = till now),
+ *  a From time (12:00 AM unless changed), Clear and Apply. Mount it when the popover opens; it starts from ``value``.
+ *  The value is "from" alone, or "from|until" when a To day is picked (the whole To day counts). */
 export function RunAfterForm({
   value,
   onApply,
-  range = false,
 }: {
   value: string | null;
-  /** The ISO date-time (India offset) to keep runs at or after, or null to clear; with
-   * ``range``, "from|until" (either side may be empty). */
   onApply: (next: string | null) => void;
-  /** Offer an Until date and time too (Accuracy, 2026-12-04, user). */
+  /** Kept for callers; every picker offers a To day since 2026-12-30. */
   range?: boolean;
 }) {
   const [fromValue, untilValue] = value ? splitRange(value) : ["", ""];
-  const [date, setDate] = useState(() => (fromValue || !untilValue ? indiaParts(fromValue || null).date : ""));
-  const [time, setTime] = useState(() => indiaParts(fromValue || null).time);
+  const [date, setDate] = useState(() => (fromValue ? indiaParts(fromValue).date : ""));
+  const [time, setTime] = useState(() => (fromValue ? indiaParts(fromValue).time : "00:00"));
   const [untilDate, setUntilDate] = useState(() => (untilValue ? indiaParts(untilValue).date : ""));
-  const [untilTime, setUntilTime] = useState(() => (untilValue ? indiaParts(untilValue).time : "23:55"));
 
   const at = (day: string, clock: string) => `${day}T${clock || "00:00"}:00${RUN_AFTER_OFFSET}`;
 
   function apply() {
-    if (range && untilDate) {
-      // The Until minute counts whole (11:55 PM keeps a run at 11:55:40 PM).
-      const until = new Date(new Date(at(untilDate, untilTime)).getTime() + 59_999).toISOString();
+    if (!date && !untilDate) return;
+    if (untilDate) {
+      // The whole To day counts (up to 11:59:59 PM).
+      const until = new Date(new Date(at(untilDate, "23:59")).getTime() + 59_999).toISOString();
       onApply(`${date ? at(date, time) : ""}|${until}`);
       return;
     }
-    if (date) onApply(at(date, time));
+    onApply(at(date, time));
   }
+
+  const fmtDay = (day: string) =>
+    new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(
+      new Date(`${day}T00:00:00Z`),
+    );
 
   return (
     <div className="run-after-form">
@@ -179,9 +247,10 @@ export function RunAfterForm({
             <button
               key={label}
               type="button"
-              className={`run-after-chip${date === day && time === "00:00" ? " is-on" : ""}`}
+              className={`run-after-chip${date === day && !untilDate && time === "00:00" ? " is-on" : ""}`}
               onClick={() => {
                 setDate(day);
+                setUntilDate(label === "Yesterday" ? day : "");
                 setTime("00:00");
               }}
             >
@@ -190,48 +259,32 @@ export function RunAfterForm({
           );
         })}
       </div>
+      <RangeCalendar
+        from={date}
+        until={untilDate}
+        onPick={(f, u) => {
+          setDate(f);
+          setUntilDate(u);
+        }}
+      />
+      <p className="run-cal-summary">
+        <strong>From</strong> {date ? fmtDay(date) : "-"} · <strong>To</strong> {untilDate ? fmtDay(untilDate) : "now"}
+        {untilDate ? (
+          <button type="button" className="run-cal-now" onClick={() => setUntilDate("")}>till now</button>
+        ) : null}
+      </p>
       <div className="run-after-fields">
-        <label>
-          <span>Date</span>
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && apply()}
-          />
-        </label>
         <div className="run-after-field">
-          <span>Time</span>
+          <span>From time</span>
           <TimePicker value={time} onChange={setTime} />
         </div>
       </div>
-      {range ? (
-        <div className="run-after-fields">
-          <label>
-            <span>Until date</span>
-            <input
-              type="date"
-              value={untilDate}
-              onChange={(e) => setUntilDate(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && apply()}
-            />
-          </label>
-          <div className="run-after-field">
-            <span>Until time</span>
-            <TimePicker value={untilTime} onChange={setUntilTime} />
-          </div>
-        </div>
-      ) : null}
-      <p className="run-after-hint">
-        {range
-          ? "India time · charts last run from the first date and time up to the second (either may be left empty)"
-          : "India time · charts last run at or after this"}
-      </p>
+      <p className="run-after-hint">India time · charts last run from the From day and time up to the To day (none: till now)</p>
       <div className="run-after-actions">
         <button type="button" className="run-after-clear" onClick={() => onApply(null)} disabled={!value}>
           Clear
         </button>
-        <button type="button" className="run-after-apply" onClick={apply} disabled={!date && !(range && untilDate)}>
+        <button type="button" className="run-after-apply" onClick={apply} disabled={!date && !untilDate}>
           Apply
         </button>
       </div>

@@ -907,7 +907,12 @@ export function listFolders(params?: FolderListParams): Promise<FolderListRespon
   for (const s of params?.cluster ?? []) sp.append("cluster", s);
   for (const s of params?.reviewed ?? []) sp.append("reviewed", s);
   for (const s of params?.truth ?? []) sp.append("truth", s);
-  if (params?.run_after) sp.set("run_after", params.run_after);
+  // 2026-12-30 (user): the Last Run At calendar gives "from|until" (either side may be empty; no until = till now).
+  if (params?.run_after) {
+    const [from, until] = params.run_after.split("|");
+    if (from) sp.set("run_after", from);
+    if (until) sp.set("run_before", until);
+  }
   if (params?.pages_min != null) sp.set("pages_min", String(params.pages_min));
   if (params?.pages_max != null) sp.set("pages_max", String(params.pages_max));
   for (const s of params?.confidence ?? []) sp.append("confidence", s);

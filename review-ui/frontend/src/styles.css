@@ -8145,3 +8145,34 @@ html[data-full-view] .topbar {
 .debug-section > summary { cursor: pointer; padding: 8px 12px; font-weight: 600; user-select: none; }
 .debug-section[open] > summary { border-bottom: 1px solid var(--border, #e2e2e2); }
 .debug-section > .section-coords-panel { margin: 8px; }
+
+/* 2026-12-30 (user): a Tag can be excluded from the filter. */
+.landing-multi-option .exclude-toggle {
+  margin-left: auto;
+  flex: none;
+  border: 1px solid var(--border, #d0d5dd);
+  background: transparent;
+  color: var(--muted, #667085);
+  border-radius: 6px;
+  font-size: 10px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+.landing-multi-option .exclude-toggle:hover { border-color: #b42318; color: #b42318; }
+.landing-multi-option .exclude-toggle.is-on { background: #fef3f2; border-color: #b42318; color: #b42318; }
+.landing-multi-option .is-excluded { text-decoration: line-through; color: #b42318; }
+
+/* 2026-12-30 (user): the Last Run At filter is a calendar (From, optional To; none = till now). */
+.run-cal { border: 1px solid var(--border, #e4e7ec); border-radius: 8px; padding: 6px; }
+.run-cal-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.run-cal-head button { border: none; background: transparent; font-size: 16px; cursor: pointer; padding: 0 8px; color: inherit; }
+.run-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.run-cal-dow { font-size: 10px; color: var(--muted, #667085); text-align: center; }
+.run-cal-day { border: none; background: transparent; border-radius: 6px; font-size: 11px; padding: 4px 0; cursor: pointer; color: inherit; }
+.run-cal-day:hover:not(:disabled) { background: #eef4ff; }
+.run-cal-day:disabled { color: #c0c4cc; cursor: default; }
+.run-cal-day.is-today { font-weight: 700; }
+.run-cal-day.is-in { background: #eef4ff; border-radius: 0; }
+.run-cal-day.is-end { background: #3538cd; color: #fff; }
+.run-cal-summary { font-size: 11px; margin: 6px 0 2px; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.run-cal-now { border: 1px solid var(--border, #d0d5dd); background: transparent; border-radius: 6px; font-size: 10px; padding: 1px 6px; cursor: pointer; margin-left: auto; }

@@ -167,6 +167,7 @@ export function CheckListFilter({
   onChange,
   formatOption,
   lockedHint,
+  excludable = false,
 }: {
   options: string[];
   selected: string[];
@@ -174,8 +175,20 @@ export function CheckListFilter({
   formatOption: (value: string) => string;
   /** Set when the list cannot be used yet ("Select a run first"). */
   lockedHint?: string;
+  /** 2026-12-30 (user: "tags filter give option to remove a tag also from selection - exclude"): each value can be
+   * excluded too, kept in ``selected`` as "!value" (excludedValue). */
+  excludable?: boolean;
 }) {
   const [query, setQuery] = useState("");
+  const excluded = selected.filter(isExcluded);
+  selected = selected.filter((v) => !isExcluded(v));
+  const emit = onChange;
+  onChange = (next: string[]) => emit([...next, ...excluded]);
+  const toggleExclude = (value: string) => {
+    const key = excludedValue(value);
+    emit([...selected.filter((v) => v !== value),
+          ...(excluded.includes(key) ? excluded.filter((v) => v !== key) : [...excluded, key])]);
+  };
   if (lockedHint) return <p className="column-filter-hint">{lockedHint}</p>;
   const byNumber = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
   const toggle = (value: string) =>
@@ -238,7 +251,21 @@ export function CheckListFilter({
           shown.map((value) => (
             <label key={value} className="landing-multi-option" title={formatOption(value)}>
               <input type="checkbox" checked={selected.includes(value)} onChange={() => toggle(value)} />
-              <span>{formatOption(value)}</span>
+              <span className={excluded.includes(excludedValue(value)) ? "is-excluded" : undefined}>{formatOption(value)}</span>
+              {excludable ? (
+                <button
+                  type="button"
+                  className={`exclude-toggle${excluded.includes(excludedValue(value)) ? " is-on" : ""}`}
+                  title={excluded.includes(excludedValue(value)) ? "Excluded -- click to stop excluding" : "Exclude charts with this"}
+                  aria-pressed={excluded.includes(excludedValue(value))}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    toggleExclude(value);
+                  }}
+                >
+                  Exclude
+                </button>
+              ) : null}
             </label>
           ))
         )}
@@ -246,13 +273,31 @@ export function CheckListFilter({
       <button
         type="button"
         className="column-filter-clear"
-        disabled={selected.length === 0}
-        onClick={() => onChange([])}
+        disabled={selected.length + excluded.length === 0}
+        onClick={() => emit([])}
       >
-        Clear{selected.length ? ` (${selected.length})` : ""}
+        Clear{selected.length + excluded.length ? ` (${selected.length + excluded.length})` : ""}
       </button>
     </>
   );
+}
+
+/** An excluded value in a filter's list ("!tag"): charts carrying it are left out. */
+export function excludedValue(value: string): string {
+  return `!${value}`;
+}
+
+export function isExcluded(value: string): boolean {
+  return value.startsWith("!");
+}
+
+/** True when a chart's values pass a list with included and excluded ("!value") entries: none of the excluded, and
+ * any of the included when some are picked. */
+export function passesIncludeExclude(values: string[], wanted: string[]): boolean {
+  const out = wanted.filter(isExcluded).map((v) => v.slice(1));
+  const keep = wanted.filter((v) => !isExcluded(v));
+  if (out.length && values.some((v) => out.includes(v))) return false;
+  return !keep.length || values.some((v) => keep.includes(v));
 }
 
 /** Shown once any column filter is on: clears every one of them (not the search box). */
@@ -304,6 +349,7 @@ export function TopCheckFilter({
   selected,
   onChange,
   formatOption = (value) => value,
+  excludable = false,
 }: {
   label: string;
   title?: string;
@@ -311,7 +357,9 @@ export function TopCheckFilter({
   selected: string[];
   onChange: (next: string[]) => void;
   formatOption?: (value: string) => string;
+  excludable?: boolean;
 }) {
+  const shownValue = (value: string) => (isExcluded(value) ? `not ${formatOption(value.slice(1))}` : formatOption(value));
   // A count badge, not the value: a long source name made the button wrap.
   const summary =
     selected.length === 0 ? (
@@ -331,7 +379,7 @@ export function TopCheckFilter({
       text={
         <span
           className="top-filter-text"
-          title={selected.length ? `${label}: ${selected.map(formatOption).join(", ")}` : undefined}
+          title={selected.length ? `${label}: ${selected.map(shownValue).join(", ")}` : undefined}
         >
           <span className="top-filter-label">{label}:</span>
           <span className="top-filter-value">{summary}</span>
@@ -340,7 +388,8 @@ export function TopCheckFilter({
       }
     >
       {() => (
-        <CheckListFilter options={options} selected={selected} onChange={onChange} formatOption={formatOption} />
+        <CheckListFilter options={options} selected={selected} onChange={onChange} formatOption={formatOption}
+                         excludable={excludable} />
       )}
     </ColumnFilterButton>
   );
@@ -376,6 +425,7 @@ export function MetaFilterBar({
           selected={filters[filter.key] ?? []}
           onChange={(next) => onChange({ ...filters, [filter.key]: next })}
           formatOption={filter.key === "tag" ? tagLabel : undefined}
+          excludable={filter.key === "tag"}
         />
       ))}
     </>

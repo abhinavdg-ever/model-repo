@@ -91,6 +91,9 @@ def list_folders(
     run_after: datetime | None = Query(
         None, description="Only charts last run at or after this ISO date-time (with offset)"
     ),
+    run_before: datetime | None = Query(
+        None, description="Only charts last run at or before this ISO date-time (with offset); none = till now"
+    ),
     pages_min: int | None = Query(None, ge=0, description="Only charts with at least this many pages"),
     pages_max: int | None = Query(None, ge=0, description="Only charts with at most this many pages"),
     confidence: list[str] | None = Query(
@@ -117,6 +120,7 @@ def list_folders(
         reviewed=list(reviewed or []),
         truth=list(truth or []),
         run_after=run_after,
+        run_before=run_before,
         pages_min=pages_min,
         pages_max=pages_max,
         confidence=list(confidence or []),

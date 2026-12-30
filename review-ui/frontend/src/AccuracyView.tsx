@@ -30,6 +30,7 @@ import {
   ClearAllFilters,
   ColumnFilterButton,
   BLANK_META,
+  passesIncludeExclude,
   CHART_META_FILTERS,
   MetaFilterBar,
   TopCheckFilter,
@@ -3072,7 +3073,8 @@ function passesMeta(row: ChartAccuracy, filters: MetaFilters): boolean {
     const wanted = filters[key];
     if (!wanted?.length) return true;
     const values = metaValues(row, key);
-    return (values.length ? values : [BLANK_META]).some((value) => wanted.includes(value));
+    // 2026-12-30 (user): a Tag can be excluded ("!tag").
+    return passesIncludeExclude(values.length ? values : [BLANK_META], wanted);
   });
 }
 

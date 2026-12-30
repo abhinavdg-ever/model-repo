@@ -424,7 +424,8 @@ def questions(pid: int, final_row: dict[str, Any], cont: dict[int, dict[str, Any
 
 # Member flags whose pages always go (2026-12-13, user): M2 two or more people, M4 two or more DOBs
 # among the direct match and the key / value rows above 0.95.
-ALWAYS_MEMBER = frozenset({"M2", "M4"})
+# 2026-12-30 (user): M5 too -- the name found only by the member search is always checked.
+ALWAYS_MEMBER = frozenset({"M2", "M4", "M5"})
 MEMBER_FLAG_TEXT = {"M1": "low confidence", "M2": "two different people read as the patient with high scores",
                     "M3": "names that agree only through an initial",
                     "M4": "two different DOBs read as the patient's with high scores",
@@ -747,7 +748,7 @@ def printed_dob_kept(llm_dob: Any, final_dob: Any, page_text: str, res: dict[str
 
 
 def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, Any], page_text: str, *,
-                 read_from_image: bool = False, second_name: bool = False) -> dict[str, Any]:
+                 read_from_image: bool = False, second_name: bool = False, regex_only: bool = False) -> dict[str, Any]:
     """The member match: Yes only when the LLM says so AND a patient name on the page is the member's,
     the page's DOB (when it shows one) is the member's, and no second patient name / DOB is given
     (two -> No). Names that sound the same are one
@@ -765,6 +766,14 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
         return str((item.get("value") if isinstance(item, dict) else item) or "")
 
     raw = [_text(n) for n in found.get("names") or [] if isinstance(n, (dict, str))]
+    # 2026-12-30 (user: "If Member Name is found by Regex search but not by KV - Ask LLM if it is not guaranter or
+    # random name. If yes - remove"): on an M5 page (mem.regex_only) a role other than patient drops the member's name
+    # -- every form of it -- from the answer; another patient the LLM names stays.
+    role = str(found.get("found_role") or "").strip().lower()
+    not_patient = regex_only and role and role != "patient"
+    if not_patient:
+        manifest = str(member_row.get("provided_name") or "")
+        raw = [n for n in raw if not manifest or names_conflict(cases.clean_name(n), manifest)]
     names = [cases.clean_name(n) for n in raw]
     # 2026-12-14 (user; 52750469_47615993 page 2: "Anderson Stephen" twice -> two people): a name that is already
     # the member's is kept as the LLM gave it; only another name is widened to its whole printed run.
@@ -850,8 +859,10 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
             "dob_list": dob_list, "two_dobs": two_dobs,
             "two_people": two_people, "other_names": [n for n in others if n != name],
             "confidence": _member_confidence(final_row, found.get("confidence"), second_name or two_people),
+            "removed_role": role if not_patient else None,
             "reason": "two patient names" if two_people else "two patient DOBs" if two_dobs
-            else str(found.get("reason") or "")[:300]}
+            else (f"the member's name is printed as {role}, not the patient: removed" if not_patient else "")
+            or str(found.get("reason") or "")[:300]}
 
 
 
@@ -1157,7 +1168,9 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
                                or any(s in (blocks.get(b) or []) for s in ("mem.scan_name", "mem.edge_cut"))
                                or (got.get("scenarios") or {}).get(b) in ("mem.scan_name", "mem.edge_cut"),
                                second_name=any(str(c) in ("M2", "mem.two_people") for c in blocks.get(b) or [])
-                               or (got.get("scenarios") or {}).get(b) == "mem.two_people")
+                               or (got.get("scenarios") or {}).get(b) == "mem.two_people",
+                               regex_only=any(str(c) in ("M5", "mem.regex_only") for c in blocks.get(b) or [])
+                               or (got.get("scenarios") or {}).get(b) == "mem.regex_only")
             # 2026-12-15 (user: "For failure it should be Final's"): a failed or rejected answer keeps Final's values.
             if res["method"] == "llm":
                 # 2026-12-15 (user: "If list is empty it is Not Found no?"): what the LLM gave stands -- no patient
@@ -1168,7 +1181,8 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
                 # 2026-12-30 (user: "It was extracted by algo but undone by llm"): no DOB from the LLM
                 # does not erase Final's DOB when the page prints it -- a name question (M7) is often answered without
                 # the DOB. A DOB the LLM gave still wins.
-                values["member_dob"] = printed_dob_kept(values["member_dob"], final_row.get("member_dob"), page_text, res)
+                if not res.get("removed_role"):  # a removed (non-patient) name takes its DOB with it
+                    values["member_dob"] = printed_dob_kept(values["member_dob"], final_row.get("member_dob"), page_text, res)
                 # 2026-12-20 (user: "member case not tagged no agree disagree"): agrees when the match, name and DOB
                 # are Final's own.
                 from modules.member.engine import names_conflict
