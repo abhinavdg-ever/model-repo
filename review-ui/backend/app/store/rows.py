@@ -597,6 +597,10 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     cod_conf = axes_json.get("codeability_confidence")
                     if isinstance(cod_conf, (int, float)):
                         fields["codabilityConfidence"] = float(cod_conf)
+                    # 2026-12-30 (user: "add Page classification model results to the debug"): the leaf decision
+                    # from page_classification.axes -- how it was decided, the model's and the keywords' top 5,
+                    # the priority rule, the title and the winning keyword hits (no page text).
+                    fields["pageTypeDebug"] = page_type_debug(axes_json)
                 fields["specialty"] = specialty or "Unknown"
                 if specialty_conf:
                     fields["specialtyConfidence"] = float(specialty_conf)
@@ -1207,3 +1211,35 @@ def page_locations(rows: Sequence[tuple]) -> dict[int, tuple]:
             ),
         )
     return by_num
+
+
+def page_type_debug(axes: dict[str, Any]) -> dict[str, Any] | None:
+    """The Debug tab's page classification row from ``page_classification.axes`` (leaf.py's ``leaf`` dict)."""
+    leaf = axes.get("leaf") if isinstance(axes.get("leaf"), dict) else {}
+
+    def top(items: Any) -> list[dict[str, Any]]:
+        out = []
+        for item in (items or [])[:5]:
+            if isinstance(item, dict) and item.get("path"):
+                score = item.get("score")
+                out.append({"path": str(item["path"]),
+                            "score": float(score) if isinstance(score, (int, float)) else None})
+        return out
+
+    rule = leaf.get("priority_rule")
+    hits = leaf.get("hits") if isinstance(leaf.get("hits"), dict) else {}
+    out = {
+        "decidedBy": axes.get("decided_by"),
+        "how": leaf.get("how"),
+        "leaf": leaf.get("leaf"),
+        "confidence": axes.get("page_type_confidence"),
+        "tier": (leaf.get("agreement") or {}).get("tier") if isinstance(leaf.get("agreement"), dict) else None,
+        "modelSource": leaf.get("model_source"),
+        "modelTop": top(leaf.get("model_top")),
+        "keywordTop": top(leaf.get("keyword_top")),
+        "titleL1": axes.get("title_l1"),
+        "rule": (rule.get("rule") if isinstance(rule, dict) else None) or ", ".join(axes.get("rules") or []) or None,
+        "deciding": leaf.get("deciding") if isinstance(leaf.get("deciding"), (str, list)) else None,
+        "hits": {str(k): [str(h) for h in (v if isinstance(v, list) else [v])][:8] for k, v in list(hits.items())[:4]},
+    }
+    return out if any(v for v in out.values()) else None

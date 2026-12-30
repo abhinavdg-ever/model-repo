@@ -378,6 +378,8 @@ class ImagingPageResult(BaseModel):
     continuityDecidedBy: str | None = None
     continuityEvidence: str | None = None
     continuityScore: float | None = None
+    # 2026-12-30 (user): the page classification decision for the Debug tab (rows.page_type_debug).
+    pageTypeDebug: dict[str, Any] | None = None
     continuityConfidence: float | None = None
     # 2026-12-05: a Progress Note document's Note / Additional page and its note-end page
     # (page_continuity_results.pn_section / is_note_end); None outside Progress Notes.

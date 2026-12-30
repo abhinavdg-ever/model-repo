@@ -4398,8 +4398,9 @@ export default function ImagingPanel({
               <CandidateDebug extraction={extraction} loading={sectionHeadersLoading} />
             </details>
             <details className="debug-section" open>
-              <summary>Models (Blank / Junk, Continuity)</summary>
+              <summary>Models (Blank / Junk, Page classification, Continuity)</summary>
               <BlankJunkDebug page={currentPage} />
+              <PageTypeDebug page={currentPage} />
               <ContinuityDebug page={currentPage} />
             </details>
             <details className="debug-section" open>
@@ -5180,6 +5181,47 @@ function BlankJunkDebug({ page }: { page: ImagingPageResult | null }) {
 
 /** 2026-12-30 (user: "The debug can we have continuity rules also shown"): the page's Break Before -- joined to the
  * page before or a new document -- who decided it, its score and confidence, and the signals behind it. */
+/** 2026-12-30 (user: "add Page classification model results to the debug"): how the page type was decided -- the
+ * model's and the keywords' top 5 side by side, the rule that re-placed it, the title and the winning keyword hits. */
+function PageTypeDebug({ page }: { page: ImagingPageResult | null }) {
+  const d = page?.pageTypeDebug;
+  const model = d?.modelTop ?? [];
+  const keyword = d?.keywordTop ?? [];
+  const rows = Math.max(model.length, keyword.length);
+  const score = (v: number | null | undefined, asPct: boolean) =>
+    v == null ? "" : asPct ? ` (${Math.round(v * 100)}%)` : ` (${Math.round(v * 10) / 10})`;
+  const hits = Object.entries(d?.hits ?? {}).map(([node, words]) => `${node}: ${words.join(", ")}`).join(" · ");
+  const deciding = Array.isArray(d?.deciding) ? d?.deciding.join(", ") : d?.deciding;
+  return (
+    <div className="section-coords-panel">
+      <div className="section-coords-title">Page classification</div>
+      <div className="section-coords-list kv-debug">
+        {!d ? (
+          <p className="section-coords-empty">No page classification stored for this page</p>
+        ) : (
+          <div className="kv-debug-field">
+            <table className="kv-debug-table">
+              <tbody>
+                <tr><th>Extracted</th><td colSpan={2}>{page?.pageType || "—"} · {pct(d.confidence ?? null)} · decided by {d.decidedBy || "—"}{d.how ? ` (${d.how})` : ""}{d.tier ? ` · agreement ${d.tier}` : ""}</td></tr>
+                <tr><th>Rule / title</th><td colSpan={2}>{d.rule || "no priority rule"} · title: {d.titleL1 || "none"}{deciding ? ` · deciding: ${deciding}` : ""}</td></tr>
+                <tr><th>#</th><th>Model top 5{d.modelSource ? ` (${d.modelSource})` : ""}</th><th>Keyword top 5</th></tr>
+                {Array.from({ length: rows }, (_, i) => (
+                  <tr key={i}>
+                    <td>{i + 1}</td>
+                    <td>{model[i] ? `${model[i].path}${score(model[i].score, true)}` : "—"}</td>
+                    <td>{keyword[i] ? `${keyword[i].path}${score(keyword[i].score, false)}` : "—"}</td>
+                  </tr>
+                ))}
+                <tr><th>Keyword hits</th><td colSpan={2}>{hits || "—"}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ContinuityDebug({ page }: { page: ImagingPageResult | null }) {
   const relation = page?.continuityRelation;
   const decision = relation === "new_document" ? "New document" : relation === "continue" ? "Continues previous" : relation || "—";

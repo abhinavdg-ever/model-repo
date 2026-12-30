@@ -292,6 +292,14 @@ export type ImagingPageResult = {
   continuityRelation?: string | null;
   continuityEvidence?: string | null;
   continuityScore?: number | null;
+  /** 2026-12-30: the page classification decision (page_classification.axes), for the Debug tab. */
+  pageTypeDebug?: {
+    decidedBy?: string | null; how?: string | null; leaf?: string | null; confidence?: number | null;
+    tier?: string | null; modelSource?: string | null; titleL1?: string | null; rule?: string | null;
+    deciding?: string | string[] | null;
+    modelTop?: { path: string; score: number | null }[]; keywordTop?: { path: string; score: number | null }[];
+    hits?: Record<string, string[]>;
+  } | null;
   continuityConfidence?: number | null;
   noteEndReason?: string | null;
   /** Final values (imaging_final). Inside a document, its first page's. */
