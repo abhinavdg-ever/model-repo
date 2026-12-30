@@ -22,6 +22,7 @@
     "weak": {"min_lines": 2, "min_broken": 2},
     "image_confirm_share": 0.50,
     "image_strip_frac": 0.006,
-    "image_height_px": 1600
+    "image_height_px": 1600,
+    "top_bottom": {"comment": "2026-12-30 (user: 'Side cuts should be non readable.. up down not'): a line cut by the top / bottom edge (edge_cut.line_cut_top_bottom) never changes readability; it sends the page to the member LLM (mem.edge_cut). A cut line ends within band_frac of the page height of the edge, has min_words+ words with min_garbled_share misread, and letters cut at the edge in the image (else no_image_garbled_share misread).", "enabled": true, "band_frac": 0.015, "min_words": 2, "min_garbled_share": 0.4, "no_image_garbled_share": 0.6}
   }
 }

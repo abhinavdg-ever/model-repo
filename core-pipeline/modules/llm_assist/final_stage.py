@@ -592,7 +592,7 @@ def _hw_share(final_row: dict[str, Any]) -> Optional[float]:
 def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list[str]], *, encounter_first: bool,
                      closes_document: bool, dos_rows: Optional[list[dict[str, Any]]] = None,
                      credential_rows: Optional[list[dict[str, Any]]] = None, page_text: str = "",
-                     page_kind: str = "") -> dict[str, list[str]]:
+                     page_kind: str = "", edge_line_cut: Optional[dict[str, Any]] = None) -> dict[str, list[str]]:
     """{metric: [scenario id, ...]} for one page: the old reasons mapped, plus the design's new triggers (M4 a missed
     first page, M6 a handwritten page with no name / DOB, S2 a handwritten closing page, D3 a list page with a DOS).
     S7 (a signature on a Non-Codable page) is Skip: never sent."""
@@ -629,6 +629,10 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
     # 2026-12-20 (user: "handwritten page - member should also be called"): every handwritten page, found or not.
     if handwritten:
         mem.append("mem.scan_name")
+    # 2026-12-30 (user: "for this force member LLM"): a line cut by the top or bottom edge (edge_cut.line_cut_top_bottom),
+    # where a header / footer name is often misread. Side cuts make the page Not readable instead (E1).
+    if (edge_line_cut or {}).get("cut"):
+        mem.append("mem.edge_cut")
     for metric, found in (("signature", sig), ("dos", dos), ("member", mem)):
         found = [f for f in dict.fromkeys(found) if sc.sendable(sc.scenario(f))]
         if found:
@@ -908,6 +912,14 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
         spanish = {p["id"]: float(p["spanish_share"]) for p in ctx.pages if p.get("spanish_share") is not None}
 
+        # 2026-12-30: a line cut at the top / bottom edge of each page sent (numbers only, no text).
+        from common.config import page_image_path as _image_of
+        from modules.ocr.edge_cut import line_cut_top_bottom_page
+
+        edge_cuts = {pid: line_cut_top_bottom_page(azure_raw=raws["azuredocintel"].get(pid),
+                                                   docling_raw=raws["docling"].get(pid),
+                                                   image_path=_image_of(ctx.chart_name, by_id[pid]["page_name"]))
+                     for pid in sendable}
         reasons: dict[int, dict[str, list[str]]] = {}
         for pid in sendable:
             doc = doc_of.get(pid) or [pid]
@@ -917,7 +929,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                      dos_rows=list(sp.rows("dos")) if sp is not None else [],
                                      credential_rows=list(sp.rows("provider_credentials")) if sp is not None else [],
                                      page_text=texts.get(pid) or "",
-                                     page_kind=page_kind(quality.get(pid) or {}))
+                                     page_kind=page_kind(quality.get(pid) or {}),
+                                     edge_line_cut=edge_cuts.get(pid))
             # 2026-12-23 (user: "Dont give permission to overturn later"): an Invoice page with its invoice date is not
             # asked for a DOS.
             if found and str(finals[pid].get("page_type") or "").strip() == "Invoice" and finals[pid].get("dos_from"):
@@ -983,7 +996,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             rows_of = staged_rows(page)
             extra = (dos_source_reasons(final_row, rows_of("dos")).get(sid) if sid.startswith("dos.")
                      else {**(weak_credential(final_row, rows_of("provider_credentials")) or {}),
-                           "signer": final_row.get("provider_name") or "none"} if sid == "sig.weak_credential" else None)
+                           "signer": final_row.get("provider_name") or "none"} if sid == "sig.weak_credential"
+                     else {"edge": (edge_cuts.get(pid) or {}).get("edge") or "top or bottom"} if sid == "mem.edge_cut" else None)
             values = scenario_facts(sid, base, final_row, next_row=finals.get(nxt["id"]) if nxt else None,
                                     missing=missing, extra=extra)
             image = page_image_path(ctx.chart_name, page["page_name"])
@@ -1139,8 +1153,9 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
         else:
             hw = _hw_share(final_row)
             res = check_member(part, final_row, member_row, page_text,
-                               read_from_image=(hw is not None and hw > 10.0) or "mem.scan_name" in (blocks.get(b) or [])
-                               or (got.get("scenarios") or {}).get(b) == "mem.scan_name",
+                               read_from_image=(hw is not None and hw > 10.0)
+                               or any(s in (blocks.get(b) or []) for s in ("mem.scan_name", "mem.edge_cut"))
+                               or (got.get("scenarios") or {}).get(b) in ("mem.scan_name", "mem.edge_cut"),
                                second_name=any(str(c) in ("M2", "mem.two_people") for c in blocks.get(b) or [])
                                or (got.get("scenarios") or {}).get(b) == "mem.two_people")
             # 2026-12-15 (user: "For failure it should be Final's"): a failed or rejected answer keeps Final's values.
