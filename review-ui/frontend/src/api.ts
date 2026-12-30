@@ -288,6 +288,12 @@ export type ImagingPageResult = {
   documentLabel?: string | null;
   /** new_document | continue | unknown */
   continuityDecidedBy?: string | null;
+  /** 2026-12-30: the Break Before decision (new_document | continue), its score, confidence and signals. */
+  continuityRelation?: string | null;
+  continuityEvidence?: string | null;
+  continuityScore?: number | null;
+  continuityConfidence?: number | null;
+  noteEndReason?: string | null;
   /** Final values (imaging_final). Inside a document, its first page's. */
   finalPageType?: string | null;
   /** Codable | Non-Codable | Discharge — follows finalPageType. */

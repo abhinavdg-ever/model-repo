@@ -8139,3 +8139,9 @@ html[data-full-view] .topbar {
 .kv-debug-table th { color: var(--muted, #5a6b74); font-weight: 500; }
 .kv-debug-table tr.is-selected td { background: color-mix(in srgb, var(--brand-200, #cfe3ef) 35%, #fff); font-weight: 600; }
 .kv-debug-table tr.is-accepted td { background: color-mix(in srgb, var(--brand-200, #cfe3ef) 15%, #fff); }
+
+/* Debug tab: three collapsible sections (2026-12-30, user). */
+.debug-section { margin-bottom: 10px; border: 1px solid var(--border, #e2e2e2); border-radius: 6px; background: #fff; }
+.debug-section > summary { cursor: pointer; padding: 8px 12px; font-weight: 600; user-select: none; }
+.debug-section[open] > summary { border-bottom: 1px solid var(--border, #e2e2e2); }
+.debug-section > .section-coords-panel { margin: 8px; }

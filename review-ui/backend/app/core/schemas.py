@@ -377,6 +377,8 @@ class ImagingPageResult(BaseModel):
     continuityRelation: str | None = None  # new_document | continue
     continuityDecidedBy: str | None = None
     continuityEvidence: str | None = None
+    continuityScore: float | None = None
+    continuityConfidence: float | None = None
     # 2026-12-05: a Progress Note document's Note / Additional page and its note-end page
     # (page_continuity_results.pn_section / is_note_end); None outside Progress Notes.
     noteSection: str | None = None  # note | additional

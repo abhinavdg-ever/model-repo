@@ -4392,9 +4392,20 @@ export default function ImagingPanel({
       <div className="imaging-panel-stack">
         {isScoringAdmin() ? (
           <>
-            <CandidateDebug extraction={extraction} loading={sectionHeadersLoading} />
-            <BlankJunkDebug page={currentPage} />
-            <LlmCallsDebug page={currentPage} />
+            {/* 2026-12-30 (user): three collapsible sections -- KV, Models (Blank / Junk, Continuity), LLM Calls. */}
+            <details className="debug-section" open>
+              <summary>Key / Value candidates</summary>
+              <CandidateDebug extraction={extraction} loading={sectionHeadersLoading} />
+            </details>
+            <details className="debug-section" open>
+              <summary>Models (Blank / Junk, Continuity)</summary>
+              <BlankJunkDebug page={currentPage} />
+              <ContinuityDebug page={currentPage} />
+            </details>
+            <details className="debug-section" open>
+              <summary>LLM Calls</summary>
+              <LlmCallsDebug page={currentPage} />
+            </details>
           </>
         ) : null}
       </div>
@@ -5106,6 +5117,9 @@ function BlankJunkDebug({ page }: { page: ImagingPageResult | null }) {
   const stored = page?.blankJunkWhy ?? "";
   const [why, model] = stored.includes(" | model: ") ? stored.split(" | model: ", 2) : [stored, ""];
   const rule = /^\s*([A-Z][A-Z0-9_]*\d*[a-z]?)\s*[:(]/.exec(why)?.[1] ?? "";
+  // " | model: keep 85% / junk 12% / blank 2% (Others)" (blank_junk/stage.py reason_with_model): one column each.
+  const chance = (name: string) => new RegExp(`${name}\\s+(\\d+%)`).exec(model)?.[1] ?? "—";
+  const modelLabel = /\(([^)]+)\)\s*$/.exec(model)?.[1] ?? "—";
   return (
     <div className="section-coords-panel">
       <div className="section-coords-title">Blank / Junk (rules)</div>
@@ -5119,7 +5133,10 @@ function BlankJunkDebug({ page }: { page: ImagingPageResult | null }) {
                 <col className="llm-col-metric" />
                 <col className="llm-col-status" />
                 <col className="llm-col-small" />
-                <col className="llm-col-answer" />
+                <col className="llm-col-small" />
+                <col className="llm-col-small" />
+                <col className="llm-col-small" />
+                <col className="llm-col-status" />
                 <col className="bj-col-why" />
               </colgroup>
               <thead>
@@ -5127,7 +5144,10 @@ function BlankJunkDebug({ page }: { page: ImagingPageResult | null }) {
                   <th>Decision</th>
                   <th>Rule</th>
                   <th>Conf.</th>
-                  <th>Model (keep / junk / blank)</th>
+                  <th>Model keep</th>
+                  <th>Model junk</th>
+                  <th>Model blank</th>
+                  <th>Model label</th>
                   <th>Why</th>
                 </tr>
               </thead>
@@ -5136,8 +5156,71 @@ function BlankJunkDebug({ page }: { page: ImagingPageResult | null }) {
                   <td>{page.blankOrJunk || "—"}</td>
                   <td>{rule || "—"}</td>
                   <td>{pct(page.blankJunkConfidence ?? null)}</td>
-                  <td>{model || "not stored (re-run blank_junk)"}</td>
+                  {model ? (
+                    <>
+                      <td>{chance("keep")}</td>
+                      <td>{chance("junk")}</td>
+                      <td>{chance("blank")}</td>
+                      <td>{modelLabel}</td>
+                    </>
+                  ) : (
+                    <td colSpan={4}>not stored (re-run blank_junk on the new code)</td>
+                  )}
                   <td>{why.trim() || "—"}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 2026-12-30 (user: "The debug can we have continuity rules also shown"): the page's Break Before -- joined to the
+ * page before or a new document -- who decided it, its score and confidence, and the signals behind it. */
+function ContinuityDebug({ page }: { page: ImagingPageResult | null }) {
+  const relation = page?.continuityRelation;
+  const decision = relation === "new_document" ? "New document" : relation === "continue" ? "Continues previous" : relation || "—";
+  const score = page?.continuityScore;
+  const note = page?.noteSection
+    ? `${page.noteSection === "note" ? "Note" : "Additional"}${page.isNoteEnd ? " · note end" : ""}${page.noteEndReason ? ` (${page.noteEndReason})` : ""}`
+    : "—";
+  return (
+    <div className="section-coords-panel">
+      <div className="section-coords-title">Continuity (break before this page)</div>
+      <div className="section-coords-list kv-debug">
+        {!page || (!relation && !page.documentLabel) ? (
+          <p className="section-coords-empty">No continuity row stored for this page</p>
+        ) : (
+          <div className="kv-debug-field">
+            <table className="kv-debug-table">
+              <colgroup>
+                <col className="llm-col-metric" />
+                <col className="llm-col-status" />
+                <col className="llm-col-small" />
+                <col className="llm-col-small" />
+                <col className="llm-col-answer" />
+                <col className="bj-col-why" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>Decision</th>
+                  <th>Decided by</th>
+                  <th>Score</th>
+                  <th>Conf.</th>
+                  <th>Document / note</th>
+                  <th>Signals</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>{decision}{page.sharedStart ? " (new note mid-page)" : ""}</td>
+                  <td>{page.continuityDecidedBy || "—"}</td>
+                  <td>{score == null ? "—" : `${score > 0 ? "+" : ""}${score}`}</td>
+                  <td>{pct(page.continuityConfidence ?? null)}</td>
+                  <td>{page.documentLabel || "—"}{note !== "—" ? ` · ${note}` : ""}</td>
+                  <td>{page.continuityEvidence || "not in the database (staging/continuity.json only)"}</td>
                 </tr>
               </tbody>
             </table>
