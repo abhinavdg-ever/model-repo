@@ -48,13 +48,19 @@ STAGE_COLUMNS = (
     "rss_after_mb", "spike_mb", "retained_mb", "hwm_mb", "children_peak_mb", "total_peak_mb",
     "container_before_mb", "container_peak_mb", "container_limit_mb", "concurrent", "error",
     "container_anon_mb", "container_file_mb",
+    # 2026-12-30 (user: "Container is 4GB.. process is 6GB"): RSS split at the stage's RSS peak -- anon is the
+    # process's own memory (what can run the container out of memory), file the mapped files (model weights,
+    # libraries; charged to whichever cgroup first read them), shmem shared memory.
+    "rss_anon_peak_mb", "rss_file_peak_mb", "rss_shmem_peak_mb",
 )
-TIMELINE_COLUMNS = ("time", "host", "pid", "rss_mb", "children_mb", "container_mb", "running")
+TIMELINE_COLUMNS = ("time", "host", "pid", "rss_mb", "children_mb", "container_mb", "running",
+                    "rss_anon_mb", "rss_file_mb")
 # 2026-12-26 (user: the one-worker memory test, utilities/memory_report.py): one row per chart once it is
 # released (RSS at its end, after gc.collect, after malloc_trim), and one per model loaded.
 CHART_COLUMNS = (
     "time", "host", "pid", "chart", "pages", "rss_end_mb", "rss_after_gc_mb", "rss_after_trim_mb",
     "container_mb", "container_anon_mb", "container_file_mb", "models_loaded",
+    "rss_anon_end_mb", "rss_file_end_mb", "rss_shmem_end_mb",
 )
 MODEL_COLUMNS = ("time", "host", "pid", "model", "added_mb", "rss_after_mb", "seconds", "error")
 
@@ -91,6 +97,21 @@ def _statm_rss(pid: str = "self") -> Optional[int]:
             return int(fh.read().split()[1]) * _PAGE
     except (OSError, ValueError, IndexError):
         return None
+
+
+def rss_split() -> dict[str, int]:
+    """This process's RSS split (Linux /proc/self/status RssAnon / RssFile / RssShmem) in bytes; {} elsewhere."""
+    names = {"RssAnon:": "anon", "RssFile:": "file", "RssShmem:": "shmem"}
+    out: dict[str, int] = {}
+    try:
+        with open("/proc/self/status", encoding="ascii") as fh:
+            for line in fh:
+                key = line.split(None, 1)[0] if line.strip() else ""
+                if key in names:
+                    out[names[key]] = int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        return {}
+    return out
 
 
 def _child_pids() -> list[str]:
@@ -219,6 +240,7 @@ class Window:
         self.total_peak = self.rss_peak
         self.container_peak = self.container_before or 0
         self.container_at_peak: dict[str, int] = {}
+        self.rss_at_peak: dict[str, int] = rss_split()
         self.concurrent = 1
         self.alone = True
         self.hwm_reset = False
@@ -238,6 +260,8 @@ def _sample_once() -> dict[str, Optional[int]]:
         for w in windows:
             w.concurrent = max(w.concurrent, len(windows))
             if rss is not None:
+                if rss > w.rss_peak:
+                    w.rss_moved = True
                 w.rss_peak = max(w.rss_peak, rss)
                 w.total_peak = max(w.total_peak, rss + kids)
             w.children_peak = max(w.children_peak, kids)
@@ -245,11 +269,17 @@ def _sample_once() -> dict[str, Optional[int]]:
                 w.container_peak = cg
                 w.peak_moved = True
         moved = [w for w in windows if getattr(w, "peak_moved", False)]
+        rss_moved = [w for w in windows if getattr(w, "rss_moved", False)]
     if moved:  # anon / file read only when a container peak moved, not every sample
         split = container_stat()
         with _LOCK:
             for w in moved:
                 w.container_at_peak, w.peak_moved = split, False
+    if rss_moved:  # the RSS split, only when an RSS peak moved
+        own = rss_split()
+        with _LOCK:
+            for w in rss_moved:
+                w.rss_at_peak, w.rss_moved = own, False
     return {"rss": rss, "kids": kids, "cg": cg}
 
 
@@ -265,9 +295,11 @@ def _sampler_loop() -> None:
                 running = ";".join(sorted(f"{w.chart}/{w.stage}" for w in _OPEN.values()
                                           if w.stage != "chart"))
             if running:  # idle seconds are not worth a line
+                own = rss_split()
                 _append("memory_timeline", TIMELINE_COLUMNS, {
                     "rss_mb": _mb(values["rss"]), "children_mb": _mb(values["kids"]),
                     "container_mb": _mb(values["cg"]), "running": running,
+                    "rss_anon_mb": _mb(own.get("anon")), "rss_file_mb": _mb(own.get("file")),
                 })
         time.sleep(interval)
 
@@ -330,12 +362,15 @@ def end(window: Optional[Window], *, error: str = "") -> Optional[dict[str, Any]
             "concurrent": window.concurrent, "error": (error or "")[:200],
             "container_anon_mb": _mb(window.container_at_peak.get("anon")),
             "container_file_mb": _mb(window.container_at_peak.get("file")),
+            "rss_anon_peak_mb": _mb(window.rss_at_peak.get("anon")),
+            "rss_file_peak_mb": _mb(window.rss_at_peak.get("file")),
+            "rss_shmem_peak_mb": _mb(window.rss_at_peak.get("shmem")),
         }
         logger.info(
-            "memory %s: before %s MB, peak %s, after %s, spike %s, retained %s, children %s, "
+            "memory %s: before %s MB, peak %s (anon %s, file %s), after %s, spike %s, retained %s, children %s, "
             "container peak %s MB, %ss%s",
-            window.stage, row["rss_before_mb"], row["rss_peak_mb"], row["rss_after_mb"],
-            row["spike_mb"], row["retained_mb"], row["children_peak_mb"],
+            window.stage, row["rss_before_mb"], row["rss_peak_mb"], row["rss_anon_peak_mb"], row["rss_file_peak_mb"],
+            row["rss_after_mb"], row["spike_mb"], row["retained_mb"], row["children_peak_mb"],
             row["container_peak_mb"], row["seconds"],
             "" if window.concurrent <= 1 else f" ({window.concurrent} running in this process)",
         )
@@ -394,6 +429,9 @@ def chart_released(chart: str, pages: Any, rss_end: Optional[int], rss_after_gc:
                "rss_after_gc_mb": _mb(rss_after_gc), "rss_after_trim_mb": _mb(rss_after_trim),
                "container_mb": _mb(container_bytes()), "container_anon_mb": _mb(split.get("anon")),
                "container_file_mb": _mb(split.get("file")), "models_loaded": ";".join(_MODELS_LOADED)}
+        own = rss_split()
+        row.update({"rss_anon_end_mb": _mb(own.get("anon")), "rss_file_end_mb": _mb(own.get("file")),
+                    "rss_shmem_end_mb": _mb(own.get("shmem"))})
         logger.info("memory chart %s released: end %s MB, after gc %s, after trim %s, container %s",
                     chart, row["rss_end_mb"], row["rss_after_gc_mb"], row["rss_after_trim_mb"], row["container_mb"])
         _append("memory_charts", CHART_COLUMNS, row)
@@ -414,6 +452,23 @@ def _to_file() -> bool:
     return (os.environ.get("LOG_TO_FILE") or "true").strip().lower() in _TRUE
 
 
+def _upgrade_header(path: Path, columns: tuple[str, ...]) -> None:
+    """A file started today under older columns is rewritten under the new ones (its rows kept, new columns
+    empty), so a release mid-day never misaligns rows (2026-12-30: the RSS split columns)."""
+    with path.open(encoding="utf-8", newline="") as fh:
+        header = next(csv.reader(fh), None)
+    if header is None or tuple(header) == tuple(columns):
+        return
+    with path.open(encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    tmp = path.with_name(path.name + ".tmp")
+    with tmp.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=columns, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+    tmp.replace(path)
+
+
 def _append(stem: str, columns: tuple[str, ...], row: dict[str, Any]) -> None:
     if not _to_file():
         return
@@ -429,6 +484,8 @@ def _append(stem: str, columns: tuple[str, ...], row: dict[str, Any]) -> None:
                 "host": os.environ.get("HOSTNAME") or "", "pid": os.getpid(), **row}
         with _FILE_LOCK:
             new = not path.exists()
+            if not new:
+                _upgrade_header(path, columns)
             with path.open("a", encoding="utf-8", newline="") as fh:
                 writer = csv.DictWriter(fh, fieldnames=columns, extrasaction="ignore")
                 if new:

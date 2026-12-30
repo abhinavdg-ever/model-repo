@@ -98,6 +98,10 @@ Leave out `--date` to read every day in the folder. The files are deleted with t
 - **Leak check:** in part 2, RSS after trim should settle after the first chart or two. If it climbs by several
   hundred MB on every chart, note the chart and stage rows.
 - **Model loads:** part 3 shows what each model adds the first time it is used. It stays for the life of the worker.
+- **Process above container?** RSS counts memory-mapped files (model weights, torch / onnxruntime libraries) that
+  the container may not be charged for. `rss_anon_peak_mb` (`memory_stages`) and `rss_anon_end_mb` (`memory_charts`)
+  are the process's own memory, the part that can run the container out of memory; `rss_file_*` are the mapped
+  files. Size the worker by anon, and by the container's own peak.
 
 ## 7. Put it back
 

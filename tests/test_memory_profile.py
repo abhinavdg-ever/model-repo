@@ -53,3 +53,42 @@ def test_no_file_when_log_to_file_off(monkeypatch, tmp_path):
     row = memory_profile.end(memory_profile.begin("chart_b", "dos_extract:1"))
     assert row is not None
     assert not list(tmp_path.glob("memory_stages.*.csv"))
+
+
+def test_rss_split_reads_proc_status(monkeypatch, tmp_path):
+    # 2026-12-30 (user: "add the RssAnon and RssFile columns"): Linux /proc/self/status, in bytes.
+    status = tmp_path / "status"
+    status.write_text("Name:\tpython\nVmRSS:\t 6000 kB\nRssAnon:\t 4000 kB\nRssFile:\t 1900 kB\nRssShmem:\t 100 kB\n",
+                      encoding="ascii")
+    real_open = open
+    monkeypatch.setattr("builtins.open", lambda path, *a, **k: real_open(status if path == "/proc/self/status" else path,
+                                                                          *a, **k))
+    assert memory_profile.rss_split() == {"anon": 4000 * 1024, "file": 1900 * 1024, "shmem": 100 * 1024}
+
+
+def test_the_stage_row_carries_the_split_columns(monkeypatch, tmp_path):
+    monkeypatch.setenv("MEMORY_PROFILE", "true")
+    monkeypatch.setenv("LOG_TO_FILE", "true")
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(memory_profile, "rss_split", lambda: {"anon": 3 << 30, "file": 2 << 30, "shmem": 0})
+    row = memory_profile.end(memory_profile.begin("chart_c", "dos_extract:1"))
+    assert (row["rss_anon_peak_mb"], row["rss_file_peak_mb"], row["rss_shmem_peak_mb"]) == (3072, 2048, 0)
+
+
+def test_a_file_under_the_old_columns_is_upgraded_not_misaligned(monkeypatch, tmp_path):
+    monkeypatch.setenv("MEMORY_PROFILE", "true")
+    monkeypatch.setenv("LOG_TO_FILE", "true")
+    monkeypatch.setenv("LOG_DIR", str(tmp_path))
+    from common.ist import now_ist
+
+    path = tmp_path / f"memory_stages.{now_ist().date().isoformat()}.csv"
+    old = memory_profile.STAGE_COLUMNS[:-3]
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=old)
+        writer.writeheader()
+        writer.writerow({"chart": "chart_old", "stage": "ocr_prelim:1"})
+    memory_profile.end(memory_profile.begin("chart_new", "dos_extract:1"))
+    with path.open(encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    assert [r["chart"] for r in rows] == ["chart_old", "chart_new"]
+    assert tuple(rows[0]) == memory_profile.STAGE_COLUMNS and rows[0]["rss_anon_peak_mb"] == ""
