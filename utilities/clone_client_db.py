@@ -77,7 +77,7 @@ CHART_TABLES = (
 )
 # Chart-linked tables review-ui never reads: not copied (2026-10-28, user: only what the
 # screens need). A chart's old rows in them go with it (ON DELETE CASCADE).
-NOT_COPIED = ("pipeline_jobs", "page_usage")  # run log and monitoring: ours, not the client's
+NOT_COPIED = ("pipeline_jobs",)  # the run log: ours, not the client's (page_usage dropped 2026-12-27)
 # 2026-12-20: our LLM cost by chart -- review-ui's admin LLM Cost page reads it, but the client never gets our costs.
 # run_usage too (2026-12-21): the LLM Cost page reads its Doc Intel page count.
 READ_NOT_COPIED = ("chart_llm_cost", "run_usage")

@@ -669,8 +669,8 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     fields["continuityDecidedBy"] = k.get("decided_by")
                     # 2026-12-30 (user: "The debug can we have continuity rules also shown"): the break-before
                     # decision, its score and the signals behind it (engine.py summary()).
-                    # relation was dropped 2026-12-27 (schema/pending): new vs continues from the position. The signals
-                    # and score are back since 2026-12-30 (pending/2026-12-30_continuity_evidence.sql).
+                    # relation was dropped 2026-12-27 (schema/migrations/2026-12-27.sql): new vs continues from the position. The signals
+                    # and score are back since 2026-12-30 (migrations/2026-12-30.sql).
                     fields["continuityRelation"] = (
                         "new_document" if position in ("first", "single") else "continue" if position else None
                     )

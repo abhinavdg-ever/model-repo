@@ -8,7 +8,6 @@ schema/
 ├── migrate.sql         upgrades an EXISTING database to schema.sql. Safe to run again and again.
 ├── migrations/         one dated file per change day; migrate.sql runs them in order.
 │   └── 2026-10-16.sql … 2026-11-07.sql
-├── pending/            changes since 2026-12-27, kept apart (Postgres is being retired): applied by hand
 └── tools/              destructive helpers. Read the file before running it.
     ├── clear_schema.sql                 drops everything in `public`
     └── clear_results_keep_manifest.sql  deletes results, keeps roster, ground truth, stages
@@ -21,12 +20,12 @@ schema/
 | New, empty database | `schema.sql` |
 | Existing database, any age since 2026-10-07 | `migrate.sql` |
 | Not sure | `migrate.sql`: it skips whatever is already there |
-| A change in `pending/` (optional, by hand) | that file: see `pending/README.md` |
 | Start over (data lost) | dump first, then `tools/clear_schema.sql`, then `schema.sql` |
 
-`migrate.sql` only adds columns, tables and indexes, widens CHECK lists and replaces views.
-It never drops a column or deletes a row. The only tables it drops are two retired ones that
-nothing ever read (`accuracy_snapshot`, `encounter_results`). Run it as the database user that owns the tables
+`migrate.sql` only adds columns, tables and indexes, widens CHECK lists and replaces views, with one exception:
+`migrations/2026-12-27.sql` (the cleanup once kept in `pending/`, merged 2026-12-31) drops the Part 2 tables, the
+unused columns, `page_usage`, `confidence_calibration` and the `pipeline_stage` rows the chain no longer runs. It also
+drops two retired tables nothing ever read (`accuracy_snapshot`, `encounter_results`). Run it as the database user that owns the tables
 (the `DATABASE_URL` user).
 
 ## Commands
@@ -60,8 +59,7 @@ cause and run it again; the files that already ran are skipped harmlessly.
 
 ## Adding a change
 
-1. Since 2026-12-27 a new change goes in `pending/` instead (see `pending/README.md`). Before that:
-   edit `schema.sql`.
+1. Edit `schema.sql` (the `pending/` files of 2026-12-27..30 were merged into `migrations/` on 2026-12-31).
 2. Add the same change to `migrations/<today>.sql`, written so it can run twice
    (`ADD COLUMN IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`, `DROP CONSTRAINT IF EXISTS`
    before `ADD CONSTRAINT`, `CREATE OR REPLACE VIEW` with columns only appended).

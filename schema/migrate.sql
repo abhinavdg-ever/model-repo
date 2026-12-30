@@ -72,4 +72,8 @@ SET client_min_messages TO WARNING;
 \ir migrations/2026-12-20.sql
 \echo '2026-12-22  blank_junk_classification.page_match_score + encounter_match_score'
 \ir migrations/2026-12-22.sql
+\echo '2026-12-27  chart_list.spanish_share; old pipeline_stage rows, Part 2 tables, unused columns, page_usage and confidence_calibration dropped'
+\ir migrations/2026-12-27.sql
+\echo '2026-12-30  page_continuity_results.evidence + score; member_extraction_results.other_dobs'
+\ir migrations/2026-12-30.sql
 \echo 'Done: the database matches schema/schema.sql.'

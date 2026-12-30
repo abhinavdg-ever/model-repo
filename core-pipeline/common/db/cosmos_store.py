@@ -64,7 +64,7 @@ FINAL_FIELDS = {"imaging_final": "final", "imaging_final_llm": "final_llm"}
 COMMON_FIELDS = {"quality", "ocr"}        # read by many stages: the page document's "common"
 LLM_REVIEW = "llm_review_required"        # kept on the quality row in memory, at the top of the document
 # Row keys never written to Cosmos: nothing reads them (column audit 2026-12-27; the SQL columns are
-# dropped in schema/pending/). Kept on purpose: the keys cosmos_layout.EXTRACTED shows as a source, the columns
+# dropped in schema/migrations/2026-12-27.sql). Kept on purpose: the keys cosmos_layout.EXTRACTED shows as a source, the columns
 # the local CSVs print, and page_stage_status.error_message (the record of a page that failed).
 COSMOS_DROP: dict[str, frozenset[str]] = {
     "page": frozenset({"file_size_bytes"}),

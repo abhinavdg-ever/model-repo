@@ -3,9 +3,16 @@
 Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented) and `v2.sql`
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
+## 2026-12-31 -- schema/pending merged into migrations
+
+The `pending/` files were merged by date (user: "consolidate by date and add"): `migrations/2026-12-27.sql`
+(spanish_share, pipeline_stage cleanup, Part 2 tables, unused columns + page_usage, confidence_calibration) and
+`migrations/2026-12-30.sql` (continuity evidence / score, other_dobs), both run by `migrate.sql`. `schema.sql` no longer
+defines the dropped columns, `page_usage` or `confidence_calibration`. `2026-12-27.sql` is the one migration that drops.
+
 ## 2026-12-30 -- member_extraction_results.other_dobs
 
-`other_dobs JSONB NOT NULL DEFAULT '[]'`: the page's other DOBs read above the Extracted cut, shown beside its DOB (user: "Same as member name same logic"). Hand-apply `schema/pending/2026-12-30_member_other_dobs.sql`; the pipeline writes it only when the column exists.
+`other_dobs JSONB NOT NULL DEFAULT '[]'`: the page's other DOBs read above the Extracted cut, shown beside its DOB (user: "Same as member name same logic"). Now in `migrations/2026-12-30.sql`; the pipeline writes it only when the column exists.
 
 ```
  * page_continuity_results.evidence / score back (2026-12-30, user: 'add the column back'): the Break Before's

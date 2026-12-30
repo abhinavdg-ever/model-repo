@@ -124,10 +124,12 @@ SELECT status, count(*) FROM chart_list GROUP BY status;
 SELECT stage_name, pass_no, seq FROM pipeline_stage ORDER BY seq;
 ```
 
-Apply a pending change (VM):
+Apply a dated migration (VM; each is re-runnable; `migrate.sql` uses `\ir`, which cannot reach files through
+`docker exec`, so pipe the files the database still needs, oldest first):
 
 ```bash
-docker exec -i postgres-db psql -U postgres -d imaging_outputs -v ON_ERROR_STOP=1 < schema/pending/<file>.sql
+docker exec -i postgres-db psql -U postgres -d imaging_outputs -v ON_ERROR_STOP=1 < schema/migrations/2026-12-27.sql
+docker exec -i postgres-db psql -U postgres -d imaging_outputs -v ON_ERROR_STOP=1 < schema/migrations/2026-12-30.sql
 ```
 
 ## 7. Copy charts to the client database (Windows, cmd.exe, in `utilities\`)

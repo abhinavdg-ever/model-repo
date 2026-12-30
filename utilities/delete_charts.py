@@ -22,7 +22,7 @@ With ``--with-ground-truth``: the charts' page ground truth (and its history), c
 truth, chart reviews, encounter reviews and QA ground truth, which are keyed by chart name.
 With ``--with-manifest``: their manifest_member_list rows (record_id = chart name); a re-run
 then needs the manifest loaded again.
-With ``--with-usage``: their run_usage and page_usage monitoring rows.
+With ``--with-usage``: their run_usage monitoring rows (page_usage was dropped 2026-12-27).
 ``--all``: all three.
 
 Nothing is deleted without ``--yes``: without it the counts are printed and nothing is written.
@@ -59,7 +59,6 @@ def plan(args) -> list[tuple[str, str, str]]:
     """(label, table, WHERE on the chart ids %(ids)s / names %(names)s), in delete order."""
     steps: list[tuple[str, str, str]] = []
     if args.with_usage:
-        steps.append(("usage", "page_usage", "chart_id = ANY(%(ids)s)"))
         steps.append(("usage", "run_usage", "chart_name = ANY(%(names)s)"))
     if args.with_ground_truth:
         # page_ground_truth_entry goes with page_ground_truth (ON DELETE CASCADE).
@@ -79,7 +78,7 @@ def main(argv=None) -> int:
     parser.add_argument("--with-ground-truth", action="store_true",
                         help="also delete their ground truth, reviews and QA ground truth")
     parser.add_argument("--with-manifest", action="store_true", help="also delete their manifest_member_list rows")
-    parser.add_argument("--with-usage", action="store_true", help="also delete their run_usage / page_usage rows")
+    parser.add_argument("--with-usage", action="store_true", help="also delete their run_usage rows")
     parser.add_argument("--all", action="store_true", help="--with-ground-truth --with-manifest --with-usage")
     parser.add_argument("--yes", action="store_true", help="really delete (without it: a dry run)")
     args = parser.parse_args(argv)

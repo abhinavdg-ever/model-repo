@@ -913,7 +913,7 @@ def upsert_quality(
     review_required: Optional[bool] = None,
 ) -> None:
     """Upsert one page's quality / HW / page-type / rotation row. ``review_required`` is accepted and not
-    stored (column dropped by schema/pending/2026-12-27_drop_unused_columns.sql)."""
+    stored (column dropped by schema/migrations/2026-12-27.sql)."""
     import json
 
     detail = quality_detail if quality_detail is not None else {}
@@ -1981,10 +1981,10 @@ def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, 
                         ("ALTER TABLE page_continuity_results ADD COLUMN IF NOT EXISTS label VARCHAR(60)",
                          *_CONTINUITY_PN_COLUMNS))
         _continuity_label_ready = True
-    # relation is NOT NULL until schema/pending/2026-12-27_drop_unused_columns.sql drops it: written while it exists.
+    # relation is NOT NULL until schema/migrations/2026-12-27.sql drops it: written while it exists.
     relation = _has_column(conn, "page_continuity_results", "relation")
     # 2026-12-30 (user: "add the column back"): the Break Before's signals and score for review-ui's Debug tab
-    # (schema/pending/2026-12-30_continuity_evidence.sql); written once the columns exist.
+    # (schema/migrations/2026-12-30.sql); written once the columns exist.
     signals = _has_column(conn, "page_continuity_results", "evidence") and _has_column(
         conn, "page_continuity_results", "score")
     extra_cols = (", relation" if relation else "") + (", evidence, score" if signals else "")
@@ -2079,7 +2079,7 @@ def upsert_member_extraction(
     """One page's member row. ``other_names``: the people the page names who are not the
     manifest member (2026-10-27), written when the table has the column. ``other_dobs``: the page's other
     DOBs read as strongly as a second name (2026-12-30), written when the table has the column
-    (schema/pending/2026-12-30_member_other_dobs.sql)."""
+    (schema/migrations/2026-12-30.sql)."""
     conn.execute(
         """
         INSERT INTO member_extraction_results (
@@ -2577,7 +2577,7 @@ def insert_run_usage(conn: Any, row: dict[str, Any], columns: Sequence[str],
                      page_columns: Sequence[str] = ()) -> None:
     """One run_usage row, as apps/worker/usage.py builds it. JSON columns arrive as dicts / lists. The page rows
     (``row["page_usage"]``) are not stored: nothing read the page_usage table (2026-12-27; dropped by
-    schema/pending/2026-12-27_drop_unused_columns.sql). ``page_columns`` is accepted for the callers."""
+    schema/migrations/2026-12-27.sql). ``page_columns`` is accepted for the callers."""
     values = [json.dumps(row[c]) if c in ("stage_seconds", "llm_usage") else row[c] for c in columns]
     conn.execute(f"INSERT INTO run_usage ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))})", values)
 

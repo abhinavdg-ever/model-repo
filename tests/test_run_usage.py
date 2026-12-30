@@ -73,8 +73,8 @@ def _table(name: str) -> str:
 def test_the_rows_match_the_tables():
     for column in usage.COLUMNS:
         assert f"\n    {column} " in _table("run_usage"), column
-    for column in ("run_usage_id", *usage.PAGE_COLUMNS):
-        assert f"\n    {column} " in _table("page_usage"), column
+    # The page rows are kept by the memory / Cosmos stores only: Postgres page_usage was dropped (2026-12-27).
+    assert "CREATE TABLE page_usage (" not in (Path(__file__).resolve().parents[1] / "schema" / "schema.sql").read_text(encoding="utf-8")
 
 
 def test_the_memory_store_keeps_the_page_rows():

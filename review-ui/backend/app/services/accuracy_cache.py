@@ -750,7 +750,8 @@ def _page(row: tuple, extra: tuple = ()) -> ImagingPageResult:
 
 # A built report is reused for this long, so reopening the page (or Back from
 # a chart) does not re-query Postgres. A ground-truth save here clears it at
-# once; a pipeline run elsewhere shows up within the window, or on Refresh.
+# once; a pipeline run elsewhere shows up within the window, or on Refresh. Older than this, it is still shown
+# while a new one is built in the background (2026-12-31).
 REPORT_TTL_SEC = 60.0
 
 _reports: dict[tuple[str, str, str], tuple[float, AccuracyReportResponse]] = {}
@@ -785,10 +786,24 @@ def load_report(
     key = ("cosmos" if on_cosmos else settings.database_url, settings.db_schema, source, extracted_mode.mode(),
            final_source.mode(), tag_archive.showing(), deployment_choice.key(), basis)
     asked = time.monotonic()
+
+    def build() -> AccuracyReportResponse:
+        report = (_build_report_cosmos(settings, source, basis) if on_cosmos
+                  else _scored_postgres(_build_report(settings, source), basis))
+        with _reports_lock:
+            _reports[key] = (time.monotonic(), report)
+        return report
+
     if not fresh:
         with _reports_lock:
             cached = _reports.get(key)
         if cached and asked - cached[0] < REPORT_TTL_SEC:
+            return _slim(cached[1], with_document)
+        # 2026-12-31 (user: "taking a little longer"; ~70 s for 1,600 charts): an older report is shown at once and
+        # rebuilt in the background (one rebuild per key at a time); the next open gets the new one. Refresh (fresh)
+        # still waits for a new build.
+        if cached:
+            _rebuild_in_background(key, build)
             return _slim(cached[1], with_document)
     # One build at a time per key: a second request (React StrictMode fires the
     # screen's fetch twice in dev) waits and takes the report built meanwhile.
@@ -797,11 +812,34 @@ def load_report(
             cached = _reports.get(key)
         if cached and cached[0] >= asked:
             return _slim(cached[1], with_document)
-        report = (_build_report_cosmos(settings, source, basis) if on_cosmos
-                  else _scored_postgres(_build_report(settings, source), basis))
-        with _reports_lock:
-            _reports[key] = (time.monotonic(), report)
-        return _slim(report, with_document)
+        return _slim(build(), with_document)
+
+
+_rebuilding: set[tuple] = set()
+
+
+def _rebuild_in_background(key: tuple, build) -> None:
+    """Run ``build`` on a thread unless one is already running for ``key``; the request's context (the Final /
+    Extracted / deployment choices read from context variables) goes with it."""
+    import contextvars
+
+    with _reports_lock:
+        if key in _rebuilding:
+            return
+        _rebuilding.add(key)
+    context = contextvars.copy_context()
+
+    def run() -> None:
+        try:
+            with _build_lock(key):
+                context.run(build)
+        except Exception as exc:  # noqa: BLE001 -- the old report stays; the next open tries again
+            logger.warning("accuracy report background rebuild failed: %s", exc)
+        finally:
+            with _reports_lock:
+                _rebuilding.discard(key)
+
+    threading.Thread(target=run, name="accuracy-rebuild", daemon=True).start()
 
 
 def _slim(report: AccuracyReportResponse, with_document: bool) -> AccuracyReportResponse:

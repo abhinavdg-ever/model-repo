@@ -26,7 +26,7 @@ client's, as for `clone_client_db.py`). The list is a text file, one chart name 
 chart_ids). Always: the `chart_list` row and every result of the chart (pages, OCR, member, DOS,
 page type, continuity, final values, jobs), as review-ui's admin Delete; each is logged in
 `chart_deletion`. `--with-ground-truth`: also its ground truth, reviews and QA ground truth.
-`--with-manifest`: its `manifest_member_list` rows. `--with-usage`: its `run_usage` / `page_usage`.
+`--with-manifest`: its `manifest_member_list` rows. `--with-usage`: its `run_usage`.
 `--all`: all three. **Without `--yes` it is a dry run** (counts only). One transaction.
 
 ```

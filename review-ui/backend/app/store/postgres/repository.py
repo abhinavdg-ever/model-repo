@@ -104,7 +104,7 @@ _OVERLAY_SQL: dict[str, str] = {
                                    m.page_status,
                                    -- NULL until migrations/2026-10-27.sql adds the column.
                                    to_jsonb(m) -> 'other_names',
-                                   -- 2026-12-30: NULL until schema/pending/2026-12-30_member_other_dobs.sql.
+                                   -- 2026-12-30: NULL until schema/migrations/2026-12-30.sql.
                                    to_jsonb(m) -> 'other_dobs'
                             FROM member_extraction_results m
                             JOIN chart_list c ON c.id = m.chart_id

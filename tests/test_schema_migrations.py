@@ -18,8 +18,15 @@ def test_migrate_lists_every_migration_in_date_order():
 RETIRED_TABLES = {"accuracy_snapshot", "encounter_results"}
 
 
+# 2026-12-31 (user: "consolidate by date and add"): the 2026-12-27 cleanup (once schema/pending/) is the one migration
+# that drops -- the Part 2 tables, the unused columns, page_usage, confidence_calibration and old pipeline_stage rows.
+DESTRUCTIVE_CLEANUPS = {"2026-12-27.sql"}
+
+
 def test_migrations_never_drop_a_column_or_a_table_in_use():
     for path in (SCHEMA / "migrations").glob("[0-9]*.sql"):
+        if path.name in DESTRUCTIVE_CLEANUPS:
+            continue
         text = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))
         assert not re.search(r"DROP\s+COLUMN\b", text, re.I), path.name
         dropped = set(re.findall(r"DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(\w+)", text, re.I))

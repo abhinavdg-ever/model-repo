@@ -19,7 +19,6 @@
 --   page_stage_status            per-page per-stage per-pass progress
 --   pipeline_jobs                run log
 --   run_usage                    monitoring: time, Doc Intel and LLM cost per run
---   page_usage                   Doc Intel and LLM cost per page per run
 --   chart_llm_cost               last run per chart: LLM cost by type, Doc Intel, total
 --   manifest_member_list         the client roster and chart metadata
 --   ocr_quality_results          rotation, quality, handwriting (stage 1)
@@ -285,7 +284,6 @@ CREATE TABLE page_list (
 
     -- Image identity: image-level duplicate detection and download idempotency.
     image_sha256     CHAR(64),
-    file_size_bytes  BIGINT,
 
     -- Which workspace image OCR/stages should read. Mirrors page_image_path():
     --   use_corrected=false → image_path = pages/<page_name>     (Raw_Input ingest)
@@ -603,7 +601,6 @@ CREATE TABLE ocr_results (
     ocr_type     VARCHAR(30) NOT NULL CHECK (ocr_type IN ('tesseract','docling','azuredocintel')),
     raw_text     TEXT,
     char_count   INT,
-    text_sha256  CHAR(64),
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id, ocr_type)
@@ -649,14 +646,11 @@ CREATE TABLE ocr_quality_results (
     is_readable             BOOLEAN,
     -- Readability v2 (2026-11-28, user; docs/specials/READABILITY_V2_LOGIC.md): the 0-1 score, how
     -- sure the Yes / No is, the rule (R0-R5; R0 = Not Applicable, a blank page) and the review band.
-    readability_score       NUMERIC(5,4),
     readability_confidence  NUMERIC(5,4),
     readability_rule        VARCHAR(8),
-    readability_review_required BOOLEAN,
     handwritten_area_pct    NUMERIC(5,2) CHECK (handwritten_area_pct IS NULL OR
                             handwritten_area_pct BETWEEN 0 AND 100),
     -- Low quality (not on a blank page), uncertain type, or not visible.
-    review_required         BOOLEAN,
 
     -- Text orientation as scanned: degrees clockwise the text sits from upright
     -- (0/90/180/270). The correction applied is 360 minus this.
@@ -721,8 +715,6 @@ CREATE TABLE blank_junk_classification (
     duplicate_confidence NUMERIC(5,4),
     -- The duplicate check's matches on its pass-3 row (2026-12-22, user: "store encounter level match and page level
     -- match"): the page's best page-to-page match, and its encounter's best match to another encounter (NULL: none).
-    page_match_score      NUMERIC(5,4),
-    encounter_match_score NUMERIC(5,4),
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id, pass_no)
@@ -767,20 +759,6 @@ CREATE TABLE dos_extraction_results (
     date_of_service_from_doclevel   DATE,
     date_of_service_to_doclevel     DATE,
 
-    -- MULTI-VALUED — every date found on the page, in the order found.
-    -- A JSON array of objects whose keys mirror the column names above:
-    --   [{"seq": 1,
-    --     "date_of_service_from": "2024-03-15",
-    --     "date_of_service_to":   "2024-03-15",
-    --     "source_keyword":       "Date of Service",
-    --     "confidence":           0.95}, ...]
-    -- Empty array when the page carries none — never NULL.
-    dates                           JSONB NOT NULL DEFAULT '[]'::jsonb
-                                    CHECK (jsonb_typeof(dates) = 'array'),
-    -- Derived, so it can never drift from `dates`.
-    date_count                      INT GENERATED ALWAYS AS
-                                    (jsonb_array_length(dates)) STORED,
-
     extraction_method               VARCHAR(20)
                                     -- 'kv': a date the key/value ranker supplied.
                                     CHECK (extraction_method IS NULL OR extraction_method IN
@@ -812,11 +790,6 @@ CREATE TABLE page_classification (
     model_type                VARCHAR(100),
     decided_by                VARCHAR(30),
     needs_review              BOOLEAN NOT NULL DEFAULT FALSE,
-    bert_model_type           VARCHAR(100),
-    bert_confidence           NUMERIC(5,4),
-    keyword_page_subtype      VARCHAR(200),
-    keyword_score             NUMERIC(6,2),
-    keyword_margin            NUMERIC(6,2),
     keyword_title_hit         BOOLEAN,
     page_subtype              VARCHAR(200),
     classification_category   VARCHAR(20) NOT NULL CHECK (classification_category IN (
@@ -824,9 +797,6 @@ CREATE TABLE page_classification (
                               )),
     duplicate_flag            BOOLEAN NOT NULL DEFAULT FALSE,
     confidence                NUMERIC(5,4),
-    confidence_level          VARCHAR(10) CHECK (confidence_level IS NULL OR confidence_level IN (
-                                  'high','medium','low'
-                              )),
     -- The v24 page axes behind page_type / page_subtype (page_classify/axes.py):
     -- route, l1/l2/l3, specialty, codeability (each + _confidence), sources
     -- (model/canon/- per level), canon_page_type, and the model's raw
@@ -858,15 +828,11 @@ CREATE TABLE encounter_type_results (
                           'not_applicable'
                       )),
     confidence        NUMERIC(5,4),
-    matched_keyword   VARCHAR(200),
     -- The encounter the page belongs to and how its setting was decided (2026-10-25):
     -- every page of an encounter carries the same values, so review-ui's Doc Summary
     -- groups the pages by encounter_seq (the encounter log in staging/continuity.json).
     encounter_seq     INT,
     decided_by        VARCHAR(40),
-    reason            TEXT,
-    conflict          BOOLEAN NOT NULL DEFAULT FALSE,
-    contenders        JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id)
@@ -889,7 +855,6 @@ CREATE TABLE page_sequencing_results (
     seq                    INT,
     confidence             NUMERIC(5,4),
     sequence_method        VARCHAR(64),
-    review_flag            BOOLEAN NOT NULL DEFAULT FALSE,
     created_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (page_id)
@@ -940,16 +905,10 @@ CREATE TABLE provider_signature_results (
     chart_id              BIGINT NOT NULL REFERENCES chart_list(id) ON DELETE CASCADE,
     page_id               BIGINT NOT NULL REFERENCES page_list(id) ON DELETE CASCADE,
     signature_present     BOOLEAN NOT NULL DEFAULT FALSE,
-    signature_key         VARCHAR(200),
-    region                VARCHAR(50),
-    scale                 VARCHAR(50),
-    sentence              TEXT,
-    ner_text              TEXT,
     provider_name         TEXT,
     provider_credentials  TEXT,
     signers               JSONB,
     provider_version      SMALLINT,
-    signature_date        DATE,
     confidence            NUMERIC(5,4),
     source                VARCHAR(20),
     created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -970,14 +929,10 @@ CREATE TABLE additional_page_details (
     id                      BIGSERIAL PRIMARY KEY,
     chart_id                BIGINT NOT NULL REFERENCES chart_list(id) ON DELETE CASCADE,
     page_id                 BIGINT NOT NULL REFERENCES page_list(id) ON DELETE CASCADE,
-    page_number_key         VARCHAR(200),
-    page_number_region      VARCHAR(50),
-    page_number_sentence    TEXT,
     page_number_value       TEXT,
     printed_page_no         VARCHAR(20),
     printed_page_total      VARCHAR(20),
     confidence              NUMERIC(5,4),
-    source                  VARCHAR(20),
     section_headers         JSONB NOT NULL DEFAULT '[]'::jsonb,
     -- Every heading row the detector found, accepted or not, with the page size:
     -- {"width", "height", "fields": {"heading_heron": [...]}} (2026-10-21). review-ui's
@@ -1014,7 +969,6 @@ CREATE TABLE page_continuity_results (
     document_seq         INT NOT NULL,
     seq                  INT NOT NULL,
     position             VARCHAR(10) NOT NULL CHECK (position IN ('single','first','continue','last')),
-    relation             VARCHAR(20) NOT NULL CHECK (relation IN ('new_document','continue','unknown')),
     decided_by           VARCHAR(20) NOT NULL CHECK (decided_by IN (
                              -- the gap scorer (2026-10-20)
                              'chart_start','decisive','decisive_conflict','sum','tie',
@@ -1035,10 +989,7 @@ CREATE TABLE page_continuity_results (
     -- How sure the scorer is of this page's Break Before decision, 0-1 (|2p - 1| on the
     -- logistic curve; 1 on the chart's first page; NULL on attached blank/duplicate pages).
     confidence           NUMERIC(5,4) CHECK (confidence IS NULL OR confidence BETWEEN 0 AND 1),
-    review_required      BOOLEAN NOT NULL DEFAULT FALSE,
     link_strength        VARCHAR(10) CHECK (link_strength IS NULL OR link_strength IN ('strong','weak')),
-    start_confirmed      BOOLEAN NOT NULL DEFAULT FALSE,
-    in_progress_note     BOOLEAN NOT NULL DEFAULT FALSE,
     evidence             TEXT,
     -- The page's continuity as shown ('Continue? (Doc 3)', 'New (Junk 4)'), the engine's
     -- own label (2026-10-25); review-ui rebuilds it from position when NULL.
@@ -1050,7 +1001,6 @@ CREATE TABLE page_continuity_results (
     -- (signature_after_plan ... fallback_last_page) and note_end_confidence its 0-1 score.
     pn_section           VARCHAR(12) CHECK (pn_section IS NULL OR pn_section IN ('note','additional')),
     is_note_end          BOOLEAN NOT NULL DEFAULT FALSE,
-    note_end_reason      VARCHAR(40),
     note_end_confidence  NUMERIC(5,4) CHECK (note_end_confidence IS NULL OR note_end_confidence BETWEEN 0 AND 1),
     -- 2026-12-09 (user): a new note starts partway down this page (modules/continuity/note_start.py):
     -- the page starts its document and also ends the previous one (the two encounters overlap on it;
@@ -1246,13 +1196,11 @@ CREATE TABLE member_extraction_results (
     -- Which key sentence the NER pass read the value out of ("Patient Name:").
     ner_key_source_name            VARCHAR(100),
     ner_key_source_dob             VARCHAR(100),
-    ner_key_source_member_id       VARCHAR(100),
 
     -- The V1 per-page verdict. Without wrong_member there is no reject path.
     page_status                    VARCHAR(20)
                                    CHECK (page_status IS NULL OR page_status IN
                                           ('verified','wrong_member','not_verified')),
-    page_verified                  BOOLEAN,
     -- The people the page names who are not the manifest member (the rejection table).
     other_names                    JSONB NOT NULL DEFAULT '[]'::jsonb,
     -- The page's other DOBs read as strongly as a second name (2026-12-30), YYYY-MM-DD.
@@ -1261,7 +1209,6 @@ CREATE TABLE member_extraction_results (
     confidence                     NUMERIC(5,4),
     provided_name                  VARCHAR(255),
     provided_dob                   DATE,
-    provided_external_member_id    VARCHAR(100),
     matched_member_list_id         BIGINT REFERENCES manifest_member_list(id) ON DELETE SET NULL,
     created_at                     TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at                     TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -1357,19 +1304,7 @@ CREATE INDEX idx_pipeline_jobs_claim ON pipeline_jobs(status, queue_name, queued
 -- Page Type / Codability confidence calibration (2026-11-24): one increasing curve per feature,
 -- knots [[raw, measured accuracy], ...] fitted by review-ui's Confidence Analysis on the ground
 -- truth and saved by an admin; review-ui maps the raw imaging_final confidences through it on read.
-CREATE TABLE confidence_calibration (
-    id          BIGSERIAL PRIMARY KEY,
-    feature     VARCHAR(40) NOT NULL UNIQUE,
-    knots       JSONB NOT NULL,
-    pages       INT NOT NULL,
-    user_id     BIGINT REFERENCES users(id) ON DELETE SET NULL,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-);
 
-CREATE TRIGGER trg_confidence_calibration_updated_at
-    BEFORE UPDATE ON confidence_calibration
-    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- Archived chart tags (2026-12-16, user: "within users can the admin get option to archive ... hide certain
 -- tags"): review-ui hides every chart carrying one of these tags (chart list, Accuracy, Playground) unless an
@@ -1504,41 +1439,8 @@ CREATE TRIGGER trg_chart_llm_cost_updated_at
 -- core-pipeline resources/canon/price_canon.json, stored with the row. llm_cases: the case codes
 -- that sent the page (D1, M2, P3 ...). Cached input tokens are part of input, reasoning part of
 -- output. Written by core-pipeline/apps/worker/usage.py.
-CREATE TABLE page_usage (
-    id                       BIGSERIAL PRIMARY KEY,
-    run_usage_id             BIGINT NOT NULL REFERENCES run_usage(id) ON DELETE CASCADE,
-    chart_id                 BIGINT REFERENCES chart_list(id) ON DELETE SET NULL,
-    page_id                  BIGINT REFERENCES page_list(id) ON DELETE SET NULL,
-    docintel_used            BOOLEAN NOT NULL DEFAULT FALSE,
-    docintel_cost            NUMERIC(12,6) NOT NULL DEFAULT 0,
-    llm_used                 BOOLEAN NOT NULL DEFAULT FALSE,
-    llm_rotation_used        BOOLEAN NOT NULL DEFAULT FALSE,
-    llm_readability_used     BOOLEAN NOT NULL DEFAULT FALSE,
-    llm_blank_junk_used      BOOLEAN NOT NULL DEFAULT FALSE,
-    llm_dos_used             BOOLEAN NOT NULL DEFAULT FALSE,
-    llm_member_used          BOOLEAN NOT NULL DEFAULT FALSE,
-    llm_provider_used        BOOLEAN NOT NULL DEFAULT FALSE,
-    llm_cases                JSONB NOT NULL DEFAULT '[]'::jsonb,
-    llm_calls                INT NOT NULL DEFAULT 0,
-    llm_model                VARCHAR(255),
-    llm_input_tokens         BIGINT NOT NULL DEFAULT 0,
-    llm_cached_input_tokens  BIGINT NOT NULL DEFAULT 0,
-    llm_output_tokens        BIGINT NOT NULL DEFAULT 0,
-    llm_reasoning_tokens     BIGINT NOT NULL DEFAULT 0,
-    llm_cost                 NUMERIC(12,6) NOT NULL DEFAULT 0,
-    total_cost               NUMERIC(12,6) NOT NULL DEFAULT 0,
-    currency                 VARCHAR(3) NOT NULL DEFAULT 'USD',
-    created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at               TIMESTAMPTZ NOT NULL DEFAULT now()
-);
 
-CREATE TRIGGER trg_page_usage_updated_at
-    BEFORE UPDATE ON page_usage
-    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
-CREATE INDEX idx_page_usage_run_usage_id ON page_usage(run_usage_id);
-CREATE INDEX idx_page_usage_chart_id ON page_usage(chart_id);
-CREATE INDEX idx_page_usage_page_id ON page_usage(page_id);
 
 
 -- Daily and hourly totals of run_usage (by the hour a run started).
