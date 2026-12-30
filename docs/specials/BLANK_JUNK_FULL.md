@@ -36,7 +36,7 @@ Prompts: `core-pipeline/resources/canon/llm_scenarios.json` (`bj.*`, `dup.*`) an
 | Where | What |
 |---|---|
 | `blank_junk_classification` | One row per page per pass: pass 2 = the blank / junk stage, pass 3 = the duplicates stage. `is_final` marks the highest pass per page (`mark_blank_junk_final`). Columns used: flag (`not_blank_junk` / `blank` / `junk` / `duplicate`), `junk_subtype`, `confidence`, `reason`, `duplicate_of_page_id`, `duplicate_confidence` |
-| `reason` | The rule ID and why, ending with the model's chances: `" | model: keep 85% / junk 12% / blank 2% (JUNK_OTHERS)"` |
+| `reason` | The rule ID and why, ending with the model's chances: `" \| model: keep 85% / junk 12% / blank 2% (JUNK_OTHERS)"` |
 | `staging/blank_junk.json` | The debugging file: every check per page (section 7) |
 | `staging/llm_answers.json` | The LLM answers kept for Final (LLM) (stage `blank_junk`, stage `duplicates`) |
 | `staging/llm_checks.csv`, `llm_usage.csv` | Every LLM question asked, its answer, kept or not, cost |
@@ -91,7 +91,7 @@ clinical list (problem / medication list, ICD-10 code, dose).
 | O1 | the service's flag decides |
 | O3 veto | p_keep ≥ 0.99 turns a junk rule (tier 1 / tier 3, General and Visual routes) into Main |
 | Confidence | almost every confidence is the model's p for the chosen class (section 6) |
-| In the reason | `reason_with_model` appends `" | model: keep X% / junk Y% / blank Z% (label)"`; the label part only when there is one |
+| In the reason | `reason_with_model` appends `" \| model: keep X% / junk Y% / blank Z% (label)"`; the label part only when there is one |
 
 ### 2.1 Common checks (every page)
 
