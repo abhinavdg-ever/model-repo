@@ -915,6 +915,14 @@ def _ml_pages(inputs: list[PageInput], classification: dict[Any, dict[str, Any]]
     return mains, records, gaps
 
 
+def _model_top5_l1(kind_row: dict[str, Any]) -> tuple[str, ...]:
+    """The L1s of the page model's top 5 paths, best first, once each (as the clue model's top5_l1)."""
+    stored = page_result.stored(kind_row or {}) or {}
+    top = [str(t.get("path") or "").split(" > ")[0] for t in ((stored.get("leaf") or {}).get("model_top") or [])
+           if isinstance(t, dict)]
+    return tuple(dict.fromkeys(t for t in top if t))
+
+
 def _ml_record(item: PageInput, classification: dict[Any, dict[str, Any]]) -> dict[str, Any]:
     """One page as the clue model reads it."""
     stored = page_result.stored(classification.get(item.page_id) or {})
@@ -1106,6 +1114,7 @@ def build_inputs(chart_id: int, chart_name: str, pages: list[dict[str, Any]], *,
                     else page_result.decision_confidence(kind_row)
                 ),
                 title_hit=bool(page_result.title_of(kind_row)) if page_result.stored(kind_row) else bool(kind_row.get("keyword_title_hit")),
+                top5_l1=_model_top5_l1(kind_row),
                 dos_from=dos_from if kind == "main" else "",
                 dos_to=_iso(page_dos.get("date_of_service_to")) if kind == "main" else "",
                 dos_trust=(_staged_trust(staged, dos_from) or trust_points(None, rules)) if dos_from else None,

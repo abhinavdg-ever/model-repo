@@ -107,6 +107,8 @@ class PageInput:
     # Every name of the page, most specific first (axes.names_of): the full type path.
     names: tuple[str, ...] = ()
     page_confidence: Optional[float] = None
+    # 2026-12-30: the L1s of the page model's top 5 paths (page_classification.axes leaf.model_top), best first.
+    top5_l1: tuple[str, ...] = ()
     title_hit: bool = False
     dos_from: str = ""
     dos_to: str = ""
@@ -1306,11 +1308,22 @@ def _apart_families_rule(gap: Gap, a: PageInput, b: PageInput, rules: Rules) -> 
     fa, fb = (a.page_type or "").strip().casefold(), (b.page_type or "").strip().casefold()
     if not ((fa == DISCHARGE_SUMMARY and fb in NOT_WITH_DISCHARGE) or (fb == DISCHARGE_SUMMARY and fa in NOT_WITH_DISCHARGE)):
         return
+    # 2026-12-30 (user: page 13, a Discharge Summary's Hospital Course / Physical Exam page typed Progress Note, was
+    # split off): when either page's model also had the other page's family in its top 5, the type is in doubt, so
+    # the rules and the clue model decide. Measured on the reviewed meeting points: all 9 this rule fires on are real
+    # breaks and none has the other family in its top 5 (0 or unknown), so this breaks none of them.
+    if fa in _top5(b) or fb in _top5(a):
+        gap.evidence["discharge_apart_skipped"] = "the other page's family is in this page's model top 5"
+        return
     gap.is_break, gap.decided_by, gap.level = True, "decisive", "high"
     gap.confidence = _ruled_confidence(gap, rules)
     why = f"{a.page_type} / {b.page_type}: a Discharge Summary is never one note with a Progress / Procedure Note"
     gap.evidence["discharge_apart"] = why
     gap.flags.append(f"{why}: always a break")
+
+
+def _top5(page: PageInput) -> set[str]:
+    return {name.strip().casefold() for name in page.top5_l1 if name}
 
 
 INVOICE_NAMES = frozenset({"invoice", "invoice page"})
