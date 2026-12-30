@@ -201,6 +201,25 @@ def rules_find() -> float:
     return round(float(settings()["rules_find"]), 4)
 
 
+def member_search(page_text: Optional[str], value: Any) -> float:
+    """2026-12-30 (user): a member value found only by searching the page text: member_search_edge (0.50) on a line in
+    the top or bottom 20% of the page's lines, member_search_middle (0.35) in between; rules_find when the page text or
+    the value's line is unknown."""
+    import re as _re
+
+    lines = [ln for ln in str(page_text or "").splitlines() if ln.strip()]
+    words = _re.findall(r"[a-z0-9]+", str(value or "").casefold())
+    if not lines or not words:
+        return whole_page()
+    pattern = _re.compile(r"\W+".join(_re.escape(w) for w in words))
+    at = next((i for i, ln in enumerate(lines) if pattern.search(_re.sub(r"[^a-z0-9]+", " ", ln.casefold()))), None)
+    if at is None:
+        return whole_page()
+    share = at / max(1, len(lines) - 1)
+    key = "member_search_edge" if share <= 0.20 or share >= 0.80 else "member_search_middle"
+    return round(float(settings().get(key, 0.5 if key.endswith("edge") else 0.35)), 4)
+
+
 def whole_page() -> float:
     """A member value found by searching the whole page: the same fixed value as any rules find."""
     return rules_find()

@@ -146,7 +146,7 @@ def test_chart_list_migrates_only_those_charts(tmp_path, migrate, monkeypatch, c
     asked = []
     # Postgres has pipeline runs for A and B; C has ground truth only.
     monkeypatch.setattr(migrate, "rows", lambda conn, sql, params=(): asked.append(params) or
-                        [{"chart_name": n} for n in ("A", "B") if n in params[0]])
+                        [{"chart_name": n} for n in ("A", "B") if params and n in params[0]])  # users: no params
     copied = []
     monkeypatch.setattr(migrate, "migrate_chart", lambda conn, store, chart, dry_run: copied.append(chart["chart_name"])
                         or (True, {"pages": 1}, {"pages": 1}))

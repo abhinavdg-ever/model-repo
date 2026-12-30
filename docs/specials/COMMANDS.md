@@ -201,17 +201,7 @@ docker compose run --rm db-utilities copy-to-postgres --chart-list /input/charts
 docker compose run --rm db-utilities clear --to cosmos --chart-list /input/charts.txt
 ```
 
-## 11. Cosmos test kit (`temp-cosmos/`, temporary)
-
-```bash
-python cosmos.py whoami
-python cosmos.py check --read-only
-python cosmos.py counts
-python cosmos.py copy-to-cosmos              # charts.txt next to the script
-python cosmos.py clear --everything          # asks first; keeps users
-```
-
-## 12. Swagger UI: what to paste
+## 11. Swagger UI: what to paste
 
 **core-pipeline:** `http://<host>:8001/docs`. Click **Authorize** first and paste `<ORCHESTRATOR_API_KEY>` in
 `X-API-Key` (only needed when `API_KEY_REQUIRED=true`). For the fast lane, fill **X-Urgent-Key** on that one

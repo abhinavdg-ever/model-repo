@@ -857,11 +857,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 replaced_into_others=verdict.page_subtype == page_result.OTHERS,
                 join=_number((continuity.get(page_id) or {}).get("confidence")),
                 member_fields=_with_llm_member(
-                    member_field_confidences(_raw_member(member), staged.page(page["page_name"]))
+                    member_field_confidences(_raw_member(member), staged.page(page["page_name"]), texts.get(page["id"], ""))
                     if staged is not None and member else None,
                     member, llm_member_fields.get(page_id)),
                 member_raw=(
-                    member_field_raw(_raw_member(member), staged.page(page["page_name"])) if staged is not None and member
+                    member_field_raw(_raw_member(member), staged.page(page["page_name"]), texts.get(page["id"], ""))
+                    if staged is not None and member
                     else None
                 ),
                 type_pages=type_pages,

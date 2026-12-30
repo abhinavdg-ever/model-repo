@@ -25,3 +25,22 @@ def test_a_patient_role_keeps_the_name():
 def test_other_scenarios_ignore_the_role():
     found = {"found_role": "guarantor", "names": ["Jane Placeholder"], "dobs": [], "confidence": 0.9, "reason": "r"}
     assert check_member(found, {}, MEMBER, PAGE)["name"] == "Jane Placeholder"
+
+
+def test_m5_needs_an_other_person_label():
+    from modules.member.stage import OTHER_PERSON_LABEL
+
+    assert OTHER_PERSON_LABEL.search("Guarantor: Jane Placeholder")
+    assert OTHER_PERSON_LABEL.search("Emergency Contact  Jane Placeholder")
+    assert not OTHER_PERSON_LABEL.search("Jane Placeholder 01/02/1960 Progress note")
+
+
+def test_a_search_hit_mid_page_scores_lower_than_in_the_header():
+    from modules import confidence as conf
+
+    body = [f"line {i} of the note" for i in range(20)]
+    header = "\n".join(["Jane Placeholder 01/02/1960", *body])
+    middle = "\n".join([*body[:10], "seen with Jane Placeholder today", *body[10:]])
+    assert conf.member_search(header, "Jane Placeholder") == 0.5
+    assert conf.member_search(middle, "Jane Placeholder") == 0.35
+    assert conf.member_search(None, "Jane Placeholder") == conf.whole_page()

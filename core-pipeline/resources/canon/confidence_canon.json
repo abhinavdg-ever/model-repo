@@ -31,6 +31,9 @@
   "floor": 0.3,
   "floor_note": "2026-11-19 (user): no confidence, any field, is shown below this; a lower value is raised to it. 0.30 since 2026-12-04 (user: any parameter at least 30%; was 0.20).",
   "rules_find": 0.6,
+  "member_search_edge": 0.5,
+  "member_search_middle": 0.35,
+  "member_search_note": "2026-12-30 (user: \"regex count confidence should be lower right? Can it be lower if found in middle of the page and around normal up and down\"): a member name / DOB found only by searching the page text (no key / value row): 0.50 when its line is in the top or bottom 20% of the page's lines (header / footer, where the patient is printed), 0.35 in the middle (running text). No page text: rules_find.",
   "dropped_value": 0.6,
   "dropped_value_note": "2026-11-22 (user): a value post-processing dropped (a clinic read as the provider, a DOB far from the manifest's): 0.60, or its own score when lower (was flipped_low, 0.30).",
   "duplicate": {
