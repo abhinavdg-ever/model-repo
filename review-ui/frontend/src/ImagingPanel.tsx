@@ -5116,7 +5116,8 @@ function ExtractedList({
 function BlankJunkDebug({ page }: { page: ImagingPageResult | null }) {
   const stored = page?.blankJunkWhy ?? "";
   const [why, model] = stored.includes(" | model: ") ? stored.split(" | model: ", 2) : [stored, ""];
-  const rule = /^\s*([A-Z][A-Z0-9_]*\d*[a-z]?)\s*[:(]/.exec(why)?.[1] ?? "";
+  // "G3: ...", "RB: ...", "short_page:S6: ..." -- the first rule ID, after an optional route prefix.
+  const rule = /^\s*(?:[a-z_]+:)?([A-Z][A-Z0-9_]*\d*[a-z]?)\s*[:(]/.exec(why)?.[1] ?? "";
   // " | model: keep 85% / junk 12% / blank 2% (Others)" (blank_junk/stage.py reason_with_model): one column each.
   const chance = (name: string) => new RegExp(`${name}\\s+(\\d+%)`).exec(model)?.[1] ?? "—";
   const modelLabel = /\(([^)]+)\)\s*$/.exec(model)?.[1] ?? "—";
