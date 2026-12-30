@@ -737,6 +737,32 @@ def _page_scores(page: dict, sections: dict, manifest: dict | None, mode: str, r
             else "gt_only" if gt_has else "pipe_only" if pipe_has else "none"
         dos_cells.append(f"page|{page_cell}")
 
+    # 2026-12-30 (user: "Something is off with DOS accuracy in the confidence report"): DOS From / To / Year by the
+    # DOS metric's own rule -- an unlabelled side is not graded, the Final / Extracted view is honoured -- so neither
+    # side nor the year scores below DOS itself (as accuracy.ts).
+    dos_sides: dict | None = None
+    if not dos_skipped and dos is not None:
+        if gt_non_visit or not gt_dated:
+            dos_sides = {"from": dos, "to": dos, "year": dos}
+        else:
+            def dos_side(own: list[dict], fin: list[dict]) -> str:
+                if not own and not fin:
+                    return "yes"
+                final_yes = bool(fin) and _grade(fin) == "yes"
+                own_yes = bool(own) and _grade(own) == "yes"
+                return "yes" if (own_yes if extracted_only else final_yes if final_only else final_yes or own_yes) else "no"
+
+            def year_in(value: Any) -> str:
+                m = re.search(r"\b((?:19|20)\d{2})\b", text(value))
+                return m.group(1) if m else ""
+
+            gt_year = next((y for y in (year_in(b.get("label")) for b in [*bits["dosFrom"], *bits["dosTo"]]) if y), "")
+            own_dates = [_pipeline_date(page.get("dosFrom")), _pipeline_date(page.get("dosTo"))]
+            algo_dates = own_dates if extracted_only else [final_from, final_to] if final_only else [final_from, final_to, *own_dates]
+            year = dos if not gt_year else "yes" if any(year_in(d) == gt_year for d in algo_dates) else "no"
+            dos_sides = {"from": dos_side(bits["dosFrom"], final_bits["dosFrom"]),
+                         "to": dos_side(bits["dosTo"], final_bits["dosTo"]), "year": year}
+
     def single(field: list[dict]) -> str | None:
         return _grade(field) if field else None
 
@@ -816,6 +842,7 @@ def _page_scores(page: dict, sections: dict, manifest: dict | None, mode: str, r
         "member": member_calls,
         "dos": None if dos_skipped else dos_call,
         "dosCells": dos_cells,
+        "dosSides": dos_sides,
         "codableCell": codable_cell,
         "signature": signature_called,
         "extractedOnly": extracted_only_keys,
@@ -976,6 +1003,7 @@ def score_chart(
 
         page_overall = _overall_verdict(scored["scores"])
         entry = {**page_head(raw), "scores": scored["scores"],
+                 "dosSides": None if scored["dos"] is None else scored["dosSides"],
                  "overall": ("yes" if page_overall[0] == "yes" else "no") if page_overall else None,
                  "matches": page_overall[1] if page_overall else None,
                  "blankJunkCall": scored["blankJunk"], **calls(raw, scored["dupCall"])}
