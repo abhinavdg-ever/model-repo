@@ -16,7 +16,7 @@ import re
 from typing import Any, Callable
 
 from ._js import js_number, js_round, is_finite, lower, rx, text, trim
-from .confidence import chart_confidence, feature_confidences, is_critical_page_type, page_confidence
+from .confidence import chart_confidence, feature_confidences, is_critical_page_type, is_junk_page, page_confidence
 from .final_view import final_view
 from .ground_truth import (
     blank_junk_truth,
@@ -943,6 +943,7 @@ def score_chart(
             "features": features(raw),
             "tier": raw.get("classificationTier"),
             "critical": is_critical_page_type(raw.get("finalPageType")),
+            "junk": is_junk_page(raw),
         }
 
     for raw in pages_in:

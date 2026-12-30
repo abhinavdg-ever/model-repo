@@ -123,6 +123,8 @@ export default function ChartDetails({
               <h3>Chart</h3>
               <dl className="chart-details-facts">
                 <dt>Cluster</dt><dd>{folder?.chart_cluster || "Not clustered"}</dd>
+                {/* 2026-12-30 (user: "In Analysis Show the tags the chart has too"). */}
+                <dt>Tags</dt><dd>{folder?.tags?.length ? folder.tags.join(", ") : "None"}</dd>
                 <dt>Run / Batch</dt><dd>{text(folder?.run_id)} / {text(folder?.batch_id)}</dd>
                 <dt>Scope</dt><dd>{text(folder?.project_scope)}</dd>
                 <dt>Measure</dt><dd>{text(folder?.measure)}</dd>

@@ -10,8 +10,8 @@
  * of 4.5+; Medium 50%+, 2.5+; else Low). A Blank / Junk or duplicate page counts only Blank / Junk and Codability. Very High: a
  * High page with every metric at 5, not a short page.
  *
- * Chart: the average of its pages' scores, a critical page (CRITICAL_PAGE_TYPES, its Final page type)
- * counting twice, banded by the same zones.
+ * Chart: the average of its pages' scores, every page weighing 1 and a Junk page 0.5 (2026-12-30; critical pages
+ * counted twice until then), banded by the same zones, then capped by its pages (cappedChartLevel).
  * (Before 2026-12-13: the page was the plain average of the confidences less 5 points per field
  * under 75%.)
  */
@@ -336,7 +336,24 @@ export function pageLevelLabel(pc: Pick<PageConfidence, "level" | "veryHigh"> | 
  * its score (2026-11-23, user: "any critical clinical page, e.g. Discharge Summary"). */
 export const CRITICAL_PAGE_TYPES = ["Discharge Summary", "Operative Note", "Procedure Note"];
 export const CHART_WEIGHTS: Record<Level, number> = { high: 1.0, medium: 0.6, low: 0 };
-export const CRITICAL_WEIGHT = 2;
+/** 2026-12-30 (user: "make it equal.. Just junk pages count 0.5"): every page weighs 1 in the chart (critical pages
+ * no longer x2), a Junk page 0.5. */
+export const CRITICAL_WEIGHT = 1;
+export const JUNK_WEIGHT = 0.5;
+/** A page whose Blank / Junk is Yes (Junk), not a Junk / Invoice page. */
+export function isJunkPage(page: { blankOrJunk?: string | null; finalPageType?: string | null; pageType?: string | null }): boolean {
+  if (/^\s*invoice\b/i.test(page.finalPageType || page.pageType || "")) return false;
+  return /^\s*yes\s*\(\s*junk/i.test(page.blankOrJunk ?? "");
+}
+/** 2026-12-30 (user: "also apply the cap"): the chart's level is capped by its pages -- more than half its pages Low ->
+ * Low; fewer than a quarter High -> not High. The % stays the average. */
+export function cappedChartLevel(level: Level, counts: Record<Level, number>): Level {
+  const n = counts.high + counts.medium + counts.low;
+  if (!n) return level;
+  if (counts.low > n / 2) return "low";
+  if (level === "high" && counts.high < n / 4) return "medium";
+  return level;
+}
 export function isCriticalPageType(pageType: string | null | undefined): boolean {
   const family = (pageType ?? "").split(" (")[0].trim().toLowerCase();
   return CRITICAL_PAGE_TYPES.some((t) => t.toLowerCase() === family);
@@ -345,19 +362,21 @@ export function isCriticalPageType(pageType: string | null | undefined): boolean
 /** A chart's (or any set of pages') confidence (2026-11-30, user): the average of its pages' Page
  * Scores, a critical page counting twice, banded by the page zones (High 90%+, Medium 50-90%, Low
  * under 50%). No guardrails. */
-export function chartScore(pages: { level: Level; value: number; critical: boolean }[]):
+export function chartScore(pages: { level: Level; value: number; critical: boolean; junk?: boolean }[]):
     { value: number; level: Level; reason: string; criticalLow: number } | null {
   if (!pages.length) return null;
   let sum = 0, weight = 0, criticalLow = 0;
+  const counts: Record<Level, number> = { high: 0, medium: 0, low: 0 };
   for (const p of pages) {
-    const w = p.critical ? CRITICAL_WEIGHT : 1;
+    const w = p.junk ? JUNK_WEIGHT : p.critical ? CRITICAL_WEIGHT : 1;
+    counts[p.level] += 1;
     sum += p.value * w;
     weight += w;
     if (p.level === "low" && p.critical) criticalLow += 1;
   }
   // Rounded first, so a score of exactly 80% is High (not 79.99999...).
   const value = Math.round(Math.max(FLOOR, sum / weight) * 10000) / 10000;
-  return { value, level: band(value), reason: "", criticalLow };
+  return { value, level: cappedChartLevel(band(value), counts), reason: "", criticalLow };
 }
 
 export type ChartConfidence = {
@@ -376,7 +395,7 @@ export type ChartConfidence = {
 export function chartConfidence(pages: ImagingPageResult[]): ChartConfidence {
   const counts: Record<Level, number> = { high: 0, medium: 0, low: 0 };
   const byLevel: Record<Level, number[]> = { high: [], medium: [], low: [] };
-  const scored: { level: Level; value: number; critical: boolean }[] = [];
+  const scored: { level: Level; value: number; critical: boolean; junk?: boolean }[] = [];
   let veryHigh = 0;
   for (const page of pages) {
     const pc = pageConfidence(page);
@@ -384,7 +403,7 @@ export function chartConfidence(pages: ImagingPageResult[]): ChartConfidence {
     counts[pc.level] += 1;
     if (pc.veryHigh) veryHigh += 1;
     byLevel[pc.level].push(page.pageNumber);
-    scored.push({ level: pc.level, value: pc.value, critical: isCriticalPageType(page.finalPageType) });
+    scored.push({ level: pc.level, value: pc.value, critical: isCriticalPageType(page.finalPageType), junk: isJunkPage(page) });
   }
   const score = chartScore(scored);
   if (!score) return { level: null, value: null, reason: null, counts, pages: byLevel, veryHigh };

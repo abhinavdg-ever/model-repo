@@ -38,7 +38,8 @@ CONFIDENCE_FIELDS = [
 ]
 BLANK_JUNK_FIELDS = {"blank_junk", "codability"}
 CRITICAL_PAGE_TYPES = ["Discharge Summary", "Operative Note", "Procedure Note"]
-CRITICAL_WEIGHT = 2
+CRITICAL_WEIGHT = 1  # 2026-12-30 (user: "make it equal"): critical pages no longer x2
+JUNK_WEIGHT = 0.5  # 2026-12-30 (user): a Junk page counts 0.5
 
 ExtractedMatches = Callable[[dict], "set[str] | frozenset[str]"]
 
@@ -237,6 +238,25 @@ def page_confidence(page: dict, *, final_only: bool, extracted_matches: Extracte
             "veryHigh": bucket["veryHigh"]}
 
 
+def is_junk_page(page: dict[str, Any]) -> bool:
+    """A page whose Blank / Junk is Yes (Junk), not a Junk / Invoice page (2026-12-30, user: weighs 0.5)."""
+    if str(page.get("finalPageType") or page.get("pageType") or "").strip().lower().startswith("invoice"):
+        return False
+    return bool(re.match(r"\s*yes\s*\(\s*junk", str(page.get("blankOrJunk") or ""), re.IGNORECASE))
+
+
+def capped_chart_level(level: str, counts: dict[str, int]) -> str:
+    """2026-12-30 (user): more than half the pages Low -> Low; fewer than a quarter High -> not High."""
+    n = sum(counts.values())
+    if not n:
+        return level
+    if counts["low"] > n / 2:
+        return "low"
+    if level == "high" and counts["high"] < n / 4:
+        return "medium"
+    return level
+
+
 def is_critical_page_type(page_type: Any) -> bool:
     family = trim((page_type or "").split(" (")[0]).lower()
     return any(t.lower() == family for t in CRITICAL_PAGE_TYPES)
@@ -247,14 +267,16 @@ def chart_score(pages: list[dict]) -> dict | None:
         return None
     total = weight = 0.0
     critical_low = 0
+    counts = {"high": 0, "medium": 0, "low": 0}
     for p in pages:
-        w = CRITICAL_WEIGHT if p["critical"] else 1
+        w = JUNK_WEIGHT if p.get("junk") else CRITICAL_WEIGHT if p["critical"] else 1
+        counts[p["level"]] += 1
         total += p["value"] * w
         weight += w
         if p["level"] == "low" and p["critical"]:
             critical_low += 1
     value = js_round(max(FLOOR, total / weight) * 10000) / 10000
-    return {"value": value, "level": band(value), "reason": "", "criticalLow": critical_low}
+    return {"value": value, "level": capped_chart_level(band(value), counts), "reason": "", "criticalLow": critical_low}
 
 
 def chart_confidence(pages: list[dict], *, final_only: bool, extracted_matches: ExtractedMatches | None) -> dict:
@@ -270,7 +292,8 @@ def chart_confidence(pages: list[dict], *, final_only: bool, extracted_matches: 
         if pc.get("veryHigh"):
             very_high += 1
         by_level[pc["level"]].append(page["pageNumber"])
-        scored.append({"level": pc["level"], "value": pc["value"], "critical": is_critical_page_type(page.get("finalPageType"))})
+        scored.append({"level": pc["level"], "value": pc["value"], "critical": is_critical_page_type(page.get("finalPageType")),
+                       "junk": is_junk_page(page)})
     score = chart_score(scored)
     if not score:
         return {"level": None, "value": None, "reason": None, "counts": counts, "pages": by_level, "veryHigh": very_high}

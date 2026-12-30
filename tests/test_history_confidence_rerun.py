@@ -60,7 +60,12 @@ def test_chart_level_is_the_average_of_page_scores():
     out = chart_level([("high", 0.95, False)] * 3 + [("medium", 0.6, False)])
     assert (out["level"], out["value"]) == ("high", 0.8625)  # High from 25 / 30 (2026-12-13)
     assert chart_level([("high", 1.0, False)] * 2)["level"] == "high"
-    assert chart_level([("high", 0.9, True), ("low", 0.3, False)])["value"] == 0.7  # (2 x 0.9 + 0.3) / 3
+    # 2026-12-30 (user: "make it equal.. Just junk pages count 0.5"; "also apply the cap").
+    assert chart_level([("high", 0.9, True), ("low", 0.3, False)])["value"] == 0.6  # critical no longer x2
+    assert chart_level([("high", 0.9, False, False), ("low", 0.3, False, True)])["value"] == 0.7  # (0.9 + 0.5 x 0.3) / 1.5
+    capped = chart_level([("medium", 0.8, False)] + [("low", 0.7, False)] * 2)
+    assert capped["value"] == 0.7333 and capped["level"] == "low"  # more than half the pages Low
+    assert chart_level([("high", 0.9, False)] + [("medium", 0.82, False)] * 4)["level"] == "medium"  # under a quarter High
     assert chart_level([("low", 0.2, False)] * 4)["value"] == 0.2
     out = chart_level([None, ("medium", 0.6, False)])
     assert out["level"] == "medium" and out["counts"] == {"high": 0, "medium": 1, "low": 0}

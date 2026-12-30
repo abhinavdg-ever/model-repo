@@ -136,7 +136,7 @@ def _text(value: object) -> Optional[str]:
 
 
 _CHART_FACTS_SQL = """
-SELECT to_jsonb(c) ->> 'chart_cluster',
+SELECT to_jsonb(c) ->> 'chart_cluster', to_jsonb(c) -> 'tags',
        (SELECT to_jsonb(m) FROM manifest_member_list m
          WHERE m.record_id = c.chart_name
            AND COALESCE(to_jsonb(m) ->> 'source_name', to_jsonb(m) ->> 'measure',
@@ -147,15 +147,29 @@ SELECT to_jsonb(c) ->> 'chart_cluster',
 """
 
 
+def _clean_tags(tags: object) -> list[str]:
+    from app.services.chart_tags import MAX_TAGS, clean_tags
+
+    if not isinstance(tags, list):
+        return []
+    return sorted(clean_tags([str(t) for t in tags if isinstance(t, (str, int, float))][:MAX_TAGS]), key=str.casefold)
+
+
 def chart_facts(database_url: str | None, chart: str, *, db_schema: str = "public",
-                metadata_dir: Path | None = None) -> dict[str, Optional[str]]:
+                metadata_dir: Path | None = None) -> dict[str, object]:
     """One chart's cluster (chart_list.chart_cluster) and Scope / Source / Measure / Retrieval
     (its first manifest_member_list row with any, the metadata CSVs filling gaps), for the
     chart's Analysis card (2026-11-19, user). Missing values are left out."""
-    out: dict[str, Optional[str]] = {}
+    out: dict[str, object] = {}
     if backend.reads_cosmos():
         # The cluster comes with the chart's own document (CosmosFolderRepository.get_folder).
         out.update(cosmos_chart_metadata().get(chart) or {})
+        try:
+            from app.services.chart_tags import chart_tags_map
+
+            out["tags"] = chart_tags_map("", "public").get(chart) or []
+        except Exception as exc:  # noqa: BLE001 -- tags are a fact on the card, never a failure
+            logger.warning("chart tags lookup failed: %s", type(exc).__name__)
     elif database_url and db_lookup_enabled(database_url, db_schema):
         try:
             with connection(database_url, db_schema) as conn, conn.cursor() as cur:
@@ -165,8 +179,10 @@ def chart_facts(database_url: str | None, chart: str, *, db_schema: str = "publi
             logger.warning("chart facts lookup failed for a chart: %s", type(exc).__name__)
             found = None
         if found:
-            cluster, manifest = found
+            cluster, tags, manifest = found
             out["chart_cluster"] = _text(cluster)
+            # 2026-12-30 (user: "In Analysis Show the tags the chart has too").
+            out["tags"] = _clean_tags(tags)
             manifest = manifest or {}
             for name in FIELDS:
                 out[name] = _text(manifest.get(name))

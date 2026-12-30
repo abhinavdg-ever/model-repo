@@ -157,8 +157,9 @@ Low 2 / 1**.
 | Medium | 18+ / 30 | no feature scored 1 |
 | Low | the rest | |
 
-No caps: the page's confidence is its points over the most. A chart: its pages' values averaged, critical
-pages twice; High 25 / 30 (83.3%)+, Medium 60%+.
+No caps: the page's confidence is its points over the most. A chart: its pages' values averaged, every page
+weighing 1 and a Junk page 0.5 (2026-12-30; critical pages twice until then); High 25 / 30 (83.3%)+, Medium 60%+;
+then capped by its pages (below).
 
 **Not Found** (2026-12-01, user): a value not found on the page -- DOS, encounter type, member name /
 DOB / ID -- reads **90%** (`not_found` / `member_not_found` in confidence_canon.json; review-ui reads
@@ -172,9 +173,12 @@ ground-truth Codable is a Match), so its own confidence stands.
 **Chart** (2026-11-23, user):
 
 1. **Score** (2026-11-30, user) = the average of its pages' scores (section 5, the 1-5 points since 2026-12-13). A **critical page**
-   (Final page type Discharge Summary, Operative Note or Procedure Note) counts **twice**. (2026-11-23
-   to 11-29: the pages' levels weighted High 1.0, Medium 0.6, Low 0.)
-2. **Level** = the score banded like any confidence (2026-11-23, user: no guardrails):
+   (Final page type Discharge Summary, Operative Note or Procedure Note) counted **twice** until 2026-12-30; since
+   then every page weighs 1 and a **Junk page** (Blank / Junk = Yes (Junk), not Junk / Invoice) **0.5** (user: "make
+   it equal.. Just junk pages count 0.5"). (2026-11-23 to 11-29: the pages' levels weighted High 1.0, Medium 0.6, Low 0.)
+2. **Level** = the score banded like any confidence, then **capped by the pages** (2026-12-30, user: "also apply the
+   cap"): more than half the scored pages Low -> **Low**; a High score with fewer than a quarter of the pages High ->
+   **Medium**. The % shown stays the average. (2026-11-23 to 12-29: no guardrails.)
 
 | Chart level | Score | Review |
 |---|---|---|
