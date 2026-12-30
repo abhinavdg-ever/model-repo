@@ -733,6 +733,15 @@ def _name_words(name: str) -> int:
     return sum(1 for w in cases.clean_name(name).replace(",", " ").split() if len(w.strip(".")) > 1)
 
 
+def printed_dob_kept(llm_dob: Any, final_dob: Any, page_text: str, res: dict[str, Any]) -> Any:
+    """The LLM's DOB; when it gave none, Final's DOB if the page prints it (2026-12-30, user)."""
+    kept = cases.iso(final_dob)
+    if not llm_dob and kept and cases.date_on_page(kept, page_text):
+        res["dob_kept"] = "Final's DOB, printed on the page (the LLM gave none)"
+        return kept
+    return llm_dob
+
+
 def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, Any], page_text: str, *,
                  read_from_image: bool = False, second_name: bool = False) -> dict[str, Any]:
     """The member match: Yes only when the LLM says so AND a patient name on the page is the member's,
@@ -1141,6 +1150,10 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
                 values["member_match"] = res["match"] if res.get("names") else None
                 values["member_name"] = res.get("name") or None
                 values["member_dob"] = res.get("dob") or None
+                # 2026-12-30 (user: "It was extracted by algo but undone by llm"): no DOB from the LLM
+                # does not erase Final's DOB when the page prints it -- a name question (M7) is often answered without
+                # the DOB. A DOB the LLM gave still wins.
+                values["member_dob"] = printed_dob_kept(values["member_dob"], final_row.get("member_dob"), page_text, res)
                 # 2026-12-20 (user: "member case not tagged no agree disagree"): agrees when the match, name and DOB
                 # are Final's own.
                 from modules.member.engine import names_conflict
