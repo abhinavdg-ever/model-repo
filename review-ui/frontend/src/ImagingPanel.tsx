@@ -5221,7 +5221,7 @@ function ContinuityDebug({ page }: { page: ImagingPageResult | null }) {
                   <td>{score == null ? "—" : `${score > 0 ? "+" : ""}${score}`}</td>
                   <td>{pct(page.continuityConfidence ?? null)}</td>
                   <td>{page.documentLabel || "—"}{note !== "—" ? ` · ${note}` : ""}</td>
-                  <td>{page.continuityEvidence || "not in the database (staging/continuity.json only)"}</td>
+                  <td>{page.continuityEvidence || "not stored (apply schema/pending/2026-12-30_continuity_evidence.sql, re-run continuity)"}</td>
                 </tr>
               </tbody>
             </table>

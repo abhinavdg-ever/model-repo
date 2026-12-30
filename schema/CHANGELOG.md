@@ -4,6 +4,9 @@ Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented)
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
 ```
+ * page_continuity_results.evidence / score back (2026-12-30, user: 'add the column back'): the Break Before's
+   signals and score for review-ui's Debug tab; pending/2026-12-30_continuity_evidence.sql adds them to a database
+   that ran 2026-12-27_drop_unused_columns.sql (which no longer drops them).
  * confidence_calibration dropped (2026-12-27, user): review-ui no longer reads or writes it;
    schema/pending/2026-12-27_drop_confidence_calibration.sql drops it from an existing database.
  * Pruned (2026-12-27, user): Part 2 removed from schema.sql (chunks, rejection, invoice matching, ground_truth_csv,

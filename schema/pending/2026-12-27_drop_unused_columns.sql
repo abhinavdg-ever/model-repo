@@ -43,11 +43,9 @@ ALTER TABLE additional_page_details
     DROP COLUMN IF EXISTS source;
 ALTER TABLE page_continuity_results
     DROP COLUMN IF EXISTS relation,
-    DROP COLUMN IF EXISTS score,
     DROP COLUMN IF EXISTS review_required,
     DROP COLUMN IF EXISTS start_confirmed,
     DROP COLUMN IF EXISTS in_progress_note,
-    DROP COLUMN IF EXISTS evidence,
     DROP COLUMN IF EXISTS note_end_reason;
 ALTER TABLE member_extraction_results
     DROP COLUMN IF EXISTS ner_key_source_member_id,

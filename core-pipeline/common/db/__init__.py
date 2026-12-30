@@ -1983,13 +1983,22 @@ def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, 
         _continuity_label_ready = True
     # relation is NOT NULL until schema/pending/2026-12-27_drop_unused_columns.sql drops it: written while it exists.
     relation = _has_column(conn, "page_continuity_results", "relation")
+    # 2026-12-30 (user: "add the column back"): the Break Before's signals and score for review-ui's Debug tab
+    # (schema/pending/2026-12-30_continuity_evidence.sql); written once the columns exist.
+    signals = _has_column(conn, "page_continuity_results", "evidence") and _has_column(
+        conn, "page_continuity_results", "score")
+    extra_cols = (", relation" if relation else "") + (", evidence, score" if signals else "")
+    extra_vals = (", %s" if relation else "") + (", %s, %s" if signals else "")
+    extra_set = (" relation = EXCLUDED.relation," if relation else "") + (
+        " evidence = EXCLUDED.evidence, score = EXCLUDED.score," if signals else "")
+    score = row.get("score")
     conn.execute(
         f"""
         INSERT INTO page_continuity_results (
             chart_id, page_id, document_seq, seq, position, decided_by,
             confidence_level, confidence, link_strength, label,
-            pn_section, is_note_end, note_end_confidence, is_shared_start{", relation" if relation else ""}
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s{", %s" if relation else ""})
+            pn_section, is_note_end, note_end_confidence, is_shared_start{extra_cols}
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s{extra_vals})
         ON CONFLICT (page_id) DO UPDATE SET
             document_seq       = EXCLUDED.document_seq,
             seq                = EXCLUDED.seq,
@@ -2002,7 +2011,7 @@ def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, 
             pn_section         = EXCLUDED.pn_section,
             is_note_end        = EXCLUDED.is_note_end,
             note_end_confidence = EXCLUDED.note_end_confidence,
-            is_shared_start    = EXCLUDED.is_shared_start,{" relation = EXCLUDED.relation," if relation else ""}
+            is_shared_start    = EXCLUDED.is_shared_start,{extra_set}
             updated_at         = now()
         """,
         (
@@ -2021,6 +2030,8 @@ def upsert_continuity(conn: Any, *, chart_id: int, page_id: int, row: dict[str, 
             row.get("note_end_confidence"),
             bool(row.get("is_shared_start")),
             *([row.get("relation") or "unknown"] if relation else []),
+            *([str(row.get("evidence") or "") or None,
+               None if score in (None, "") else max(-9999.99, min(9999.99, round(float(score), 2)))] if signals else []),
         ),
     )
 

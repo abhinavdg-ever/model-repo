@@ -658,11 +658,13 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     fields["continuityDecidedBy"] = k.get("decided_by")
                     # 2026-12-30 (user: "The debug can we have continuity rules also shown"): the break-before
                     # decision, its score and the signals behind it (engine.py summary()).
-                    # relation / evidence / score were dropped 2026-12-27 (schema/pending): new vs continues from the
-                    # position; the signals live only in <chart>/staging/continuity.json.
+                    # relation was dropped 2026-12-27 (schema/pending): new vs continues from the position. The signals
+                    # and score are back since 2026-12-30 (pending/2026-12-30_continuity_evidence.sql).
                     fields["continuityRelation"] = (
                         "new_document" if position in ("first", "single") else "continue" if position else None
                     )
+                    fields["continuityEvidence"] = str(k.get("evidence") or "")[:600] or None
+                    fields["continuityScore"] = float(k["score"]) if k.get("score") not in (None, "") else None
                     fields["noteSection"] = k.get("pn_section")
                     # 2026-12-09 (user): a new note starts partway down the page -- it also ends the
                     # previous encounter (the Encounter tab shows the two overlapping on it).

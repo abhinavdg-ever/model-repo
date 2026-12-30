@@ -79,8 +79,8 @@ COSMOS_DROP: dict[str, frozenset[str]] = {
     "sequencing": frozenset({"review_flag"}),
     "provider_signature": frozenset({"signature_key", "region", "scale", "sentence", "ner_text", "signature_date"}),
     "additional_details": frozenset({"page_number_key", "page_number_region", "page_number_sentence", "source"}),
-    "continuity": frozenset({"score", "review_required", "start_confirmed", "in_progress_note", "relation",
-                             "evidence", "note_end_reason"}),
+    # evidence / score kept again (2026-12-30, user: "add the column back"): the Debug tab's continuity signals.
+    "continuity": frozenset({"review_required", "start_confirmed", "in_progress_note", "relation", "note_end_reason"}),
     "member_extraction": frozenset({"ner_key_source_member_id", "page_verified", "provided_external_member_id",
                                     "matched_member_list_id"}),
     "stages": frozenset({"attempt", "started_at", "completed_at"}),
