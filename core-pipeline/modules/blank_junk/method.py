@@ -508,6 +508,7 @@ class PageInputs:
     # The short page's outcome (stage._classify): {"code": CODE_* or None (to the classifier),
     # "rule": "S1".., "why": "..."}; None when the page is not short.
     short_verdict: Optional[dict[str, Any]] = None
+    frame: Optional[dict[str, Any]] = None  # 2026-12-30: stage.frame_split (own lines in memory; never written)
     # kv_extract's provider on the page: (region, name words), for the short page's S3.
     # (region, name words, box centre or None): stage.provider_spots.
     provider_spot: Optional[tuple] = None
@@ -859,6 +860,11 @@ CHECK_NAMES = {
     "R4g": "note not downloaded placeholder, signed or not (2026-12-16)",
     "R4h": "'Copia de Expediente' records-copy cover (2026-12-16)",
     "R4i": "EMR document cover: content on the following page / document fields / Scanned Documents (2026-12-20)",
+    "R4j": "records vendor's release page (2026-12-30): Junk / Record Request/Transmittal",
+    "R4k": "covering / transmittal letter, no clinical content (2026-12-30): Junk / Letter/Fax",
+    "RB": "short page, model p(blank) over 99.5%: Blank",
+    "R4l": "only a print stamp, 'Printed by <provider>' (2026-12-30): Junk / Others",
+    "R4m": "a section bar (2 own lines, 6 words or fewer) under the running header (2026-12-30): Junk / Cover Page",
     "S": "short page: the Short route",
     "S1": "document cover sheet", "S2": "End of Report", "S3": "next-page pointer",
     "S4": "header / footer only, 1-2 lines (Blank)", "S5": "running header / footer only",
@@ -869,18 +875,24 @@ CHECK_NAMES = {
     "S17": "header plus a title (S-A9)",
     "S18": "its own lines repeated as a block on a neighbour (S-W5)",
     "S19": "care timeline carried over (2026-12-13): Main",
-    "S20": "records-retrieval sheet (2026-12-14): Junk / Cover Page",
+    "S20a": "records-retrieval sheet (2026-12-14): Junk / Cover Page",
+    "S20b": "placeholder for a note not in the chart (2026-12-15): Junk / Others",
+    "S20c": "records vendor's page (2026-12-15) or release page (2026-12-30): Junk / Record Request/Transmittal",
+    "S22": "covering / transmittal letter, no clinical content (2026-12-30): Junk / Letter/Fax",
+    "S23": "only a print stamp, 'Printed by <provider>' (2026-12-30): Junk / Others",
     "S21": "a note / report title box over a blank page, unsigned (2026-12-16): Junk / Cover Page, then the LLM",
-    "V1": "card", "V2": "visual, under 20 words: keep",
+    "V1": "card", "V2": "visual, under 20 words: fax routing / stamp / barcode only -> Junk / Others (2026-12-30), "
+                        "else keep (the card check asks the LLM)",
     "G1": "card (visual-typed page or strong evidence)", "G2": "handwriting > 30%", "G3": "signature",
+    "G3a": "Document Information + Legal Authenticator / Encounter Providers + encounter date (2026-12-30)",
     "G4": "lab result", "G5": "medication list", "G6": "clinical content", "G7": "card", "G8": "fax header, unsigned",
     "O1": "model classifier", "O2": "invoice kept (Page Type Invoice)", "O3": "model p(keep) >= 99% veto",
     "O4": "LLM judge",
 }
 # 2026-12-06 (user; Overview stage 6): one pass -- pass 1's rules (R1a-R1f, R2v, R2a, R2b) run inside it.
 PASS2_COMMON = ("R1a", "R1b", "R1c", "R2v", "R1d", "R1e", "R1f", "R2a", "R2b", "R3", "R4a", "R4b", "R4c", "R4d", "R4e",
-                "R4f", "R4g", "R4h", "R4i")
-PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V2"), "general": ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8"),
+                "R4j", "R4k", "R4l", "R4m", "R4f", "R4g", "R4h", "R4i")
+PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V2"), "general": ("G1", "G2", "G3", "G3a", "G4", "G5", "G6", "G7", "G8"),
                 "others": ("O1",)}
 PASS2_CHECKS = (PASS2_COMMON + PASS2_ROUTES["short"] + PASS2_ROUTES["visual"] + PASS2_ROUTES["general"]
                 + PASS2_ROUTES["others"])
@@ -894,7 +906,7 @@ LLM_ID = "O4"
 # The short page's old names -> IDs (stage.short_verdict).
 SHORT_IDS = {"SC": "S1", "SE": "S2", "SN": "S3", "SB": "S4", "SH": "S5", "SR": "S6", "S1": "S7", "S1S": "S8",
              "S2": "S9", "SF": "S10", "S3": "S11", "S4": "S12", "S5": "S13", "S6": "S14", "S7": "S15",
-             "ST": "S19", "SV": "S20", "SX": "S21"}
+             "ST": "S19", "SVa": "S20a", "SVb": "S20b", "SVc": "S20c", "SX": "S21", "SL": "S22", "SP": "S23"}
 
 
 # 2026-12-01 (user): the pass-1 rule (and reason tag) for a Visual page with no OCR text.
@@ -989,7 +1001,7 @@ def decide(inputs: PageInputs) -> Verdict:
             reason_out = f"{rule_id}: {plain}"
         if checks and checks[-1]["result"] == "checking":
             checks[-1]["result"] = f"fired: {reason_out}"
-        if (code in KEEP_VETO_CODES and rule not in NO_TEXT_RULES + ("R5", "COPY_COVER") and not inputs.short_verdict
+        if (code in KEEP_VETO_CODES and rule not in NO_TEXT_RULES + ("R5", "COPY_COVER", "COVER_LETTER", "VENDOR_RELEASE", "PRINT_STAMP") and not inputs.short_verdict
                 and p_keep is not None and p_keep >= keep_veto_at()):
             votes["keep_veto"] = f"{rule_id} -> {code}: p(keep) {p_keep:.2%} >= {keep_veto_at():.0%}"
             votes["rule"] = KEEP99_ID
@@ -1232,6 +1244,13 @@ def decide(inputs: PageInputs) -> Verdict:
             votes["tier"] = 1
             return veto(card_junk("visual"), 1)
         step("V2")
+        # 2026-12-30 (user): a visual page under 20 words whose only words are fax routing ("To:", "Faxed on"), a
+        # stamp or a barcode -> Junk / Others. Any other visual page with text goes to the card check (the LLM, B7).
+        routing = visual_fax_only(text)
+        if routing:
+            votes["tier"] = 1
+            return ruled(_junk_code("Others"), "VFAX", f"VFAX: visual page with only fax routing / a stamp ({routing}) -> "
+                         "Junk / Others", 1.0, confidence=conf.pass1_rule())
         votes["tier"] = 2
         return ruled(CODE_MAIN, "R3V", f"R3V visual: under {visual_max_words()} words, not a card -> Main", 0.90)
 
@@ -1266,6 +1285,13 @@ def decide(inputs: PageInputs) -> Verdict:
     if cover:
         return veto(ruled(_junk_code("Cover Page"), "RC", f"RC retrieval cover sheet ({cover}) -> Junk / Cover Page",
                           1.0, confidence=conf.pass1_rule()), 1)
+    step("R4j")
+    # 2026-12-30 (user): a records vendor's release page -> Junk / Record Request/Transmittal, before any keep.
+    release = vendor_release(text)
+    if release:
+        return ruled(_junk_code("Record Request/Transmittal"), "VENDOR_RELEASE",
+                     f"VENDOR_RELEASE: records vendor's release page ('{release}') -> Junk / Record Request/Transmittal",
+                     1.0, confidence=conf.pass1_rule())
     step("R4g")
     # 2026-12-16 (user: "These are Note Not Downloaded page which should be junked. I thought we had a rule for note not
     # downloaded keywords which can ignore signature rule"; 65308488_55449263 p36): on any page, not only short ones,
@@ -1314,6 +1340,23 @@ def decide(inputs: PageInputs) -> Verdict:
     if fax is not None:
         votes["fax_cover"] = fax
         return veto(ruled(CODE_LETTER_FAX, "FAX", f"FAX: cover sheet ({fax}) -> Junk / Letter/Fax"), 1)
+    step("R4k")
+    # 2026-12-30 (user): a covering / transmittal letter, no clinical content -> Junk / Letter/Fax (no model veto).
+    letter = covering_letter(inputs)
+    if letter:
+        votes["covering_letter"] = letter
+        return ruled(CODE_LETTER_FAX, "COVER_LETTER", f"COVER_LETTER: covering letter ('{letter}') -> Junk / Letter/Fax",
+                     1.0, confidence=conf.pass1_rule())
+    step("R4l")
+    stamp = print_stamp_only(text, inputs.frame)
+    if stamp and not inputs.patient_signed:
+        return ruled(_junk_code("Others"), "PRINT_STAMP", f"PRINT_STAMP: only a print stamp ('{stamp}') -> Junk / Others",
+                     1.0, confidence=conf.pass1_rule())
+    step("R4m")
+    bar = title_bar_cover(inputs.frame, signed=bool(inputs.signed))
+    if bar:
+        return veto(ruled(CODE_COVER_PAGE, "TITLE_BAR", f"TITLE_BAR: section bar '{bar}' under the running header -> "
+                          "Junk / Cover Page", 1.0), 1)
     step("R4f")
     asked = record_request_letter(text)
     if asked is not None:
@@ -1352,12 +1395,21 @@ def decide(inputs: PageInputs) -> Verdict:
     if inputs.hw_area_pct is not None and inputs.hw_area_pct > hw_limit and inputs.document_type != "visual":
         return ruled(CODE_MAIN, "HW", f"HW: {inputs.hw_area_pct:g}% handwritten > {hw_limit:g}% -> Main", 0.90)
     step("G3")
-    if signature_keeps(inputs.signed, p_junk, inputs.neighbour_signed, inputs.patient_signed):
+    # 2026-12-30 (user): a placeholder phrase beats every signature keep (R4g needed the model to lean junk).
+    if missing:
+        votes["signature_keep_skipped"] = "placeholder phrase on the page"
+    elif signature_keeps(inputs.signed, p_junk, inputs.neighbour_signed, inputs.patient_signed):
         if inputs.patient_signed:
             votes["patient_signed"] = inputs.patient_signed
             return ruled(CODE_MAIN, "R4", f"R4 signed by the patient ('{inputs.patient_signed}' with the member's name; "
                          f"kept whatever the model says) -> Main")
         return ruled(CODE_MAIN, "R4", "R4 signed (Electronic Signature, not repeated nearby) -> Main")
+    step("G3a")
+    # 2026-12-30 (user): a CCD "Document Information" page (Legal Authenticator or Encounter Providers, an encounter
+    # date) is Main -- after its note's end continuity files it Additional.
+    info = document_information(text)
+    if info:
+        return ruled(CODE_MAIN, "DOC_INFO", f"DOC_INFO: {info} -> Main (note section Additional)")
     step("G4")
     lab = lab_result_words(inputs)
     if lab:
@@ -1552,6 +1604,130 @@ def note_content(inputs: PageInputs) -> Optional[str]:
     return f"medications ({meds})" if meds else None
 
 
+def _phrases(key: str, field: str = "phrases") -> tuple[str, ...]:
+    return tuple(str(x).casefold() for x in ((canon().raw.get(key) or {}).get(field) or ()))
+
+
+def _folded(text: str) -> str:
+    return " ".join((text or "").split()).casefold()
+
+
+def vendor_release(text: str) -> Optional[str]:
+    """2026-12-30 (user): a records vendor's release page ("download your records", "record locator", "secure
+    release", "rq.link"; canon records_vendor_release) -- the phrase found, else None."""
+    folded = _folded(text)
+    return next((p for p in _phrases("records_vendor_release") if p in folded), None)
+
+
+LETTER_FROM = re.compile(r"(?im)^\W*from\s*:")
+LETTER_TO = re.compile(r"(?im)^\W*to\s*:")
+DEAR_LINE = re.compile(r"(?im)^\W*dear\b[^\n]*$")
+
+
+def covering_letter(inputs: PageInputs) -> Optional[str]:
+    """2026-12-30 (user): a covering / transmittal letter with no clinical content (no ICD-10 code, dose, Progress Note
+    section or result): a canon phrase ("please see attached", "mutual patient" ...), or From + To + a fax
+    confidentiality notice ("intended recipient", "received this fax in error"). The evidence, else None."""
+    text = inputs.text or ""
+    folded = _folded(text)
+    found = next((p for p in _phrases("covering_letter") if p in folded), None)
+    if found is None and LETTER_FROM.search(text) and LETTER_TO.search(text):
+        notice = next((p for p in _phrases("covering_letter", "confidentiality") if p in folded), None)
+        found = f"From / To + '{notice}'" if notice else None
+    if found is None or note_content(inputs) or lab_result_words(inputs):
+        return None
+    return found
+
+
+def addressee_only_provider(text: str) -> bool:
+    """2026-12-30 (user): the page's only provider credentials are in a "Dear <name>" line -- the letter's addressee,
+    not the page's provider."""
+    dear = DEAR_LINE.findall(text or "")
+    if not dear or not any(CREDENTIAL.search(line) for line in dear):
+        return False
+    rest = DEAR_LINE.sub(" ", text or "")
+    return not CREDENTIAL.search(rest) and not SIGNATURE_WORDS.search(rest)
+
+
+SIGNATURE_WORDS = re.compile(r"(?i)\b(?:electronically|digitally|e-?)\s*signed\b|\bsigned\s+by\b|\bsignature\s*:")
+
+
+LEGAL_AUTHENTICATOR = re.compile(r"(?i)\blegal\s+authenticator\b")
+DOCUMENT_INFORMATION = re.compile(r"(?i)\bdocument\s+information\b")
+ENCOUNTER_PROVIDERS = re.compile(r"(?i)\bencounter\s+providers?\b")
+ENCOUNTER_DATE = re.compile(r"(?i)\bencounter\s+date\b")
+
+
+def document_information(text: str) -> Optional[str]:
+    """2026-12-30 (user): a CCD's "Document Information" block -- with a Legal Authenticator or Encounter Providers,
+    and an encounter date (the "Encounter Date" label and a date on the page). The evidence, else None."""
+    if not DOCUMENT_INFORMATION.search(text or "") or not ENCOUNTER_DATE.search(text or "") or not ANY_DATE.search(text or ""):
+        return None
+    who = "Legal Authenticator" if LEGAL_AUTHENTICATOR.search(text) else (
+        "Encounter Providers" if ENCOUNTER_PROVIDERS.search(text) else None)
+    return f"Document Information + {who} + Encounter Date" if who else None
+
+
+TITLE_BAR_MAX_LINES = 2
+TITLE_BAR_MAX_WORDS = 6
+PRINT_STAMP_LINE = re.compile(r"(?i)^\W*printed\s+(?:by|on|at)\b")
+
+
+def title_bar_cover(frame: Optional[dict[str, Any]], *, signed: bool) -> Optional[str]:
+    """2026-12-30 (user): a filled section bar -- at most 2 own lines, each 6 words or fewer ("Encounters and
+    Procedures" + a subtitle), under a header that repeats on the next page; unsigned. The bar, else None."""
+    if signed or not frame:
+        return None
+    own = [line.strip().strip("#*|").strip() for line in frame.get("own_lines") or [] if line.strip()]
+    if not 1 <= len(own) <= TITLE_BAR_MAX_LINES or not frame.get("shared_next"):
+        return None
+    if any(len(re.findall(r"[A-Za-z0-9]+", line)) > TITLE_BAR_MAX_WORDS for line in own):
+        return None
+    from modules.blank_junk.stage import NEXT_PAGE_NOTE
+
+    # A next-page pointer ("Content on Next Page") is S3's, a stamp or a date is no section bar.
+    if any(PRINT_STAMP_LINE.search(line) or ANY_DATE.search(line) or NEXT_PAGE_NOTE.search(line) for line in own):
+        return None
+    return own[0][:60]
+
+
+def print_stamp_only(text: str, frame: Optional[dict[str, Any]] = None) -> Optional[str]:
+    """2026-12-30 (user: "Printed by provider Credentials -> Junk"): every line of the page (its own lines when the
+    frame is known) is a print stamp ("Printed by <name>, MD <date>"). The stamp, else None."""
+    lines = [line.strip() for line in ((frame or {}).get("own_lines") if frame and frame.get("own_lines") else
+                                       (text or "").splitlines()) if re.search(r"[A-Za-z0-9]", line)]
+    if lines and all(PRINT_STAMP_LINE.search(line) for line in lines):
+        return lines[0][:60]
+    return None
+
+
+VISUAL_FAX_MAX_WORDS = 20
+FAX_ROUTING_LINE = re.compile(r"(?i)^\W*(?:to|from|attn|attention|re|cc|fax(?:ed)?(?:\s+(?:on|to|from|by))?|sent(?:\s+on)?|"
+                              r"received(?:\s+on)?|date|page)\b")
+
+
+def visual_fax_only(text: str) -> Optional[str]:
+    """2026-12-30 (user): a visual page of under VISUAL_FAX_MAX_WORDS words whose every line is fax routing ("To:",
+    "Faxed on ..."), a stamp (a page number / date / time line) or a barcode (no word of 3 letters). A short
+    description, else None."""
+    from modules.blank_junk.stage import running_marker_line
+
+    lines = [line.strip() for line in (text or "").splitlines() if re.search(r"[A-Za-z0-9]", line)]
+    if not lines or len(re.findall(r"[A-Za-z0-9]+", text or "")) >= VISUAL_FAX_MAX_WORDS:
+        return None
+    kinds = set()
+    for line in lines:
+        if FAX_ROUTING_LINE.search(line):
+            kinds.add("fax routing")
+        elif running_marker_line(line) or (ANY_DATE.search(line) and len(re.findall(r"[A-Za-z]{3,}", line)) <= 3):
+            kinds.add("stamp")
+        elif not re.search(r"[A-Za-z]{3,}", line):
+            kinds.add("barcode")
+        else:
+            return None
+    return " + ".join(sorted(kinds))
+
+
 INVOICE_RULE = "INVOICE"
 
 
@@ -1607,7 +1783,9 @@ NOTE_NOT_HERE = re.compile(
     r"(?:(?:was|is|has|could|can|would|will)\s+)?not\s+(?:been\s+|be\s+)?"
     r"(?:downloaded|retrieved|received|available|imported|scanned|attached)\b"
     r"|\b(?:unable|failed)\s+to\s+(?:download|retrieve|import)\b[^\n]{0,30}?\b(?:note|document|report|record)s?\b"
-    r"|^\W*not\s+(?:downloaded|retrieved|available)\W*$")
+    r"|^\W*not\s+(?:downloaded|retrieved|available)\W*$"
+    # 2026-12-30 (user): an EMR's link to the original instead of the note.
+    r"|\bclick\s+here\s+to\s+view(?:\s+(?:the\s+)?original(?:\s+file)?)?\b")
 
 
 def note_not_here(text: str) -> Optional[str]:

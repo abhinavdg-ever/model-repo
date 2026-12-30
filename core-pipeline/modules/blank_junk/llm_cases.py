@@ -150,7 +150,57 @@ def scenario_facts(case: Case, row: dict[str, Any], prev_row: Optional[dict[str,
         facts = {"rule": votes.get("short_rule") or "a short-page rule", "word_count": words,
                  "model_class": _model_class(row), "prev_verdict": case.values.get("prev_verdict") or "none",
                  "prev_type": (prev_row or {}).get("subtype") or "unknown"}
+    facts.update(frame_facts(row))
     return sid, facts, SCENARIO_IMAGES.get(sid, ("this",))
+
+
+OWN_LINES_FACT_CHARS = 300
+
+
+def frame_facts(row: dict[str, Any]) -> dict[str, Any]:
+    """2026-12-30 (user): the FACTS line every bj.* case carries -- the page's own lines (the stage's frame_split,
+    in memory only; they go to the LLM, never to a log) and how many lines it shares with each neighbour."""
+    frame = (row.get("votes") or {}).get("frame") or {}
+    own = [line.strip() for line in (row.get("own_lines") or []) if line.strip()]
+    joined = " | ".join(own)
+    if len(joined) > OWN_LINES_FACT_CHARS:
+        joined = joined[:OWN_LINES_FACT_CHARS].rstrip() + " ..."
+    total = frame.get("total", "unknown")
+    return {"own_lines": joined or "none", "total": total,
+            "shared_prev": frame.get("shared_prev", "unknown"), "shared_next": frame.get("shared_next", "unknown")}
+
+
+def frame_only(row: dict[str, Any]) -> bool:
+    """2026-12-30 (user): the page is only its FRAME -- the stage's frame_split found no own line, or every own line
+    is under FRAME_MIN_WORDS words. False when the page was not measured (no votes["frame"]) or has no text."""
+    from modules.blank_junk.stage import FRAME_MIN_WORDS
+
+    frame = (row.get("votes") or {}).get("frame")
+    if not isinstance(frame, dict) or not frame.get("total"):
+        return False
+    return int(frame.get("own") or 0) == 0 or int(frame.get("own_max_words") or 0) < FRAME_MIN_WORDS
+
+
+def visual_page(row: dict[str, Any]) -> bool:
+    stats = (row.get("votes") or {}).get("stats") or {}
+    return bool(stats.get("visual")) or stats.get("document_type") == "visual"
+
+
+PROOF_MIN_WORDS = 3
+PROOF_IN_ORDER_SHARE = 0.80
+
+
+def proof_found(proof: Any, page_text: Optional[str]) -> bool:
+    """2026-12-30 (user): the LLM's quote of printed clinical text is on the page: at least PROOF_MIN_WORDS words,
+    PROOF_IN_ORDER_SHARE of them in the same order in the OCR text."""
+    from difflib import SequenceMatcher
+
+    quote = re.findall(r"[a-z0-9]+", str(proof or "").lower())
+    page = re.findall(r"[a-z0-9]+", (page_text or "").lower())
+    if len(quote) < PROOF_MIN_WORDS or not page:
+        return False
+    matcher = SequenceMatcher(None, quote, page, autojunk=False)
+    return sum(b.size for b in matcher.get_matching_blocks()) / len(quote) >= PROOF_IN_ORDER_SHARE
 
 
 def _norm(line: str) -> str:
@@ -357,8 +407,6 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     from common.llm_flags import threshold
 
     flag = str(row.get("flag") or "")
-    if flag == "duplicate":
-        return None
     votes = row.get("votes") or {}
     # 2026-12-16 (user: "Note not Downloaded and p(junk) > 50% you can't unjunk"): R4g's placeholder is never sent.
     if "placeholder for a note not in the chart" in str(row.get("reason") or "") and str(row.get("flag") or "") == "junk":
@@ -372,6 +420,9 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # LLM in this case"): R2v's Junk / Others stands; it is never sent.
     if votes.get("rule") == "R2v":
         return None
+    # 2026-12-30 (user): a page that is only its FRAME (no own line, or every own line under 3 words) is not sent.
+    if frame_only(row) and not visual_page(row):
+        return None
     # 2026-12-21 (user: "No double check please!"): no blank / junk invoice question (bj_invoice off); only the page
     # type LLM checks a page typed Invoice.
     # 2026-12-21 (user: "a page junked by Junk - subtype invoice ... pass to Blank Junk LLM for check for junk. if still
@@ -379,6 +430,11 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
     # question; junk -> Junk / Others, main -> Main.
     # 2026-12-23 (user: "this not coming as invoice not passed to llm"): a junked page with invoice wording on it
     # (method.invoice_signs) asks the same question.
+    # 2026-12-30 (user: "to advantmed can be junk or invoice"): a page junked as Record Request/Transmittal (a vendor's
+    # "Invoice for Medical Record Request" billed to Advantmed) with invoice signs asks the invoice question, payment
+    # terms on it or not.
+    if flag == "junk" and row.get("subtype") == "Record Request/Transmittal" and _record_invoice_signs(text):
+        return Case("bj_invoice", ("this",), {"invoice_signs": _invoice_signs(text), "prev_verdict": _verdict(previous_row)})
     if flag == "junk" and not junked_as_invoice(row) and _invoice_worded(text):
         return Case("bj_invoice", ("this",), {"invoice_signs": _invoice_signs(text), "prev_verdict": _verdict(previous_row)})
     if flag == "junk" and junked_as_invoice(row):
@@ -414,6 +470,10 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
                      "confidence": round(float(row.get("confidence") or 0.0), 2), "model_conf": "visual page",
                      "reason": str(row.get("reason") or "")[:160], "prev_verdict": prev_verdict,
                      "subtypes": list(SUBTYPES)})
+    # 1a) 2026-12-30 (user): every other visual page the visual route kept with any text goes to the card check (B7,
+    # image only): card_front / card_back -> Junk / Cards; not_card -> the route's verdict stands.
+    if visual_page(row) and flag == "not_blank_junk" and votes.get("rule") in ("V2", "R3V") and re.search(r"[A-Za-z0-9]", text or ""):
+        return Case("bj_card", ("this",), {"card_clues": "visual page with text (card check)"})
     # 1b) 2026-12-22 (user: "Visual Low probability Blank Junk also take to LLM - new use case"; "confidence < 50%"): a
     # visual page kept or blanked with a blank / junk confidence under 50% goes alone too (a junked one went above).
     if (bool(stats.get("visual")) or stats.get("document_type") == "visual") and flag in ("not_blank_junk", "blank"):
@@ -479,7 +539,21 @@ def _invoice_worded(text: Optional[str]) -> bool:
     shouldnt come as invoice")."""
     from modules.blank_junk import method
 
-    return bool(method.INVOICE_KEYWORD.search(text or "")) and method.terms_text(text or "") is None
+    return (bool(method.INVOICE_KEYWORD.search(text or "")) and method.terms_text(text or "") is None
+            and bool(DOLLAR_AMOUNT.search(text or "")))
+
+
+# 2026-12-30 (user): the invoice question needs a real amount ("Amount Due TBD" alone does not fire): a $ figure, or a
+# money figure with cents ("You Owe 30.00", a records invoice with no $ sign, 2026-12-23).
+DOLLAR_AMOUNT = re.compile(r"\$\s?\d[\d,]*(?:\.\d{2})?|(?<![\d.,/])\d{1,3}(?:,\d{3})*\.\d{2}(?![\d/])")
+
+
+def _record_invoice_signs(text: Optional[str]) -> bool:
+    """Invoice signs (method.invoice_signs, or an Invoice title) and a real amount."""
+    from modules.blank_junk import method
+
+    t = text or ""
+    return bool(method.invoice_signs(t) or method.INVOICE_WORD_TITLE.search(t)) and bool(DOLLAR_AMOUNT.search(t))
 
 
 def _invoice_signs(text: Optional[str]) -> str:
@@ -499,22 +573,17 @@ def junked_as_invoice(row: dict[str, Any]) -> bool:
     return row.get("code") == CODE_INVOICE
 
 
-# 2026-12-13 (user: "It has to unjunk in these cases"; 65242907_55368110 page 52, 65240069_55025546 page
-# 10): the questions after a Main page also ask whether the page continues that note; yes -> Main,
-# whatever the verdict (the LLM called a carried-over "Care Timeline" box junk while describing it).
-# 2026-12-15 (user: "Blank page unjunked"): not bj_blank_with_text -- a blank page does not carry a note on.
 UNREADABLE_MATCH = 0.50
 UNSURE_BELOW = 0.50  # bj_unsure: blank / junk confidence under this goes to the LLM
 UNSURE_FEW_WORDS = 50  # bj_unsure may junk a long kept page only when it has at most this many words
 SHORT_KEPT_SKIP = ("S1", "S7", "S8", "S11", "S19")
-CONTINUES_TASKS = ("bj_spill_over", "bj_overturned", "bj_low_confidence", "bj_short_kept", "bj_unsure")
 
 
 def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[str] = None,
             page_text: Optional[str] = None) -> Optional[dict[str, Any]]:
     """{flag, junk_subtype, confidence} from the answer, or None when it is not usable. A card answer:
-    card front / back -> Junk / Cards, not a card -> Main. Confidence: the LLM's, at most 0.90. After
-    a Main page, ``continues_note`` true makes the page Main (CONTINUES_TASKS)."""
+    card front / back -> Junk / Cards, not a card -> Main. Confidence: the LLM's, at most 0.90. ``continues_note``
+    never decides (2026-12-30, user); ``prev_verdict`` is kept for the callers."""
     from modules import confidence as conf
     from modules.blank_junk.stage import SUBTYPE_DB
 
@@ -539,8 +608,7 @@ def checked(task: str, found: Optional[dict[str, Any]], prev_verdict: Optional[s
         subtype = ("Cover Page" if not str(found.get("junk_subtype") or "").strip() else None) if verdict == "junk" else None
     else:
         subtype = None
-    if task in CONTINUES_TASKS and prev_verdict == "main" and found.get("continues_note") is True:
-        verdict = "main"
+    # 2026-12-30 (user): continues_note never decides; only the verdict sets main / junk / blank.
     flag = {"main": "not_blank_junk", "junk": "junk", "blank": "blank"}.get(verdict)
     if flag is None:
         return None
@@ -710,7 +778,27 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
                 and (got.get("json") or {}).get("signed") is True and cases[pid].task != "bj_placeholder"):
             got = {**got, "error": "a signed page is never junked"}
             value = None
-        if value is not None and value["flag"] != row.get("flag"):
+        made_main_from = row.get("flag") in ("blank", "junk") and value is not None and value["flag"] == "not_blank_junk"
+        # 2026-12-30 (user): a page the rules junked as Record Request/Transmittal is never made Main.
+        if (made_main_from and row.get("flag") == "junk" and row.get("subtype") == "Record Request/Transmittal"
+                and not (cases[pid].task == "bj_invoice" and value.get("invoice"))):
+            got = {**got, "error": "a Record Request/Transmittal page is never made Main"}
+            value = None
+        # 2026-12-30 (user): a page that is only its FRAME is never made Main ("frame only").
+        elif made_main_from and frame_only(row) and not visual_page(row):
+            got = {**got, "error": "frame only: no line of its own, the rules' verdict stands"}
+            value = None
+        # 2026-12-30 (user): a junked / blank visual page is made Main only with "proof", a quote of printed clinical
+        # text found in its OCR text (a photo of a person or a wound stays Junk / Others). Not the card question:
+        # not_card hands the page back to the visual route.
+        elif (made_main_from and visual_page(row) and cases[pid].task != "bj_card"
+              and not proof_found((got.get("json") or {}).get("proof"), own_texts.get(pid))):
+            got = {**got, "error": "visual page made Main without proof found on the page"}
+            value = None
+        # 2026-12-30 (user): the 0.90 bar on every answer that changes the verdict -- the flag or the junk subtype.
+        changes = value is not None and (value["flag"] != row.get("flag") or (
+            value["flag"] == "junk" and row.get("flag") == "junk" and value["junk_subtype"] != row.get("subtype")))
+        if changes:
             raw = (got.get("json") or {}).get("confidence")
             try:
                 sure = float(raw) >= SURE_TO_CHANGE

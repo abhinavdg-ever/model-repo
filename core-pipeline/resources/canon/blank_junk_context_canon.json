@@ -975,5 +975,29 @@
     "min_words": 100,
     "length_min": 0.9,
     "note_2026_12_19": "Superseded by duplicate_logic (2026-12-19): the check reads its numbers there; match_min / contain_min / vicinity are no longer read."
+  },
+  "records_vendor_release": {
+    "note": "2026-12-30 (user): a records vendor's release page -> Junk / Record Request/Transmittal, before any keep rule (both routes; S20c on short pages).",
+    "phrases": [
+      "download your records",
+      "record locator",
+      "secure release",
+      "rq.link"
+    ]
+  },
+  "covering_letter": {
+    "note": "2026-12-30 (user): a covering / transmittal letter with no clinical content -> Junk / Letter/Fax, both routes, before S11.",
+    "phrases": [
+      "please see attached",
+      "mutual patient",
+      "were included in the letter",
+      "this document contains the following records"
+    ],
+    "confidentiality": [
+      "intended recipient",
+      "received this fax in error",
+      "received this facsimile in error",
+      "received this transmission in error"
+    ]
   }
 }

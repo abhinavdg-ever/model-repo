@@ -120,7 +120,8 @@ test says so; else **General**.
 |---|---|---|---|
 | R3 | Filled Signature Log: "Signature Log" in a section header or the first 8 lines, and handwriting ≥ 20% | Main (Page Type Signature Page / Signature Log) | rule strength via the model's p |
 | V1 | The card rule finds a card (section 3.1) | Junk / Cards (O3 veto applies: p_keep ≥ 0.99 → Main, review) | evidence formula |
-| V2 | Not a card | Main | model p(keep) |
+| V2 | Under 20 words, every line fax routing ("To:", "Faxed on"), a stamp or a barcode (VFAX, 2026-12-30) | Junk / Others | 0.95 |
+| V2 | Not a card | Main (any text: the card check asks the LLM, B7; not_card keeps Main) | model p(keep) |
 
 ### 2.3 Short route
 
@@ -137,21 +138,23 @@ The short route runs these, first that fires wins:
 
 | ID (stored) | Condition | Verdict |
 |---|---|---|
-| S20 | "Retrieved by" / "records retrieval" / "retrieval request / cover / vendor" anywhere | Junk / Cover Page |
-| S20 | A line saying the note is not in the chart ("note ... not downloaded / retrieved / received / available / imported / scanned / attached", "unable to download ... note", "Not Downloaded") -- even when signed | Junk / Others |
-| S20 | The word "Advantmed" on a line that is not a fax header line | Junk / Record Request/Transmittal |
-| S21 | Unsigned page whose last line above the footer is a note / report title ("Operative Note", "Office Note", ≤ 5 words; not a billing / invoice / statement title) | Junk / Cover Page (then the LLM checks it, B3) |
+| S20a | "Retrieved by" / "records retrieval" / "retrieval request / cover / vendor" anywhere | Junk / Cover Page |
+| S20b | A line saying the note is not in the chart ("note ... not downloaded / retrieved / received / available / imported / scanned / attached", "unable to download ... note", "Not Downloaded", "click here to view (original file)") -- even when signed | Junk / Others |
+| S20c | The word "Advantmed" on a line that is not a fax header line; or a records vendor's release page ("download your records", "record locator", "secure release", "rq.link"; canon `records_vendor_release`) | Junk / Record Request/Transmittal |
+| S22 | Covering / transmittal letter (2026-12-30): "please see attached", "mutual patient", "were included in the letter", "this document contains the following records", or From + To + a fax confidentiality notice; no ICD-10 code, dose, Progress Note section or result (canon `covering_letter`) | Junk / Letter/Fax |
+| S23 | Only a print stamp, "Printed by <provider>, MD <date>" (2026-12-30) | Junk / Others |
+| S21 | Unsigned page whose last line above the footer is a note / report title, singular or plural ("Operative Note", "Office Note(s)", "Reports", ≤ 5 words; not a billing / invoice / statement title); or (2026-12-30) a filled section bar: at most 2 own lines, each ≤ 6 words, no date / stamp / next-page pointer, under a header that repeats on the next page | Junk / Cover Page (then the LLM checks it, B3) |
 | S19 | A care-timeline event line of its own ("06/10 Discharged") under a "Care Timeline" title here or in the previous page's last 8 lines | Main |
 | S7 | The previous page ends in a section (its last Progress Note header in its bottom third, a Care Timeline title in its last 8 lines, or a boxed section name in its last 4 lines) and this page has any line of its own (3+ letters) | Main |
 | RB | Model p_blank **over 99.5%** (`model_blank_is_blank_above`), page not signed | Blank |
-| S4 | Every line in the top 15% / bottom 8%, at most 2 at the top and 2 at the bottom, each a running line (page number, Patient / DOB / Page / Printed / Fax label) or repeated on a neighbour; no signature, provider or credential | Blank |
+| S4 | Every line in the top 15% / bottom 8%, at most 2 at the top and 2 at the bottom (any number when every line repeats on a neighbour: stacked fax + EHR headers, 2026-12-30), each a running line (page number, Patient / DOB / Page / Printed / Fax label) or repeated on a neighbour; no signature, provider or credential | Blank |
 | S5 | Every line in the edge bands, each a running line (labels, dates, times, numbers, at most 2 other words; a fax / print stamp 6), at least one page number or label; unsigned | Junk / Cover Page (Others if over 20 words) |
 | S6 | Every line is on the previous / next page's edge run (running header / footer). A provider, date or signature inside it does not keep it | Junk / Others |
 | S17 | 3+ lines shared with a neighbour, and of its own nothing or one title-like line (≤ 6 words, capitalised, no date / number / sign-off / clinical term). Not with its own unrepeated signature or any handwriting | Junk / Others |
 | S1 | Document cover sheet: own lines only label / value fields (Date, Type, Subject, Approved By, Document Name, Provider ...), 3+, one naming the document | Junk / Cover Page |
 | S2 | "End of Report" is all of its own | Junk / Cover Page |
 | S3 | Its only own content is a pointer ("Continued on next page", "See next page", "(Continued)", "Please turn over") | Junk / Others |
-| S11 | Electronic Signature not repeated in the same spot on a neighbour; or a provider not in the same spot on a neighbour (not a "Provider:" field inside a cover box) | Main |
+| S11 | Electronic Signature (or "Legal Authenticator", 2026-12-30) not repeated in the same spot on a neighbour; or a provider not in the same spot on a neighbour (not a "Provider:" field inside a cover box, not a "Dear <name>" addressee, not the name in a "Printed by" stamp) | Main |
 | S12 | Own lines hold doses (3+, or 2 + a medication word), a lab result, an ICD-10 code, or 2+ measurements with units | Main |
 | S7 | The previous page ends in a Progress Note header (one of its last 3 in its bottom third) and this page adds 2+ words of its own | Main |
 | S8 | The previous page ends in a signature (its last 4 lines) and this page's own lines carry a date (not a running line), 2+ own words | Main |
@@ -166,8 +169,10 @@ The short route runs these, first that fires wins:
 - Short pages have **no O3 veto** (the model cannot keep a short-rule junk).
 - **Every short verdict is capped at 0.90** confidence (`short_page.confidence_cap`).
 - The General-route junk rules R4b-R4i **do not run on short pages**; only the short route's own versions do.
-- **Note:** the S20 ID is used for three different checks (retrieval sheet, note-not-here placeholder, vendor page);
-  only the reason text tells them apart. RB is stored as "RB", not "R4c".
+- S20 is split (2026-12-30): S20a retrieval sheet, S20b note not in the chart, S20c vendor page. RB is its own check
+  ID ("RB"), not "R4c".
+- **The page's FRAME** (2026-12-30, `stage.frame_split`, the own-lines logic above, on every page): its own lines and how
+  many lines it shares with each neighbour. Counts are in `votes.frame`; the lines stay in memory (the LLM's FACTS).
 
 ### 2.4 General route (every other page)
 
@@ -178,12 +183,16 @@ invoice check apply), Tier 4 (the model).
 |---|---|---|---|---|
 | 1 | R4a | A "Financials" / "Financial Summary" heading (a line alone or a section header) | Junk / Others | yes |
 | 1 | R4b | Retrieval cover sheet: ≤ 60 words, a "Retrieved by" or "Measure / Dates of service" line, 2+ label lines (Patient name, DOB, Provider, Measure, Dates of service) | Junk / Cover Page (Others if over 20 words) | yes |
-| 1 | R4g | A line of ≤ 14 words saying the note is not in the chart, **and** model p_junk over 0.50 (no model: does not fire) | Junk / Others | no |
+| 1 | R4j | Records vendor's release page ("download your records", "record locator", "secure release", "rq.link") (2026-12-30) | Junk / Record Request/Transmittal | no |
+| 1 | R4g | A line of ≤ 14 words saying the note is not in the chart (incl. "click here to view"), **and** model p_junk over 0.50 (no model: does not fire). A placeholder phrase also skips G3 | Junk / Others | no |
 | 1 | R4h | "Copia de Expediente / del Record" title, page ≤ 150 words, not signed | Junk / Cover Page | no |
 | 1 | R4c | Model p_blank **over 98%** | Junk / Others (never Blank on a long page) | no |
 | 1 | R4d | Contents page: "Index / Contents / Table of Contents / Documents / Document List" (or "... Contents") as a title, 3+ entries with page numbers or dates, entries ≥ 40% of the lines after it; a title lower than the top third needs 8+ entries and 60% | Junk / Others | yes |
 | 1 | R4d | EMR record cover: a "Total Pages N" row + a section with a page range, ≤ 150 words | Junk / Others | yes |
 | 1 | R4e | Fax cover sheet: "Fax" + 2 routing boxes (Urgent, For Review, Please Comment, Please Reply, Please Recycle, As Requested), or a short Fax title + From + To | Junk / Letter/Fax | yes |
+| 1 | R4k | Covering / transmittal letter, no clinical content (as S22) (2026-12-30) | Junk / Letter/Fax | no |
+| 1 | R4l | Only a print stamp, "Printed by <provider>" (2026-12-30) | Junk / Others | no |
+| 1 | R4m | A filled section bar (as S21's) under the running header (2026-12-30) | Junk / Cover Page | yes |
 | 1 | R4f | Records request letter: 2 different request phrases ("request for medical records", "risk adjustment", "dear provider", "chart retrieval" ...) and no ICD-10 code; or the word Advantmed off a fax header line | Junk / Record Request/Transmittal | yes |
 | 1 | R4i | EMR document cover (≤ 150 words, no ICD-10, not signed): "content on the following page", 2+ fields (Document Type, Service Date/Time, Result Status, Document Subject, Sign Information), or a category bar (Consents, Notes, Scanned Documents ...) in the last 4 lines | Junk / Cover Page | yes |
 | 1 | G1 | A card on a page stage 1 typed visual (20+ words) | Junk / Cards, confidence 0.95 | **no** (model cannot keep it) |
@@ -191,6 +200,7 @@ invoice check apply), Tier 4 (the model).
 | 2 | R3 | Filled Signature Log (as 2.2) | Main (Signature Page / Signature Log) | |
 | 2 | G2 | Handwriting over 30% (not a visual page) | Main | |
 | 2 | G3 | Electronic Signature, not repeated in the same spot on a neighbour, and p_junk under 0.95; or signed by the patient (a sign-off line naming the member) whatever the model says | Main | |
+| 2 | G3a | "Document Information" + ("Legal Authenticator" or "Encounter Providers") + "Encounter Date" with a date (2026-12-30); after its note's end continuity files it Additional | Main | |
 | 2 | G4 | Lab result: a term from each of Lab / Reference Range / Value; or a "Lab Results" title + 3 value lines | Main | |
 | 2 | G5 | Medication list: 3+ doses, or a medication word + 2 | Main | |
 | 2 | G6 | 2+ ICD-10 codes, 2+ Progress Note sections, or a Social History header | Main | |
@@ -347,17 +357,22 @@ pages of that note are copies too"; copied-forward text. "Answer yes only at 0.9
 
 ### Which pages go (`detect`, in order)
 
-Never sent: duplicates; an R4g placeholder already junked; a page the invoice step kept (O2 / invoice evidence); an
-R2v page (Visual, no letter or digit in its text: its Junk / Others stands, 2026-12-30).
+Never sent: an R4g placeholder already junked; a page the invoice step kept (O2 / invoice evidence); an R2v page (Visual,
+no letter or digit in its text: its Junk / Others stands, 2026-12-30); a **frame-only** page (not visual): no own line,
+or every own line under 3 words (2026-12-30). Duplicates are found later (13b), so there is no duplicate check here.
+
+Every case's FACTS carry the frame: `own lines: ...; shared with previous: n of total; shared with next: n of total`, and
+the rule "own lines: none -> answer junk (or blank); continues_note false" (2026-12-30).
 
 | # | Task → scenario (case) | Trigger | Images sent |
 |---|---|---|---|
-| 1 | `bj_invoice` → `bj.invoice` (B11) | Junked page with an invoice keyword (invoice, amount / balance / total due, you owe, remit to, bill to, statement of account, itemized statement, superbill, remittance), not a payment terms page | this |
+| 1 | `bj_invoice` → `bj.invoice` (B11) | Page junked as Record Request/Transmittal with invoice signs and an amount (a vendor's invoice for the records, 2026-12-30); or a junked page with an invoice keyword (invoice, amount / balance / total due, you owe, remit to, bill to ...) **and a real amount** ($ figure or 0.00; "Amount Due TBD" alone does not fire), not a payment terms page | this |
 | 2 | `bj_low_confidence` → `bj.visual_junked` (B2) | Page the rules / model junked **as Invoice** (code CODE_INVOICE) | this |
 | -- | (stop) | Page over **50% handwritten**: nothing below is sent | |
 | 3 | `bj_placeholder` → `bj.placeholder` (B16) | **Kept** page with a "note not downloaded / not retrieved" line of ≤ 14 words | this |
 | 4 | `bj_card` → `bj.card` (B7) | Visual page junked as Cards | this |
 | 5 | `bj_low_confidence` → `bj.visual_junked` (B2) | Visual page junked (not Cards), except R2v | this |
+| 5a | `bj_card` → `bj.card` (B7) | Visual page the visual route kept (V2) with any text (2026-12-30) | this |
 | 6 | `bj_visual_unsure` → `bj.visual_unsure` (B12) | Visual page kept or blanked with confidence under **0.50** | this |
 | 7 | `bj_card` → `bj.card` (B7) | Card found but page not junked; or any page junked as Cards | this |
 | 8 | `bj_contents` → `bj.contents` (B8) | Kept page that R4d found as a contents page (vetoed by p_keep, or `index_page` recorded) | this |
@@ -375,7 +390,10 @@ Timeline, Assessment, Plan ...) of its own, or carried on from a Main previous p
 
 An answer is **not used** (logged "rejected") when:
 
-1. It changes the verdict and the LLM's own confidence is under **0.90** (`SURE_TO_CHANGE`).
+1. It changes the verdict (the flag, or the junk subtype) and the LLM's own confidence is under **0.90** (`SURE_TO_CHANGE`), "not sure enough".
+1a. (2026-12-30) It makes Main a page the rules junked as Record Request/Transmittal (an `invoice` answer to `bj_invoice` aside).
+1b. (2026-12-30) It makes Main a frame-only page ("frame only").
+1c. (2026-12-30) It makes Main a junked / blank visual page without `proof` (a quote of printed clinical text) found in its OCR text, `bj_card` aside.
 2. It junks / blanks a **long** (not short) page the rules kept -- unless the task is `bj_placeholder` or `bj_contents`, or `bj_unsure` on a page of ≤ 50 words.
 3. It junks a kept page carried on from the previous page's section (short rule "S1", or a carried list header).
 4. It junks a kept page with an e-signature line (except `bj_placeholder`), or the LLM itself said `signed: true`.
@@ -386,12 +404,12 @@ How a used answer is mapped:
 | Task | Answer → verdict |
 |---|---|
 | bj_card | card_front / card_back → Junk / Cards; not_card → Main |
-| bj_invoice | invoice → Main, **Page Type Invoice / Invoice Page**, Non-Codable, DOS = the LLM's invoice date if printed on the page (else the DOS stage's), locked against later LLM changes; junk → Junk / its subtype (else the page's own); main → Main |
+| bj_invoice | only invoice / junk / main (any other answer = no answer); invoice → Main, **Page Type Invoice / Invoice Page**, Non-Codable, DOS = the LLM's invoice date if printed on the page (else the DOS stage's), locked against later LLM changes; junk → Junk / its subtype (else the page's own); main → Main |
 | bj_contents | contents → Junk / Others; not_contents → Main |
 | bj_title_cover, bj_short_kept | cover / junk → Junk / Cover Page (unless a subtype given); not_cover / main → Main |
 | others | main / junk / blank as given; subtype mapped to the stored names ("Continuation" → Others) |
 | invoice-junked (row 2) kept junk | Junk / Others |
-| bj_spill_over, bj_short_kept, bj_unsure (and listed bj_overturned, bj_low_confidence) | after a Main previous page, `continues_note: true` → Main |
+| every task | `continues_note` never decides (2026-12-30): only the verdict sets main / junk / blank |
 
 In Final (LLM): a page made Blank / Junk loses its page type (Others / Others), DOS, encounter type and specialty and is
 Non-Codable; a page made Main again takes the previous Main page's type, codability, encounter type, DOS and specialty

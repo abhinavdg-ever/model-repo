@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any, Optional
 
@@ -437,6 +438,9 @@ PN_SIGNATURE_MARK = "unjunked_pn_signature:"
 _KEEP_JUNK_WORDS = ("placeholder for a note", "records vendor", "records-retrieval", "retrieval cover", "fax cover", "FAX:")
 
 
+PLACEHOLDER_TEXT = re.compile(r"(?i)\bnot\s+been\s+retrieved\b|\bnote\s+not\s+downloaded\b|\bclick\s+here\s+to\s+view\b")
+
+
 def may_unjunk(bj: dict[str, Any]) -> bool:
     """A junk page the Progress Note signature check may make Main again."""
     reason = str(bj.get("reason") or "")
@@ -501,6 +505,9 @@ def unjunk_pn_signature_pages(chart_id: int, chart_name: str) -> int:
             text = best_page_text(final2=f2, final1=f1, prelim=pr, quality_row=quality.get(pid))
             # 2026-12-17 (user: "some contradiction here"; 56203266_49089246 p15, 4 words, no signature): the page
             # must carry a provider's signature (kv_extract's, an e-signature line or "Signature: <name>") as well.
+            # 2026-12-30 (user): never a placeholder ("not been retrieved", "Note Not Downloaded", "click here to view").
+            if PLACEHOLDER_TEXT.search(text or ""):
+                continue
             if (text.strip() and signed_page(text, stats.get(pid))
                     and is_pn_signature(leaf.predict(text, tuple(_headings(f2, f1))))):
                 made[pid] = str(row.get("junk_subtype") or "Others")

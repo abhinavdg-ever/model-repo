@@ -441,11 +441,15 @@ def _classify(
             page_inputs.flanked_by_notes = prev_id is not None and next_id is not None and all(
                 len(pn_headers.clinical_sections_on(texts.get(n) or "", (headers_by_id or {}).get(n) or ())) >= 2
                 for n in (prev_id, next_id))
+        if page_inputs.pass_no == 2:
+            page_inputs.frame = frame_split(page_id, texts=texts, around=around, engine_texts=engine_texts)
         if page_inputs.pass_no == 2 and find_duplicates:
             page_inputs.short_verdict = _short_verdict(page_id)
             if (page_inputs.document_type in method.CARD_DOCUMENT_TYPES
                     and len(_words(page_id)) <= CARD_BARCODE_MAX_WORDS and (image_paths or {}).get(page_id)):
                 page_inputs.barcode = read_barcode((image_paths or {})[page_id])
+        # 2026-12-30 (user): the page's own lines vs its FRAME (rules, the LLM's guard and facts), set above.
+        frame = page_inputs.frame if page_inputs.pass_no == 2 else None
         # 2026-11-29 (user): the route + four-tier ladder (docs/specials/BLANK_JUNK_V2_LOGIC.md) is
         # the only logic; the old chain and its switch are gone.
         verdict = method.post_process(method.decide(page_inputs), page_inputs)
@@ -469,10 +473,14 @@ def _classify(
         if repeated_sig is not None:
             verdict.votes["signature_repeated"] = (
                 f"same signature spot as page {page_by_number.get(repeated_sig, repeated_sig)}")
+        if frame is not None:
+            verdict.votes["frame"] = frame_counts(frame)
         by_id[page_id] = _row_for(
             page, code=verdict.code, reason=verdict.reason, confidence=verdict.confidence,
             votes=verdict.votes, strength=verdict.strength,
         )
+        if frame is not None:
+            by_id[page_id]["own_lines"] = frame["own_lines"]  # in memory only: never written to staging
 
     def _main(page_id: int) -> bool:
         if page_id in by_id:
@@ -620,7 +628,9 @@ def care_timeline_tail(page_lines: list[str], previous_text: str) -> Optional[st
 
 
 # 2026-12-16 (user): a document title in a header box -- "Operative Note", "Office Note", "Infusion Billing Report".
-TITLE_BOX = re.compile(r"(?i)^\W*(?:[A-Za-z/&]+\s+){0,4}(?:notes?|report|summary|consultation|consult)\W*$")
+# 2026-12-30 (user): singular or plural ("Office Note(s)", "Reports", "Summaries", "Consults").
+TITLE_BOX = re.compile(r"(?i)^\W*(?:[A-Za-z/&]+\s+){0,4}(?:notes?|note\(s\)|reports?|summary|summaries|consultations?|"
+                       r"consults?)\W*$")
 # 2026-12-16 (user: "Wasn't infusion billing report not meant to be Junked?"): a billing / invoice page is never junked
 # (every invoice is Main, 2026-12-14), so its title never makes a title box.
 BILLING_TITLE = re.compile(r"(?i)\b(?:bill(?:ing)?|invoice|statement|charges?|payments?|account|claims?|financial)\b")
@@ -678,6 +688,56 @@ def header_only(pid: int, *, texts: dict[int, str], around: dict[int, tuple[Opti
         if flags and all(flags):
             return True
     return False
+
+
+def llm_cases_signed(text: str) -> bool:
+    from modules.blank_junk import llm_cases
+
+    return llm_cases.provider_signed(text)
+
+
+FRAME_MIN_WORDS = 3  # 2026-12-30 (user): an own line under this many words is no content of its own
+
+
+def frame_split(pid: int, *, texts: dict[int, str], around: dict[int, tuple[Optional[int], Optional[int]]],
+                engine_texts: Optional[dict[int, dict[str, str]]] = None) -> dict[str, Any]:
+    """2026-12-30 (user): the page's own lines and its FRAME, the short route's own-lines logic (short_verdict): one
+    OCR engine for the page and its neighbours (SAME_ENGINE_ORDER), a line is the FRAME when it is the previous /
+    next page's running header / footer (repeated_lines, edges_only), and a placeholder value is no content.
+    {"own_lines": [...], "total", "shared_prev", "shared_next"}; the lines stay in memory only (never logged)."""
+    prev_id, next_id = around.get(pid, (None, None))
+    neighbours = [n for n in (prev_id, next_id) if n is not None]
+    mine_by = (engine_texts or {}).get(pid) or {}
+    have = [e for e in SAME_ENGINE_ORDER if (mine_by.get(e) or "").strip()]
+    shared = [e for e in have if all(((engine_texts or {}).get(n) or {}).get(e, "").strip() for n in neighbours)]
+    base_engine = (shared or have or [None])[0]
+    base_text = mine_by[base_engine] if base_engine else (texts.get(pid) or "")
+    page_lines = [line for line in base_text.splitlines() if _line_key(line)]
+    per_side: dict[str, list[bool]] = {}
+    for side, other_id in (("prev", prev_id), ("next", next_id)):
+        flags = [False] * len(page_lines)
+        if other_id is not None:
+            theirs_by = (engine_texts or {}).get(other_id) or {}
+            if base_engine and (theirs_by.get(base_engine) or "").strip():
+                others = [theirs_by[base_engine]]
+            else:
+                others = [texts.get(other_id) or "", *theirs_by.values()]
+            for other_text in others:
+                edges = repeated_lines(base_text, other_text, edges_only=True)
+                flags = [a or b for a, b in zip(flags, edges)]
+        per_side[side] = flags
+    own = [line for line, a, b in zip(page_lines, per_side["prev"], per_side["next"])
+           if not a and not b and not EMPTY_VALUE_LINE.match(line.strip())]
+    return {"own_lines": own, "total": len(page_lines), "shared_prev": sum(per_side["prev"]),
+            "shared_next": sum(per_side["next"])}
+
+
+def frame_counts(frame: dict[str, Any]) -> dict[str, Any]:
+    """The numbers of frame_split, no text (staging / votes)."""
+    own = frame.get("own_lines") or []
+    return {"total": frame.get("total", 0), "own": len(own),
+            "own_max_words": max((len(re.findall(r"[A-Za-z0-9]+", line)) for line in own), default=0),
+            "shared_prev": frame.get("shared_prev", 0), "shared_next": frame.get("shared_next", 0)}
 
 
 def short_verdict(
@@ -898,19 +958,36 @@ def short_verdict(
 
     retrieval = RETRIEVAL_SHEET.search(text)
     if retrieval:
-        step("SV")
-        return out(method.CODE_COVER_PAGE, "SV", f"records-retrieval sheet ('{retrieval.group(0)}') -> Junk / Cover Page", 1.0)
+        step("SVa")
+        return out(method.CODE_COVER_PAGE, "SVa", f"records-retrieval sheet ('{retrieval.group(0)}') -> Junk / Cover Page", 1.0)
     # 2026-12-15 (user: "Note not downloaded in short page with electronic signature is also junk"): a placeholder
     # for a note not in the chart is junk, its signature line notwithstanding.
     missing = method.note_not_here(text)
     if missing:
-        step("SV")
-        return out(method._junk_code("Others"), "SV", f"placeholder for a note not in the chart ('{missing}') -> Junk / Others", 1.0)
+        step("SVb")
+        return out(method._junk_code("Others"), "SVb", f"placeholder for a note not in the chart ('{missing}') -> Junk / Others", 1.0)
     # 2026-12-15 (user: "word advantmed is a junk word ... will make it junk"): the records vendor's page, short too.
     if method.vendor_page(text):
-        step("SV")
-        return out(method._junk_code("Record Request/Transmittal"), "SV",
+        step("SVc")
+        return out(method._junk_code("Record Request/Transmittal"), "SVc",
                    "the records vendor's page ('Advantmed') -> Junk / Record Request/Transmittal", 1.0)
+    # 2026-12-30 (user): a records vendor's release page ("download your records", "record locator" ...).
+    release = method.vendor_release(text)
+    if release:
+        step("SVc")
+        return out(method._junk_code("Record Request/Transmittal"), "SVc",
+                   f"records vendor's release page ('{release}') -> Junk / Record Request/Transmittal", 1.0)
+    # 2026-12-30 (user): a covering / transmittal letter with no clinical content, before the signature / provider
+    # keep (S11).
+    letter = method.covering_letter(own)
+    if letter:
+        step("SL")
+        return out(method.CODE_LETTER_FAX, "SL", f"covering letter ('{letter}') -> Junk / Letter/Fax", 1.0)
+    # 2026-12-30 (user: "Printed by provider Credentials -> Junk"): only a print stamp.
+    stamp = method.print_stamp_only(text, own.frame)
+    if stamp and not own.patient_signed:
+        step("SP")
+        return out(CODE_OTHERS, "SP", f"only a print stamp ('{stamp}') -> Junk / Others", 1.0)
     # 2026-12-16 (user: "page having a headerbox with Operative Note or Office Note and header and then blank. Marked as
     # Junk -> Sent for test"; "this should be marked Cover"; "Note should end with the header and nothing below it except
     # footer"): an unsigned short page whose last line above the footer is a note / report title -> Junk / Cover Page;
@@ -920,6 +997,12 @@ def short_verdict(
     if titled:
         step("SX")
         return out(method.CODE_COVER_PAGE, "SX", f"title box '{titled[:60]}' over a blank page -> Junk / Cover Page", 1.0)
+    # 2026-12-30 (user): a filled section bar ("Encounters and Procedures" + a subtitle) -- at most 2 own lines, each
+    # 6 words or fewer -- under a header that repeats on the next page.
+    bar = method.title_bar_cover(own.frame, signed=pid in signed or llm_cases_signed(text))
+    if bar:
+        step("SX")
+        return out(method.CODE_COVER_PAGE, "SX", f"section bar '{bar}' under the running header -> Junk / Cover Page", 1.0)
     timeline = care_timeline_tail(page_lines, texts.get(prev_id) or "" if prev_id is not None else "")
     if timeline:
         step("ST")
@@ -943,7 +1026,7 @@ def short_verdict(
     _, _, p_blank = method._model_probs(own)
     blank_at = float((method.canon().raw.get("low_content") or {}).get("model_blank_is_blank_above", 0.995))
     if p_blank is not None and p_blank > blank_at and pid not in signed:
-        step("R4c")
+        step("RB")
         return out(CODE_BLANK, "RB", f"model p(blank) {p_blank:.1%} > {blank_at:.1%} -> Blank", 1.0)
 
     # 2026-11-28 (user, Blank / Junk v2): each check is its own function; v1 runs them in today's
@@ -1095,6 +1178,10 @@ def short_verdict(
         # 2026-11-29 (user): a "Provider:" field inside a document details box is not the page's
         # provider (the box names who the document was filed under).
         if own.provider and provider_in_cover_box(own_lines):
+            return None
+        # 2026-12-30 (user): a "Dear <name>" addressee, or the name in a "Printed by" stamp, is not the page's provider.
+        if own.provider and pid not in signed and (method.addressee_only_provider(text)
+                                                   or method.print_stamp_only(text, own.frame)):
             return None
         if own.provider:
             if own.provider_spot is not None:
@@ -1270,7 +1357,9 @@ def edge_blank(page: Optional["method.PageInputs"], lines: list[str], theirs: li
         return None
     top = sum(1 for line in page.lines if line.top < header)
     bottom = len(page.lines) - top
-    if top > EDGE_BLANK_MAX_LINES or bottom > EDGE_BLANK_MAX_LINES:
+    # 2026-12-30 (user): any number of edge lines when EVERY one repeats on a neighbour (two stacked headers: a fax
+    # header over an EHR print header).
+    if (top > EDGE_BLANK_MAX_LINES or bottom > EDGE_BLANK_MAX_LINES) and not all(theirs):
         return None
     # A running line needs its page number or running label (Patient / DOB / Page / Printed / Fax):
     # "DME Orders / None recorded." is a section with nothing in it, not a header.
@@ -2645,6 +2734,11 @@ def _run_pass(
                 signed_ids.add(pid)
                 page_inputs.signed = True
                 page_inputs.patient_signed = phrase
+            # 2026-12-30 (user): "Legal Authenticator" counts as a signature for every signature keep.
+            if not page_inputs.signed and any(method.LEGAL_AUTHENTICATOR.search(t or "")
+                                              for t in (engine_texts.get(pid) or {}).values()):
+                signed_ids.add(pid)
+                page_inputs.signed = True
         details = signature_details(ctx.chart_name)
         signatures = {page["id"]: details[page["page_name"]] for page in ctx.pages if page["page_name"] in details}
         headers_by_id = _headers_by_id(ctx)

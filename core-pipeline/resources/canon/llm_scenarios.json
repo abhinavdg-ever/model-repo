@@ -284,7 +284,7 @@
    "status": "Dormant",
    "decision": "send",
    "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: The model called this page Blank, but it holds some text. Is it\nblank, main or junk?\nYOU GET: per item, this page's own image (1024 px).\nDECIDE:\n1. Set aside the FRAME. Nothing left, or only stamps: blank.\n2. Anything MAIN lists, even 1-2 words: main.\n3. Else JUNK with its subtype.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"blank\" | \"main\" | \"junk\",\n \"junk_subtype\": string | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: {char_count} characters; model p(blank) {p_blank}.\nIMAGE: {k}",
+   "user": "FACTS: {char_count} characters; model p(blank) {p_blank}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k}",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -322,8 +322,8 @@
    "cap": "uncapped",
    "status": "In work",
    "decision": "send",
-   "system": "<<CORE>>\n<<FRAME>>\n<<JUNK_BLANK>>\nQUESTION: This picture page (under 25 words) was junked. Is it main, junk\nor blank?\nYOU GET: per item, this page's own image (1024 px).\nDECIDE:\n1. A tracing (EKG, monitor strip), a drawing or diagram marked up for the patient, a chart of\n   measurements, or an image with a printed report or findings: main.\n2. A photograph -- a person, a wound or body part, an exam or procedure scene -- with no\n   clinical text of its own: junk, Others (a photo cannot be coded; 2026-12-29).\n3. A scanner artefact (a dark or streaked page, a strip of ink along one\n   edge), a logo or a separator: junk, Others.\n4. A card: junk, Cards.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\" | \"blank\",\n \"junk_subtype\": string | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: junked as {subtype} ({confidence}); model said {model_class}.\nIMAGE: {k}",
+   "system": "<<CORE>>\n<<FRAME>>\n<<JUNK_BLANK>>\nQUESTION: This picture page (under 25 words) was junked. Is it main, junk\nor blank?\nYOU GET: per item, this page's own image (1024 px).\nDECIDE:\n1. A tracing (EKG, monitor strip), a drawing or diagram marked up for the patient, a chart of\n   measurements, or an image with a printed report or findings: main.\n2. A photograph -- a person, a wound or body part, an exam or procedure scene -- with no\n   clinical text of its own: junk, Others (a photo cannot be coded; 2026-12-29).\n3. A scanner artefact (a dark or streaked page, a strip of ink along one\n   edge), a logo or a separator: junk, Others.\n4. A card: junk, Cards.\nPROOF: a main answer needs \"proof\": a quote of printed clinical text you read on\nthis page (a report line, findings, a result). No such text -> not main; a photo of a\nperson or a wound with no report text is junk, Others.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\" | \"blank\",\n \"junk_subtype\": string | null,\n \"proof\": \"<quote of printed clinical text>\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: junked as {subtype} ({confidence}); model said {model_class}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k}",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -346,6 +346,10 @@
     "reason": {
      "type": "string",
      "null": false
+    },
+    "proof": {
+     "type": "string",
+     "null": true
     }
    }
   },
@@ -362,7 +366,7 @@
    "status": "New",
    "decision": "send",
    "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\nQUESTION: This short page ends with a header. Is the header only a cover or title for the next page, with nothing of the page's own above it\n(junk), or does the page hold content of its own (main)?\nYOU GET: per item, this page's image, then the next page's image.\nDECIDE:\n1. Set aside the FRAME.\n2. Above the header, anything MAIN lists (even a few lines closing a\n   note, a signature): main.\n3. Nothing above it but the frame or blank space (a blank top half is\n   normal for a cover), and the next page starts what the header names (a Progress\n   Note under a Progress Note cover, an EKG tracing under an EKG cover):\n   junk, Cover Page, covers_next_page true.\n4. Lines of the section under the header on this page: main.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\",\n \"junk_subtype\": string | null, \"covers_next_page\": true | false,\n \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: last line is header \"{header_text}\", recognised {is_known}, at\n{header_position} of the page;\ncurrent verdict {verdict}; model said {model_class}; next page\n{next_verdict}, {next_type}.\nIMAGE: {k}, {k_next}",
+   "user": "FACTS: last line is header \"{header_text}\", recognised {is_known}, at\n{header_position} of the page;\ncurrent verdict {verdict}; model said {model_class}; next page\n{next_verdict}, {next_type}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k}, {k_next}",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -404,7 +408,7 @@
    "status": "New",
    "decision": "send",
    "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: This short page adds under 10 words that are not already on the\nprevious page or on the next page (whichever it shares more with). Does it carry the note on or hold something of its own\n(main), or is it only repeated frame, a title or stamps (junk / blank)?\nYOU GET: per item, this page's image, then the neighbouring page it\noverlaps less with (previous or next; FACTS say which).\nDECIDE:\n1. Set aside the FRAME and the words repeated from the previous or next\n   page.\n2. Anything MAIN lists in what is left, even one line, or the rest of the\n   previous page's note, box or list carried over: main; continues_note\n   true when it carries the note on.\n3. What is left is only a title for what starts on the next page: junk,\n   Cover Page, covers_next_page true.\n4. Nothing left but the frame: junk, Cover Page. Only stamps: blank.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\" | \"blank\",\n \"junk_subtype\": string | null, \"continues_note\": true | false,\n \"covers_next_page\": true | false, \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: {word_count} words, {new_vs_prev} not on the previous page,\n{new_vs_next} not on the next page; current\nverdict {verdict}; model said {model_class}; previous page\n{prev_verdict}, {prev_type}; next page {next_verdict}, {next_type}.\nsecond image is the {other_side} page.\nIMAGE: {k}, {k_other}",
+   "user": "FACTS: {word_count} words, {new_vs_prev} not on the previous page,\n{new_vs_next} not on the next page; current\nverdict {verdict}; model said {model_class}; previous page\n{prev_verdict}, {prev_type}; next page {next_verdict}, {next_type}.\nsecond image is the {other_side} page.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k}, {k_other}",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -451,7 +455,7 @@
    "status": "In work",
    "decision": "send",
    "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: This short page was junked. Does it hold anything of its own,\nor carry the previous page's note on (main), or is it only the frame, a\ntitle or a cover (junk)?\nYOU GET: per item, the previous page's image, then this page's image.\nDECIDE:\n1. Set aside the FRAME (a repeated sticky header or footer, \"continued\",\n   a stamp, a routing line).\n2. Shared words are normal: a note may repeat its diagnosis or problem\n   list, or carry a list over the page break.\n3. Anything MAIN lists, even one line (diagnoses as points, plan lines,\n   results, medications, the rest of a box or list, a closing\n   signature): main; continues_note true when it carries the previous\n   page's note on.\n4. Nothing left but the frame, or a title box over an empty body: junk,\n   Cover Page.\n5. Else JUNK with its subtype.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\",\n \"junk_subtype\": string | null, \"continues_note\": true | false,\n \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: junked by {rule}; {word_count} words; model said {model_class};\nprevious page {prev_verdict}, {prev_type}.\nIMAGE: {k_prev}, {k}",
+   "user": "FACTS: junked by {rule}; {word_count} words; model said {model_class};\nprevious page {prev_verdict}, {prev_type}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k_prev}, {k}",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -493,7 +497,7 @@
    "status": "New",
    "decision": "send",
    "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: This page has a large empty portion: its middle is blank (text\nonly near the top and the bottom), or its top half is blank with a header\nor title low on the page. Is it main, junk or blank, and does its text\nclose the previous page or open the next?\nYOU GET: per item, the previous page's image, this page's image, then the\nnext page's image.\nDECIDE:\n1. Set aside the FRAME (a header band at the top, a footer or stamp at\n   the bottom).\n2. Text near the top that closes the previous page's note (its last\n   lines, a signature): main, continues_note true.\n3. Text near the bottom that titles what starts on the next page:\n   covers_next_page true; main if anything MAIN lists is on the page,\n   else junk, Cover Page.\n4. Anything else MAIN lists: main. Nothing left but the frame: junk,\n   Cover Page. Only stamps: blank.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\" | \"blank\",\n \"junk_subtype\": string | null, \"continues_note\": true | false,\n \"covers_next_page\": true | false, \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: blank from {gap_top}% to {gap_bottom}% of the page height;\n{word_count} words; current verdict {verdict}; model said {model_class};\nprevious page {prev_verdict}, {prev_type}; next page {next_verdict},\n{next_type}.\nIMAGE: {k_prev}, {k}, {k_next}",
+   "user": "FACTS: blank from {gap_top}% to {gap_bottom}% of the page height;\n{word_count} words; current verdict {verdict}; model said {model_class};\nprevious page {prev_verdict}, {prev_type}; next page {next_verdict},\n{next_type}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k_prev}, {k}, {k_next}",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -540,7 +544,7 @@
    "status": "In work",
    "decision": "send",
    "system": "<<CORE>>\nQUESTION: Is this page an ID or insurance card, front or back?\nYOU GET: per item, this page's image (1024 px).\nDECIDE:\n1. Card signs: a licence or state ID; a Medicare, Medicaid or health plan\n   card; member services or claims phone numbers; Rx BIN / PCN / Group;\n   \"present this card\"; a magnetic stripe or barcode.\n2. A card-sized box is a card only with those signs in it. A report,\n   account or billing summary in a box, a label or a sticker: not a card.\n3. A card stays a card when it lists a drug plan or a diagnosis.\n4. A tracing (EKG / ECG, rhythm or monitor strip, a graph with its patient\n   label) is never a card.\nANSWER per item: {\"id\": \"...\",\n \"verdict\": \"card_front\" | \"card_back\" | \"not_card\",\n \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: card clues {card_clues}; current verdict {verdict}.\nIMAGE: {k}",
+   "user": "FACTS: card clues {card_clues}; current verdict {verdict}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k}",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -575,7 +579,7 @@
    "status": "In work",
    "decision": "send",
    "system": "<<CORE>>\n<<FRAME>>\nQUESTION: Is this a contents page: a table of contents, an index, or a\nlist of the records sent, with no clinical content of its own?\nYOU GET: per item, this page's image (1024 px).\nDECIDE:\n1. A list of documents, sections or encounters (names with dates or page\n   numbers): contents. The list names records; it is not their content.\n2. The page's own note, results, medications, history, exam, plan, or a\n   form with answers: not_contents.\n3. Answer not_contents only at confidence 0.90 or more.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"contents\" | \"not_contents\",\n \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: contents rule found {index_evidence}; model p(keep) {p_keep}.\nIMAGE: {k}",
+   "user": "FACTS: contents rule found {index_evidence}; model p(keep) {p_keep}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k}",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -609,7 +613,7 @@
    "status": "Dormant",
    "decision": "send",
    "system": "<<CORE>>\n<<FRAME>>\nQUESTION: This page has a fax or cover header and was kept. Is it a fax or\ncover sheet (junk), or a clinical record (main)?\nYOU GET: per item, this page's own image (1024 px).\nDECIDE:\n1. A fax or cover sheet: junk, Letter/Fax or Cover Page, even when it\n   names a diagnosis, test or reason: those words describe what is sent.\n2. A letter sent by fax with no provider signature: junk, Letter/Fax.\n3. A clinical record below the fax header (a result, note, order,\n   medication list), or a signed letter about the patient's care: main.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\",\n \"junk_subtype\": string | null, \"signed\": true | false,\n \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: fax rule {rule}; model p(keep) {p_keep}; next page {next_type}.\nIMAGE: {k}",
+   "user": "FACTS: fax rule {rule}; model p(keep) {p_keep}; next page {next_type}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k}",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -651,7 +655,7 @@
    "status": "Dormant",
    "decision": "send",
    "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: The rules changed the model's label on this page (the model\nsaid junk and a rule kept it, or the model said main or blank and a rule\njunked it). Is it main, junk or blank?\nYOU GET: per item, a short page with the previous page's image first,\nthen this page's image; a long page only its own image (1024 px).\nDECIDE:\n1. Set aside the FRAME; judge what is left with MAIN, then JUNK, then\n   BLANK.\n2. The rule that fired names what to look at: check that thing on the\n   page.\n3. Judge the page, not who said it.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\" | \"blank\",\n \"junk_subtype\": string | null, \"continues_note\": true | false,\n \"right_side\": \"model\" | \"rule\" | \"neither\",\n \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: model said {model_class} ({model_prob}); rule {rule_code} made it\n{rule_verdict}: {rule_reason}; short page: previous page {prev_verdict}.\nIMAGE: {k_prev}, {k} (short)   or   {k} (long)",
+   "user": "FACTS: model said {model_class} ({model_prob}); rule {rule_code} made it\n{rule_verdict}: {rule_reason}; short page: previous page {prev_verdict}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k_prev}, {k} (short)   or   {k} (long)",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -702,8 +706,8 @@
    "cap": "uncapped",
    "status": "In work",
    "decision": "send",
-   "system": "<<CORE>>\nQUESTION: Is this page an invoice, a junk page, or a page of the medical record?\nYOU GET: per item, this page's image (1024 px).\nDECIDE:\n1. invoice: a bill -- the word Invoice or Statement as a title; an invoice\n   number or date; Bill To / Remit To; line items with prices; Subtotal,\n   Total, Amount Due or Balance Due. A release-of-information or copy-service\n   invoice for medical records (fees per page, records release) is an invoice.\n2. junk: not an invoice and not part of the medical record -- payment terms\n   and conditions, a records request letter, a cover or fax sheet, a\n   transmittal, instructions. Give its junk_subtype.\n3. main: ONLY a page of the patient's medical record (a clinical note, report,\n   result, form, demographics) that mentions a charge, copay or total in passing.\nPayment terms and conditions are junk, never an invoice.\nA records vendor's or release-of-information page about sending, releasing or\ndownloading the records (a request ID, a download link, page counts, an Amount Due\nbox with no priced line items) is junk, Record Request/Transmittal -- never main.\nNot a bill and not the medical record -> junk. Your verdict must agree with your reason.\nANSWER per item: {\"id\": \"...\",\n \"verdict\": \"invoice\" | \"junk\" | \"main\",\n \"invoice_date\": \"YYYY-MM-DD\" (the invoice date written on the page, for an invoice) | null,\n \"junk_subtype\": \"Cover Page\" | \"Letter/Fax\" | \"Record Request/Transmittal\" |\n   \"Instructions\" | \"Others\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: invoice signs {invoice_signs}; current verdict {verdict}.\nIMAGE: {k}",
+   "system": "<<CORE>>\nQUESTION: Is this page an invoice, a junk page, or a page of the medical record?\nYOU GET: per item, this page's image (1024 px).\nDECIDE:\n1. invoice: a bill -- the word Invoice or Statement as a title; an invoice\n   number or date; Bill To / Remit To; line items with prices; Subtotal,\n   Total, Amount Due or Balance Due. A release-of-information or copy-service\n   invoice for medical records (fees per page, records release) is an invoice.\n2. junk: not an invoice and not part of the medical record -- payment terms\n   and conditions, a records request letter, a cover or fax sheet, a\n   transmittal, instructions. Give its junk_subtype.\n3. main: ONLY a page of the patient's medical record (a clinical note, report,\n   result, form, demographics) that mentions a charge, copay or total in passing.\nPayment terms and conditions are junk, never an invoice.\nA records vendor's or release-of-information page about sending, releasing or\ndownloading the records (a request ID, a download link, page counts, an Amount Due\nbox with no priced line items) is junk, Record Request/Transmittal -- never main.\nNot a bill and not the medical record -> junk. Your verdict must agree with your reason.\n\"proof\" is not needed. Answer only invoice, junk or main.\nANSWER per item: {\"id\": \"...\",\n \"verdict\": \"invoice\" | \"junk\" | \"main\",\n \"invoice_date\": \"YYYY-MM-DD\" (the invoice date written on the page, for an invoice) | null,\n \"junk_subtype\": \"Cover Page\" | \"Letter/Fax\" | \"Record Request/Transmittal\" |\n   \"Instructions\" | \"Others\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: invoice signs {invoice_signs}; current verdict {verdict}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k}",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -745,8 +749,8 @@
    "cap": "uncapped",
    "status": "New",
    "decision": "send",
-   "system": "<<CORE>>\n<<FRAME>>\n<<JUNK_BLANK>>\nQUESTION: The rules are unsure about this picture page. Is it main, junk or\nblank?\nYOU GET: per item, this page's own image (1024 px).\nDECIDE:\n1. A tracing (EKG, monitor strip), a drawing or diagram marked up for the patient, a chart of\n   measurements, or an image with a printed report or findings: main.\n2. A photograph -- a person, a wound or body part, an exam or procedure scene -- with no\n   clinical text of its own: junk, Others (a photo cannot be coded; 2026-12-29).\n3. A scanner artefact (a dark or streaked page, a strip of ink along one\n   edge), a logo or a separator: junk, Others.\n4. A card: junk, Cards.\n5. Nothing on the page but specks or a faint edge: blank.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\" | \"blank\",\n \"junk_subtype\": string | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: verdict {verdict} ({confidence}); model said {model_class}.\nIMAGE: {k}",
+   "system": "<<CORE>>\n<<FRAME>>\n<<JUNK_BLANK>>\nQUESTION: The rules are unsure about this picture page. Is it main, junk or\nblank?\nYOU GET: per item, this page's own image (1024 px).\nDECIDE:\n1. A tracing (EKG, monitor strip), a drawing or diagram marked up for the patient, a chart of\n   measurements, or an image with a printed report or findings: main.\n2. A photograph -- a person, a wound or body part, an exam or procedure scene -- with no\n   clinical text of its own: junk, Others (a photo cannot be coded; 2026-12-29).\n3. A scanner artefact (a dark or streaked page, a strip of ink along one\n   edge), a logo or a separator: junk, Others.\n4. A card: junk, Cards.\n5. Nothing on the page but specks or a faint edge: blank.\nPROOF: a main answer needs \"proof\": a quote of printed clinical text you read on\nthis page (a report line, findings, a result). No such text -> not main; a photo of a\nperson or a wound with no report text is junk, Others.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\" | \"blank\",\n \"junk_subtype\": string | null,\n \"proof\": \"<quote of printed clinical text>\" | null,\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: verdict {verdict} ({confidence}); model said {model_class}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k}",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -769,6 +773,10 @@
     "reason": {
      "type": "string",
      "null": false
+    },
+    "proof": {
+     "type": "string",
+     "null": true
     }
    }
   },
@@ -785,7 +793,7 @@
    "status": "New",
    "decision": "send",
    "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: The rules kept this short page. Is it only a cover or title page for what follows\n(junk, Cover Page), or does it hold information of its own (main)?\nYOU GET: per item, the previous page's image, this page's image, then the next page's image.\nDECIDE:\n1. Set aside the FRAME (the running header band, the footer, stamps, a \"click here to view\" link).\n2. The rest of the previous page's note, box or list carried over: main, continues_note true.\n3. Information the next page does not already show -- an encounter or visit date, a provider, vitals,\n   results, a diagnosis, any line MAIN lists that is not repeated on the next page: main.\n4. Only a title, a section name or a cover for what starts on the next page, with nothing of its own\n   that the next page lacks: junk, Cover Page, covers_next_page true.\n5. Nothing left but the frame: junk, Cover Page.\n6. Unsure: main.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\",\n \"junk_subtype\": string | null, \"continues_note\": true | false,\n \"covers_next_page\": true | false, \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: kept by {rule}; {word_count} words; model said {model_class};\nprevious page {prev_verdict}, {prev_type}; next page {next_verdict}, {next_type}.\nIMAGE: {k_prev}, {k}, {k_next}",
+   "user": "FACTS: kept by {rule}; {word_count} words; model said {model_class};\nprevious page {prev_verdict}, {prev_type}; next page {next_verdict}, {next_type}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k_prev}, {k}, {k_next}",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -831,7 +839,7 @@
    "status": "New",
    "decision": "send",
    "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: This page was junked, but its text could not be read well by OCR. Look at the image:\nis it clinical content (main) or junk?\nYOU GET: per item, this page's image.\nDECIDE:\n1. Set aside the FRAME.\n2. Anything MAIN lists -- a lab or results table (even a continued one with values only), a note,\n   vitals, medications, a report, a tracing: main.\n3. A cover, fax sheet, request letter, card, bill or form with no patient care in it: junk, with its\n   junk_subtype.\n4. Unsure: main.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\",\n \"junk_subtype\": string | null, \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: current verdict {verdict}; OCR engines agree on {match} of words; {word_count} words;\nmodel said {model_class}.\nIMAGE: {k}",
+   "user": "FACTS: current verdict {verdict}; OCR engines agree on {match} of words; {word_count} words;\nmodel said {model_class}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k}",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -869,7 +877,7 @@
    "status": "New",
    "decision": "send",
    "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: The rules were unsure whether this page is main, junk or blank. Decide from the image.\nYOU GET: per item, the previous page's image, this page's image, then the next page's image.\nDECIDE:\n1. Set aside the FRAME.\n2. Anything MAIN lists on this page, or the previous page's note, box or list carried on: main\n   (continues_note true when it carries the note on).\n3. Otherwise a JUNK kind (a label, sticker or barcode alone, a cover, a fax sheet, a card ...): junk,\n   with its junk_subtype.\n4. No text at all, or only stamps: blank.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\" | \"blank\",\n \"junk_subtype\": string | null, \"continues_note\": true | false, \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: current verdict {verdict} at {confidence}; {word_count} words; model said {model_class};\nprevious page {prev_verdict}; next page {next_verdict}.\nIMAGE: {k_prev}, {k}, {k_next}",
+   "user": "FACTS: current verdict {verdict} at {confidence}; {word_count} words; model said {model_class};\nprevious page {prev_verdict}; next page {next_verdict}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k_prev}, {k}, {k_next}",
    "image_px": 1024,
    "answer": {
     "verdict": {
@@ -912,7 +920,7 @@
    "status": "New",
    "decision": "send",
    "system": "<<CORE>>\n<<FRAME>>\n<<MAIN>>\n<<JUNK_BLANK>>\nQUESTION: This page says a note is not in the chart (\"Note Not Downloaded\", \"has not been retrieved\").\nIs it only a placeholder for the missing note (junk) or does it hold clinical content of its own (main)?\nYOU GET: per item, this page's image.\nDECIDE:\n1. Set aside the FRAME.\n2. The provider, specialty, dates and e-signature line around the placeholder describe the missing\n   note: they do not make the page main.\n3. Nothing else of its own: junk, Others.\n4. Clinical content of its own beside the placeholder (a note body, results, vitals, a diagnosis\n   list): main.\nANSWER per item: {\"id\": \"...\", \"verdict\": \"main\" | \"junk\",\n \"junk_subtype\": string | null, \"confidence\": 0-1, \"reason\": \"...\"}",
-   "user": "FACTS: placeholder line \"{placeholder}\"; current verdict {verdict}; model said {model_class}.\nIMAGE: {k}",
+   "user": "FACTS: placeholder line \"{placeholder}\"; current verdict {verdict}; model said {model_class}.\nFRAME: own lines: {own_lines}; shared with previous: {shared_prev} of {total};\nshared with next: {shared_next} of {total}.\nRULE: own lines: none -> answer junk (or blank); continues_note false.\nIMAGE: {k}",
    "image_px": 1024,
    "answer": {
     "verdict": {
