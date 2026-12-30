@@ -550,7 +550,10 @@ def dos_source_reasons(final_row: dict[str, Any], dos_rows: list[dict[str, Any]]
     rows = [r for r in dos_rows or [] if isinstance(r, dict) and (r.get("value") or r.get("dos_from"))]
     picked = _picked(rows)
     if picked is not None and is_edge_region(str(picked.get("region") or "")):
-        out["dos.sticky_header"] = {"header_date": picked.get("value") or picked.get("dos_from")}
+        # 2026-12-30 (user: "Why is LLM getting confused with DOS here?"): as YYYY-MM-DD like the other FACTS dates --
+        # "11/6/2025" beside "2025-11-06" read as a mismatch.
+        header = picked.get("value") or picked.get("dos_from")
+        out["dos.sticky_header"] = {"header_date": cases.iso(header) or header}
     kind = " ".join(str(final_row.get(k) or "") for k in ("page_type", "page_subtype")).casefold()
     tiers = {str(r.get("tier") or "") for r in rows if r.get("selected") or r.get("accepted")}
     from_, to = cases.iso(final_row.get("dos_from")), cases.iso(final_row.get("dos_to"))

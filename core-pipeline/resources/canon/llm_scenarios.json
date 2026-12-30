@@ -2038,7 +2038,7 @@
    "cap": "budget",
    "status": "In work",
    "decision": "send",
-   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: The only date found is in the page's running header or footer.\nIs it this page's date of service?\nDECIDE:\n1. A DOS key in the body with a date wins over the header.\n2. Else the header date counts only when it matches the previous page's\n   DOS or the encounter's first-page DOS.\n3. Else not_found, wrong_because \"header_mismatch\" (a print, stay or\n   other visit's date).",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: The only date found is in the page's running header or footer.\nIs it this page's date of service?\nDECIDE:\n1. A DOS key in the body with a date wins over the header.\n2. Else the header date counts only when it is the same calendar day as the\n   previous page's DOS or the encounter's first-page DOS. Compare the dates,\n   not how they are written (11/6/2025, 11/06/2025 and 2025-11-06 are one day).\n3. Else not_found, wrong_because \"header_mismatch\" (a print, stay or\n   other visit's date).",
    "user": "FACTS: header date {header_date}; previous page DOS {prev_dos};\nencounter's first-page DOS {encounter_first_dos}.\nTEXT: {layout_text}",
    "image_px": 1536,
    "answer": {
