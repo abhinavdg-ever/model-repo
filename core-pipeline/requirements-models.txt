@@ -16,17 +16,20 @@ rapidocr>=3.9.1,<3.10.0
 
 # MiniLM semantic filter for section headers. Falls back to lexical matching
 # if this package is absent.
-sentence-transformers>=5.0.0
+sentence-transformers>=6.3.0
 
 # GLiNER (member NER and key/value sentences) and the Heron heading detector.
-# 5.13 has the RT-DETRv2 (Heron) heading detector.
-gliner==0.2.29
+# 5.13 has the RT-DETRv2 (Heron) heading detector. 2026-12-30 (Trivy, DevOps review): transformers 5.13.1 ->
+# 5.25.0 (CVE-2026-145808), which needs tokenizers 0.23, huggingface_hub 2.x, gliner 0.2.31 and sentence-transformers
+# 6.3 (docling then resolves to 2.159). Checked on the real models: GLiNER, page leaf, encounter, MiniLM, Heron,
+# the signature detector and Docling give the same answers as on 5.13.1.
+gliner==0.2.31
 sentencepiece==0.2.2
 protobuf==7.36.1
-transformers==5.13.1
-tokenizers==0.22.2
+transformers==5.25.0
+tokenizers==0.23.3
 safetensors==0.8.0
-huggingface_hub==1.31.0
+huggingface_hub==2.9.0
 torch==2.14.0
 torchvision==0.29.0
 # The handwritten-signature detector's backbone (KV extraction, models/signature_detr; 2026-12-05).

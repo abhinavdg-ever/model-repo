@@ -36,7 +36,10 @@ COPY requirements-basic.txt requirements-models.txt ./
 # torch from PyTorch's CPU index first (2026-11-19): the containers have no GPU, and the default
 # Linux wheel brings ~4-5 GB of NVIDIA CUDA libraries. The pins in requirements-models.txt
 # (torch==2.14.0) are then already met by 2.14.0+cpu, so pip keeps it.
-RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.14.0 torchvision==0.29.0 \
+# 2026-12-30 (Trivy, DevOps review): the base image's setuptools 78.1.0 (CVE-2025-47273; its vendored jaraco.context
+# 5.3.0, CVE-2026-23949) and wheel 0.45.1 (CVE-2026-24049) upgraded first; setuptools 84 vendors jaraco.context 6.1.0.
+RUN pip install --no-cache-dir --upgrade pip "setuptools>=84" "wheel>=0.46.2" \
+ && pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.14.0 torchvision==0.29.0 \
  && pip install --no-cache-dir -r requirements-basic.txt \
  && pip install --no-cache-dir -r requirements-models.txt
 

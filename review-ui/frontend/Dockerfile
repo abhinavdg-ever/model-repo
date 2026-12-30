@@ -17,6 +17,8 @@ RUN grep -q 'imaging-sequencing-table' src/styles.css \
 RUN npm run build
 
 FROM nginx:1.27-alpine
+# 2026-12-30 (Trivy, DevOps review): Alpine packages to their fixed versions (busybox 1.38.0-r9 -> r12, CVE-2026-124747).
+RUN apk upgrade --no-cache
 
 # The backend this frontend talks to. Same compose file: the default. Deployed on its own
 # (2026-11-07): set BACKEND_URL, e.g. http://10.0.0.5:4000. nginx fills it in at start.
