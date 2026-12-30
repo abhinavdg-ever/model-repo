@@ -339,6 +339,41 @@ def line_cut_top_bottom_page(*, azure_raw: Any, docling_raw: Any, image_path: An
         return {"cut": False, "reason": f"{type(exc).__name__}: {str(exc)[:120]}"}
 
 
+SHAPE_DEFAULTS: dict[str, Any] = {"enabled": True, "portrait": [1.2, 1.6], "very_odd_below": 0.5, "very_odd_above": 2.0,
+                                  "to_bottom_frac": 0.03}
+
+
+def page_shape(*, azure_raw: Any, docling_raw: Any, image_path: Any = None) -> dict[str, Any]:
+    """2026-12-30 (user: "Non Visual/Printed pages with odd dimensions (very odd) or text running till bottom for
+    semi odd aspect ratio - readability = No"): the page image's height / width and whether its text runs to the
+    bottom edge. {"aspect", "shape": "normal" | "semi_odd" | "very_odd", "text_to_bottom"}; numbers only."""
+    cfg = {**SHAPE_DEFAULTS, **(settings().get("page_shape") or {})}
+    if not cfg.get("enabled", True):
+        return {"measured": False, "reason": "off in the canon"}
+    try:
+        from PIL import Image
+
+        with Image.open(image_path) as image:
+            width, height = image.size
+    except Exception:  # noqa: BLE001 - no image, no shape
+        return {"measured": False, "reason": "no page image"}
+    if not width or not height:
+        return {"measured": False, "reason": "empty page image"}
+    aspect = height / width
+    low, high = (float(x) for x in cfg["portrait"])
+    shape = ("very_odd" if aspect < float(cfg["very_odd_below"]) or aspect > float(cfg["very_odd_above"])
+             else "normal" if low <= aspect <= high else "semi_odd")
+    to_bottom = None
+    try:
+        layout = azure_lines(azure_raw) or docling_lines(docling_raw)
+    except Exception:  # noqa: BLE001
+        layout = None
+    if layout and layout.get("lines") and layout.get("height"):
+        last = max(ln[4] for ln in layout["lines"])
+        to_bottom = float(layout["height"]) - last <= float(cfg["to_bottom_frac"]) * float(layout["height"])
+    return {"measured": True, "aspect": round(aspect, 3), "shape": shape, "text_to_bottom": to_bottom}
+
+
 def zone_of(cut_rows: list[float]) -> Optional[str]:
     """Where the cut lines sit: top / middle / bottom third of the page, or spread over more than one."""
     if not cut_rows:

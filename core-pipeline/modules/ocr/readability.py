@@ -186,7 +186,8 @@ def image_measures(path: Any, height_px: int = 1600) -> dict[str, Optional[float
 def profile(*, texts: dict[str, Optional[str]], azure_raw: Any, is_visible: Optional[bool],
             visibility_conf: Optional[float], final_quality: Optional[str], match_rate: Optional[float],
             handwritten_pct: Optional[float], image_path: Any = None,
-            edge_cut: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+            edge_cut: Optional[dict[str, Any]] = None, page_shape: Optional[dict[str, Any]] = None,
+            page_kind: Optional[str] = None) -> dict[str, Any]:
     """The readability profile (section 3 of the design): numbers and shares only, no text.
     ``edge_cut``: modules/ocr/edge_cut.measure_page (text cut at the page edge), checked beside R1-R6."""
     cfg = _canon()
@@ -237,6 +238,7 @@ def profile(*, texts: dict[str, Optional[str]], azure_raw: Any, is_visible: Opti
         "tesseract_tokens": tess.get("tokens"),
         "ink_pct": None, "sharpness": None, "contrast": None,
         "edge_cut": edge_cut,
+        "page_shape": page_shape, "page_kind": (page_kind or None),
     }
     image = cfg.get("image") or {}
     if tokens < int(cfg.get("min_tokens", 20)) and image.get("enabled", True) and image_path is not None:
@@ -250,7 +252,41 @@ def _band(floor: float, span: float, margin: float) -> float:
 
 def decide_v2(p: dict[str, Any], *, blank: bool = False, blank_confidence: Optional[float] = None) -> dict[str, Any]:
     """R0-R6 on a profile, then the edge-cut check E1 beside them (``apply_edge_cut``)."""
-    return apply_edge_cut(_decide_rules(p, blank=blank, blank_confidence=blank_confidence), p)
+    return apply_page_shape(apply_edge_cut(_decide_rules(p, blank=blank, blank_confidence=blank_confidence), p), p)
+
+
+def apply_page_shape(out: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
+    """E2 (2026-12-30, user: "Non Visual/Printed pages with odd dimensions (very odd) or text running till bottom for
+    semi odd aspect ratio - readability = No"): on a printed page (not visual, handwriting under 10%) a very odd
+    shape (a strip: height / width under 0.5 or over 2.0), or a semi-odd one (outside the portrait 1.2-1.6) whose
+    text runs to the bottom edge, is a cut scan: a Yes becomes No. Blank pages (R0) are not judged."""
+    rules = out.setdefault("rules", {})
+    shape = p.get("page_shape") if isinstance(p.get("page_shape"), dict) else None
+    if out.get("rule") == "R0":
+        rules["E2"] = "not applicable"
+        return out
+    if not shape or not shape.get("measured"):
+        rules["E2"] = "not measured"
+        return out
+    kind = str(p.get("page_kind") or "").strip().lower()
+    hw = p.get("handwritten_pct")
+    if kind in ("visual", "handwritten", "mixed", "uncertain") or (hw is not None and float(hw) >= 10.0):
+        rules["E2"] = "not applicable (not a printed page)"
+        return out
+    odd = shape.get("shape")
+    fires = odd == "very_odd" or (odd == "semi_odd" and shape.get("text_to_bottom") is True)
+    if not fires:
+        rules["E2"] = "no"
+        return out
+    what = (f"page shape {shape.get('aspect')} (height / width): "
+            + ("a strip, not a whole page" if odd == "very_odd" else "not a whole page and the text runs to the bottom edge"))
+    if out.get("is_readable") is True:
+        rules["E2"] = "fired"
+        return {**out, "is_readable": False, "rule": "E2", "band": "sure_no",
+                "confidence": _sure_no_confidence(1.0 if odd == "very_odd" else 0.6),
+                "review": True, "reason": f"E2: {what} (the rules said {out.get('rule')} Yes)", "rules": rules}
+    rules["E2"] = "fired (already No)"
+    return {**out, "review": True, "reason": f"{out.get('reason')}; also {what}"}
 
 
 def apply_edge_cut(out: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:

@@ -701,7 +701,8 @@ def finish_readability(chart_id: int, chart_name: str, pages: list[dict[str, Any
             image_path = page_image_path(chart_name, names.get(page_id, "")) if page_id in names else None
             try:
                 # 2026-12-05 (user): text cut at the page edge, beside R1-R6 (E1).
-                from modules.ocr.edge_cut import measure_page
+                from modules.llm_assist.page_type_stage import page_kind
+                from modules.ocr.edge_cut import measure_page, page_shape
 
                 edge = measure_page(azure_raw=stored.get(page_id), docling_raw=texts["docling"].get(page_id),
                                     image_path=image_path)
@@ -712,7 +713,11 @@ def finish_readability(chart_id: int, chart_name: str, pages: list[dict[str, Any
                     visibility_conf=(detail_q.get("confidences") or {}).get("visibility"),
                     final_quality=decision.get("final_quality"), match_rate=_final_match_rate(decision),
                     handwritten_pct=q.get("handwritten_area_pct"),
-                    image_path=image_path, edge_cut=edge)
+                    image_path=image_path, edge_cut=edge,
+                    # 2026-12-30 (user): E2, an odd page shape on a printed page.
+                    page_shape=page_shape(azure_raw=stored.get(page_id), docling_raw=texts["docling"].get(page_id),
+                                          image_path=image_path) if image_path is not None else None,
+                    page_kind=page_kind(q) if q else None)
                 decision["readability"] = {**readability_mod.decide_v2(prof), "profile": prof}
             except Exception as exc:  # noqa: BLE001 - readability must never stop the stage
                 decision["readability"] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
