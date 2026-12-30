@@ -406,7 +406,7 @@ TEXT_MODEL_DIR = _path_under_core(
     os.environ.get("TEXT_MODEL_DIR"),
     "models/continuity/text_model",
 )
-# Page sequencing (2026-12-16, user): the trained v9 model (modules/sequencing_v9) orders the Main pages. Its folder:
+# Page sequencing (2026-12-16, user): the trained v9 model (modules/sequencing) orders the Main pages. Its folder:
 # model.joblib + seam/ (or the training machine's v9/model.joblib + seam/). Missing: the scan order is kept and the
 # stage's summary says why.
 SEQUENCING_MODEL_DIR = _path_under_core(

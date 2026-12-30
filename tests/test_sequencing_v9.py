@@ -31,7 +31,7 @@ def test_same_answer_as_the_research_code(tmp_path):
 
     sys.path.insert(0, str(GOLDEN))
     from golden_images import draw
-    from modules.sequencing_v9 import Page, load
+    from modules.sequencing import Page, load
 
     v9 = load(GOLDEN / "models")
     for name, want in json.loads((GOLDEN / "charts.json").read_text(encoding="utf-8")).items():
@@ -44,7 +44,7 @@ def test_same_answer_as_the_research_code(tmp_path):
 
 
 def test_missing_model_is_named(tmp_path):
-    from modules.sequencing_v9 import load, missing_files
+    from modules.sequencing import load, missing_files
 
     assert len(missing_files(tmp_path)) == 2
     with pytest.raises(FileNotFoundError):
@@ -53,7 +53,7 @@ def test_missing_model_is_named(tmp_path):
 
 def _call(monkeypatch, tmp_path):
     from common import config
-    from modules.sequencing_v9 import model_repo
+    from modules.sequencing import model_repo
 
     monkeypatch.setattr(config, "SEQUENCING_MODEL_DIR", tmp_path / "v9")
     pages = [{"id": 1, "page_name": "1.jpg", "page_number": 1}, {"id": 2, "page_name": "2.jpg", "page_number": 2}]
@@ -83,7 +83,7 @@ def test_health_names_the_missing_model(monkeypatch, tmp_path):
 
 def test_confidence_is_the_weaker_link():
     """2026-12-16 update: a page's confidence is the weaker of its links in (not calibrated)."""
-    from modules.sequencing_v9.model import page_confidence
+    from modules.sequencing.model import page_confidence
 
     link = {(3, 1): 0.9, (1, 2): 0.4, (2, 5): 0.7}  # 5 -> 4 was never proposed
     assert page_confidence([3, 1, 2, 5, 4], link) == {3: 0.9, 1: 0.4, 2: 0.4, 5: 0.0, 4: 0.0}

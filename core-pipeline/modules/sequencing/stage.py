@@ -5,7 +5,7 @@ Extracted values (page classification, the page's own DOS, Key/Value signature, 
 verdict -- v9 already ignores order-dependent values), and continuity reads the pages in its order
 (``continuity.stage.sequenced_order``). Was: last, on Final (LLM) (2026-12-12).
 
-The order is the trained v9 model's (``modules/sequencing_v9``; 2026-12-16, user: "remove the older sequencing
+The order is the trained v9 model's (``modules/sequencing``; 2026-12-16, user: "remove the older sequencing
 and replace with this" -- the ported rules engine and the pair-model repair are gone). It reads every page's best
 text, its Final row, the OCR line positions and the page image. Model under ``SEQUENCING_MODEL_DIR`` (default
 ``models/sequencing/v9``). Without it, or when it fails, the Main pages keep their scan order (``sequence_method``
@@ -44,7 +44,7 @@ from apps.worker.stages._support import (
     mark_skipped,
     stage_run,
 )
-from modules.sequencing_v9.model_repo import run_v9
+from modules.sequencing.model_repo import run_v9
 
 logger = logging.getLogger(__name__)
 

@@ -100,7 +100,7 @@ per neighbouring pair with every check as "Name (points / weight)" (e.g. "Differ
 the rules' answer, any fixed rule, the model and text model, the text flow, the short-page check and review. The models are
 `core-pipeline/models/continuity/` (clue model and int8 text model; copied onto each host, not in git); without
 them the stage runs on rules. Trainer: `training/continuity/`. **Page sequencing is the trained v9 model alone**
-(2026-12-16, user: the ported rules engine and the pair-model repair were removed; `modules/sequencing_v9`): it
+(2026-12-16, user: the ported rules engine and the pair-model repair were removed; `modules/sequencing`): it
 orders the Main pages from their text, Final rows, OCR line positions and images, and writes
 `staging/sequencing.json` (page names, place, confidence; no text). Model in `SEQUENCING_MODEL_DIR`
 (`models/sequencing/v9/`: `model.joblib` + `seam/`); without it the Main pages keep their scan order

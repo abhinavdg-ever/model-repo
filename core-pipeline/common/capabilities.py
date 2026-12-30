@@ -434,7 +434,7 @@ def _sequencing_status() -> dict[str, Any]:
 
     out: dict[str, Any] = {"mode": "v9", "enabled": True, "model_dir": str(SEQUENCING_MODEL_DIR)}
     try:
-        from modules.sequencing_v9 import missing_files
+        from modules.sequencing import missing_files
 
         missing = missing_files(SEQUENCING_MODEL_DIR)
     except Exception as exc:  # noqa: BLE001 - a probe never raises
