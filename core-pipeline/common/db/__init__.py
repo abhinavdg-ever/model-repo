@@ -2074,9 +2074,12 @@ def upsert_member_extraction(
     provided_external_member_id: Optional[str],
     matched_member_list_id: Optional[int],
     other_names: Optional[list[str]] = None,
+    other_dobs: Optional[list[str]] = None,
 ) -> None:
     """One page's member row. ``other_names``: the people the page names who are not the
-    manifest member (2026-10-27), written when the table has the column."""
+    manifest member (2026-10-27), written when the table has the column. ``other_dobs``: the page's other
+    DOBs read as strongly as a second name (2026-12-30), written when the table has the column
+    (schema/pending/2026-12-30_member_other_dobs.sql)."""
     conn.execute(
         """
         INSERT INTO member_extraction_results (
@@ -2121,6 +2124,11 @@ def upsert_member_extraction(
         conn.execute(
             "UPDATE member_extraction_results SET other_names = %s::jsonb WHERE page_id = %s",
             (json.dumps(list(other_names or [])), page_id),
+        )
+    if _has_column(conn, "member_extraction_results", "other_dobs"):
+        conn.execute(
+            "UPDATE member_extraction_results SET other_dobs = %s::jsonb WHERE page_id = %s",
+            (json.dumps(list(other_dobs or [])), page_id),
         )
 
 

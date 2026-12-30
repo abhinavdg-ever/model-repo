@@ -17,3 +17,6 @@ maiden, original name) is ONE patient printed two ways: give BOTH forms,
 each exactly as printed -- the plain name and the labelled one. The pair
 is one patient, never two.
 Two different DOBs printed for the patient: give both.
+A different name is a different person even when it carries the same DOB,
+MRN or account: a shared DOB never joins two names. Give BOTH names (only a
+labelled form, as above, is one patient).

@@ -103,7 +103,9 @@ _OVERLAY_SQL: dict[str, str] = {
                                          THEN (to_jsonb(m) ->> 'llm_confidence')::numeric ELSE m.confidence END),
                                    m.page_status,
                                    -- NULL until migrations/2026-10-27.sql adds the column.
-                                   to_jsonb(m) -> 'other_names'
+                                   to_jsonb(m) -> 'other_names',
+                                   -- 2026-12-30: NULL until schema/pending/2026-12-30_member_other_dobs.sql.
+                                   to_jsonb(m) -> 'other_dobs'
                             FROM member_extraction_results m
                             JOIN chart_list c ON c.id = m.chart_id
                             JOIN page_list p ON p.id = m.page_id

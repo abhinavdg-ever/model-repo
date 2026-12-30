@@ -533,6 +533,7 @@ class CosmosFolderRepository(BlobPageImages, FolderRepository):
             out["member"].append((
                 name, em.row_value(m, "llm_name", "extracted_name"), em.row_value(m, "llm_dob", "extracted_dob"),
                 m.get("extracted_member_id"), em.row_confidence(m), m.get("page_status"), m.get("other_names"),
+                m.get("other_dobs"),
             ))
         for name, r in chart.each("dos"):
             out["dos"].append((

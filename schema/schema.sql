@@ -1255,6 +1255,8 @@ CREATE TABLE member_extraction_results (
     page_verified                  BOOLEAN,
     -- The people the page names who are not the manifest member (the rejection table).
     other_names                    JSONB NOT NULL DEFAULT '[]'::jsonb,
+    -- The page's other DOBs read as strongly as a second name (2026-12-30), YYYY-MM-DD.
+    other_dobs                     JSONB NOT NULL DEFAULT '[]'::jsonb,
 
     confidence                     NUMERIC(5,4),
     provided_name                  VARCHAR(255),

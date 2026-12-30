@@ -551,7 +551,7 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                     fields["duplicateConfidence"] = float(best)
 
         with _skip_on_error("member", folder_id):
-            for page_name, name, dob, mid, conf, member_status, other_names in rows.get("member") or []:
+            for page_name, name, dob, mid, conf, member_status, other_names, *rest in rows.get("member") or []:
                 # Blank / junk pages are read too since 2026-11-04 (user): shown, not verified.
                 if not page_name:
                     continue
@@ -564,6 +564,13 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 fields["memberPageStatus"] = member_status
                 if isinstance(other_names, list):
                     fields["memberOtherNames"] = person_names(other_names)
+                # 2026-12-30 (user: "Same as member name same logic"): the page's other strong DOBs beside its own,
+                # "a; b" as the LLM's dob_list shows them.
+                other_dobs = rest[0] if rest else None
+                if isinstance(other_dobs, list):
+                    shown = [d for d in dict.fromkeys([fields["memberDob"], *(str(x)[:10] for x in other_dobs if x)]) if d]
+                    if len(shown) > 1:
+                        fields["memberDob"] = "; ".join(shown)
 
         with _skip_on_error("dos", folder_id):
             # DOS (Extracted): the DOS stage's own row per page, the same values it
@@ -738,6 +745,11 @@ def page_imaging_fields(folder_id: str, rows: dict[str, list[tuple] | None]) -> 
                 # Stored as a DATE; read as text it is already YYYY-MM-DD, as memberDob is.
                 fields["finalMemberDob"] = (str(member_dob)[:10] if isinstance(member_dob, str)
                                             else _fmt_date(member_dob)) or None
+                # 2026-12-30 (user: "Same as member name same logic"): Final shows the page's other strong DOBs too
+                # when its DOB is Extracted's own.
+                read = str(fields.get("memberDob") or "")
+                if "; " in read and read.split("; ")[0] == fields["finalMemberDob"]:
+                    fields["finalMemberDob"] = read
                 fields["finalMemberId"] = member_id or None
                 # The stored code shown as Extracted shows it ("outpatient_f2f" -> "Outpatient (F2F)").
                 key = str(encounter_type or "").strip().lower()

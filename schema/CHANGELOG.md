@@ -3,6 +3,10 @@
 Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented) and `v2.sql`
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
+## 2026-12-30 -- member_extraction_results.other_dobs
+
+`other_dobs JSONB NOT NULL DEFAULT '[]'`: the page's other DOBs read above the Extracted cut, shown beside its DOB (user: "Same as member name same logic"). Hand-apply `schema/pending/2026-12-30_member_other_dobs.sql`; the pipeline writes it only when the column exists.
+
 ```
  * page_continuity_results.evidence / score back (2026-12-30, user: 'add the column back'): the Break Before's
    signals and score for review-ui's Debug tab; pending/2026-12-30_continuity_evidence.sql adds them to a database

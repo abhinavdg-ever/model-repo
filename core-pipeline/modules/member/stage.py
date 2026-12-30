@@ -513,6 +513,18 @@ def with_contenders(others: Any, name: Any, dob: Any, member_name: Any, member_d
     return out or ([] if others is not None else None)
 
 
+def with_dob_contenders(dob: Any, name: Any, member_name: Any, member_dob: Any, staged_page: Any) -> list[str]:
+    """2026-12-30 (user: "Same as member name same logic"): the page's other DOBs, as with_contenders gives other
+    names -- every patient-keyed DOB the model scores above the Extracted cut (flags.M2.extracted_score_above, 0.98)
+    that is not the page's own DOB, as YYYY-MM-DD. One between 0.75 and the cut only goes to the LLM (M4)."""
+    if staged_page is None:
+        return []
+    own = dob.isoformat()[:10] if hasattr(dob, "isoformat") else _iso_dob(str(dob or "")) if dob else None
+    _people, dates = contenders(name, dob, member_name, member_dob, list(staged_page.rows("name")),
+                                list(staged_page.rows("dob")), above=extracted_cut())
+    return [d for d in dates if d and d != own]
+
+
 def contenders(name: Any, dob: Any, member_name: Any, member_dob: Any, name_rows: Any, dob_rows: Any,
                above: Optional[float] = None) -> tuple[list[str], list[str]]:
     """2026-12-13 (user: M2 names and M4 DOBs, through key / value and the manifest search): the page's patient contenders --
@@ -788,6 +800,8 @@ def _extract_only_pages(
                     provided_name=manifest.get("member_name"), provided_dob=provided_dob,
                     provided_external_member_id=manifest.get("external_member_id"),
                     other_names=None, matched_member_list_id=None,
+                    other_dobs=with_dob_contenders(page.detected_dob, page.detected_name, manifest.get("member_name"),
+                                                   provided_dob, staged.page(page.page_name)),
                 )
                 mark_completed(conn, ctx, page_id)
             except Exception as exc:  # one bad page must not sink the chart
@@ -1112,6 +1126,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                         other_names=with_contenders(page.other_names, page.detected_name, page.detected_dob,
                                                     manifest.get("member_name"), provided_dob,
                                                     staged.page(page.page_name)),
+                        other_dobs=with_dob_contenders(page.detected_dob, page.detected_name, manifest.get("member_name"),
+                                                       provided_dob, staged.page(page.page_name)),
                         matched_member_list_id=(
                             manifest.get("id") if page.page_verified else None
                         ),
