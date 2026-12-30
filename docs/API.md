@@ -458,7 +458,8 @@ Two settings in `core-pipeline/.env` (section 14) change how `/api/charts/run` a
 | `RUN_MODE` | `inline` | `inline`: the API runs the chart itself, in the background. `queue`: the API puts one message per chart on the Service Bus queue and the workers run it |
 | `SERVICEBUS_CONNECTION_STRING`, `SERVICEBUS_QUEUE` | —, `chart-runs` | The queue (sessions on). Never logged: logs and `/health` show only `sb://<namespace>/ (key ***)` |
 | `WORKER_LOCK_RENEW_HOURS` | `6` | How long a worker keeps renewing the 5-minute session lock for one chart |
-| `API_KEY_REQUIRED` | `false` | `true` **and** `ORCHESTRATOR_API_KEY` set: every POST needs `X-API-Key: <key>`, else 401. GETs, `/health`, `/ready`, `/docs` stay open. review-ui's Playground does not send the key yet, so keep `false` while it is used |
+| `API_KEY_REQUIRED` | `false` | `true` **and** `ORCHESTRATOR_API_KEY` set: every POST needs `X-API-Key: <key>`, else 401; with `API_KEY_ON_READS=true` too (AKS, 2026-12-31 client DevOps review) reads (GET) need it as well, and only `/health`, `/ready` and Swagger (`/docs`, `/openapi.json`) stay open. review-ui's Playground sends the key (`ORCHESTRATOR_API_KEY` in its `.env`) |
+| `MODELS_REQUIRED` | `false` | `true` (the AKS worker, 2026-12-31 client DevOps review): the queue worker checks every model at startup (GLiNER, Docling, handwriting, blank / junk, page leaf, encounter, RapidOCR, Tesseract, KV extraction) and exits naming each one that is missing, instead of running degraded. Off on the VM |
 
 **How a queued run works.**
 

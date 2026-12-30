@@ -356,10 +356,23 @@ class TestApiKey:
         r = client.post("/api/charts/run", json=BLOB_RUN, headers={"X-API-Key": "k1"})
         assert r.status_code == 202, r.text
 
-    def test_gets_stay_open(self, monkeypatch):
+    def test_probes_and_docs_stay_open(self, monkeypatch):
         client = self._client(monkeypatch, True, "k1")
         assert client.get("/health").status_code == 200
         assert client.get("/docs").status_code == 200
+        assert client.get("/openapi.json").status_code == 200
+
+    def test_reads_need_the_key_too(self, monkeypatch):
+        # 2026-12-31 (client DevOps review): GET routes are protected as well.
+        import apps.orchestrator_api.main as main
+
+        client = self._client(monkeypatch, True, "k1")
+        # A path with no route: the key check runs before routing (404 = let through, 401 = stopped).
+        assert client.get("/api/no-such-route").status_code == 404  # off by default (the VM)
+        monkeypatch.setattr(main, "API_KEY_ON_READS", True)  # AKS
+        assert client.get("/api/no-such-route").status_code == 401
+        assert client.get("/api/no-such-route", headers={"X-API-Key": "k1"}).status_code == 404
+        assert client.get("/health").status_code == 200
 
     def test_not_required_by_default_or_without_a_key(self, monkeypatch):
         assert self._client(monkeypatch, False, "k1").post("/api/charts/run", json=BLOB_RUN).status_code == 202
@@ -634,3 +647,23 @@ def test_ready_works_on_cosmos_only(monkeypatch):
     monkeypatch.setattr(config, "DB_BACKEND_ACTIVE", "cosmos")
     monkeypatch.setattr(cosmos_store, "get_cosmos_store", lambda: store)
     assert main.ready() == {"status": "ready", "stages": 19}
+
+
+class TestModelsRequired:
+    """2026-12-31 (client DevOps review, AKS only): MODELS_REQUIRED=true names each missing model."""
+
+    def test_off_by_default(self, monkeypatch):
+        from apps.worker import queue_worker
+
+        monkeypatch.delenv("MODELS_REQUIRED", raising=False)
+        assert queue_worker.missing_models() is None
+
+    def test_names_the_missing_ones(self, monkeypatch):
+        import common.capabilities as caps
+        from apps.worker import queue_worker
+
+        monkeypatch.setenv("MODELS_REQUIRED", "true")
+        ready = {name: {"ready": True} for name in queue_worker.REQUIRED_MODELS}
+        ready["member_ner"] = {"ready": False, "reason": "no checkpoints under models/ner"}
+        monkeypatch.setattr(caps, "all_capabilities", lambda **k: ready)
+        assert queue_worker.missing_models() == ["member_ner: no checkpoints under models/ner"]

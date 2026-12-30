@@ -258,6 +258,29 @@ def run_forever(client_factory: Optional[Callable[[str], Any]] = None, renewer_f
             renewer.close()
 
 
+# 2026-12-31 (user; client DevOps review, AKS only: "stop at startup with a clear error naming the missing model"): with
+# MODELS_REQUIRED=true the worker checks these capabilities (common.capabilities) after the Blob download and stops when
+# one is not ready, instead of running degraded (member rules-only without GLiNER ...). Off by default: the VM keeps the
+# degraded run, stamped in the data.
+REQUIRED_MODELS = ("member_ner", "docling_final1", "hw_model", "blank_junk_model", "page_leaf_model",
+                   "encounter_model", "rapidocr_models", "tesseract", "extraction")
+
+
+def missing_models() -> "list[str] | None":
+    """None when MODELS_REQUIRED is off; else '<capability>: <reason>' for each required model not ready."""
+    if (os.environ.get("MODELS_REQUIRED") or "").strip().casefold() not in {"1", "true", "yes", "on"}:
+        return None
+    from common.capabilities import all_capabilities
+
+    caps = all_capabilities()
+    out = []
+    for name in REQUIRED_MODELS:
+        status = caps.get(name) or {}
+        if not status.get("ready"):
+            out.append(f"{name}: {status.get('reason') or 'not ready'}")
+    return out
+
+
 def main() -> None:
     try:
         from dotenv import load_dotenv
@@ -319,6 +342,10 @@ def main() -> None:
             and not (status.get("enabled") and status.get("ready")):
         logger.error("RESOURCES_REQUIRED: models not loaded from Blob (%s); stopping",
                      status.get("reason") or "RESOURCES_FROM_BLOB is off")
+        raise SystemExit(1)
+    missing = missing_models()
+    if missing is not None and missing:
+        logger.error("MODELS_REQUIRED: missing model(s), stopping: %s", "; ".join(missing))
         raise SystemExit(1)
     ready = mark_ready()
     try:

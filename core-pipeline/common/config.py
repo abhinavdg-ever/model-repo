@@ -210,6 +210,9 @@ WORKER_LOCK_RENEW_HOURS = float(os.environ.get("WORKER_LOCK_RENEW_HOURS") or "6"
 # X-API-Key on every POST, only when both are set (review-ui's Playground does not send it yet).
 ORCHESTRATOR_API_KEY = (os.environ.get("ORCHESTRATOR_API_KEY") or "").strip()
 API_KEY_REQUIRED = _flag("API_KEY_REQUIRED", False)
+# 2026-12-31 (user: client DevOps review, "only in AKS"): with the key required, reads (GET) need it too -- every route
+# but /health, /ready and Swagger. Off by default (the VM keeps reads open); the AKS orchestrator's env turns it on.
+API_KEY_ON_READS = _flag("API_KEY_ON_READS", False)
 
 
 # When true, ocr_prelim / ocr_final1 / ocr_final2 reuse existing artifacts if

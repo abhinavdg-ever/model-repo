@@ -287,7 +287,11 @@ class TestApiKey:
         ok = api.client.post("/v1/charts/chart_x/ocr", headers={"X-API-Key": "s3cret"})
         assert ok.status_code == 200, ok.text
         run_id = api.mem.create_job(chart_id=None, stage_name="v1_dos")
-        assert api.client.get(f"/v1/runs/{run_id}").status_code == 200  # GETs stay open
+        # 2026-12-31 (client DevOps review): reads need the key too with API_KEY_ON_READS (AKS).
+        assert api.client.get(f"/v1/runs/{run_id}").status_code == 200
+        monkeypatch.setattr(api.main, "API_KEY_ON_READS", True)
+        assert api.client.get(f"/v1/runs/{run_id}").status_code == 401
+        assert api.client.get(f"/v1/runs/{run_id}", headers={"X-API-Key": "s3cret"}).status_code == 200
 
 
 def test_the_chain_follows_the_14_stage_flow():

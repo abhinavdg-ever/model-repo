@@ -8,7 +8,7 @@ Long work runs in a BackgroundTask (RUN_MODE=inline, the default) or on the
 ``chart-runs`` Service Bus queue, one message per chart, processed by
 ``python -m apps.worker.queue_worker`` (RUN_MODE=queue). Every mutating endpoint
 returns 202; progress is read back from GET /api/charts/{id}, and in queue mode
-from GET /api/runs/{run_id}. With API_KEY_REQUIRED=true every POST needs
+from GET /api/runs/{run_id}. With API_KEY_REQUIRED=true every route but /health, /ready and Swagger needs
 ``X-API-Key: <ORCHESTRATOR_API_KEY>``. See docs/API.md for the full reference.
 """
 from __future__ import annotations
@@ -44,6 +44,7 @@ from fastapi.responses import JSONResponse
 from common.config import (
     API_HOST,
     API_KEY_REQUIRED,
+    API_KEY_ON_READS,
     API_PORT,
     MEMBER_NER_ENABLED,
     ORCHESTRATOR_API_KEY,
@@ -90,9 +91,11 @@ app = FastAPI(
     ),
 )
 
-# Methods that change something. GET / HEAD / OPTIONS (/health, /ready, /docs, status)
-# stay open even when the key is required.
-_MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+# 2026-12-31 (user; client DevOps review: "API key on the GET endpoints too", AKS only): with API_KEY_ON_READS=true as
+# well, every route needs the key, reads included, except Kubernetes' probes (/health, /ready) and Swagger's own pages
+# (no chart data); CORS preflights (OPTIONS) stay open. Without it: POST / PUT / PATCH / DELETE only, as before.
+_MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})  # the urgent lane's calls
+_OPEN_PATHS = frozenset({"/health", "/ready", "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
 
 
 def _api_key_enforced() -> bool:
@@ -101,8 +104,10 @@ def _api_key_enforced() -> bool:
 
 @app.middleware("http")
 async def _require_api_key(request: Request, call_next):
-    """X-API-Key on every mutating route when API_KEY_REQUIRED=true and ORCHESTRATOR_API_KEY is set."""
-    if request.method in _MUTATING_METHODS and _api_key_enforced():
+    """X-API-Key on every route but the probes and Swagger when API_KEY_REQUIRED=true and ORCHESTRATOR_API_KEY is set."""
+    guarded = (request.method != "OPTIONS" and request.url.path not in _OPEN_PATHS) if API_KEY_ON_READS \
+        else request.method in _MUTATING_METHODS
+    if guarded and _api_key_enforced():
         given = request.headers.get("x-api-key") or ""
         if not secrets.compare_digest(given.encode("utf-8"), ORCHESTRATOR_API_KEY.encode("utf-8")):
             return JSONResponse(
@@ -147,7 +152,7 @@ FAST_LANE_PATHS = frozenset({
 def _openapi() -> dict[str, Any]:
     """Swagger shows the two header keys (2026-12-27, user: "if I pass the fast key it runs with the fast lane in
     individual apis rather than authorizing at top"): every run API has its own optional X-Urgent-Key field (fill
-    it on that call only), and Authorize holds X-API-Key for every POST. The middleware above does the checking."""
+    it on that call only), and Authorize holds X-API-Key for every call. The middleware above does the checking."""
     if app.openapi_schema:
         return app.openapi_schema
     from fastapi.openapi.utils import get_openapi
@@ -155,7 +160,7 @@ def _openapi() -> dict[str, Any]:
     schema = get_openapi(title=app.title, version=app.version, description=app.description, routes=app.routes)
     schema.setdefault("components", {})["securitySchemes"] = {
         "ApiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key",
-                   "description": "ORCHESTRATOR_API_KEY; needed on every POST only when API_KEY_REQUIRED=true."},
+                   "description": "ORCHESTRATOR_API_KEY; needed on every call (reads too, not /health or /ready) when API_KEY_REQUIRED=true."},
     }
     fast_lane = {
         "name": "X-Urgent-Key", "in": "header", "required": False, "schema": {"type": "string"},
@@ -164,10 +169,10 @@ def _openapi() -> dict[str, Any]:
     }
     for path, operations in schema.get("paths", {}).items():
         for method, operation in operations.items():
-            if method.upper() not in _MUTATING_METHODS:
+            if path in _OPEN_PATHS or (not API_KEY_ON_READS and method.upper() not in _MUTATING_METHODS):
                 continue
             operation["security"] = [{"ApiKey": []}, {}]
-            if path in FAST_LANE_PATHS:
+            if method.upper() in _MUTATING_METHODS and path in FAST_LANE_PATHS:
                 operation.setdefault("parameters", []).append(fast_lane)
     app.openapi_schema = schema
     return schema
@@ -323,7 +328,7 @@ def _startup() -> None:
     logger.info("run")
     logger.info("  run mode        : %s", "queue (Service Bus + workers run the charts)" if RUN_MODE == "queue"
                 else "inline (this API runs the charts itself)")
-    logger.info("  api key         : %s", "required on POST" if _api_key_enforced() else "not required")
+    logger.info("  api key         : %s", ("required (all but /health, /ready, docs)" if API_KEY_ON_READS else "required on POST") if _api_key_enforced() else "not required")
     logger.info("  workers         : %s per stage", STAGE_WORKERS)
     logger.info("  data root       : %s", DATA_ROOT)
     logger.info("  models from     : %s", f"Blob container {res['container']}" if res["enabled"]
