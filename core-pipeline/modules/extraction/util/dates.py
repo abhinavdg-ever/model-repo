@@ -125,18 +125,29 @@ def repair_months(text: str) -> str:
     return _MISREAD_SHORT_MONTH.sub(fix_short, _MISREAD_MONTH.sub(fix, text or ""))
 
 
+# 2026-12-30 (user; a BIRTHDATE and a Date of Service read as 'MM/DD:YYYY' and 'MM/DD:YY hh:mm'): the OCR reads a date's second slash as a
+# colon or semicolon. A slash, then digits, then a colon is never a time, so 'MM/DD:YYYY' / 'MM/DD:YY' is the date.
+_COLON_FOR_SLASH = re.compile(r"(?<![\d/:])(\d{1,2}/\d{1,2})[:;](?=(?:19|20)\d{2}(?![\d:])|\d{2}(?![\d:]))")
+
+
+def repair_slashes(text: str) -> str:
+    """The text with a date's colon-for-slash put right, one character for one (offsets unchanged)."""
+    return _COLON_FOR_SLASH.sub(r"\1/", text or "")
+
+
 def find_dates(text: str, ocr: bool = False) -> list[re.Match[str]]:
     """Dates in text. ocr=True also reads OCR-misread long month names ('Febrvary 23, 2026') and a
-    dot for the comma after the day ('July 13. 2025'); offsets are those of the original text."""
+    dot for the comma after the day ('July 13. 2025'); offsets are those of the original text. Both read
+    'MM/DD:YYYY' (a colon for the second slash) as the date."""
     if ocr:
-        return list(_DATE_OCR.finditer(repair_months(text)))
-    return list(_DATE.finditer(text or ""))
+        return list(_DATE_OCR.finditer(repair_months(repair_slashes(text))))
+    return list(_DATE.finditer(repair_slashes(text)))
 
 
 def find_date_ranges(text: str, ocr: bool = False) -> list[re.Match[str]]:
     if ocr:
-        return list(_RANGE_OCR.finditer(repair_months(text)))
-    return list(_RANGE.finditer(text or ""))
+        return list(_RANGE_OCR.finditer(repair_months(repair_slashes(text))))
+    return list(_RANGE.finditer(repair_slashes(text)))
 
 
 def normalize_date(raw: str) -> str:
