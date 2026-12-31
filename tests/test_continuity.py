@@ -522,11 +522,10 @@ class TestStage:
             # Page 2 is a Discharge Summary page itself: it keeps its own type in its document.
             assert rows[second]["page_type_source"] == "page"
             assert rows[second]["codability"] == "Discharge"
-            # 2026-12-04 (user): the Final DOS is the page's own; page 2 has none (Not Found), the
-            # document's date only cuts its confidence (0.90 x 0.90).
+            # 2026-12-31 (user, DOS overhaul E3): a later page of the encounter is Not Found at 0.90.
             assert rows[first]["dos_from"] == "2024-03-14" and rows[first]["dos_source"] == "page"
             assert rows[second]["dos_from"] is None and rows[second]["dos_source"] is None
-            assert rows[second]["confidences"]["dos"] == 0.81
+            assert rows[second]["confidences"]["dos"] == 0.9
             assert rows[first]["page_type_source"] == "page"
             assert rows[second]["document_seq"] == 1
             with open(final["final_csv"], newline="", encoding="utf-8") as handle:

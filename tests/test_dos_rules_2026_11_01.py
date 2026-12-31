@@ -48,6 +48,7 @@ class TestExamDateOnAProgressNote:
             _kv("Exam Date", "service", "2024-08-05", "RENAL ULTRASOUND EXAM DATE: 8/5/2024", 0.6871, raw="8/5/2024"),
             _kv("Date", "weak", "2025-03-25", "Date: 03/25/2025 03:00 PM Visit Type:", 0.4459, raw="03/25/2025"),
         ]
+        # 2026-12-31 (DOS overhaul): an Exam Date is a Performed key, no candidate on a Notes page.
         note = _pages("x", kv_dates={"1.jpg": rows}, page_families={"1.jpg": "Progress Note"})[0]
         assert note["dos_from_iso"] == "2025-03-25"
         lab = _pages("x", kv_dates={"1.jpg": rows}, page_families={"1.jpg": "Lab Report"})[0]
@@ -70,8 +71,12 @@ class TestReportDateAsDischarge:
 
 class TestSignatureFallback:
     def test_no_dos_takes_the_last_signature_date(self):
-        hit = _pages("note with no date", signature_dates={"1.jpg": ["2024-05-01", "2024-05-03"]})[0]
+        # 2026-12-31 (DOS overhaul): only a Notes page takes the signature date.
+        hit = _pages("note with no date", signature_dates={"1.jpg": ["2024-05-01", "2024-05-03"]},
+                     page_families={"1.jpg": "Progress Note"})[0]
         assert (hit["dos_from_iso"], hit["match_type"]) == ("2024-05-03", "signature_date")
+        other = _pages("note with no date", signature_dates={"1.jpg": ["2024-05-03"]}, page_families={"1.jpg": "Demographics"})[0]
+        assert other["dos_from_iso"] == ""
 
     def test_a_sure_dos_is_kept(self):
         rows = [_kv("Date of Service", "service", "2024-04-30", "Date of Service: 04/30/2024", 0.9)]
@@ -145,7 +150,8 @@ class TestStrayFallbackDates:
         rows = {p: [_kv("Date of Service", "service", "2024-06-01", "Date of Service: 06/01/2024", 0.9)]
                 for p in ("1.jpg",)}
         rows["3.jpg"] = [_kv("Date of Service", "service", "2024-06-09", "Date of Service: 06/09/2024", 0.9)]
-        hits = _pages("a", "b", "c", kv_dates=rows, signature_dates={"2.jpg": ["2025-01-15"]})
+        hits = _pages("a", "b", "c", kv_dates=rows, signature_dates={"2.jpg": ["2025-01-15"]},
+                      page_families={n: "Progress Note" for n in ("1.jpg", "2.jpg", "3.jpg")})
         assert (hits[1]["dos_from_iso"], hits[1]["match_type"]) == ("2025-01-15", "signature_date")
 
 

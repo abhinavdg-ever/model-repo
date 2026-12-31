@@ -296,6 +296,9 @@ def page_type_groups(finals: dict[int, dict[str, Any]], cont: Optional[dict[int,
     return doc_size, doc_types, doc_types_list
 
 
+TITLE_CHANGE_MIN = 0.90
+
+
 def page_type_change(pid: int, row: dict[str, Any], pt: Optional[dict[str, Any]], flag: str,
                      cont: Optional[dict[int, dict[str, Any]]], groups: tuple[Any, Any, Any],
                      ) -> tuple[dict[str, Any], Optional[dict[str, Any]]]:
@@ -344,7 +347,21 @@ def page_type_change(pid: int, row: dict[str, Any], pt: Optional[dict[str, Any]]
             pt = {**pt, "page_type": encounter_l1, "page_subtype": placed, "placed_from": pt.get("page_type"),
                   "classification_category": _CATEGORY.get(final_tag(encounter_l1, placed) or "",
                                                            pt.get("classification_category"))}
-    if (pt and flag not in SET_ASIDE and final_l1 and doc_size.get(seq, 0) > 1
+    # 2026-12-31 (user, DOS overhaul doc section 5): a later page keeps its encounter's type unless the LLM gives another
+    # at 0.90+ naming the page's own title (which: title).
+    detail = (pt or {}).get("detail") or {}
+    try:
+        answer_conf = float(pt.get("confidence") if pt and pt.get("confidence") is not None else detail.get("confidence"))
+    except (TypeError, ValueError):
+        answer_conf = 0.0
+    titled = answer_conf >= TITLE_CHANGE_MIN and str((pt or {}).get("which") or detail.get("which") or "") == "title"
+    later = str(((cont or {}).get(pid) or {}).get("position") or "") in ("continue", "last")
+    if (pt and flag not in SET_ASIDE and later and seq is not None and encounter_l1 and doc_size.get(seq, 0) > 1
+            and str(pt.get("page_type") or "").strip() != encounter_l1 and not titled):
+        entry = {"method": "rejected", "error": f"a later page keeps its encounter's type ({encounter_l1})",
+                 **{k: v for k, v in pt.items() if k not in ("detail", "method")}}
+        pt = None
+    if (pt and flag not in SET_ASIDE and final_l1 and doc_size.get(seq, 0) > 1 and not titled
             and doc_types.get(seq) == {final_l1} and str(pt.get("page_type") or "").strip() != final_l1):
         entry = {"method": "rejected", "error": f"keeps its encounter's type ({final_l1})",
                                **{k: v for k, v in pt.items() if k not in ("detail", "method")}}
@@ -593,7 +610,8 @@ def _hw_share(final_row: dict[str, Any]) -> Optional[float]:
 def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list[str]], *, encounter_first: bool,
                      closes_document: bool, dos_rows: Optional[list[dict[str, Any]]] = None,
                      credential_rows: Optional[list[dict[str, Any]]] = None, page_text: str = "",
-                     page_kind: str = "", edge_line_cut: Optional[dict[str, Any]] = None) -> dict[str, list[str]]:
+                     page_kind: str = "", edge_line_cut: Optional[dict[str, Any]] = None,
+                     dos_encounter: Optional[str] = None) -> dict[str, list[str]]:
     """{metric: [scenario id, ...]} for one page: the old reasons mapped, plus the design's new triggers (M4 a missed
     first page, M6 a handwritten page with no name / DOB, S2 a handwritten closing page, D3 a list page with a DOS).
     S7 (a signature on a Non-Codable page) is Skip: never sent."""
@@ -623,6 +641,12 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
         dos.append("dos.list_page")
     if handwritten:
         dos.append("dos.handwritten")
+    # 2026-12-31 (user, DOS overhaul doc section 4): an encounter's first page with no date asks dos.missed_first; a later
+    # page of a Notes / Discharge encounter is asked only dos.later_strong (a strong date of its own), never the others.
+    if dos_encounter == "missed_first":
+        dos.append("dos.missed_first")
+    elif dos_encounter in ("later", "later_strong"):
+        dos = ["dos.later_strong"] if dos_encounter == "later_strong" else []
     mem = [MEMBER_CODE.get(str(c), "mem.low_name") for c in blocks.get("member") or ()]
     no_name, no_dob = not final_row.get("member_name"), not final_row.get("member_dob")
     if encounter_first and (no_name or no_dob):
@@ -658,6 +682,65 @@ def print_stamp_at_edge(page_text: str) -> bool:
     lines = [ln for ln in (page_text or "").splitlines() if ln.strip()]
     edge = lines[:PRINT_STAMP_EDGE_LINES] + lines[-PRINT_STAMP_EDGE_LINES:]
     return any(PRINT_STAMP.search(ln) for ln in edge)
+
+
+LINES_AROUND = 15
+
+
+def encounter_dos_flags(finals: dict[int, dict[str, Any]], cont: dict[int, dict[str, Any]], documents: list[list[int]],
+                        staged: Any, by_id: dict[int, dict[str, Any]], texts: dict[int, str],
+                        ) -> tuple[dict[int, str], dict[int, dict[str, Any]]]:
+    """2026-12-31 (user, DOS overhaul doc section 4): per page of a Notes / Discharge encounter (E1-E8), "missed_first"
+    (the first page has no date), "later_strong" (a later page with a strong body date of its own, E5) or "later" (any
+    other later page: asked no DOS question); and the facts those two questions read (encounter first page's type / DOS /
+    key / line, page n of m, the previous page's last 15 lines, the next page's first lines)."""
+    from modules.imaging_final.final_dos import (DIAGNOSTIC_STUDY, RULE_ENCOUNTER_GROUPS, group_of_row,
+                                                 later_strong_date)
+    from modules.page_classify.arbitration import path_of as type_path
+
+    def rows_of(pid: int) -> list[dict[str, Any]]:
+        sp = staged.page(by_id[pid]["page_name"]) if staged is not None and pid in by_id else None
+        return list(sp.rows("dos")) if sp is not None else []
+
+    def lines(pid: Optional[int], last: bool) -> str:
+        got = [ln for ln in (texts.get(pid) or "").splitlines() if ln.strip()] if pid is not None else []
+        got = got[-LINES_AROUND:] if last else got[:LINES_AROUND]
+        return "\n".join(got) or "none"
+
+    flags: dict[int, str] = {}
+    facts_of: dict[int, dict[str, Any]] = {}
+    for doc in documents:
+        pages = [pid for pid in doc if pid in finals and str(finals[pid].get("blank_junk_flag") or "") not in SET_ASIDE]
+        if not pages or group_of_row(finals[pages[0]]) not in RULE_ENCOUNTER_GROUPS:
+            continue
+        first = finals[pages[0]]
+        first_rows = [r for r in rows_of(pages[0]) if isinstance(r, dict) and r.get("accepted")]
+        picked = next((r for r in first_rows if cases.iso(r.get("dos_from") or r.get("value")) == cases.iso(first.get("dos_from"))), None)
+        common = {"first_type": " > ".join(x for x in (first.get("page_type"), first.get("page_subtype")) if x) or "none",
+                  "first_dos": cases.iso(first.get("dos_from")) or "none",
+                  "first_key": (picked or {}).get("key") or "none",
+                  "first_line": str((picked or {}).get("sentence") or "none")[:160]}
+        for i, pid in enumerate(pages):
+            row = finals[pid]
+            around = {"position": f"page {i + 1} of {len(pages)}",
+                      "prev_lines": lines(pages[i - 1] if i else None, True),
+                      "next_lines": lines(pages[i + 1] if i + 1 < len(pages) else None, False)}
+            if i == 0:
+                if not row.get("dos_from"):
+                    flags[pid] = "missed_first"
+                    facts_of[pid] = {**common, **around}
+                continue
+            exempt = (str((cont.get(pid) or {}).get("pn_section") or "") == "additional"
+                      or str(row.get("page_type") or "") == "Invoice"
+                      or str(type_path(row.get("page_type"), row.get("page_subtype"))[1] or "").startswith(DIAGNOSTIC_STUDY))
+            if exempt:
+                continue
+            strong = later_strong_date(rows_of(pid), first.get("dos_from"))
+            flags[pid] = "later_strong" if strong else "later"
+            if strong:
+                facts_of[pid] = {**common, **around, "strong_date": strong["iso"], "strong_key": strong.get("key") or "none",
+                                 "strong_line": strong.get("line") or "none"}
+    return flags, facts_of
 
 
 def scenario_facts(sid: str, base: dict[str, Any], final_row: dict[str, Any], *, next_row: Optional[dict[str, Any]],
@@ -964,6 +1047,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                                    docling_raw=raws["docling"].get(pid),
                                                    image_path=_image_of(ctx.chart_name, by_id[pid]["page_name"]))
                      for pid in sendable}
+        dos_flags, dos_facts = encounter_dos_flags(finals, cont, list(documents.values()), staged, by_id, texts)
         reasons: dict[int, dict[str, list[str]]] = {}
         for pid in sendable:
             doc = doc_of.get(pid) or [pid]
@@ -974,7 +1058,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                      credential_rows=list(sp.rows("provider_credentials")) if sp is not None else [],
                                      page_text=texts.get(pid) or "",
                                      page_kind=page_kind(quality.get(pid) or {}),
-                                     edge_line_cut=edge_cuts.get(pid))
+                                     edge_line_cut=edge_cuts.get(pid), dos_encounter=dos_flags.get(pid))
             # 2026-12-23 (user: "Dont give permission to overturn later"): an Invoice page with its invoice date is not
             # asked for a DOS.
             if found and str(finals[pid].get("page_type") or "").strip() == "Invoice" and finals[pid].get("dos_from"):
@@ -1042,6 +1126,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                      else {**(weak_credential(final_row, rows_of("provider_credentials")) or {}),
                            "signer": final_row.get("provider_name") or "none"} if sid == "sig.weak_credential"
                      else {"edge": (edge_cuts.get(pid) or {}).get("edge") or "top or bottom"} if sid == "mem.edge_cut" else None)
+            if sid in ("dos.missed_first", "dos.later_strong"):
+                extra = {**(extra or {}), **(dos_facts.get(pid) or {})}
             values = scenario_facts(sid, base, final_row, next_row=finals.get(nxt["id"]) if nxt else None,
                                     missing=missing, extra=extra)
             image = page_image_path(ctx.chart_name, page["page_name"])
@@ -1183,6 +1269,14 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
             numbered = candidates(staged_rows("dos"), "key", "tier", "sentence", "value", "dos_from", "dos_to")
             res = check_dos(part, final_row, page_text, numbered,
                             read_from_image=image_page or "dos.handwritten" in (blocks.get(b) or []))
+            # 2026-12-31 (user, DOS overhaul doc section 5): a later page keeps a date only when the LLM says a new visit
+            # starts on it (E3 rerun); else it stays Not Found.
+            if (got.get("scenarios") or {}).get(b) == "dos.later_strong" and res["method"] == "llm" \
+                    and not (isinstance(part, dict) and part.get("new_visit") is True):
+                res = {"method": "not_found", "from": None, "to": None, "confidence": res.get("confidence"),
+                       "agrees": final_row.get("dos_from") is None, "reason": "no new visit on a later page (E3)"}
+            if isinstance(part, dict) and isinstance(part.get("new_visit"), bool):
+                res["new_visit"] = part["new_visit"]
             if res["method"] in ("llm", "not_found"):
                 values["dos_from"], values["dos_to"] = res.get("from"), res.get("to")
             kept = {"method": res["method"], "from": res.get("from"), "to": res.get("to")}

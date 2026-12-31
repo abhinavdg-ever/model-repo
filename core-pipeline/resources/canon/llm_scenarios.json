@@ -2509,6 +2509,125 @@
    }
   },
   {
+   "id": "dos.missed_first",
+   "case": "D14",
+   "metric": "dos",
+   "call_group": 7,
+   "order": 50.1,
+   "trigger": "an encounter's first page (Notes / Discharge) with no date, none on its first 2 pages (E2)",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "always",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: This page opens an encounter but no date of service was found on it or the next page. What is the encounter's date of service?\nDECIDE:\n1. The date beside a DOS key in the body; else the note header's date with the provider.\n2. A date on the NEXT PAGE's first lines (in FACTS) counts only beside a service key.\n3. Not printed: not_found.",
+   "user": "FACTS: page type {page_type}; {position}; next page's first lines:\n{next_lines}\ndates read\n{candidates}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "dos_from": {
+     "type": "date",
+     "null": true
+    },
+    "dos_to": {
+     "type": "date",
+     "null": true
+    },
+    "not_found": {
+     "type": "bool"
+    },
+    "wrong_because": {
+     "type": "enum",
+     "values": [
+      "dob",
+      "print_stamp",
+      "fax_stamp",
+      "signature_date",
+      "future_or_next_visit",
+      "list_date",
+      "table_date",
+      "header_mismatch",
+      "admit_discharge_header",
+      "not_explicit",
+      "before_2015",
+      "not_on_page",
+      "other"
+     ],
+     "null": true
+    },
+    "proof": {
+     "type": "proof",
+     "null": true
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "reason": {
+     "type": "string"
+    }
+   }
+  },
+  {
+   "id": "dos.later_strong",
+   "case": "D15",
+   "metric": "dos",
+   "call_group": 7,
+   "order": 50.2,
+   "trigger": "a later page of a Notes / Discharge encounter with a strong body keyed date of its own (E5)",
+   "sends": "text, or the image for an image page",
+   "input": "text",
+   "cap": "always",
+   "status": "In work",
+   "decision": "send",
+   "system": "<<CORE>>\n<<DOS_RULES>>\nQUESTION: This is a LATER page of an encounter (Final gives it no date: the encounter's date is its first page's). It has a strong dated key of its own. Does a NEW visit or note start on this page?\nDECIDE:\n1. new_visit true only when this page itself starts another note or visit (its own title / note header with that date and key), not a continuation of the previous page.\n2. On a later page a header, footer or running date never counts.\n3. new_visit true: give that visit's date. new_visit false: not_found.",
+   "user": "FACTS: page type {page_type}; {position}; encounter's first page: {first_type}, DOS {first_dos}, key {first_key}, line \"{first_line}\"; this page's strong date {strong_date} by \"{strong_key}\" in \"{strong_line}\"; previous page's last lines:\n{prev_lines}\nnext page's first lines:\n{next_lines}\ndates read\n{candidates}.\nTEXT: {layout_text}",
+   "image_px": 1536,
+   "answer": {
+    "dos_from": {
+     "type": "date",
+     "null": true
+    },
+    "dos_to": {
+     "type": "date",
+     "null": true
+    },
+    "not_found": {
+     "type": "bool"
+    },
+    "wrong_because": {
+     "type": "enum",
+     "values": [
+      "dob",
+      "print_stamp",
+      "fax_stamp",
+      "signature_date",
+      "future_or_next_visit",
+      "list_date",
+      "table_date",
+      "header_mismatch",
+      "admit_discharge_header",
+      "not_explicit",
+      "before_2015",
+      "not_on_page",
+      "other"
+     ],
+     "null": true
+    },
+    "proof": {
+     "type": "proof",
+     "null": true
+    },
+    "new_visit": {
+     "type": "bool"
+    },
+    "confidence": {
+     "type": "number"
+    },
+    "reason": {
+     "type": "string"
+    }
+   }
+  },
+  {
    "id": "dos.handwritten",
    "case": "D11",
    "metric": "dos",

@@ -230,17 +230,18 @@ class TestKvPriority:
         lab = [_kv("2024-04-05", "weak", 0.9, "Received"), _kv("2024-04-04", "weak", 0.9, "Report Date"),
                _kv("2024-04-02", "service", 0.9, "Collection Date")]
         assert _dos_page("Results", lab, LAB)[0] == "2024-04-02"
-        assert _dos_page("Results", lab[:2], LAB)[0] == "2024-04-04"
+        # 2026-12-31 (DOS overhaul): Received and Report Date are one group (received), after Collected.
+        assert _dos_page("Results", lab[:2], LAB)[0] in ("2024-04-04", "2024-04-05")
         assert _dos_page("Results", lab[:1], LAB)[0] == "2024-04-05"
         # On other pages Report Date is an ordinary weak key, after the service date.
         assert _dos_page("Note", lab[1:])[0] == "2024-04-02"
 
     def test_other_pages_end_with_the_admit_discharge_pair(self):
         stay = [_kv("2024-02-01", "admit", 0.7, "Admit Date"), _kv("2024-02-05", "discharge", 0.9, "Discharge Date")]
-        assert _dos_page("Doing well.", stay)[:3] == ("2024-02-01", "2024-02-05", "admit_discharge")
+        # 2026-12-31 (DOS overhaul): Admit / Discharge keys give a date only on a Discharge Summary page.
+        assert _dos_page("Doing well.", stay)[0] == ""
         assert _dos_page("Doing well.", stay + [_kv("2024-01-20", "keyless", 0.2, "No Key Header")])[0] == "2024-01-20"
-        # Lab pages keep it as their last backup too.
-        assert _dos_page("Doing well.", stay, LAB)[:3] == ("2024-02-01", "2024-02-05", "admit_discharge")
+        assert _dos_page("Doing well.", stay, LAB)[0] == ""
 
     def test_other_pages_service_before_collection(self):
         assert _dos_page("Note", [_kv("2024-04-02", "collected", 0.9), _kv("2024-04-01", "service", 0.6)])[0] == "2024-04-01"

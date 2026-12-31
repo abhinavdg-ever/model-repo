@@ -886,32 +886,21 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # document's date: Final keeps it and its confidence (no weak-continuation or
             # carried-date cut on top).
             by_llm = page_id in llm_dos_pages
-            # 2026-12-07 (user; 10 days since 2026-12-12): a middle page's date more than 10 days from
-            # its encounter's first page's DOS (when the first page has one) is Not Found, and one
-            # within 10 days but different loses confidence -- unless its DOS was flagged for
-            # LLM assist (answered, rejected or dropped; not "extracted"). An Additional page (after a
-            # Progress Note's note end) takes none of the document's DOS rules: its own Extracted DOS.
-            flagged_llm = by_llm or (dos.get(page_id) or {}).get("llm_method") not in (None, "", "extracted")
+            # An Additional page (after a Progress Note's note end) takes none of the encounter's DOS rules.
             is_additional = page_id in additional
-            in_doc = document_of.get(page_id) or []
             # 2026-12-23 (user): nor an Invoice page -- its own date, never measured against the document's first page.
             invoice_page = kind.get("decided_by") == INVOICE_DECIDED_BY or str(kind.get("page_type") or "") == "Invoice" \
                 or str(verdict.page_subtype or "") == INVOICE_PAGE_SUBTYPE
             if is_additional or invoice_page:
                 no_document_rules.add(page_id)
-            first_from = (own[in_doc[0]]["dos_from"] if in_doc and in_doc[0] != page_id
-                          and not flagged_llm and not is_additional and not invoice_page else None)
+            # 2026-12-31 (user, DOS overhaul): the page's own date and its model score here (rules 1, 3); the encounter
+            # rule E1-E8 runs over every row below (encounter_rules), replacing the position rules 2, 4, 5, 6 and 9.
             dos_from, dos_to, dos_confidence, dos_rule = final_dos(
                 own[page_id]["dos_from"], own[page_id]["dos_to"],
                 _number((dos.get(page_id) or {}).get("confidence")),
-                carried_from=None if by_llm or is_additional else dates["dos_from"],
-                carried_to=None if by_llm or is_additional else dates["dos_to"],
-                # 2026-12-23 (user: "continuity logic ruining my DOS/invoice date"): an Invoice page takes none of the
-                # document-position rules (weak continuation, middle page): its own Extracted DOS.
-                position=None if is_additional or invoice_page else (continuity.get(page_id) or {}).get("position"),
+                carried_from=None, carried_to=None, position=None,
                 kv=selected_kv_dos(staged_page.rows("dos")) if staged_page is not None and not by_llm else None,
                 not_found=conf.not_found(),
-                first_from=first_from,
             )
             row["dos_from"], row["dos_to"] = dos_from, dos_to
             row["dos_source"] = "page" if dos_from else None
@@ -924,20 +913,28 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 row["confidences"]["codability"] = row["confidences"]["blank_junk"]
             rows[page_id] = row
 
-        # 2026-12-31 (user): admit / discharge dates only in an Inpatient encounter; in an encounter only the first
-        # page with a keyed date keeps it (final_dos.py 8, 9).
-        from modules.imaging_final.final_dos import encounter_key_rules, key_tier
+        # 2026-12-31 (user, DOS overhaul doc section 3): E6 admit / discharge only in an Inpatient encounter, then the
+        # encounter rule E1-E8 (final_dos.py).
+        from modules.imaging_final.final_dos import DIAGNOSTIC_STUDY, encounter_rules, stay_key_rule
+        from modules.page_classify.arbitration import path_of as _type_path
 
-        key_counts = encounter_key_rules(
-            rows,
-            [list(doc) for doc in {tuple(pages) for pages in document_of.values() if pages}],
-            {pid: key_tier(dos.get(pid), own[pid]["dos_from"]) for pid in rows if pid in own},
-            {pid: own[pid]["dos_from"] for pid in rows if pid in own},
-            llm_kept=set(llm_dos_pages), no_document_rules=no_document_rules,
-            not_found=conf.at_least_floor(conf.not_found()),
-        )
-        if any(key_counts.values()):
-            logger.info("final dos encounter key rules: %s", key_counts)
+        own_dates = {pid: own[pid]["dos_from"] for pid in rows if pid in own}
+        stay_cleared = stay_key_rule(rows, dos, own_dates)
+        study_pages = {pid for pid, row in rows.items()
+                       if str(_type_path(row.get("page_type"), row.get("page_subtype"))[1] or "").startswith(DIAGNOSTIC_STUDY)}
+        page_order_ids = [p["id"] for p in sorted(ctx.pages, key=lambda p: (int(p.get("page_number") or 0), p["id"]))]
+        position_of = {pid: i for i, pid in enumerate(page_order_ids)}
+        encounter_docs = sorted({tuple(sorted(pages, key=lambda q: position_of.get(q, 0)))
+                                 for pages in document_of.values() if pages}, key=lambda d: position_of.get(d[0], 0))
+        by_id = {p["id"]: p for p in ctx.pages}
+        staged_dos = {pid: (staged.page(by_id[pid]["page_name"]).rows("dos")
+                            if staged is not None and staged.page(by_id[pid]["page_name"]) is not None else [])
+                      for pid in rows if pid in by_id}
+        e_counts = encounter_rules(rows, [list(d) for d in encounter_docs], dos, own_dates, staged_dos,
+                                   exempt=set(no_document_rules) | study_pages)
+        if stay_cleared or any(e_counts[k] for k in ("E2", "E3", "E7", "E8", "print_date")):
+            logger.info("final dos encounter rule: E6 %d, %s", stay_cleared,
+                        {k: v for k, v in e_counts.items() if k not in ("missed_first", "later_strong")})
 
         # 2026-12-14 (user): a Diagnostic Study page with no DOS takes the study's date before it (final_dos.py 7).
         from modules.imaging_final.final_dos import carry_diagnostic_study

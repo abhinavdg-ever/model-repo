@@ -30,6 +30,9 @@ date that is impossible only because of one extra leading digit is the valid
 date that remains (2024-08-15); give it, with that line as proof. Never
 answer not_found only because a date string is malformed when such a valid
 date remains.
+A LATER page of an encounter (POSITION page 2 or more): its header,
+footer or running date (repeated on every page) never counts; only a new
+note or visit starting on the page brings its own date.
 Only a date on THIS page counts. To change the date you were given, quote
 its page line and key in "proof"; no proof, keep the date.
 ANSWER per item: {"id": "...", "dos_from": "YYYY-MM-DD" | null,

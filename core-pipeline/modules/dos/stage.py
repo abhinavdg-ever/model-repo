@@ -192,6 +192,9 @@ def _date_rows(hit: dict[str, Any]) -> list[dict[str, Any]]:
                 "dos_to": to_iso_date(to_value) or None,
                 "source_keyword": (hit.get("keyword") or hit.get("match_type") or "")[:100],
                 "confidence": hit.get("confidence"),
+                # 2026-12-31 (DOS overhaul): the page group's key group, and a sticky header date (Final's print date).
+                "group": hit.get("tier") or "",
+                "sticky": bool(hit.get("sticky")),
             }
         )
     return rows
@@ -236,6 +239,16 @@ def _kv_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return found
 
 
+def _path_of(kind: dict[str, Any]) -> str:
+    """The page's classification as "L1 > L2" (L1 alone without an L2)."""
+    from modules.page_classify import result as page_result
+
+    axes = page_result.stored(kind)
+    l1 = str(axes.get("l1") or (kind or {}).get("page_type") or "")
+    l2 = str(axes.get("l2") or (kind or {}).get("page_subtype") or "")
+    return f"{l1} > {l2}" if l1 and l2 and l2 != "Others" else l1
+
+
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
     with stage_run(chart_id, STAGE, force=force) as ctx:
         with connect() as conn:
@@ -265,6 +278,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
 
         # The page kind (discharge / lab / other) is its classification L1.
         families = {page["page_name"]: page_result.family_of(classification.get(page["id"]) or {}) for page in ctx.pages}
+        # 2026-12-31 (user, DOS overhaul): the page group reads "L1 > L2" (a Lab Report's Radiology / Pathology).
+        paths = {page["page_name"]: _path_of(classification.get(page["id"]) or {}) for page in ctx.pages}
 
         from modules.extraction.stage import ensure_staging
 
@@ -292,6 +307,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             kv_dates=kv_dates,
             page_families=families,
             signature_dates=signature_dates,
+            page_paths=paths,
         )
 
         by_name = {p["page_name"]: p for p in ctx.pages}

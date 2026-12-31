@@ -218,3 +218,211 @@ def encounter_key_rules(rows: dict[int, dict[str, Any]], documents: list[list[in
             else:
                 seen = True
     return counts
+
+
+# --- E1-E8: the encounter rule (2026-12-31, user: DOS overhaul doc section 3) -------------------------------
+#
+# Replaces rules 2, 4, 5, 6 and 9 above for encounters whose first page is in the Notes or Discharge group (the DOS
+# stage's page groups, read from the Final page type). E1 the encounter's DOS is its first page's date; E2 a first page
+# with no date takes the first service-key date on the encounter's first 2 pages (model score x 0.90), else Not Found
+# (the LLM asks dos.missed_first); E3 every later page is Not Found; E4 (a key the first page did not choose never comes
+# through) follows from E3; E5 a later page with a strong body date of its own is Not Found too, and the LLM asks
+# dos.later_strong (later_strong_date); E6 admit / discharge dates only in an Inpatient encounter (rule 8, every
+# encounter); E7 in an Inpatient encounter a later Progress Note page dated by its own service key keeps it (a daily
+# note in a stay); E8 a Lab / Diagnostic page inside the encounter keeps its own Collected / Performed date.
+# Outside the rule: Additional pages after a note end, Invoice and Diagnostic Study pages (``exempt``), and every page
+# of a Lab, Diagnostic, Lists and forms or Rest encounter. A first page whose date is a print date -- a header date
+# repeated on 3+ pages (the DOS stage's sticky mark) that also dates a page of another encounter -- loses it first (E2).
+RULE_ENCOUNTER_GROUPS = ("note", "discharge")
+E_NOT_FOUND = 0.90
+E2_FACTOR = 0.90
+STRONG_LATER_SCORE = 0.80
+OWN_DATE_GROUPS = ("collected", "performed")
+
+
+def path_of_row(row: dict[str, Any]) -> str:
+    """A Final row's page type as "L1 > L2" (L1 alone without an L2), for the DOS page groups."""
+    l1, l2 = str(row.get("page_type") or ""), str(row.get("page_subtype") or "")
+    return f"{l1} > {l2}" if l1 and l2 and l2 != "Others" else l1
+
+
+def group_of_row(row: dict[str, Any]) -> str:
+    from modules.dos.dos_logic import page_kind, profile
+
+    return page_kind(path_of_row(row), profile())
+
+
+def _entries(dos_row: Optional[dict[str, Any]]) -> list[dict[str, Any]]:
+    dates = (dos_row or {}).get("dates") or []
+    if isinstance(dates, str):
+        import json
+
+        try:
+            dates = json.loads(dates)
+        except ValueError:
+            dates = []
+    return [d for d in dates if isinstance(d, dict)]
+
+
+def _entry(dos_row: Optional[dict[str, Any]], dos_from: Optional[str]) -> Optional[dict[str, Any]]:
+    entries = _entries(dos_row)
+    return next((d for d in entries if str(d.get("date_of_service_from") or d.get("dos_from") or "")[:10]
+                 == str(dos_from or "")[:10]), entries[0] if entries else None)
+
+
+def key_group(dos_row: Optional[dict[str, Any]], dos_from: Optional[str]) -> Optional[str]:
+    """The DOS-stage group of the key that gave the page's date (service, collected, performed, received, weak,
+    admit, discharge ...); None for a signature or keyless date."""
+    from modules.dos.dos_logic import profile
+
+    tier = key_tier(dos_row, dos_from)
+    if tier is None:
+        return None
+    keyword = str((_entry(dos_row, dos_from) or {}).get("source_keyword") or "").strip().rstrip(":").casefold()
+    for group, keys in profile().group_keys.items():
+        if keyword in keys:
+            return group
+    return tier
+
+
+def is_print_date(dos_row: Optional[dict[str, Any]], dos_from: Optional[str]) -> bool:
+    return bool((_entry(dos_row, dos_from) or {}).get("sticky"))
+
+
+def service_dates(staged_rows: Any) -> list[dict[str, Any]]:
+    """Key/Value Extract's accepted service-key dates on a page (not a Collected / Performed / Received key), each
+    {iso, model_score, key, region}, best model score first."""
+    from modules.dos.dos_logic import below_floor, profile
+    from modules.extraction.util.dates import canonical_date, is_iso_date
+    from modules.extraction.util.keys import load_key_tiers
+
+    tiers = load_key_tiers("dos")
+    grouped = {k for keys in profile().group_keys.values() for k in keys}
+    out = []
+    for row in staged_rows if isinstance(staged_rows, list) else []:
+        if not (isinstance(row, dict) and row.get("accepted")):
+            continue
+        key = str(row.get("key") or "").strip().rstrip(":").casefold()
+        if tiers.get(key) != "service" or key in grouped:
+            continue
+        iso = canonical_date(str(row.get("dos_from") or row.get("value") or ""))
+        if is_iso_date(iso) and not below_floor(iso):
+            out.append({"iso": iso, "model_score": _number(row.get("model_score")), "key": row.get("key"),
+                        "region": str(row.get("region") or "")})
+    return sorted(out, key=lambda r: -(r["model_score"] if r["model_score"] is not None else 0.0))
+
+
+def later_strong_date(staged_rows: Any, encounter_dos: Optional[str]) -> Optional[dict[str, Any]]:
+    """E5: a later page's strong date of its own -- an accepted keyed date in the body (not header / footer), model
+    score 0.80 or more, different from the encounter's DOS. The best one, or None."""
+    from modules.dos.dos_logic import below_floor
+    from modules.extraction.util.dates import canonical_date, is_iso_date
+    from modules.extraction.util.keys import load_key_tiers
+
+    tiers = load_key_tiers("dos")
+    best = None
+    for row in staged_rows if isinstance(staged_rows, list) else []:
+        if not (isinstance(row, dict) and row.get("accepted")):
+            continue
+        region = str(row.get("region") or "")
+        key = str(row.get("key") or "").strip().rstrip(":").casefold()
+        score = _number(row.get("model_score"))
+        if "header" in region or "footer" in region or "keyless" in region or not tiers.get(key):
+            continue
+        if tiers.get(key) in STAY_TIERS or score is None or score < STRONG_LATER_SCORE:
+            continue
+        iso = canonical_date(str(row.get("dos_from") or row.get("value") or ""))
+        if not is_iso_date(iso) or below_floor(iso) or iso == str(encounter_dos or "")[:10]:
+            continue
+        if best is None or score > best["model_score"]:
+            best = {"iso": iso, "model_score": score, "key": row.get("key"), "line": str(row.get("sentence") or "")[:160]}
+    return best
+
+
+def encounter_rules(rows: dict[int, dict[str, Any]], documents: list[list[int]], dos_rows: dict[int, dict[str, Any]],
+                    own_from: dict[int, Optional[str]], staged: dict[int, Any], *, exempt: set[int],
+                    llm_new_visit: frozenset = frozenset()) -> dict[str, Any]:
+    """E1-E8 over the Final rows (in place). ``documents`` each encounter's pages in order (Main pages only),
+    ``dos_rows`` each page's DOS row, ``own_from`` its DOS-stage date, ``staged`` its Key/Value Extract DOS rows,
+    ``exempt`` Additional / Invoice / Diagnostic Study pages, ``llm_new_visit`` later pages an LLM answer found to
+    start a new visit (Final (LLM) only). Returns the counts and the pages for the LLM (missed_first, later_strong)."""
+    out: dict[str, Any] = {"E2": 0, "E3": 0, "E7": 0, "E8": 0, "print_date": 0, "missed_first": [], "later_strong": {}}
+
+    def clear(pid: int) -> None:
+        row = rows[pid]
+        row["dos_from"] = row["dos_to"] = None
+        row["dos_source"] = None
+        row.setdefault("confidences", {})["dos"] = E_NOT_FOUND
+
+    # The print dates: a sticky header date that dates pages of 2+ encounters.
+    doc_of = {pid: i for i, doc in enumerate(documents) for pid in doc}
+    sticky_docs: dict[str, set[int]] = {}
+    for pid, row in rows.items():
+        iso = own_from.get(pid)
+        if iso and pid in doc_of and is_print_date(dos_rows.get(pid), iso):
+            sticky_docs.setdefault(iso, set()).add(doc_of[pid])
+    for pages in documents:
+        pages = [pid for pid in pages if pid in rows]
+        if not pages:
+            continue
+        first = pages[0]
+        if group_of_row(rows[first]) not in RULE_ENCOUNTER_GROUPS:
+            continue
+        first_row = rows[first]
+        if first_row.get("dos_from") and len(sticky_docs.get(first_row["dos_from"], ())) >= 2 \
+                and is_print_date(dos_rows.get(first), own_from.get(first)):
+            clear(first)
+            out["print_date"] += 1
+        if not first_row.get("dos_from"):
+            # E2: the first service-key date on the encounter's first 2 pages.
+            for pid in pages[:2]:
+                found = service_dates(staged.get(pid))
+                if found:
+                    best = found[0]
+                    first_row["dos_from"] = first_row["dos_to"] = best["iso"]
+                    first_row["dos_source"] = "page"
+                    score = best["model_score"] if best["model_score"] is not None else 0.6
+                    first_row.setdefault("confidences", {})["dos"] = round(max(0.30, score * E2_FACTOR), 4)
+                    out["E2"] += 1
+                    break
+            else:
+                out["missed_first"].append(first)
+        encounter_dos = first_row.get("dos_from")
+        inpatient = str(first_row.get("encounter_type") or "").strip().casefold() == INPATIENT
+        for pid in pages[1:]:
+            row = rows[pid]
+            if pid in exempt or pid in llm_new_visit:
+                continue
+            strong = later_strong_date(staged.get(pid), encounter_dos)
+            if strong is not None:
+                out["later_strong"][pid] = strong
+            if not row.get("dos_from"):
+                continue
+            group = key_group(dos_rows.get(pid), own_from.get(pid)) if row["dos_from"] == own_from.get(pid) else None
+            if inpatient and str(row.get("page_type") or "") == "Progress Note" and group == "service":
+                out["E7"] += 1
+                continue
+            if group_of_row(row) in ("lab", "diagnostic", "pathology") and group in OWN_DATE_GROUPS:
+                out["E8"] += 1
+                continue
+            clear(pid)
+            out["E3"] += 1
+    return out
+
+
+def stay_key_rule(rows: dict[int, dict[str, Any]], dos_rows: dict[int, dict[str, Any]],
+                  own_from: dict[int, Optional[str]]) -> int:
+    """E6 (was rule 8): a page whose DOS came from an Admit / Discharge key, in an encounter that is not Inpatient, is
+    Not Found -- on every page, the LLM's answers included (Final (LLM) reruns it)."""
+    cleared = 0
+    for pid, row in rows.items():
+        iso = row.get("dos_from")
+        if not iso or iso != own_from.get(pid):
+            continue
+        if key_tier(dos_rows.get(pid), iso) in STAY_TIERS \
+                and str(row.get("encounter_type") or "").strip().casefold() != INPATIENT:
+            row["dos_from"] = row["dos_to"] = None
+            row["dos_source"] = None
+            row.setdefault("confidences", {})["dos"] = E_NOT_FOUND
+            cleared += 1
+    return cleared
