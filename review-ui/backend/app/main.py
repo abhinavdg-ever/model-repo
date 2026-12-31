@@ -198,8 +198,8 @@ def _startup() -> None:
     logger.info("review-ui starting — database + Azure Blob")
     logger.info("  results     : Postgres %s (schema %s)", _safe_db(settings.database_url), settings.db_schema)
     if settings.db_backend == "cosmos":
-        logger.warning("  DB_BACKEND=cosmos: every route reads and writes Cosmos (%s); not on Cosmos "
-                       "yet (501): accuracy report, search by value", settings.cosmos_database)
+        # 2026-12-31: the accuracy report and search by value run on Cosmos too (nothing raises NotOnCosmos).
+        logger.info("  DB_BACKEND=cosmos: every route reads and writes Cosmos (%s)", settings.cosmos_database)
         db_on = False  # nothing reads Postgres
     elif settings.db_backend == "both":
         logger.warning("  DB_BACKEND=both: reading Postgres; review-ui's writes are copied to Cosmos")
