@@ -155,3 +155,24 @@ def test_every_scenario_renders_with_its_packs(sid):
                                                              "next": Path("r.png"), "other": Path("s.png")})
     text = b.item_block(item, {(item.key, r): k for k, r in enumerate(b.ROLES, start=1)})
     assert f"-- {sid}" in text and "{" not in text.replace("{...", "")
+
+
+def test_an_always_scenario_sends_the_page_whatever_reason_comes_first():
+    """2026-12-31 (user: "mem edge cut should be above budget"): mem.low_name (budget) came first on the page, so
+    mem.edge_cut (always) was held with it."""
+    from modules.llm_assist import caps
+
+    cands = [caps.Candidate(p, "mem.low_name", 0.5) for p in range(1, 6)] + [caps.Candidate(5, "mem.edge_cut", 0.5)]
+    sent, held = caps.choose("member", cands, eligible=2)
+    assert 5 in {c.page_id for c in sent}
+    assert len(sent) == 2 and len(held) == 3
+
+
+def test_a_question_not_sent_lowers_finals_confidence():
+    """2026-12-31 (user): flagged but not sent keeps Final's value at Final's confidence x 0.80, at most 0.80."""
+    from modules.llm_assist.final_stage import _not_sent_confidence
+
+    assert _not_sent_confidence({"confidences": {"member_name": 0.95}}, "member") == 0.76
+    assert _not_sent_confidence({"confidences": {"member": 0.5}}, "member") == 0.4
+    assert _not_sent_confidence({"confidences": {"dos": 1.0}}, "dos") == 0.8
+    assert _not_sent_confidence({"confidences": {}}, "signature") is None

@@ -866,6 +866,20 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
 
 
 
+NOT_SENT_FACTOR = 0.80
+NOT_SENT_MAX = 0.80
+_BLOCK_CONFIDENCE = {"member": ("member_name", "member"), "dos": ("dos",), "signature": ("provider",)}
+
+
+def _not_sent_confidence(final_row: dict[str, Any], block: str) -> Optional[float]:
+    """Final's confidence for the block x NOT_SENT_FACTOR, at most NOT_SENT_MAX (None when Final has none)."""
+    for key in _BLOCK_CONFIDENCE.get(block, ()):
+        base = _conf(final_row, key)
+        if base is not None:
+            return round(min(NOT_SENT_MAX, base * NOT_SENT_FACTOR), 4)
+    return None
+
+
 def _member_confidence(final_row: dict[str, Any], llm: Any, second_name: bool) -> float:
     """The member name's confidence after the LLM: Final's name confidence + at most 0.25, the LLM's, 0.90 -- the
     lowest (``after_llm``). 2026-12-25 (user: "highest's minus 10 even if it is selected after LLM"): on a page with a
@@ -1127,6 +1141,11 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
     if got is None:
         for b in blocks:
             detail[b] = {"method": "not_sent", "why": not_sent, "flags": blocks[b]}
+            # 2026-12-31 (user: "mem edge cut not sent to llm neither confidence reduced"): a question flagged but not
+            # sent (budget, LLM off) keeps Final's value at a lower confidence -- the doubt that raised it stands.
+            held_conf = _not_sent_confidence(final_row, b)
+            if held_conf is not None:
+                detail[b]["confidence"] = held_conf
             check_rows.append(llm_checks.row(STAGE, page, b, case=case, sent=False, not_sent_why=not_sent or ""))
         # 2026-12-15 (user: "For failure it should be Final's"): a page not sent keeps Final's member values (the
         # contenders fallback of 2026-12-13 is gone).
