@@ -92,3 +92,34 @@ def test_a_file_under_the_old_columns_is_upgraded_not_misaligned(monkeypatch, tm
         rows = list(csv.DictReader(fh))
     assert [r["chart"] for r in rows] == ["chart_old", "chart_new"]
     assert tuple(rows[0]) == memory_profile.STAGE_COLUMNS and rows[0]["rss_anon_peak_mb"] == ""
+
+
+def test_the_stage_row_carries_cpu(monkeypatch, tmp_path):
+    """2026-12-31 (user: "Can we add CPU profiling too?"): CPU seconds, average / peak cores and the limit per stage."""
+    monkeypatch.setenv("MEMORY_PROFILE", "true")
+    monkeypatch.setenv("LOG_TO_FILE", "false")
+    window = memory_profile.begin("chart_a", "ocr_prelim:1")
+    started = time.monotonic()
+    while time.monotonic() - started < 0.3:
+        sum(i * i for i in range(5000))
+    row = memory_profile.end(window)
+    assert row["cpu_seconds"] > 0.1
+    assert row["cpu_avg_cores"] > 0.3
+    assert row["cpu_children_seconds"] >= 0
+    assert row["cpu_limit_cores"] and row["cpu_limit_cores"] > 0
+    assert set(memory_profile.STAGE_COLUMNS) >= {"cpu_seconds", "cpu_avg_cores", "cpu_peak_cores", "cpu_limit_cores"}
+
+
+def test_cpu_limit_reads_cgroup_v2(monkeypatch):
+    import builtins
+    from io import StringIO
+
+    real = builtins.open
+
+    def fake(path, *a, **k):
+        if str(path) == "/sys/fs/cgroup/cpu.max":
+            return StringIO("150000 100000\n")
+        return real(path, *a, **k)
+
+    monkeypatch.setattr(builtins, "open", fake)
+    assert memory_profile.cpu_limit_cores() == 1.5

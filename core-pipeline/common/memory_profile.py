@@ -1,4 +1,4 @@
-"""RAM per stage, on demand: ``MEMORY_PROFILE=true`` in .env (or the container environment).
+"""RAM and CPU per stage, on demand: ``MEMORY_PROFILE=true`` in .env (or the container environment).
 
 Off (the default) it does nothing: no thread, no file, no log line. On, every chart the
 worker / API runs records, for each stage of the chain and for the chart as a whole:
@@ -10,6 +10,8 @@ worker / API runs records, for each stage of the chain and for the chart as a wh
 * the kernel's own high-water mark for the stage (Linux VmHWM, reset at the start of the
   stage), which catches a spike shorter than one sample -- only when the stage ran alone;
 * the container's memory (cgroup) at its peak, and its limit;
+* CPU (2026-12-31): CPU seconds of the process and of its finished children, average and peak cores used, the
+  container's CPU seconds and its CPU limit in cores;
 * seconds, and how many stages were running in this process at the time (``concurrent``:
   with BATCH_WORKERS > 1 several charts share one process and its RSS, so for clean
   per-stage numbers run with BATCH_WORKERS=1).
@@ -52,9 +54,14 @@ STAGE_COLUMNS = (
     # process's own memory (what can run the container out of memory), file the mapped files (model weights,
     # libraries; charged to whichever cgroup first read them), shmem shared memory.
     "rss_anon_peak_mb", "rss_file_peak_mb", "rss_shmem_peak_mb",
+    # 2026-12-31 (user: "Can we add CPU profiling too?"): CPU time of this process (all threads) and of its finished
+    # child processes (tesseract ...), the average and peak cores used (peak over ~1 s), the container's own CPU
+    # time (cgroup) and the cores it may use (its CPU limit, else the machine's count).
+    "cpu_seconds", "cpu_children_seconds", "cpu_avg_cores", "cpu_peak_cores", "container_cpu_seconds",
+    "cpu_limit_cores",
 )
 TIMELINE_COLUMNS = ("time", "host", "pid", "rss_mb", "children_mb", "container_mb", "running",
-                    "rss_anon_mb", "rss_file_mb")
+                    "rss_anon_mb", "rss_file_mb", "cpu_cores", "container_cpu_cores")
 # 2026-12-26 (user: the one-worker memory test, utilities/memory_report.py): one row per chart once it is
 # released (RSS at its end, after gc.collect, after malloc_trim), and one per model loaded.
 CHART_COLUMNS = (
@@ -198,6 +205,43 @@ def container_limit() -> Optional[int]:
     return None if value is None or value >= 1 << 60 else value
 
 
+# --------------------------------------------------------------------------- CPU
+
+def cpu_times() -> tuple[float, float]:
+    """(this process's user + system seconds, its finished children's user + system seconds)."""
+    t = os.times()
+    return t.user + t.system, t.children_user + t.children_system
+
+
+def container_cpu_seconds() -> Optional[float]:
+    """CPU seconds the container has used (cgroup v2 cpu.stat usage_usec, v1 cpuacct.usage), None outside one."""
+    try:
+        with open("/sys/fs/cgroup/cpu.stat", encoding="ascii") as fh:
+            for line in fh:
+                key, _, value = line.partition(" ")
+                if key == "usage_usec":
+                    return int(value) / 1e6
+    except (OSError, ValueError):
+        pass
+    value = _read_int("/sys/fs/cgroup/cpuacct/cpuacct.usage")
+    return None if value is None else value / 1e9
+
+
+def cpu_limit_cores() -> Optional[float]:
+    """The cores the container may use (cgroup v2 cpu.max, v1 cfs quota / period), else the machine's CPU count."""
+    try:
+        with open("/sys/fs/cgroup/cpu.max", encoding="ascii") as fh:
+            quota, period = (fh.read().split() + ["100000"])[:2]
+        if quota != "max":
+            return round(int(quota) / int(period), 2)
+    except (OSError, ValueError):
+        pass
+    quota, period = _read_int("/sys/fs/cgroup/cpu/cpu.cfs_quota_us"), _read_int("/sys/fs/cgroup/cpu/cpu.cfs_period_us")
+    if quota and period and quota > 0:
+        return round(quota / period, 2)
+    return float(os.cpu_count() or 0) or None
+
+
 def _reset_hwm() -> bool:
     try:
         with open("/proc/self/clear_refs", "w", encoding="ascii") as fh:
@@ -244,6 +288,9 @@ class Window:
         self.concurrent = 1
         self.alone = True
         self.hwm_reset = False
+        self.cpu_before, self.cpu_children_before = cpu_times()
+        self.container_cpu_before = container_cpu_seconds()
+        self.cpu_peak = 0.0
 
 
 _LOCK = threading.Lock()
@@ -286,12 +333,20 @@ def _sample_once() -> dict[str, Optional[int]]:
 def _sampler_loop() -> None:
     interval = _interval()
     next_line = 0.0
+    last_wall, last_cpu, last_cg_cpu = time.monotonic(), sum(cpu_times()), container_cpu_seconds()
     while True:
         values = _sample_once()
         now = time.monotonic()
         if now >= next_line:
             next_line = now + 1.0
+            # Cores used over the last ~second: this process + its finished children, and the whole container.
+            cpu, cg_cpu, span = sum(cpu_times()), container_cpu_seconds(), max(now - last_wall, 1e-3)
+            cores = round((cpu - last_cpu) / span, 2)
+            cg_cores = None if cg_cpu is None or last_cg_cpu is None else round((cg_cpu - last_cg_cpu) / span, 2)
+            last_wall, last_cpu, last_cg_cpu = now, cpu, cg_cpu
             with _LOCK:
+                for w in _OPEN.values():
+                    w.cpu_peak = max(w.cpu_peak, cores)
                 running = ";".join(sorted(f"{w.chart}/{w.stage}" for w in _OPEN.values()
                                           if w.stage != "chart"))
             if running:  # idle seconds are not worth a line
@@ -300,6 +355,7 @@ def _sampler_loop() -> None:
                     "rss_mb": _mb(values["rss"]), "children_mb": _mb(values["kids"]),
                     "container_mb": _mb(values["cg"]), "running": running,
                     "rss_anon_mb": _mb(own.get("anon")), "rss_file_mb": _mb(own.get("file")),
+                    "cpu_cores": cores, "container_cpu_cores": cg_cores,
                 })
         time.sleep(interval)
 
@@ -348,9 +404,13 @@ def end(window: Optional[Window], *, error: str = "") -> Optional[dict[str, Any]
         hwm = _read_hwm() if (window.hwm_reset and window.alone) else None
         peak = max(window.rss_peak, hwm or 0, after or 0)
         before = window.rss_before
+        seconds = time.monotonic() - window.started
+        cpu_now, children_now = cpu_times()
+        cpu_used, children_used = cpu_now - window.cpu_before, children_now - window.cpu_children_before
+        cg_cpu = container_cpu_seconds()
         row = {
             "chart": window.chart, "pages": window.pages if window.pages is not None else "",
-            "stage": window.stage, "seconds": round(time.monotonic() - window.started, 2),
+            "stage": window.stage, "seconds": round(seconds, 2),
             "rss_before_mb": _mb(before), "rss_peak_mb": _mb(peak), "rss_after_mb": _mb(after),
             "spike_mb": _mb(peak - before) if before is not None else None,
             "retained_mb": _mb(after - before) if before is not None and after is not None else None,
@@ -365,13 +425,20 @@ def end(window: Optional[Window], *, error: str = "") -> Optional[dict[str, Any]
             "rss_anon_peak_mb": _mb(window.rss_at_peak.get("anon")),
             "rss_file_peak_mb": _mb(window.rss_at_peak.get("file")),
             "rss_shmem_peak_mb": _mb(window.rss_at_peak.get("shmem")),
+            "cpu_seconds": round(cpu_used, 2), "cpu_children_seconds": round(children_used, 2),
+            "cpu_avg_cores": round((cpu_used + children_used) / seconds, 2) if seconds > 0 else None,
+            "cpu_peak_cores": round(window.cpu_peak, 2) or None,
+            "container_cpu_seconds": (round(cg_cpu - window.container_cpu_before, 2)
+                                      if cg_cpu is not None and window.container_cpu_before is not None else None),
+            "cpu_limit_cores": cpu_limit_cores(),
         }
         logger.info(
             "memory %s: before %s MB, peak %s (anon %s, file %s), after %s, spike %s, retained %s, children %s, "
-            "container peak %s MB, %ss%s",
+            "container peak %s MB, %ss; cpu %ss + children %ss (avg %s cores, peak %s, limit %s)%s",
             window.stage, row["rss_before_mb"], row["rss_peak_mb"], row["rss_anon_peak_mb"], row["rss_file_peak_mb"],
             row["rss_after_mb"], row["spike_mb"], row["retained_mb"], row["children_peak_mb"],
-            row["container_peak_mb"], row["seconds"],
+            row["container_peak_mb"], row["seconds"], row["cpu_seconds"], row["cpu_children_seconds"],
+            row["cpu_avg_cores"], row["cpu_peak_cores"], row["cpu_limit_cores"],
             "" if window.concurrent <= 1 else f" ({window.concurrent} running in this process)",
         )
         _append("memory_stages", STAGE_COLUMNS, row)

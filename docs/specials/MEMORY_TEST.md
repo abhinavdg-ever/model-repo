@@ -11,6 +11,7 @@ memory each stage takes, whether memory comes back between charts, and what each
 | Which stage needs the most memory, and how much? | Report part 1: spike and peak per stage |
 | Does memory come back after each chart, or keep climbing (a leak)? | Report part 2: RSS after trim, chart over chart |
 | What does each model cost when it loads? | Report part 3: MB added per model |
+| Which stage uses the most CPU, and how many cores does a worker need? | Report part 1b: CPU seconds, average and peak cores per stage, against the CPU limit (2026-12-31) |
 | How many workers fit on the machine? | Highest container peak, plus 20%, per worker |
 
 ## 1. Pick the charts
@@ -93,6 +94,7 @@ Leave out `--date` to read every day in the folder. The files are deleted with t
 
 ## 6. Read the result
 
+- **CPU per worker:** the highest peak cores in part 1b sets the pod's CPU limit; the average cores, its request. The same `MEMORY_PROFILE=true` run records it (columns `cpu_*` in `memory_stages`, `cpu_cores` in `memory_timeline`).
 - **Per worker:** the highest container peak in part 1, plus 20%. Workers that fit = free RAM on the machine divided
   by that number.
 - **Leak check:** in part 2, RSS after trim should settle after the first chart or two. If it climbs by several

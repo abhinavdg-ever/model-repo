@@ -81,6 +81,18 @@ def report(folder: Path, day: str | None = None) -> str:
               _median([_num(r.get("container_anon_mb")) for r in by_stage[s]]),
               _median([_num(r.get("container_file_mb")) for r in by_stage[s]]),
               _median([_num(r["seconds"]) for r in by_stage[s]])] for s in order]))
+        # 2026-12-31 (user: "Can we add CPU profiling too?"): CPU per stage (rows written before then have none).
+        if any(r.get("cpu_seconds") not in (None, "") for r in stages):
+            limit = next((r.get("cpu_limit_cores") for r in stages if r.get("cpu_limit_cores")), "")
+            parts.append("\n1b. CPU per stage (median; cores = CPU seconds / seconds%s)" % (
+                f"; limit {limit} cores" if limit else ""))
+            parts.append(_table(
+                ["stage", "cpu s", "children s", "avg cores", "peak cores", "container cpu s"],
+                [[s, _median([_num(r.get("cpu_seconds")) for r in by_stage[s]]),
+                  _median([_num(r.get("cpu_children_seconds")) for r in by_stage[s]]),
+                  _median([_num(r.get("cpu_avg_cores")) for r in by_stage[s]]),
+                  _median([_num(r.get("cpu_peak_cores")) for r in by_stage[s]]),
+                  _median([_num(r.get("container_cpu_seconds")) for r in by_stage[s]])] for s in order]))
     if charts:
         parts.append("\n2. Chart over chart (MB; climbing after trim = leak)")
         parts.append(_table(
