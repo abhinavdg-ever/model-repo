@@ -329,11 +329,14 @@ def _startup() -> None:
     logger.info("  run mode        : %s", "queue (Service Bus + workers run the charts)" if RUN_MODE == "queue"
                 else "inline (this API runs the charts itself)")
     logger.info("  api key         : %s", ("required (all but /health, /ready, docs)" if API_KEY_ON_READS else "required on POST") if _api_key_enforced() else "not required")
-    logger.info("  workers         : %s per stage", STAGE_WORKERS)
-    logger.info("  data root       : %s", DATA_ROOT)
-    logger.info("  models from     : %s", f"Blob container {res['container']}" if res["enabled"]
-                else "disk (copied by hand)")
-    logger.info("  canon from      : %s", "Blob" if res["enabled"] and res["canon"] else "git (resources/canon)")
+    if RUN_MODE != "queue":
+        # 2026-12-31 (user: "In AKS mode please remove these lines"): in queue mode the workers run the charts and
+        # report their own models, so the API prints none of this (nor the models below).
+        logger.info("  workers         : %s per stage", STAGE_WORKERS)
+        logger.info("  data root       : %s", DATA_ROOT)
+        logger.info("  models from     : %s", f"Blob container {res['container']}" if res["enabled"]
+                    else "disk (copied by hand)")
+        logger.info("  canon from      : %s", "Blob" if res["enabled"] and res["canon"] else "git (resources/canon)")
     if RUN_MODE == "queue":
         # Charts run in the workers, which fetch their own models: the API needs none.
         _QUEUE_STATUS.clear()
@@ -349,7 +352,9 @@ def _startup() -> None:
 
         ensure_resources()
 
-    # The models, in stage order: OK / off only — no path dumps.
+    # The models, in stage order: OK / off only — no path dumps. Inline only: a queue-mode API runs no stage.
+    if RUN_MODE == "queue":
+        return
     try:
         caps = all_capabilities()
         logger.info("models (stage order)")
