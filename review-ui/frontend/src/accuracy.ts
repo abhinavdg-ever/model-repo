@@ -897,10 +897,12 @@ function pageScores(
     dosKnown: sections.dos,
     blankOrJunk: page.blankOrJunk,
     isDuplicate: page.isDuplicate,
-    junkKnown: sections.junk,
+    // 2027-01-01 (user: "member scored only on 1"): a page whose Final row carries a blank / junk value or a page type
+    // is known even when the stage tables hold no rows for the chart (a run cut short after Final was written).
+    junkKnown: Boolean(sections.junk) || String(page.blankOrJunk ?? "").trim() !== "",
     pageType: parts.family,
     pageSubtype: parts.subtype,
-    pageTypeKnown: Boolean(sections.junk || sections.codeable),
+    pageTypeKnown: Boolean(sections.junk || sections.codeable) || String(page.pageType ?? "").trim() !== "",
     pageTypeSemantic: page.pageTypeSemantic,
     pageSpecialty: page.specialty,
     isCodeable: page.isCodeable,

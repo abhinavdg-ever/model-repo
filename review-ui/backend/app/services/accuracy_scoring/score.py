@@ -639,9 +639,10 @@ def _page_scores(page: dict, sections: dict, manifest: dict | None, mode: str, r
         "dosFrom": _pipeline_date(page.get("dosFrom")) or None, "dosTo": _pipeline_date(page.get("dosTo")) or None,
         "dosKnown": bool(sections.get("dos")),
         "blankOrJunk": page.get("blankOrJunk"), "isDuplicate": page.get("isDuplicate"),
-        "junkKnown": bool(sections.get("junk")),
+        # 2027-01-01 (user): known from the page's own value too, when the stage tables hold no rows (as accuracy.ts).
+        "junkKnown": bool(sections.get("junk")) or trim(str(page.get("blankOrJunk") or "")) != "",
         "pageType": parts["family"], "pageSubtype": parts["subtype"],
-        "pageTypeKnown": bool(sections.get("junk") or sections.get("codeable")),
+        "pageTypeKnown": bool(sections.get("junk") or sections.get("codeable")) or trim(str(page.get("pageType") or "")) != "",
         "pageTypeSemantic": page.get("pageTypeSemantic"), "pageSpecialty": page.get("specialty"),
         "isCodeable": is_codeable,
         "codeableKnown": bool(sections.get("codeable")) or (is_codeable is not None and trim(str(is_codeable)) != ""),
