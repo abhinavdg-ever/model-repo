@@ -883,6 +883,8 @@ CHECK_NAMES = {
     "S21": "a note / report title box over a blank page, unsigned (2026-12-16): Junk / Cover Page, then the LLM",
     "V1": "card", "V2": "visual, under 20 words: fax routing / stamp / barcode only -> Junk / Others (2026-12-30), "
                         "else keep (the card check asks the LLM)",
+    "V3": "visual, under 20 words: picture content (a tracing, measurements, a report title) -> Main, not asked (2026-12-31)",
+    "V6": "visual, under 20 words, anything else -> Main, asked bj.visual_unsure (2026-12-31)",
     "G1": "card (visual-typed page or strong evidence)", "G2": "handwriting > 30%", "G3": "signature",
     "G3a": "Document Information + Legal Authenticator / Encounter Providers + encounter date (2026-12-30)",
     "G4": "lab result", "G5": "medication list", "G6": "clinical content", "G7": "card", "G8": "fax header, unsigned",
@@ -892,7 +894,7 @@ CHECK_NAMES = {
 # 2026-12-06 (user; Overview stage 6): one pass -- pass 1's rules (R1a-R1f, R2v, R2a, R2b) run inside it.
 PASS2_COMMON = ("R1a", "R1b", "R1c", "R2v", "R1d", "R1e", "R1f", "R2a", "R2b", "R3", "R4a", "R4b", "R4c", "R4d", "R4e",
                 "R4j", "R4k", "R4l", "R4m", "R4f", "R4g", "R4h", "R4i")
-PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V2"), "general": ("G1", "G2", "G3", "G3a", "G4", "G5", "G6", "G7", "G8"),
+PASS2_ROUTES = {"short": ("S",), "visual": ("V1", "V3", "V2", "V6"), "general": ("G1", "G2", "G3", "G3a", "G4", "G5", "G6", "G7", "G8"),
                 "others": ("O1",)}
 PASS2_CHECKS = (PASS2_COMMON + PASS2_ROUTES["short"] + PASS2_ROUTES["visual"] + PASS2_ROUTES["general"]
                 + PASS2_ROUTES["others"])
@@ -1243,6 +1245,12 @@ def decide(inputs: PageInputs) -> Verdict:
         if found is not None:
             votes["tier"] = 1
             return veto(card_junk("visual"), 1)
+        step("V3")
+        # 2026-12-31 (user; Blank Junk target logic V3): picture content, before fax noise -- a tracing, measurements, a report title.
+        picture = visual_picture_content(text)
+        if picture:
+            votes["tier"] = 2
+            return ruled(CODE_MAIN, "V3", f"V3 picture content ({picture}) -> Main", 0.90)
         step("V2")
         # 2026-12-30 (user): a visual page under 20 words whose only words are fax routing ("To:", "Faxed on"), a
         # stamp or a barcode -> Junk / Others. Any other visual page with text goes to the card check (the LLM, B7).
@@ -1251,8 +1259,11 @@ def decide(inputs: PageInputs) -> Verdict:
             votes["tier"] = 1
             return ruled(_junk_code("Others"), "VFAX", f"VFAX: visual page with only fax routing / a stamp ({routing}) -> "
                          "Junk / Others", 1.0, confidence=conf.pass1_rule())
+        # V6: any other visual page is kept, and asked (llm_cases: bj.visual_unsure).
+        step("V6")
         votes["tier"] = 2
-        return ruled(CODE_MAIN, "R3V", f"R3V visual: under {visual_max_words()} words, not a card -> Main", 0.90)
+        return ruled(CODE_MAIN, "R3V", f"R3V visual: under {visual_max_words()} words, not a card, no picture content "
+                     "-> Main (the LLM is asked)", 0.90)
 
     # Short route: the short checks ran in their tiers (stage.short_verdict); no veto.
     short = inputs.short_verdict
@@ -1704,6 +1715,19 @@ def print_stamp_only(text: str, frame: Optional[dict[str, Any]] = None) -> Optio
 VISUAL_FAX_MAX_WORDS = 20
 FAX_ROUTING_LINE = re.compile(r"(?i)^\W*(?:to|from|attn|attention|re|cc|fax(?:ed)?(?:\s+(?:on|to|from|by))?|sent(?:\s+on)?|"
                               r"received(?:\s+on)?|date|page)\b")
+
+
+def visual_picture_content(text: str) -> Optional[str]:
+    """2026-12-31 (user; V3): what in a visual page's text shows picture content (canon visual.picture_content):
+    'tracing', 'report title' or 'measurements'; None when nothing does."""
+    cfg = canon().raw.get("visual", {}).get("picture_content") or {}
+    body = text or ""
+    for name, key in (("tracing", "tracing"), ("report title", "report_title")):
+        if cfg.get(key) and re.search(cfg[key], body, re.IGNORECASE):
+            return name
+    if cfg.get("measurement") and len(re.findall(cfg["measurement"], body, re.IGNORECASE)) >= int(cfg.get("min_measurements", 2)):
+        return "measurements"
+    return None
 
 
 def visual_fax_only(text: str) -> Optional[str]:

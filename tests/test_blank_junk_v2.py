@@ -51,7 +51,7 @@ def test_invoice_evidence_without_the_model_saying_invoice():
 
 def test_visual_route_needs_no_model():
     v = v2("photo", document_type="visual", bert=None)
-    assert v.votes["route"] == "visual" and v.rule == "V2" and v.code == method.CODE_MAIN
+    assert v.votes["route"] == "visual" and v.rule == "V6" and v.code == method.CODE_MAIN
 
 
 def test_pass1_trims():

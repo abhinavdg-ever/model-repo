@@ -93,6 +93,14 @@ SCENARIO_IMAGES = {"bj.short_header_end": ("this", "next"), "bj.short_junked": (
                    "bj.short_kept": ("previous", "this", "next"), "bj.unsure": ("previous", "this", "next")}
 
 
+def _sendable(case: Case) -> bool:
+    """The case's scenario is a Send row of the registry (llm_scenarios.json decision)."""
+    from modules.llm_assist import scenarios as sc
+
+    sid = SCENARIOS.get(case.task)
+    return sid is None or sc.sendable(sc.scenario(sid))
+
+
 def _model_class(row: Optional[dict[str, Any]]) -> str:
     votes = (row or {}).get("votes") or {}
     p = votes.get("p_junk")
@@ -472,11 +480,14 @@ def detect(row: dict[str, Any], *, text: str, layout: Optional[str], previous_ro
                      "subtypes": list(SUBTYPES)})
     # 1a) 2026-12-30 (user): every other visual page the visual route kept with any text goes to the card check (B7,
     # image only): card_front / card_back -> Junk / Cards; not_card -> the route's verdict stands.
-    if visual_page(row) and flag == "not_blank_junk" and votes.get("rule") in ("V2", "R3V") and re.search(r"[A-Za-z0-9]", text or ""):
-        return Case("bj_card", ("this",), {"card_clues": "visual page with text (card check)"})
+    # 2026-12-31 (user; target logic V6): a visual page kept with no picture content (V6) is asked the visual question
+    # (main / junk / blank; its prompt covers cards, photos and tracings); a V3 picture page is not asked.
+    if visual_page(row) and flag == "not_blank_junk" and votes.get("rule") in ("V6", "V2", "R3V") and re.search(r"[A-Za-z0-9]", text or ""):
+        return Case("bj_visual_unsure", ("this",), {"confidence": round(float(row.get("confidence") or 0.0), 2)})
     # 1b) 2026-12-22 (user: "Visual Low probability Blank Junk also take to LLM - new use case"; "confidence < 50%"): a
     # visual page kept or blanked with a blank / junk confidence under 50% goes alone too (a junked one went above).
-    if (bool(stats.get("visual")) or stats.get("document_type") == "visual") and flag in ("not_blank_junk", "blank"):
+    if ((bool(stats.get("visual")) or stats.get("document_type") == "visual") and flag in ("not_blank_junk", "blank")
+            and votes.get("rule") != "V3"):
         try:
             unsure = float(row.get("confidence")) < VISUAL_UNSURE
         except (TypeError, ValueError):
@@ -685,6 +696,9 @@ def run(chart_id: int, chart_name: str, pages: list[dict[str, Any]], rows: list[
         case = detect(row, text=own_text, layout=own_layout,
                       previous_row=by_row.get(prev_p["id"]) if prev_p else None, previous_layout=prev_layout,
                       next_row=by_row.get(next_p["id"]) if next_p else None, headers=headers_by_id.get(pid) or ())
+        # 2026-12-31 (user: "B16 I am okay to remove"): a case whose scenario the registry marks Skip is not sent.
+        if case is not None and not _sendable(case):
+            case = None
         if case is not None:
             carried = own_list_header(own_layout) or (
                 carried_list_header(prev_layout) if _verdict(by_row.get(prev_p["id"]) if prev_p else None) == "main" else None)

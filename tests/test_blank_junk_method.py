@@ -378,7 +378,7 @@ class TestSimplifiedLadder:
     def test_a_card_comes_before_the_visual_keep(self):
         v = run(CARD_TEXT, document_type="visual", bert=bert(0.5))
         assert v.code == classify.CODE_CARDS
-        assert run(" ".join(["word"] * 19), document_type="visual", bert=bert(0.99)).rule == "V2"
+        assert run(" ".join(["word"] * 19), document_type="visual", bert=bert(0.99)).rule == "V6"  # 2026-12-31: V6 keeps the rest
 
     def test_handwritten_over_30_percent_is_main(self):
         v = run(JUNK_TEXT, bert=bert(0.99), hw_area_pct=45.0)

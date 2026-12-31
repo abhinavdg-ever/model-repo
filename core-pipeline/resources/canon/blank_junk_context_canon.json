@@ -89,6 +89,13 @@
     "note": "Visual = ocr_quality_results.document_type == 'visual' (CSV column document_type). Rule R3, before signature, DistilBERT, short page, retrieval and clinical: on every visual page, card evidence (card_group, id_card: a card term or card-number pattern) is required; with it, card + vendor + insurer + retrieval + invoice wording (veto_junk_groups) >= veto_min_score -> Junk / Others, whatever the word count. Vendors and insurers only add weight: without a card term they never fire R3. Else fewer than max_words words -> Main. Else (a visual page with more text) the rest of the ladder and the vote decide. Pass 2 skips visual pages under max_words (decided in pass 1). Changed 2026-10-19: was R8, after R7, veto at 7.",
     "document_type": "visual",
     "max_words": 20,
+    "picture_content": {
+      "note": "2026-12-31 (user; Blank Junk target logic V3): a visual page under max_words words whose text shows picture content -- a tracing (ECG terms, leads, paper speed), measurements with units, or a test / imaging report title -- is Main and not asked (V3). Any other visual page that is not a card or fax noise is kept Main and asked bj.visual_unsure (V6). Case-insensitive regular expressions; any one match is picture content, except measurements, which need min_measurements matches.",
+      "tracing": "\\b(?:ecg|ekg|electrocardiogra\\w*|rhythm\\s+strip|qrs|qtc?|pr\\s+interval|avr|avl|avf|sinus|mm/s|mm/mv|\\d+\\s*hz)\\b",
+      "report_title": "\\b(?:ultrasound|sonogra\\w*|x-?ray|radiograph\\w*|echocardiogra\\w*|doppler|mri|ct\\s+scan|mammogra\\w*|dexa|holter|spirometr\\w*|audiogra\\w*|impression|findings)\\b",
+      "measurement": "\\b\\d+(?:\\.\\d+)?\\s*(?:cm|mm|mmhg|ml|bpm|ms|kg|lbs?)\\b",
+      "min_measurements": 2
+    },
     "veto_junk_groups": [
       "id_card",
       "roi_vendors",

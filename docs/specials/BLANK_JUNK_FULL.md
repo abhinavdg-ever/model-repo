@@ -120,8 +120,9 @@ test says so; else **General**.
 |---|---|---|---|
 | R3 | Filled Signature Log: "Signature Log" in a section header or the first 8 lines, and handwriting ≥ 20% | Main (Page Type Signature Page / Signature Log) | rule strength via the model's p |
 | V1 | The card rule finds a card (section 3.1) | Junk / Cards (O3 veto applies: p_keep ≥ 0.99 → Main, review) | evidence formula |
+| V3 | Picture content (2026-12-31): a tracing (ECG / EKG, QRS, aVR, mm/s, Hz), a test / imaging report title (ultrasound, x-ray, echocardiogram, impression, findings ...) or 2+ measurements with units -- `blank_junk_context_canon.json` `visual.picture_content` | Main, not asked | model p(keep) |
 | V2 | Under 20 words, every line fax routing ("To:", "Faxed on"), a stamp or a barcode (VFAX, 2026-12-30) | Junk / Others | 0.95 |
-| V2 | Not a card | Main (any text: the card check asks the LLM, B7; not_card keeps Main) | model p(keep) |
+| V6 | Anything else (2026-12-31) | Main; any text: asked `bj.visual_unsure` (B12: main / junk / blank, covers cards, photos and tracings) | model p(keep) |
 
 ### 2.3 Short route
 
@@ -369,7 +370,7 @@ the rule "own lines: none -> answer junk (or blank); continues_note false" (2026
 | 1 | `bj_invoice` → `bj.invoice` (B11) | Page junked as Record Request/Transmittal with invoice signs and an amount (a vendor's invoice for the records, 2026-12-30); or a junked page with an invoice keyword (invoice, amount / balance / total due, you owe, remit to, bill to ...) **and a real amount** ($ figure or 0.00; "Amount Due TBD" alone does not fire), not a payment terms page | this |
 | 2 | `bj_low_confidence` → `bj.visual_junked` (B2) | Page the rules / model junked **as Invoice** (code CODE_INVOICE) | this |
 | -- | (stop) | Page over **50% handwritten**: nothing below is sent | |
-| 3 | `bj_placeholder` → `bj.placeholder` (B16) | **Kept** page with a "note not downloaded / not retrieved" line of ≤ 14 words | this |
+| 3 | `bj_placeholder` → `bj.placeholder` (B16; **Skip since 2026-12-31**, never sent) | **Kept** page with a "note not downloaded / not retrieved" line of ≤ 14 words | this |
 | 4 | `bj_card` → `bj.card` (B7) | Visual page junked as Cards | this |
 | 5 | `bj_low_confidence` → `bj.visual_junked` (B2) | Visual page junked (not Cards), except R2v | this |
 | 5a | `bj_card` → `bj.card` (B7) | Visual page the visual route kept (V2) with any text (2026-12-30) | this |

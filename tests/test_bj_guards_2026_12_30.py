@@ -189,11 +189,11 @@ def test_a_fax_speckle_visual_page_with_only_routing_is_junk():
     verdict = method.decide(page)
     assert verdict.code == method._junk_code("Others"), verdict.reason
     assert method.visual_fax_only("Echocardiogram report\nLV ejection fraction 55 percent") is None
-    # Any other visual page the route kept with text goes to the card check.
-    kept = _row(stats={"document_type": "visual", "visual": True}, rule="V2")
-    case = llm_cases.detect(kept, text="EKG strip lead II", layout=None, previous_row=None, previous_layout=None,
+    # 2026-12-31 (V6): any other visual page the route kept with text is asked the visual question.
+    kept = _row(stats={"document_type": "visual", "visual": True}, rule="V6")
+    case = llm_cases.detect(kept, text="scanned picture label", layout=None, previous_row=None, previous_layout=None,
                             next_row=None, headers=())
-    assert case is not None and case.task == "bj_card"
+    assert case is not None and case.task == "bj_visual_unsure"
 
 
 def test_a_document_information_page_is_main():
