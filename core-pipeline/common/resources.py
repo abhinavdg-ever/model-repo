@@ -338,7 +338,7 @@ class _Progress:
     One line when the fetch starts (files, size), then one about every PROGRESS_SECONDS while bytes move, then the
     summary line in ensure_resources."""
 
-    PROGRESS_SECONDS = 15.0
+    PROGRESS_SECONDS = 10.0
 
     def __init__(self, files: int, total_bytes: int) -> None:
         self.files, self.total = files, max(int(total_bytes), 0)
@@ -381,28 +381,61 @@ def _clock(seconds: float) -> str:
     return f"{seconds // 60}m{seconds % 60:02d}s" if seconds >= 60 else f"{seconds}s"
 
 
+# 2026-12-31 (user: "stuck on blank junk .part ... no status"): a big file comes down in PARALLEL_PARTS ranges at once
+# (the SDK's max_concurrency; several times faster on a slow or far link), its start is logged, and its bytes count
+# towards the progress line as they arrive.
+BIG_FILE_BYTES = 16 * 1024 * 1024
+PARALLEL_PARTS = 8
+
+
 def _download_verified(container, blob_name: str, dest: Path, expected: dict[str, Any],
                        progress: Optional[_Progress] = None, rel: str = "") -> None:
     """Download to a temp file beside ``dest``, check the fingerprint, then move into place."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".part", dir=dest.parent)
     tmp = Path(tmp_name)
+    expected_size = int(expected["size"])
     try:
-        digest = hashlib.sha256()
-        size = 0
-        stream = container.get_blob_client(blob_name).download_blob()
-        chunks: Iterable[bytes] = stream.chunks() if hasattr(stream, "chunks") else [stream.readall()]
-        with os.fdopen(fd, "wb") as out:
-            for chunk in chunks:
-                out.write(chunk)
-                digest.update(chunk)
-                size += len(chunk)
-                if progress is not None:
-                    progress.add(len(chunk), rel)
-        if digest.hexdigest() != expected["sha256"] or size != int(expected["size"]):
+        client = container.get_blob_client(blob_name)
+        if expected_size >= BIG_FILE_BYTES:
+            logger.info("  resources   : %s (%s), %d parts at once", rel or blob_name, _human(expected_size),
+                        PARALLEL_PARTS)
+            seen = [0]
+
+            def hook(current: int, _total: Optional[int]) -> None:
+                if progress is not None and current > seen[0]:
+                    progress.add(current - seen[0], rel)
+                seen[0] = max(seen[0], current)
+
+            try:
+                stream = client.download_blob(max_concurrency=PARALLEL_PARTS, progress_hook=hook)
+            except TypeError:  # a client without these options
+                stream = client.download_blob()
+            with os.fdopen(fd, "wb") as out:
+                if hasattr(stream, "readinto"):
+                    stream.readinto(out)
+                else:
+                    out.write(stream.readall())
+            if progress is not None and expected_size > seen[0]:
+                progress.add(max(0, tmp.stat().st_size - seen[0]), rel)
+            size, digest_hex = tmp.stat().st_size, sha256_path(tmp)
+        else:
+            digest = hashlib.sha256()
+            size = 0
+            stream = client.download_blob()
+            chunks: Iterable[bytes] = stream.chunks() if hasattr(stream, "chunks") else [stream.readall()]
+            with os.fdopen(fd, "wb") as out:
+                for chunk in chunks:
+                    out.write(chunk)
+                    digest.update(chunk)
+                    size += len(chunk)
+                    if progress is not None:
+                        progress.add(len(chunk), rel)
+            digest_hex = digest.hexdigest()
+        if digest_hex != expected["sha256"] or size != expected_size:
             raise ValueError(
                 f"{blob_name}: fingerprint mismatch (got {size} bytes, sha256 "
-                f"{digest.hexdigest()[:12]}..., manifest {expected['size']} bytes, "
+                f"{digest_hex[:12]}..., manifest {expected['size']} bytes, "
                 f"{expected['sha256'][:12]}...)")
         _replace(tmp, dest)
     finally:

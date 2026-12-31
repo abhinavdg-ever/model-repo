@@ -286,3 +286,43 @@ def test_a_refused_replace_is_tried_again(tmp_path, monkeypatch):
     src.write_bytes(b"x")
     resources._replace(src, dst)
     assert dst.read_bytes() == b"x" and len(calls) == 3
+
+
+def test_a_big_file_comes_down_in_parallel_with_progress(tmp_path, monkeypatch, caplog):
+    """2026-12-31 (user: "stuck ... no status"): big files use max_concurrency + progress_hook and log their start."""
+    import hashlib as _h
+    import logging
+
+    data = bytes(range(256)) * 400  # 100 KB
+    calls = {}
+
+    class _Big:
+        def __init__(self, hook):
+            self.hook = hook
+
+        def readinto(self, out):
+            for i in range(0, len(data), 30000):
+                out.write(data[i:i + 30000])
+                self.hook(min(i + 30000, len(data)), len(data))
+            return len(data)
+
+    class _Client:
+        def download_blob(self, **kw):
+            calls.update(kw)
+            return _Big(kw["progress_hook"])
+
+    class _Box:
+        def get_blob_client(self, name):
+            return _Client()
+
+    monkeypatch.setattr(resources, "BIG_FILE_BYTES", 1000)
+    monkeypatch.setattr(resources._Progress, "PROGRESS_SECONDS", 0.0)
+    progress = resources._Progress(1, len(data))
+    dest = tmp_path / "m" / "model.bin"
+    with caplog.at_level(logging.INFO, logger=resources.logger.name):
+        resources._download_verified(_Box(), "models/m/v1/model.bin", dest,
+                                     {"sha256": _h.sha256(data).hexdigest(), "size": len(data)}, progress, "m/model.bin")
+    assert dest.read_bytes() == data and calls["max_concurrency"] == resources.PARALLEL_PARTS
+    assert progress.done == len(data)
+    msgs = [r.getMessage() for r in caplog.records]
+    assert any("m/model.bin" in m and "parts at once" in m for m in msgs) and any("MB/s" in m for m in msgs)
