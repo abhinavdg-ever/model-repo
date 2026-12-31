@@ -263,7 +263,57 @@ def publish_canon(container, version: str, src: Path = CANON_DIR, *,
 # --- fetch -----------------------------------------------------------------
 
 
-def _download_verified(container, blob_name: str, dest: Path, expected: dict[str, Any]) -> None:
+class _Progress:
+    """Download progress in the log (2026-12-31, user: "add a download progress log line for models"): the worker
+    reads the queue only after the models are in, a first start moves several GB, and the log was silent meanwhile.
+    One line when the fetch starts (files, size), then one about every PROGRESS_SECONDS while bytes move, then the
+    summary line in ensure_resources."""
+
+    PROGRESS_SECONDS = 15.0
+
+    def __init__(self, files: int, total_bytes: int) -> None:
+        self.files, self.total = files, max(int(total_bytes), 0)
+        self.done_files = 0
+        self.done = 0
+        self.started = time.monotonic()
+        self._last = self.started
+        self._lock = threading.Lock()
+
+    def add(self, nbytes: int, rel: str) -> None:
+        with self._lock:
+            self.done += nbytes
+            now = time.monotonic()
+            if now - self._last < self.PROGRESS_SECONDS:
+                return
+            self._last = now
+            elapsed = max(now - self.started, 1e-6)
+            rate = self.done / elapsed
+            left = (self.total - self.done) / rate if rate > 0 and self.total > self.done else 0
+            pct = 100.0 * self.done / self.total if self.total else 100.0
+            logger.info("  resources   : %5.1f%%  %s of %s, file %d of %d, %.1f MB/s, ~%s left (%s)",
+                        pct, _human(self.done), _human(self.total), self.done_files + 1, self.files,
+                        rate / 1e6, _clock(left), rel)
+
+    def file_done(self) -> None:
+        with self._lock:
+            self.done_files += 1
+
+
+def _human(nbytes: float) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(nbytes) < 1024 or unit == "GB":
+            return f"{nbytes:.0f} {unit}" if unit == "B" else f"{nbytes:.1f} {unit}"
+        nbytes /= 1024
+    return f"{nbytes:.1f} GB"
+
+
+def _clock(seconds: float) -> str:
+    seconds = int(seconds)
+    return f"{seconds // 60}m{seconds % 60:02d}s" if seconds >= 60 else f"{seconds}s"
+
+
+def _download_verified(container, blob_name: str, dest: Path, expected: dict[str, Any],
+                       progress: Optional[_Progress] = None, rel: str = "") -> None:
     """Download to a temp file beside ``dest``, check the fingerprint, then move into place."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".part", dir=dest.parent)
@@ -278,6 +328,8 @@ def _download_verified(container, blob_name: str, dest: Path, expected: dict[str
                 out.write(chunk)
                 digest.update(chunk)
                 size += len(chunk)
+                if progress is not None:
+                    progress.add(len(chunk), rel)
         if digest.hexdigest() != expected["sha256"] or size != int(expected["size"]):
             raise ValueError(
                 f"{blob_name}: fingerprint mismatch (got {size} bytes, sha256 "
@@ -289,22 +341,30 @@ def _download_verified(container, blob_name: str, dest: Path, expected: dict[str
             tmp.unlink()
 
 
+def _needs_download(dest: Path, expected: dict[str, Any], cache: _HashCache) -> bool:
+    return not (dest.is_file() and dest.stat().st_size == int(expected["size"])
+                and cache.sha256(dest) == expected["sha256"])
+
+
 def _sync_item(container, blob_prefix: str, files: dict[str, dict[str, Any]],
-               dest_root: Path, cache: _HashCache, report: dict[str, Any]) -> None:
+               dest_root: Path, cache: _HashCache, report: dict[str, Any],
+               progress: Optional[_Progress] = None) -> None:
     for rel, expected in files.items():
         if is_skipped(rel):
             continue
         dest = dest_root / rel
-        if dest.is_file() and dest.stat().st_size == int(expected["size"]) \
-                and cache.sha256(dest) == expected["sha256"]:
+        if not _needs_download(dest, expected, cache):
             report["unchanged"] += 1
             continue
         try:
             from common.azure_retry import call_with_retry
 
             # A transfer cut off midway is tried again (2026-11-10); a fingerprint mismatch is not.
-            call_with_retry(lambda: _download_verified(container, f"{blob_prefix}/{rel}", dest, expected),
+            call_with_retry(lambda: _download_verified(container, f"{blob_prefix}/{rel}", dest, expected,
+                                                       progress, f"{dest_root.name}/{rel}"),
                             attempts=3, base_delay=2.0, max_delay=20.0, label=f"resources:{rel}")
+            if progress is not None:
+                progress.file_done()
             cache.sha256(dest)
             report["downloaded"].append(f"{blob_prefix}/{rel}")
         except Exception as exc:
@@ -322,17 +382,24 @@ def sync(container, *, models_dir: Path = MODELS_DIR, canon_dir: Optional[Path] 
     models_dir = Path(models_dir)
     cache = _HashCache(models_dir)
     try:
+        items: list[tuple[str, dict[str, dict[str, Any]], Path]] = []
         for name, entry in sorted((manifest.get("models") or {}).items()):
             if names and name not in names:
                 continue
             report["models"][name] = entry["version"]
-            _sync_item(container, f"models/{name}/{entry['version']}", entry.get("files") or {},
-                       models_dir / name, cache, report)
+            items.append((f"models/{name}/{entry['version']}", entry.get("files") or {}, models_dir / name))
         canon = manifest.get("canon")
         if canon_dir is not None and canon:
             report["canon"] = canon["version"]
-            _sync_item(container, f"canon/{canon['version']}", canon.get("files") or {},
-                       Path(canon_dir), cache, report)
+            items.append((f"canon/{canon['version']}", canon.get("files") or {}, Path(canon_dir)))
+        todo = [(dest_root / rel, exp) for _, files, dest_root in items for rel, exp in files.items()
+                if not is_skipped(rel) and _needs_download(dest_root / rel, exp, cache)]
+        progress = _Progress(len(todo), sum(int(exp["size"]) for _, exp in todo))
+        if todo:
+            logger.info("  resources   : downloading %d file(s), %s, into %s (the queue is read once they are in)",
+                        progress.files, _human(progress.total), models_dir)
+        for blob_prefix, files, dest_root in items:
+            _sync_item(container, blob_prefix, files, dest_root, cache, report, progress)
     finally:
         cache.save()
     return report

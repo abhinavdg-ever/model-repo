@@ -211,3 +211,29 @@ def test_ensure_resources_off_by_default_and_survives_unreachable_blob(monkeypat
     assert status["ready"] is False and status["reachable"] is False
     assert "using what is on disk" in status["reason"]
     assert resources.resources_status()["reachable"] is False
+
+
+def test_download_progress_is_logged(tmp_path, model_src, monkeypatch, caplog):
+    """2026-12-31 (user): a start line (files, size, folder), progress lines while bytes move, nothing on a re-sync."""
+    import logging
+
+    container = FakeContainer()
+    resources.publish_model(container, "sequencing", "v1", model_src)
+    monkeypatch.setattr(resources._Progress, "PROGRESS_SECONDS", 0.0)
+    dest = tmp_path / "models"
+    with caplog.at_level(logging.INFO, logger=resources.logger.name):
+        resources.sync(container, models_dir=dest)
+    lines = [r.getMessage() for r in caplog.records]
+    assert any("downloading 2 file(s)" in m and str(dest) in m for m in lines)
+    assert any("%" in m and "file 1 of 2" in m and "MB/s" in m for m in lines)
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger=resources.logger.name):
+        resources.sync(container, models_dir=dest)
+    assert not any("downloading" in r.getMessage() for r in caplog.records)
+
+
+def test_human_sizes_and_clock():
+    assert resources._human(512) == "512 B"
+    assert resources._human(5 * 1024 ** 3) == "5.0 GB"
+    assert resources._clock(75) == "1m15s" and resources._clock(9) == "9s"
