@@ -112,9 +112,12 @@ def test_without_an_urgent_queue_the_order_is_unchanged(monkeypatch):
     assert queue_worker.queues_to_read() == ["chart-runs"]
 
 
-def test_swagger_shows_the_fast_lane_key_on_each_run_api():
+def test_swagger_shows_the_fast_lane_key_on_each_run_api(monkeypatch):
     import apps.orchestrator_api.main as main
 
+    monkeypatch.setattr(main, "RUN_MODE", "queue")
+    monkeypatch.setattr(main, "SERVICEBUS_QUEUE_URGENT", "chart-fast-lane")
+    monkeypatch.setattr(main, "URGENT_API_KEY", "k")
     main.app.openapi_schema = None
     schema = main.app.openapi()
     for path in ("/api/charts/run", "/api/charts/batch-run", "/api/charts/first-run", "/api/charts/rerun"):
@@ -123,6 +126,19 @@ def test_swagger_shows_the_fast_lane_key_on_each_run_api():
     assert "X-Urgent-Key" not in str(schema["paths"]["/api/charts/register"]["post"].get("parameters", []))
     assert schema["components"]["securitySchemes"]["ApiKey"]["name"] == "X-API-Key"
     assert "security" not in schema["paths"]["/health"]["get"]
+    main.app.openapi_schema = None
+
+
+def test_swagger_has_no_fast_lane_key_without_the_lane(monkeypatch):
+    """2026-12-31 (user: AKS shows it but has no fast lane): no SERVICEBUS_QUEUE_URGENT / URGENT_API_KEY -> no field."""
+    import apps.orchestrator_api.main as main
+
+    monkeypatch.setattr(main, "RUN_MODE", "queue")
+    monkeypatch.setattr(main, "SERVICEBUS_QUEUE_URGENT", "")
+    monkeypatch.setattr(main, "URGENT_API_KEY", "")
+    main.app.openapi_schema = None
+    assert "X-Urgent-Key" not in str(main.app.openapi())
+    main.app.openapi_schema = None
 
 
 def test_the_fast_lane_can_have_its_own_key(monkeypatch):

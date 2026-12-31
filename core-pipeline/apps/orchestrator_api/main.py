@@ -152,7 +152,7 @@ FAST_LANE_PATHS = frozenset({
 def _openapi() -> dict[str, Any]:
     """Swagger shows the two header keys (2026-12-27, user: "if I pass the fast key it runs with the fast lane in
     individual apis rather than authorizing at top"): every run API has its own optional X-Urgent-Key field (fill
-    it on that call only), and Authorize holds X-API-Key for every call. The middleware above does the checking."""
+    it on that call only; shown only when the fast lane is configured), and Authorize holds X-API-Key for every call. The middleware above does the checking."""
     if app.openapi_schema:
         return app.openapi_schema
     from fastapi.openapi.utils import get_openapi
@@ -167,12 +167,15 @@ def _openapi() -> dict[str, Any]:
         "description": "URGENT_API_KEY: this call's charts go on the fast-lane queue (SERVICEBUS_QUEUE_URGENT), "
                        "which every worker reads first. Leave empty for the normal queues.",
     }
+    # 2026-12-31 (user: "remove X-API urgent references also in the AKS deployment.. I can see on swagger"): the field
+    # only where the fast lane exists (queue mode with SERVICEBUS_QUEUE_URGENT and URGENT_API_KEY set).
+    lane_on = RUN_MODE == "queue" and bool(SERVICEBUS_QUEUE_URGENT and URGENT_API_KEY)
     for path, operations in schema.get("paths", {}).items():
         for method, operation in operations.items():
             if path in _OPEN_PATHS or (not API_KEY_ON_READS and method.upper() not in _MUTATING_METHODS):
                 continue
             operation["security"] = [{"ApiKey": []}, {}]
-            if method.upper() in _MUTATING_METHODS and path in FAST_LANE_PATHS:
+            if lane_on and method.upper() in _MUTATING_METHODS and path in FAST_LANE_PATHS:
                 operation.setdefault("parameters", []).append(fast_lane)
     app.openapi_schema = schema
     return schema
