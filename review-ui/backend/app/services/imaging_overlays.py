@@ -4,7 +4,7 @@ Sources (first hit wins):
   1) data/folders/<chart>/imaging/<chart>_*.csv
   2) data/pipeline/<filename>.csv  (Docker: /data/pipeline) — flat drop
   3) data/pipeline/<pack>/…/output/<filename>.csv — mirrored packs
-  4) monorepo 01-ocr-extraction / 02-imaging-pipeline pack outputs
+  4) pack outputs under the repository root
 """
 
 from __future__ import annotations

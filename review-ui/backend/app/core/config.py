@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     # Pipeline CSV drop folder (Docker: /data/pipeline). Copy pack outputs here.
     # Accepts flat files (dos_extraction.csv) or mirrored pack paths.
     pipeline_root: str = "./data/pipeline"
-    # Optional override for full monorepo root (01-ocr-extraction / 02-imaging-pipeline).
+    # Optional override for the repository root (the folder holding core-pipeline/).
     monorepo_root: str = ""
     # MiniLM sentence model (ONNX) for the accuracy report's semantic page-type
     # match. Empty = core-pipeline/models/semantic-model next to review-ui, or
@@ -206,7 +206,7 @@ class Settings(BaseSettings):
         ):
             return pipeline
 
-        # data/folders → review-ui → monorepo (advantmed-imaging-pipeline)
+        # data/folders → review-ui → repository root
         derived = self.resolved_data_root.parent.parent.parent
         if (derived / "core-pipeline").is_dir() or (derived / "02-imaging-pipeline").is_dir():
             return derived

@@ -292,7 +292,7 @@ def _headers_from_azure_pages_meta(page: dict[str, Any]) -> list[dict[str, Any]]
 
 
 def _core_pipeline_dir() -> Path | None:
-    """Monorepo ``core-pipeline/`` when present (for live canon filtering)."""
+    """The repository's ``core-pipeline/`` when present (for live canon filtering)."""
     try:
         from app.core.config import get_settings
 
@@ -302,7 +302,7 @@ def _core_pipeline_dir() -> Path | None:
             return core
     except Exception:
         pass
-    # review-ui/backend/app/store/local → parents[4] = monorepo
+    # review-ui/backend/app/store/local → parents[4] = repository root
     here = Path(__file__).resolve()
     for parent in here.parents:
         core = parent / "core-pipeline"
