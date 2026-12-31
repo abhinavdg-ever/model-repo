@@ -123,7 +123,13 @@ WRITE_PREFIXES = ("upsert_", "set_", "init_", "reset_", "clear_", "delete_", "ma
 CROSS_CHART = {"list_stages", "list_jobs", "get_job", "list_run_usage_daily", "list_finished_chart_names",
                "list_manifest_members", "count_manifest_members", "upsert_manifest_member",
                "upsert_manifest_members", "create_job", "update_job", "heartbeat_job", "insert_run_usage",
-               "upsert_chart_llm_cost"}
+               "upsert_chart_llm_cost", "charts_by", "charts_with_tags", "chart_page_counts"}
+# 2026-12-31 (user: "For an existing chart showing not registered"): these look across every chart, so they read the
+# chart documents in Cosmos -- the in-memory tables hold only the charts this process has loaded, which on a fresh
+# API is none (first-run said "Not registered", rerun / tag / cluster runs found nothing, big charts missed the large
+# queue).
+_CHART_ROW_COLS = ("id", "chart_name", "source", "blob_container", "blob_path", "output_path",
+                   "run_id", "batch_id", "status", "page_count")
 
 
 def _json(value: Any) -> Any:
@@ -611,6 +617,8 @@ class CosmosStore(MemoryStore):
                                                "type": "usage", "deployment": deployment.current(),
                                                "usage": {k: v for k, v in row.items() if k != "page_usage"}}))
             return None
+        if name in ("charts_by", "charts_with_tags", "chart_page_counts"):
+            return self._across_charts(name, method, args, kwargs)
         if name == "get_job":
             job_id = int(kwargs.get("job_id") if "job_id" in kwargs else args[0])
             if job_id not in self.jobs:
@@ -633,6 +641,44 @@ class CosmosStore(MemoryStore):
             jobs = sorted((r["job"] for r in rows), key=lambda j: j["id"], reverse=True)
             return jobs[:limit]
         return method(*args, **kwargs)
+
+    def _stored_charts(self) -> list[dict[str, Any]]:
+        """Every chart row in Cosmos (one 'chart' document per chart), with what this process has in memory on top
+        (it is flushed on every write, so they agree; memory wins for a chart written a moment ago)."""
+        rows: dict[str, dict[str, Any]] = {}
+        for doc in self._c["charts"].query_items("SELECT * FROM c WHERE c.id = 'chart'",
+                                                 enable_cross_partition_query=True):
+            if doc.get("id") == "chart" and isinstance(doc.get("chart"), dict):
+                rows[str(doc.get("chart_name") or doc["chart"].get("chart_name"))] = doc["chart"]
+        with self._lock:
+            for chart in self.charts.values():
+                rows[str(chart.get("chart_name"))] = chart
+        return list(rows.values())
+
+    def _across_charts(self, name: str, method: Callable[..., Any], args: tuple, kwargs: dict) -> Any:
+        """common.db.charts_by / charts_with_tags / chart_page_counts over every chart in Cosmos."""
+        charts = sorted(self._stored_charts(), key=lambda r: str(r.get("chart_name")))
+        if name == "chart_page_counts":
+            ids = {int(i) for i in (kwargs.get("chart_ids") if "chart_ids" in kwargs else (args[0] if args else [])) or []}
+            return {str(r["chart_name"]): int(r["page_count"]) for r in charts
+                    if r.get("id") is not None and int(r["id"]) in ids and r.get("page_count")}
+        if name == "charts_by":
+            names = kwargs.get("names") if "names" in kwargs else (args[0] if args else None)
+            clusters = kwargs.get("clusters") if "clusters" in kwargs else (args[1] if len(args) > 1 else None)
+            want_names = {n.strip() for n in names or [] if n and n.strip()}
+            want_clusters = {c.strip().casefold() for c in clusters or [] if c and c.strip()}
+            hits = [r for r in charts if str(r.get("chart_name")) in want_names
+                    or str(r.get("chart_cluster") or "").strip().casefold() in want_clusters]
+        else:
+            tags = kwargs.get("tags") if "tags" in kwargs else (args[0] if args else [])
+            match_all = kwargs.get("match_all") if "match_all" in kwargs else (args[1] if len(args) > 1 else False)
+            wanted = {t.strip().casefold() for t in tags or [] if t and t.strip()}
+            if not wanted:
+                return []
+            hits = [r for r in charts
+                    if len(wanted & {str(t).strip().casefold() for t in (r.get("tags") or [])})
+                    >= (len(wanted) if match_all else 1)]
+        return [{k: r.get(k) for k in _CHART_ROW_COLS} for r in hits]
 
     def __getattribute__(self, name: str) -> Any:
         attr = object.__getattribute__(self, name)

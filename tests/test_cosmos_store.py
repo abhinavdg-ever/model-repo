@@ -247,3 +247,25 @@ def test_a_new_deployment_keeps_the_old_output(containers, monkeypatch):
     assert containers["charts"].items[("C1", "chart@1.0")]["deployment"] == "1.0"
     fresh = CosmosStore(containers)
     assert sorted(p["id"] for p in db.list_pages(fresh, chart_id)) == sorted(page_ids)
+
+
+def test_a_fresh_process_finds_existing_charts_by_name_tag_and_cluster(containers):
+    """2026-12-31 (user: "For an existing chart showing not registered"): first-run / rerun / tag and cluster runs and
+    the large-queue page counts look across every chart in Cosmos, not only the charts this process loaded."""
+    import common.db as db
+
+    writer = CosmosStore(containers)
+    chart = db.upsert_chart(writer, chart_name="C1", page_count=150, status="completed")
+    chart_id = int(chart["id"] if isinstance(chart, dict) else chart)
+    db.upsert_chart(writer, chart_name="C2", page_count=3, status="completed")
+    for doc in containers["charts"].items.values():  # tags and cluster as a chart document carries them
+        if doc.get("chart_name") == "C1":
+            doc["chart"]["tags"] = ["Batch A"]
+            doc["chart"]["chart_cluster"] = "Cardio"
+
+    fresh = CosmosStore(containers)  # a new API process: nothing loaded yet
+    assert [r["chart_name"] for r in db.charts_by(fresh, names=["C1", "nope"])] == ["C1"]
+    assert [r["chart_name"] for r in db.charts_by(fresh, clusters=["cardio"])] == ["C1"]
+    assert [r["chart_name"] for r in db.charts_with_tags(fresh, ["batch a"])] == ["C1"]
+    assert db.chart_page_counts(fresh, [chart_id]) == {"C1": 150}
+    assert set(db.charts_by(fresh, names=["C2"])[0]) >= {"id", "chart_name", "blob_path", "page_count"}
