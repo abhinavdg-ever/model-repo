@@ -382,10 +382,45 @@ def _clock(seconds: float) -> str:
 
 
 # 2026-12-31 (user: "stuck on blank junk .part ... no status"): a big file comes down in PARALLEL_PARTS ranges at once
-# (the SDK's max_concurrency; several times faster on a slow or far link), its start is logged, and its bytes count
-# towards the progress line as they arrive.
+# of RANGE_BYTES, PARALLEL_PARTS at once (several times faster on a slow or far link), its start is logged, and each
+# piece counts towards the progress line as it lands. Own ranged reads, not the SDK's: its first request is one
+# 64 MB block (max_single_get_size), minutes of a 0 KB .part with no status on a slow link.
 BIG_FILE_BYTES = 16 * 1024 * 1024
+RANGE_BYTES = 4 * 1024 * 1024
 PARALLEL_PARTS = 8
+RANGE_TRIES = 4
+
+
+def _ranged_download(client, tmp: Path, size: int, hook: Callable[[int, Optional[int]], None]) -> None:
+    """Fill ``tmp`` with the blob in RANGE_BYTES pieces, PARALLEL_PARTS at a time; a failed piece is tried again."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with open(tmp, "r+b") as fh:
+        fh.truncate(size)
+    lock = threading.Lock()
+    done = [0]
+
+    def piece(offset: int) -> None:
+        length = min(RANGE_BYTES, size - offset)
+        for attempt in range(RANGE_TRIES):
+            try:
+                data = client.download_blob(offset=offset, length=length).readall()
+                if len(data) != length:
+                    raise IOError(f"piece at {offset}: {len(data)} of {length} bytes")
+                break
+            except Exception:  # noqa: BLE001
+                if attempt == RANGE_TRIES - 1:
+                    raise
+                time.sleep(2 * (attempt + 1))
+        with lock:
+            with open(tmp, "r+b") as fh:
+                fh.seek(offset)
+                fh.write(data)
+            done[0] += length
+            hook(done[0], size)
+
+    with ThreadPoolExecutor(max_workers=PARALLEL_PARTS) as pool:
+        list(pool.map(piece, range(0, size, RANGE_BYTES)))
 
 
 def _download_verified(container, blob_name: str, dest: Path, expected: dict[str, Any],
@@ -398,8 +433,8 @@ def _download_verified(container, blob_name: str, dest: Path, expected: dict[str
     try:
         client = container.get_blob_client(blob_name)
         if expected_size >= BIG_FILE_BYTES:
-            logger.info("  resources   : %s (%s), %d parts at once", rel or blob_name, _human(expected_size),
-                        PARALLEL_PARTS)
+            logger.info("  resources   : %s (%s), %d MB pieces, %d at once", rel or blob_name, _human(expected_size),
+                        RANGE_BYTES // (1024 * 1024), PARALLEL_PARTS)
             seen = [0]
 
             def hook(current: int, _total: Optional[int]) -> None:
@@ -407,17 +442,9 @@ def _download_verified(container, blob_name: str, dest: Path, expected: dict[str
                     progress.add(current - seen[0], rel)
                 seen[0] = max(seen[0], current)
 
-            try:
-                stream = client.download_blob(max_concurrency=PARALLEL_PARTS, progress_hook=hook)
-            except TypeError:  # a client without these options
-                stream = client.download_blob()
-            with os.fdopen(fd, "wb") as out:
-                if hasattr(stream, "readinto"):
-                    stream.readinto(out)
-                else:
-                    out.write(stream.readall())
-            if progress is not None and expected_size > seen[0]:
-                progress.add(max(0, tmp.stat().st_size - seen[0]), rel)
+            os.close(fd)
+            fd = None
+            _ranged_download(client, tmp, expected_size, hook)
             size, digest_hex = tmp.stat().st_size, sha256_path(tmp)
         else:
             digest = hashlib.sha256()
