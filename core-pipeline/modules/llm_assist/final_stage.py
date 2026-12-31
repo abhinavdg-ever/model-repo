@@ -634,11 +634,30 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
     # where a header / footer name is often misread. Side cuts make the page Not readable instead (E1).
     if (edge_line_cut or {}).get("cut"):
         mem.append("mem.edge_cut")
+    # 2026-12-31 (user: "for pages which have printed keywords at the bottom and only 1 member - send to llm without
+    # budget cap and confirm"): a print stamp in the header / footer often names another patient, which the key /
+    # value model may not score; with only one person among the contenders (no mem.two_people), the LLM confirms.
+    if "mem.two_people" not in mem and print_stamp_at_edge(page_text):
+        mem.append("mem.print_stamp")
     for metric, found in (("signature", sig), ("dos", dos), ("member", mem)):
         found = [f for f in dict.fromkeys(found) if sc.sendable(sc.scenario(f))]
         if found:
             out[metric] = found
     return out
+
+
+PRINT_STAMP_EDGE_LINES = 5
+# Member scenarios that read the page image, not its text.
+IMAGE_MEMBER_SCENARIOS = ("mem.scan_name", "mem.edge_cut", "mem.print_stamp")
+PRINT_STAMP = re.compile(r"(?i)\bp\s?r[il1]n?t(?:ed)?\s*(?:at|on|by|date|time|:)|\bprinted\b[^\n]{0,40}?\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}")
+
+
+def print_stamp_at_edge(page_text: str) -> bool:
+    """A print stamp ('Printed at 1/2/2025', 'Printed by', 'Print Date:') in the page's first or last
+    ``PRINT_STAMP_EDGE_LINES`` non-empty lines (its header / footer)."""
+    lines = [ln for ln in (page_text or "").splitlines() if ln.strip()]
+    edge = lines[:PRINT_STAMP_EDGE_LINES] + lines[-PRINT_STAMP_EDGE_LINES:]
+    return any(PRINT_STAMP.search(ln) for ln in edge)
 
 
 def scenario_facts(sid: str, base: dict[str, Any], final_row: dict[str, Any], *, next_row: Optional[dict[str, Any]],
@@ -1184,8 +1203,8 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
             hw = _hw_share(final_row)
             res = check_member(part, final_row, member_row, page_text,
                                read_from_image=(hw is not None and hw > 10.0)
-                               or any(s in (blocks.get(b) or []) for s in ("mem.scan_name", "mem.edge_cut"))
-                               or (got.get("scenarios") or {}).get(b) in ("mem.scan_name", "mem.edge_cut"),
+                               or any(s in (blocks.get(b) or []) for s in IMAGE_MEMBER_SCENARIOS)
+                               or (got.get("scenarios") or {}).get(b) in IMAGE_MEMBER_SCENARIOS,
                                second_name=any(str(c) in ("M2", "mem.two_people") for c in blocks.get(b) or [])
                                or (got.get("scenarios") or {}).get(b) == "mem.two_people",
                                regex_only=any(str(c) in ("M5", "mem.regex_only") for c in blocks.get(b) or [])

@@ -1533,6 +1533,40 @@
    }
   },
   {
+   "id": "mem.print_stamp",
+   "case": "M9",
+   "metric": "member",
+   "call_group": 5,
+   "order": 31.5,
+   "trigger": "A print stamp ('Printed at / by / on' with a date) in the page's top or bottom lines, and only one person among the patient contenders (mem.two_people did not fire). 2026-12-31, user: \"for pages which have printed keywords at the bottom and only 1 member - send to llm without budget cap and confirm\" -- the name beside a print stamp is often another patient's",
+   "sends": "image",
+   "input": "full_image",
+   "cap": "always",
+   "status": "New",
+   "decision": "send",
+   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: This page has a print stamp (\"Printed at / by / on\" with a\ndate) in its header or footer. The name printed beside such a stamp is\noften a patient's, and it may be a different patient from the one named\nelsewhere on the page. Read the patient names and DOBs from the image.\nYOU GET: per item, this page's image.\nDECIDE:\n1. Read the header and footer lines, and the print stamp line itself.\n2. The name right before or after \"Printed at / on\" is a patient's,\n   unless it is labelled as the person who printed it.\n3. A letter you cannot read: \"?\" in its place; never guess a whole word.\n4. Give EVERY patient name printed (header, footer, banner, print stamp),\n   each once; two different patients: both names.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "user": "FACTS: MANIFEST {manifest_name}, DOB {manifest_dob}; a print stamp in the header or footer; page type {page_type}.\nIMAGE: {k}",
+   "image_px": 1536,
+   "answer": {
+    "names": {
+     "type": "list",
+     "items": "string"
+    },
+    "dobs": {
+     "type": "list",
+     "items": "date"
+    },
+    "confidence": {
+     "type": "number",
+     "null": false
+    },
+    "reason": {
+     "type": "string",
+     "null": false
+    }
+   }
+  },
+  {
    "id": "sig.note_end_unsigned",
    "case": "S1",
    "metric": "signature",
