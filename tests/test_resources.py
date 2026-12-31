@@ -237,3 +237,52 @@ def test_human_sizes_and_clock():
     assert resources._human(512) == "512 B"
     assert resources._human(5 * 1024 ** 3) == "5.0 GB"
     assert resources._clock(75) == "1m15s" and resources._clock(9) == "9s"
+
+
+def test_a_download_tools_cache_folder_is_never_fetched():
+    """2026-12-31 (user): huggingface '.cache/' metadata inside a model folder is not a model file."""
+    assert resources.is_skipped("signature_detr/.cache/huggingface/download/config.json.metadata")
+    assert resources.is_skipped(".resources.lock")
+    assert not resources.is_skipped("signature_detr/model.safetensors")
+
+
+def test_a_second_fetch_waits_for_the_folder_lock(tmp_path, monkeypatch):
+    """2026-12-31 (user: WinError 32 with two workers on one models folder): one fetch per folder at a time."""
+    import threading
+    import time as _time
+
+    real_sleep = _time.sleep
+    monkeypatch.setattr(resources.time, "sleep", lambda s: real_sleep(0.01))
+    order = []
+    first = resources._FolderLock(tmp_path)
+    first.__enter__()
+
+    def second():
+        with resources._FolderLock(tmp_path):
+            order.append("second")
+
+    t = threading.Thread(target=second)
+    t.start()
+    real_sleep(0.1)
+    order.append("first done")
+    first.__exit__(None, None, None)
+    t.join(5)
+    assert order == ["first done", "second"]
+
+
+def test_a_refused_replace_is_tried_again(tmp_path, monkeypatch):
+    calls = []
+    real = resources.os.replace
+
+    def flaky(a, b):
+        calls.append(1)
+        if len(calls) < 3:
+            raise PermissionError(32, "in use")
+        real(a, b)
+
+    monkeypatch.setattr(resources.os, "replace", flaky)
+    monkeypatch.setattr(resources.time, "sleep", lambda s: None)
+    src, dst = tmp_path / "a.part", tmp_path / "a"
+    src.write_bytes(b"x")
+    resources._replace(src, dst)
+    assert dst.read_bytes() == b"x" and len(calls) == 3

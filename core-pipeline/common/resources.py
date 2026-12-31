@@ -76,12 +76,81 @@ def sha256_path(path: Path) -> str:
 
 
 def is_skipped(rel: str) -> bool:
-    """AppleDouble, Finder and bytecode files are never published or compared."""
+    """AppleDouble, Finder and bytecode files are never published or compared; nor a download tool's cache folder
+    (``.cache/``, e.g. huggingface metadata a model folder picked up: 2026-12-31, user -- no model reads it)."""
     parts = rel.replace("\\", "/").split("/")
     return any(
-        p.startswith("._") or p in {"__pycache__", ".DS_Store", STATE_FILE} or p.endswith(".part")
+        p.startswith("._") or p in {"__pycache__", ".DS_Store", STATE_FILE, LOCK_FILE, ".cache"} or p.endswith(".part")
         for p in parts
     )
+
+
+# 2026-12-31 (user: WinError 32 "being used by another process" on 113 files): two workers sharing one models folder
+# (worker.normal + worker.large on a laptop) fetched at the same time, and Windows refuses to replace a file another
+# process has open. One fetch at a time per models folder: the second worker waits for the first, then finds every file
+# unchanged. A replace Windows still refuses for a moment (an antivirus scan of the new file) is tried again.
+LOCK_FILE = ".resources.lock"
+LOCK_WAIT_SECONDS = 3 * 3600
+REPLACE_TRIES = 8
+
+
+class _FolderLock:
+    """An exclusive OS lock on ``<root>/.resources.lock`` (released when the process ends, even on a crash)."""
+
+    def __init__(self, root: Path) -> None:
+        self.path = Path(root) / LOCK_FILE
+        self.fh = None
+
+    def __enter__(self) -> "_FolderLock":
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.fh = open(self.path, "a+b")
+        started, told = time.monotonic(), False
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    self.fh.seek(0)
+                    msvcrt.locking(self.fh.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(self.fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return self
+            except OSError:
+                if time.monotonic() - started > LOCK_WAIT_SECONDS:
+                    raise TimeoutError(f"{self.path}: another worker has been fetching models for over 3 h")
+                if not told:
+                    logger.info("  resources   : another worker is fetching into %s; waiting for it", self.path.parent)
+                    told = True
+                time.sleep(5)
+
+    def __exit__(self, *exc: Any) -> None:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                self.fh.seek(0)
+                msvcrt.locking(self.fh.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(self.fh.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        self.fh.close()
+
+
+def _replace(tmp: Path, dest: Path) -> None:
+    """os.replace, tried again while Windows says the file is in use (an antivirus scan, an indexer)."""
+    for attempt in range(REPLACE_TRIES):
+        try:
+            os.replace(tmp, dest)
+            return
+        except PermissionError:
+            if attempt == REPLACE_TRIES - 1:
+                raise
+            time.sleep(min(0.5 * 2 ** attempt, 8.0))
 
 
 def local_files(root: Path) -> dict[str, dict[str, Any]]:
@@ -335,10 +404,12 @@ def _download_verified(container, blob_name: str, dest: Path, expected: dict[str
                 f"{blob_name}: fingerprint mismatch (got {size} bytes, sha256 "
                 f"{digest.hexdigest()[:12]}..., manifest {expected['size']} bytes, "
                 f"{expected['sha256'][:12]}...)")
-        os.replace(tmp, dest)
+        _replace(tmp, dest)
     finally:
-        if tmp.exists():
-            tmp.unlink()
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:  # Windows: still held a moment; a later start skips *.part files
+            pass
 
 
 def _needs_download(dest: Path, expected: dict[str, Any], cache: _HashCache) -> bool:
@@ -380,6 +451,12 @@ def sync(container, *, models_dir: Path = MODELS_DIR, canon_dir: Optional[Path] 
     report: dict[str, Any] = {"models": {}, "canon": None, "downloaded": [],
                               "rejected": [], "unchanged": 0}
     models_dir = Path(models_dir)
+    with _FolderLock(models_dir):
+        return _sync_locked(container, manifest, report, models_dir, canon_dir, names)
+
+
+def _sync_locked(container, manifest: dict[str, Any], report: dict[str, Any], models_dir: Path,
+                 canon_dir: Optional[Path], names: Optional[list[str]]) -> dict[str, Any]:
     cache = _HashCache(models_dir)
     try:
         items: list[tuple[str, dict[str, dict[str, Any]], Path]] = []
