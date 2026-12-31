@@ -266,7 +266,7 @@ def _candidate_text(field_id: str, hit: dict) -> str:
 
 def field_candidates(page: dict | None, limit: int = CANDIDATE_LIMIT) -> list[ExtractionCandidateField]:
     """Each key/value field's best ``limit`` candidates, highest score first (the model's when it
-    has one, else the rules'); one per value. Headings are left out (Section Headers shows them)."""
+    has one, else the rules'); one per value and key. Headings are left out (Section Headers shows them)."""
     fields = _page_fields(page)
     out: list[ExtractionCandidateField] = []
     for field_id, label in _FIELDS:
@@ -278,9 +278,12 @@ def field_candidates(page: dict | None, limit: int = CANDIDATE_LIMIT) -> list[Ex
         picked: list[ExtractionCandidate] = []
         for row in ranked:
             text = _candidate_text(field_id, row)
-            if not text or text.casefold() in seen:
+            # 2026-12-31 (user: "list all candidates ... In debug I see only 1"): one row per value AND key -- a
+            # page whose Service Date/Time, Reg Date/Time and Disch all read the same date showed only one of them.
+            ident = f"{text.casefold()}|{display_key(str(row.get('key') or '')).casefold()}"
+            if not text or ident in seen:
                 continue
-            seen.add(text.casefold())
+            seen.add(ident)
             if len(picked) < limit:
                 picked.append(ExtractionCandidate(
                     text=text,

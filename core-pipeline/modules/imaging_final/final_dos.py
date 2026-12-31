@@ -149,3 +149,72 @@ def carry_diagnostic_study(rows: dict[int, dict[str, Any]], order: list[int]) ->
             row.setdefault("confidences", {})["dos"] = round(float(study[2]) * CARRIED_STUDY_FACTOR, 4)
         carried += 1
     return carried
+
+
+# --- 8 / 9: keyed dates in an encounter (2026-12-31, user) ------------------------------------------
+#
+# 8. "An admit or disc should never be used if the encounter doesn't seem IP": a page whose DOS came from an Admit /
+#    Discharge key, in an encounter that is not Inpatient, is Not Found ("Always Not Found", not the next candidate).
+# 9. "In an encounter -- if a date has been found with a key, in that encounter don't use the same key or other keys"
+#    (answered: "Only first keyed page counts"): the encounter's first page with a keyed DOS keeps it; every later page
+#    of the encounter whose DOS also came from a key is Not Found. Signature / keyless dates are not keyed.
+# A DOS the LLM answered keeps it (both rules); an Additional page after a note end and an Invoice page take none of
+# the encounter's rules (9), as for rules 5 and 6.
+INPATIENT = "inpatient"
+STAY_TIERS = ("admit", "discharge")
+
+
+def key_tier(dos_row: Optional[dict[str, Any]], dos_from: Optional[str]) -> Optional[str]:
+    """The DOS key tier (service / weak / admit / discharge / ...) of the key that gave the page's date, from the
+    DOS row's dates (the entry with that date, else the first); None for a signature or keyless date."""
+    from modules.extraction.util.keys import load_key_tiers
+
+    dates = (dos_row or {}).get("dates") or []
+    if isinstance(dates, str):
+        import json
+
+        try:
+            dates = json.loads(dates)
+        except ValueError:
+            dates = []
+    entries = [d for d in dates if isinstance(d, dict)]
+    entry = next((d for d in entries if str(d.get("date_of_service_from") or d.get("dos_from") or "")[:10]
+                  == str(dos_from or "")[:10]), entries[0] if entries else None)
+    keyword = str((entry or {}).get("source_keyword") or "").strip().rstrip(":").casefold()
+    return load_key_tiers("dos").get(keyword) if keyword else None
+
+
+def encounter_key_rules(rows: dict[int, dict[str, Any]], documents: list[list[int]], tiers: dict[int, Optional[str]],
+                        own_from: dict[int, Optional[str]], *, llm_kept: set[int], no_document_rules: set[int],
+                        not_found: float) -> dict[str, int]:
+    """Rules 8 and 9 over the Final rows (in place): ``documents`` each encounter's pages in order, ``tiers`` each
+    page's key_tier, ``own_from`` its Extracted DOS (a rule touches only a page still showing its own date)."""
+    counts = {"stay_key_not_inpatient": 0, "later_keyed_page": 0}
+
+    def clear(pid: int, rule: str) -> None:
+        row = rows[pid]
+        row["dos_from"] = row["dos_to"] = None
+        row["dos_source"] = None
+        if isinstance(row.get("confidences"), dict):
+            row["confidences"]["dos"] = not_found
+        counts[rule] += 1
+
+    def keyed(pid: int) -> bool:
+        row = rows.get(pid)
+        return bool(row and row.get("dos_from") and row["dos_from"] == own_from.get(pid) and tiers.get(pid))
+
+    for pid, row in rows.items():
+        if pid in llm_kept or not keyed(pid):
+            continue
+        if tiers.get(pid) in STAY_TIERS and str(row.get("encounter_type") or "").strip().casefold() != INPATIENT:
+            clear(pid, "stay_key_not_inpatient")
+    for pages in documents:
+        seen = False
+        for pid in pages:
+            if pid in no_document_rules or pid in llm_kept or not keyed(pid):
+                continue
+            if seen:
+                clear(pid, "later_keyed_page")
+            else:
+                seen = True
+    return counts

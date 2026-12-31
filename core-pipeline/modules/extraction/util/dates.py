@@ -24,6 +24,10 @@ _DATE_BODY = (
     # A printed form's spaced slashes: '05 / 20 / 2025'. Only around '/': ' - ' is a range.
     r"\d{1,2} ?/ ?\d{1,2} ?/ ?\d{2,4}"
     r"|"
+    # Dots for slashes, four-digit year only ('Date of Service 1.10.2025'; 2026-12-31, user): a version
+    # number or a decimal ('10.2.3', '1.10.25') is no date, nor a longer dotted run ('1.1.10.2025').
+    r"(?<![\d.])\d{1,2}\.\d{1,2}\.(?:19|20)\d{2}(?!\.\d)"
+    r"|"
     # OCR form seen in dob.csv: 26.Nov.1953 / 28.Feb.2024
     rf"\d{{1,2}}\.{_MONTH}\.\d{{2,4}}"
     r"|"
@@ -156,6 +160,8 @@ def normalize_date(raw: str) -> str:
     text = re.sub(r"(?<=\d) ?/ ?(?=\d)", "/", text)
     if not text:
         return ""
+    # '1.10.2025' (dots for slashes) -> '1/10/2025'
+    text = re.sub(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$", r"\1/\2/\3", text)
     # 'July 13. 2025' (an OCR dot for the comma) -> 'July 13, 2025'
     text = re.sub(r"^([A-Za-z]+\.?\s+\d{1,2})\.\s*(\d{4})$", r"\1, \2", text)
     iso = re.match(

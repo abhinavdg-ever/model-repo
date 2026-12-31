@@ -226,6 +226,12 @@ def extract_document(document, *, headings: bool = True, signatures: bool = True
     )
 
 
+def _names_service(hit) -> bool:
+    from .dos.extract import is_service_label
+
+    return bool(getattr(hit, "dos_from", None)) and is_service_label(str(getattr(hit, "key", "") or ""))
+
+
 def apply_model_selection(result: DocumentResult, log: pd.DataFrame) -> None:
     """Push a trained version's choices (model_accepted / model_selected / model_level) into
     the rule rows, so detail CSVs, the workbook, record summaries and overlays show what the
@@ -271,6 +277,13 @@ def apply_model_selection(result: DocumentResult, log: pd.DataFrame) -> None:
                 hit.model_score = float(score) if score else None
                 hit.selected = chosen == "1"
                 hit.accepted = accepted == "1" or hit.selected
+                if field_id == "dos" and not hit.accepted and hit.rule_accepted and _names_service(hit):
+                    # 2026-12-31 (user: a page took 'Disch' while 'SERVICE DATE/TIME: <date>' was read cleanly): a key
+                    # that names the date of service itself ('DOS', 'Date of Service', 'Service Date/Time'), whose
+                    # date the rules accepted, stays accepted when the model rejects it -- the rules already drop
+                    # such a key when it says another visit ('Last Visit Date', 'Amended').
+                    hit.accepted = True
+                    hit.note = (str(getattr(hit, "note", "") or "") + "; service key kept over the model").lstrip("; ")
             if field_id == "member_id":
                 # 2026-11-03 (user): two keys that read the same ID stay one ID.
                 from .member_id.extract import one_per_value

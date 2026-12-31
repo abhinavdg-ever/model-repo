@@ -719,6 +719,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 for pid in part:
                     section_pages[pid] = part
         rows: dict[int, dict[str, Any]] = {}
+        no_document_rules: set[int] = set()  # Additional + Invoice pages: none of the encounter DOS rules
         non_codable_pages = 0
         # Every row first: a duplicate copies its reference page's, which can
         # come after it in page order.
@@ -896,6 +897,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # 2026-12-23 (user): nor an Invoice page -- its own date, never measured against the document's first page.
             invoice_page = kind.get("decided_by") == INVOICE_DECIDED_BY or str(kind.get("page_type") or "") == "Invoice" \
                 or str(verdict.page_subtype or "") == INVOICE_PAGE_SUBTYPE
+            if is_additional or invoice_page:
+                no_document_rules.add(page_id)
             first_from = (own[in_doc[0]]["dos_from"] if in_doc and in_doc[0] != page_id
                           and not flagged_llm and not is_additional and not invoice_page else None)
             dos_from, dos_to, dos_confidence, dos_rule = final_dos(
@@ -920,6 +923,21 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             if blank_or_junk and row["confidences"].get("blank_junk") is not None:
                 row["confidences"]["codability"] = row["confidences"]["blank_junk"]
             rows[page_id] = row
+
+        # 2026-12-31 (user): admit / discharge dates only in an Inpatient encounter; in an encounter only the first
+        # page with a keyed date keeps it (final_dos.py 8, 9).
+        from modules.imaging_final.final_dos import encounter_key_rules, key_tier
+
+        key_counts = encounter_key_rules(
+            rows,
+            [list(doc) for doc in {tuple(pages) for pages in document_of.values() if pages}],
+            {pid: key_tier(dos.get(pid), own[pid]["dos_from"]) for pid in rows if pid in own},
+            {pid: own[pid]["dos_from"] for pid in rows if pid in own},
+            llm_kept=set(llm_dos_pages), no_document_rules=no_document_rules,
+            not_found=conf.at_least_floor(conf.not_found()),
+        )
+        if any(key_counts.values()):
+            logger.info("final dos encounter key rules: %s", key_counts)
 
         # 2026-12-14 (user): a Diagnostic Study page with no DOS takes the study's date before it (final_dos.py 7).
         from modules.imaging_final.final_dos import carry_diagnostic_study

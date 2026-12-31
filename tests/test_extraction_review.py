@@ -388,13 +388,13 @@ def test_production_reads_every_staged_field_from_extraction_fields():
 
 
 
-def test_admin_candidates_top_five_by_score_one_per_value():
+def test_admin_candidates_top_five_by_score_one_per_value_and_key():
     """2026-12-29 (user): admins see each key/value field's top 5 candidates with scores."""
     from app.services.extraction_review import field_candidates, review_from_additional
 
     names = [{"key": "Patient", "value": f"Name {i}", "score": i / 10, "accepted": i == 9, "selected": i == 9}
              for i in range(1, 10)]
-    names.append({"key": "Name", "value": "Name 9", "score": 0.2})  # repeat value: counted once
+    names.append({"key": "Patient", "value": "Name 9", "score": 0.2})  # repeat value and key: counted once
     page = {"fields": {"name": names,
                        "dob": [{"key": "DOB", "value": "1950-01-02", "score": 0.4, "model_score": 0.95}]}}
     by_id = {f.id: f for f in field_candidates(page)}
@@ -407,3 +407,13 @@ def test_admin_candidates_top_five_by_score_one_per_value():
     row = {"extraction_fields": page}
     assert review_from_additional("c", "p.png", row).candidates == []
     assert review_from_additional("c", "p.png", row, with_candidates=True).candidates
+
+
+def test_admin_candidates_keep_each_key_of_one_date():
+    """2026-12-31 (user: "In debug I see only 1"): three keys reading the same date are three candidates."""
+    from app.services.extraction_review import field_candidates
+
+    dos = [{"key": k, "value": "2025-01-10", "dos_from": "2025-01-10", "score": sc, "accepted": a}
+           for k, sc, a in (("Service Date/Time", 0.9, True), ("Reg Dt/Tm", 0.7, False), ("Disch", 0.8, True))]
+    field = {f.id: f for f in field_candidates({"fields": {"dos": dos}})}["dos"]
+    assert [c.key for c in field.candidates] == ["Service Date/Time", "Disch", "Reg Dt/Tm"] and field.total == 3
