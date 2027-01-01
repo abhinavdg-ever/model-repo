@@ -296,6 +296,33 @@ def raise_id_counter(conn: Any, store: Any) -> int:
     raise RuntimeError("could not raise the Cosmos id counter")
 
 
+class Progress:
+    """2027-01-01 (user: "Any code migration should stream progress"): '<label>: n/total (x%), ~m:ss left',
+    printed as it goes (about every 5% and at least every 10 s), flushed so a pipe or docker log shows it live."""
+
+    def __init__(self, label: str, total: int) -> None:
+        import time
+
+        self.label, self.total, self.done = label, total, 0
+        self.start = self.last = time.monotonic()
+        self.step = max(1, total // 20)
+        if total:
+            print(f"{label}: 0/{total}", flush=True)
+
+    def tick(self, n: int = 1) -> None:
+        import time
+
+        self.done += n
+        now = time.monotonic()
+        if self.done < self.total and self.done % self.step and now - self.last < 10:
+            return
+        self.last = now
+        rate = self.done / max(now - self.start, 1e-6)
+        left = (self.total - self.done) / rate if rate else 0
+        eta = f", ~{int(left // 60)}:{int(left % 60):02d} left" if self.done < self.total else ", done"
+        print(f"{self.label}: {self.done}/{self.total} ({100 * self.done // max(self.total, 1)}%){eta}", flush=True)
+
+
 def migrate_manifest_and_ground_truth(conn: Any, store: Any, names: list[str], *, dry_run: bool,
                                       ground_truth: bool = True) -> dict[str, int]:
     """Manifest rows (record_id = chart name) and ground truth, for the given chart names.
@@ -316,13 +343,17 @@ def migrate_manifest_and_ground_truth(conn: Any, store: Any, names: list[str], *
     reviews = {n: chart_review_doc(conn, n) for n in names} if ground_truth else {}
     if not dry_run:
         keep_manifest: dict[str, set[str]] = {n: set() for n in names}
+        shown = Progress("manifest rows", len(manifest))
         for m in manifest:
+            shown.tick()
             doc_id = f"m-{m['id']}"
             store._c["manifest"].upsert_item(_json({"id": doc_id, "chart_name": m["record_id"], "member": m}))
             keep_manifest.setdefault(m["record_id"], set()).add(doc_id)
         gt_container = _ground_truth_container()
         keep_gt: dict[str, set[str]] = {n: set() for n in names}
+        shown = Progress("ground-truth pages", len(gt))
         for g in gt:
+            shown.tick()
             doc = gt_lists({k: v for k, v in g.items() if k != "id"})
             doc.update({"id": f"page-{int(g['page_number'])}", "entries": entries.get(int(g["id"]), []),
                         "ground_truth": "reviewer", "level": "page"})
@@ -333,7 +364,9 @@ def migrate_manifest_and_ground_truth(conn: Any, store: Any, names: list[str], *
                 gt_container.upsert_item(_json({**review, "ground_truth": "reviewer", "level": "chart"}))
                 keep_gt.setdefault(n, set()).add("chart")
         # Upsert first, then drop what Postgres no longer has, chart by chart.
+        shown = Progress("manifest / ground truth cleanup (charts)", len(names))
         for n in names:
+            shown.tick()
             prune(store._c["manifest"], n, keep_manifest.get(n, set()))
             if ground_truth:
                 prune(gt_container, n, keep_gt.get(n, set()))
@@ -483,7 +516,9 @@ def migrate_users(conn: Any, *, dry_run: bool) -> int:
     except Exception:  # noqa: BLE001 - an older database without user_login
         conn.rollback()
     container = _container("users")
+    shown = Progress("users", len(users))
     for u in users:
+        shown.tick()
         doc = dict(u)
         doc["id"] = str(u["id"])
         doc.setdefault("login_count", 0)
@@ -559,6 +594,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--workers", type=int, default=2, help="charts copied in parallel (default 2; lower it if Cosmos throttles)")
     ap.add_argument("--failed-file", help="the live mirror's failed list (default: core-pipeline log folder)")
     args = ap.parse_args(argv)
+    # Progress streams: every line is flushed as printed, also through a pipe or a docker log (2027-01-01, user).
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+    except (AttributeError, ValueError):
+        pass
     listed: Optional[list[str]] = None
     if args.chart_list:
         try:
@@ -654,6 +694,8 @@ def main(argv: list[str] | None = None) -> int:
         local = threading.local()
         lock = threading.Lock()
 
+        done_charts = [0]
+
         def one(chart):
             nonlocal ok, bad, skipped
             name = chart["chart_name"]
@@ -667,11 +709,15 @@ def main(argv: list[str] | None = None) -> int:
                 if name in mine.charts_by_name:
                     with lock:
                         skipped += 1
+                        done_charts[0] += 1
+                        print(f"[{done_charts[0]}/{len(charts)}] {name}: already in Cosmos, skipped")
                     return
             with connect() as own:
                 good, expected, got = migrate_chart(own, mine, chart, dry_run=args.dry_run)
                 cost = copy_cost(own, mine, chart, dry_run=args.dry_run)
             with lock:
+                done_charts[0] += 1
+                name = f"[{done_charts[0]}/{len(charts)}] {name}"
                 if args.dry_run:
                     print(f"{name}: {expected['pages']} pages, {sum(v for k, v in expected.items() if k != 'pages')} result rows")
                 elif good:

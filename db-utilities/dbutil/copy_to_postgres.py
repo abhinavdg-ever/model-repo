@@ -198,10 +198,17 @@ def main(argv: list[str] | None = None) -> int:
     conn = conn_cm.__enter__() if conn_cm else None
     tables = Tables(conn) if conn else None
     bad = missing = 0
+    # 2027-01-01 (user: "Any code migration should stream progress"): "[i/N] chart: ..." lines, flushed as printed.
     try:
-        for name in names:
-            got = cosmos_chart(store, name)
-            store.evict_chart(name)
+        sys.stdout.reconfigure(line_buffering=True)
+    except (AttributeError, ValueError):
+        pass
+    print(f"copying {len(names)} chart(s) from Cosmos to Postgres{' (dry run)' if args.dry_run else ''}")
+    try:
+        for i, chart_name in enumerate(names, start=1):
+            name = f"[{i}/{len(names)}] {chart_name}"
+            got = cosmos_chart(store, chart_name)
+            store.evict_chart(chart_name)
             if got is None:
                 print(f"{name}: not in Cosmos")
                 missing += 1

@@ -51,3 +51,13 @@ def test_manifests_users_is_a_mode_of_its_own():
 
     with pytest.raises(SystemExit):
         migrate.main(["--manifests-users", "--all"])
+
+
+def test_progress_streams_counts(capsys):
+    # 2027-01-01 (user: "Any code migration should stream progress").
+    shown = migrate.Progress("rows", 40)
+    for _ in range(40):
+        shown.tick()
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "rows: 0/40" and lines[-1].startswith("rows: 40/40 (100%), done")
+    assert 3 <= len(lines) <= 22
