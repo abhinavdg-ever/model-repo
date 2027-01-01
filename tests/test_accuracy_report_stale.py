@@ -16,6 +16,7 @@ def test_stale_report_is_served_and_rebuilt_in_background(monkeypatch):
     monkeypatch.setattr(ac, "_build_report", fake_build)
     monkeypatch.setattr(ac, "_scored_postgres", lambda report, basis: report)
     monkeypatch.setattr(ac, "_slim", lambda report, with_document: report)
+    monkeypatch.setattr(ac, "_data_version", lambda settings: None)
     ac.clear_report_cache()
     settings = get_settings()
     first = ac.load_report(settings)
@@ -32,4 +33,27 @@ def test_stale_report_is_served_and_rebuilt_in_background(monkeypatch):
     assert ac.load_report(settings) == "report-2"
     # Refresh waits for a new build.
     assert ac.load_report(settings, fresh=True) == "report-3"
+    ac.clear_report_cache()
+
+
+def test_a_data_change_rebuilds_before_answering(monkeypatch):
+    """2027-01-01 (user: "I am having to signout and sign in to refresh"): a chart re-run or ground-truth save since
+    the report was built makes the next open wait for a new build, not serve the old one."""
+    built = []
+    version = ["v1"]
+
+    def fake_build(settings, source):
+        built.append(1)
+        return f"report-{len(built)}"
+
+    monkeypatch.setattr(ac, "_build_report", fake_build)
+    monkeypatch.setattr(ac, "_scored_postgres", lambda report, basis: report)
+    monkeypatch.setattr(ac, "_slim", lambda report, with_document: report)
+    monkeypatch.setattr(ac, "_data_version", lambda settings: version[0])
+    ac.clear_report_cache()
+    settings = get_settings()
+    assert ac.load_report(settings) == "report-1"
+    assert ac.load_report(settings) == "report-1"
+    version[0] = "v2"
+    assert ac.load_report(settings) == "report-2"
     ac.clear_report_cache()
