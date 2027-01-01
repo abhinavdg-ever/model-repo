@@ -240,6 +240,20 @@ STRONG_LATER_SCORE = 0.80
 OWN_DATE_GROUPS = ("collected", "performed")
 
 
+def encounter_first_only() -> bool:
+    """dos_canon ``encounter_first_only`` (2027-01-01, user: off until the GT is consistent): the encounter rule E1-E8."""
+    return bool(_FIRST_ONLY.get())
+
+
+def _first_only(data: dict[str, Any]) -> bool:
+    return bool(data.get("encounter_first_only", False))
+
+
+from modules.canon_store import CANON_DIR, CanonFile  # noqa: E402
+
+_FIRST_ONLY: CanonFile[bool] = CanonFile(CANON_DIR / "dos_canon.json", _first_only)
+
+
 def path_of_row(row: dict[str, Any]) -> str:
     """A Final row's page type as "L1 > L2" (L1 alone without an L2), for the DOS page groups."""
     l1, l2 = str(row.get("page_type") or ""), str(row.get("page_subtype") or "")

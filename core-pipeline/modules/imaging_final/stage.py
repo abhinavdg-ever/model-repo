@@ -59,7 +59,7 @@ from apps.worker.stages._support import (
 )
 from modules import confidence as conf
 from modules.continuity.engine import document_finals
-from modules.imaging_final.final_dos import final_dos, selected_kv_dos
+from modules.imaging_final.final_dos import encounter_first_only, final_dos, selected_kv_dos
 from modules.page_classify import result as page_result
 from modules.page_classify.type_specialty import fixed_specialty
 from modules.page_classify.arbitration import FinalPage, decide_final, note_sections, packets, path_of
@@ -886,6 +886,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             # document's date: Final keeps it and its confidence (no weak-continuation or
             # carried-date cut on top).
             by_llm = page_id in llm_dos_pages
+            first_only = encounter_first_only()
             # An Additional page (after a Progress Note's note end) takes none of the encounter's DOS rules.
             is_additional = page_id in additional
             # 2026-12-23 (user): nor an Invoice page -- its own date, never measured against the document's first page.
@@ -893,14 +894,26 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 or str(verdict.page_subtype or "") == INVOICE_PAGE_SUBTYPE
             if is_additional or invoice_page:
                 no_document_rules.add(page_id)
-            # 2026-12-31 (user, DOS overhaul): the page's own date and its model score here (rules 1, 3); the encounter
-            # rule E1-E8 runs over every row below (encounter_rules), replacing the position rules 2, 4, 5, 6 and 9.
+            # 2026-12-31 (user, DOS overhaul): with encounter_first_only the page's own date and its model score here
+            # (rules 1, 3) and the encounter rule E1-E8 below. 2027-01-01 (user: "undo for now"): off by default -- the
+            # position rules from before: the carried date, the weak continuation, a middle page more than 10 days
+            # from its encounter's first page's DOS is Not Found (unless its DOS went to the LLM).
+            if first_only:
+                carry_dos, position, first_from = (None, None), None, None
+            else:
+                flagged_llm = by_llm or (dos.get(page_id) or {}).get("llm_method") not in (None, "", "extracted")
+                in_doc = document_of.get(page_id) or []
+                carry_dos = (None, None) if by_llm or is_additional else (dates["dos_from"], dates["dos_to"])
+                position = None if is_additional or invoice_page else (continuity.get(page_id) or {}).get("position")
+                first_from = (own[in_doc[0]]["dos_from"] if in_doc and in_doc[0] != page_id
+                              and not flagged_llm and not is_additional and not invoice_page else None)
             dos_from, dos_to, dos_confidence, dos_rule = final_dos(
                 own[page_id]["dos_from"], own[page_id]["dos_to"],
                 _number((dos.get(page_id) or {}).get("confidence")),
-                carried_from=None, carried_to=None, position=None,
+                carried_from=carry_dos[0], carried_to=carry_dos[1], position=position,
                 kv=selected_kv_dos(staged_page.rows("dos")) if staged_page is not None and not by_llm else None,
                 not_found=conf.not_found(),
+                first_from=first_from,
             )
             row["dos_from"], row["dos_to"] = dos_from, dos_to
             row["dos_source"] = "page" if dos_from else None
@@ -916,6 +929,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # 2026-12-31 (user, DOS overhaul doc section 3): E6 admit / discharge only in an Inpatient encounter, then the
         # encounter rule E1-E8 (final_dos.py).
         from modules.imaging_final.final_dos import DIAGNOSTIC_STUDY, encounter_rules, stay_key_rule
+
+        first_only = encounter_first_only()
         from modules.page_classify.arbitration import path_of as _type_path
 
         own_dates = {pid: own[pid]["dos_from"] for pid in rows if pid in own}
@@ -930,9 +945,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         staged_dos = {pid: (staged.page(by_id[pid]["page_name"]).rows("dos")
                             if staged is not None and staged.page(by_id[pid]["page_name"]) is not None else [])
                       for pid in rows if pid in by_id}
-        e_counts = encounter_rules(rows, [list(d) for d in encounter_docs], dos, own_dates, staged_dos,
-                                   exempt=set(no_document_rules) | study_pages)
-        if stay_cleared or any(e_counts[k] for k in ("E2", "E3", "E7", "E8", "print_date")):
+        e_counts = (encounter_rules(rows, [list(d) for d in encounter_docs], dos, own_dates, staged_dos,
+                                    exempt=set(no_document_rules) | study_pages)
+                    if first_only else {})
+        if stay_cleared or any(e_counts.get(k) for k in ("E2", "E3", "E7", "E8", "print_date")):
             logger.info("final dos encounter rule: E6 %d, %s", stay_cleared,
                         {k: v for k, v in e_counts.items() if k not in ("missed_first", "later_strong")})
 

@@ -714,8 +714,8 @@ def encounter_dos_flags(finals: dict[int, dict[str, Any]], cont: dict[int, dict[
     (the first page has no date), "later_strong" (a later page with a strong body date of its own, E5) or "later" (any
     other later page: asked no DOS question); and the facts those two questions read (encounter first page's type / DOS /
     key / line, page n of m, the previous page's last 15 lines, the next page's first lines)."""
-    from modules.imaging_final.final_dos import (DIAGNOSTIC_STUDY, RULE_ENCOUNTER_GROUPS, group_of_row,
-                                                 later_strong_date)
+    from modules.imaging_final.final_dos import (DIAGNOSTIC_STUDY, RULE_ENCOUNTER_GROUPS, encounter_first_only,
+                                                 group_of_row, later_strong_date)
     from modules.page_classify.arbitration import path_of as type_path
 
     def rows_of(pid: int) -> list[dict[str, Any]]:
@@ -729,6 +729,7 @@ def encounter_dos_flags(finals: dict[int, dict[str, Any]], cont: dict[int, dict[
 
     flags: dict[int, str] = {}
     facts_of: dict[int, dict[str, Any]] = {}
+    first_only = encounter_first_only()
     for doc in documents:
         pages = [pid for pid in doc if pid in finals and str(finals[pid].get("blank_junk_flag") or "") not in SET_ASIDE]
         if not pages or group_of_row(finals[pages[0]]) not in RULE_ENCOUNTER_GROUPS:
@@ -749,6 +750,9 @@ def encounter_dos_flags(finals: dict[int, dict[str, Any]], cont: dict[int, dict[
                 if not row.get("dos_from"):
                     flags[pid] = "missed_first"
                     facts_of[pid] = {**common, **around}
+                continue
+            # 2027-01-01 (user: "undo for now"): later pages are gated to dos.later_strong only with encounter_first_only.
+            if not first_only:
                 continue
             exempt = (str((cont.get(pid) or {}).get("pn_section") or "") == "additional"
                       or str(row.get("page_type") or "") == "Invoice"

@@ -90,7 +90,7 @@ on No LLM or LLM (`scoringMode()`, clientView.ts).
 3. The accepted + selected date kept: its model score.
 4. Where the document's carried date differs from the Extracted DOS: that confidence x 0.90, at most 0.90 (Not Found 0.90 -> 0.81). Not on rule 2's none.
 
-**DOS overhaul (2026-12-31, user; "Date of service logic" doc).** Rules 2 and 4 above, and the middle-page rules 5, 6 and 9, are replaced:
+**DOS overhaul (2026-12-31, user; "Date of service logic" doc).** Switched OFF on 2027-01-01 (user: ground truth marked inconsistently; `dos_canon.json` `encounter_first_only: false`): rules 1-7 above apply again, with E6 (Admit / Discharge only in Inpatient) kept; the DOS extraction changes and the LLM questions (`dos.missed_first`, `dos.report_no_date`) stay. With the switch on, rules 2 and 4 above, and the middle-page rules 5, 6 and 9, are replaced:
 - DOS stage: each page group has its own key order (`dos_canon.json` `kv_priority`, groups from "L1 > L2"). A keyless date reads its score x 0.70, at most 0.60 in the body and 0.50 in the header / footer. A body keyless date has no model score: 0.60 stands in for it. Signature date: 0.50, Notes pages only, only when no other date was found.
 - Final, the encounter rule E1-E8 (`final_dos.encounter_rules`), on encounters whose first page is Notes or Discharge. A later page made Not Found by a rule: 0.90. A first page dated from page 2's service key (E2): that key's model score x 0.90. Admit / Discharge outside Inpatient (E6): Not Found 0.90.
 

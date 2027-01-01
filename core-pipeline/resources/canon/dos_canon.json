@@ -65,6 +65,8 @@
     "max_line_words": 16
   },
   "signature_kinds": ["note"],
+  "encounter_first_only": false,
+  "note_encounter_first_only": "2027-01-01 (user: GT marked inconsistently, revisit later): false = Final DOS uses the per-page rules from before 2026-12-31 (carried date, position, a middle page >10 days from the first page Not Found) and the Admit / Discharge Inpatient rule; true = the encounter rule E1-E8 (only the first page of a Notes / Discharge encounter keeps a date; the DOS LLM asks later pages only dos.later_strong).",
   "note_signature_kinds": "2026-12-31 (user, DOS overhaul): the signature date is a Notes page's last fallback (Final keeps it only on an encounter's first page, E3), confidence 0.50; other groups never take it.",
   "weak_last_keys": [
     "dt",
