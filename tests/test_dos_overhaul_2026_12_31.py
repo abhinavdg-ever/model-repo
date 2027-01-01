@@ -140,3 +140,17 @@ class TestLlmQuestions:
 
     def test_a_first_page_with_no_date_asks_missed_first(self):
         assert "dos.missed_first" in self._reasons("missed_first")
+
+
+def test_a_lab_or_radiology_page_with_no_date_always_asks_the_llm():
+    """2027-01-01 (user: "Lab Report/Radiology Report -> No Date found - Send to LLM")."""
+    from modules.llm_assist import final_stage as fs
+
+    def reasons(row):
+        return fs.scenario_reasons(1, row, {}, encounter_first=False, closes_document=False).get("dos") or []
+
+    assert "dos.report_no_date" in reasons({"page_type": "Lab Report", "page_subtype": "Radiology Report"})
+    assert "dos.report_no_date" in reasons({"page_type": "Lab Report", "page_subtype": "Lab Result"})
+    assert "dos.report_no_date" not in reasons({"page_type": "Lab Report", "page_subtype": "Lab Result",
+                                                "dos_from": "2024-03-01"})
+    assert "dos.report_no_date" not in reasons({"page_type": "Progress Note", "page_subtype": "Others"})

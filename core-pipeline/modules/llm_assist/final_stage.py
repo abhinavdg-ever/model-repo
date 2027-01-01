@@ -650,6 +650,10 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
         dos.append("dos.missed_first")
     elif dos_encounter in ("later", "later_strong"):
         dos = ["dos.later_strong"] if dos_encounter == "later_strong" else []
+    # 2027-01-01 (user: "Lab Report/Radiology Report -> No Date found - Send to LLM"): a lab / diagnostic / pathology
+    # page with no Final DOS always asks for its collected / performed / reported date (E8 lets such a page keep its own).
+    if not final_row.get("dos_from") and _report_group(final_row):
+        dos.append("dos.report_no_date")
     mem = [MEMBER_CODE.get(str(c), "mem.low_name") for c in blocks.get("member") or ()]
     no_name, no_dob = not final_row.get("member_name"), not final_row.get("member_dob")
     if encounter_first and (no_name or no_dob):
@@ -671,6 +675,19 @@ def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list
         if found:
             out[metric] = found
     return out
+
+
+REPORT_DOS_GROUPS = ("lab", "diagnostic", "pathology")
+
+
+def _report_group(final_row: dict[str, Any]) -> bool:
+    """The Final page type falls in a DOS report group (dos_canon page_kinds: lab / diagnostic / pathology)."""
+    try:
+        from modules.imaging_final.final_dos import group_of_row
+
+        return group_of_row(final_row) in REPORT_DOS_GROUPS
+    except Exception:  # noqa: BLE001 - no canon: not asked
+        return False
 
 
 PRINT_STAMP_EDGE_LINES = 5
