@@ -624,7 +624,7 @@ if __name__ == "__main__":
     try:
         from dotenv import load_dotenv
 
-        load_dotenv(CORE_ROOT / ".env", override=True)
+        load_dotenv(CORE_ROOT / ".env", override=False)
     except ImportError:
         pass
     raise SystemExit(_main())

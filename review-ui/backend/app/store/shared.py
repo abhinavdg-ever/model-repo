@@ -296,7 +296,7 @@ def _core_pipeline_dir() -> Path | None:
     try:
         from app.core.config import get_settings
 
-        root = get_settings().resolved_monorepo_root
+        root = get_settings().resolved_repo_root
         core = Path(root) / "core-pipeline"
         if core.is_dir():
             return core

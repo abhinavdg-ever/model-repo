@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     # Accepts flat files (dos_extraction.csv) or mirrored pack paths.
     pipeline_root: str = "./data/pipeline"
     # Optional override for the repository root (the folder holding core-pipeline/).
-    monorepo_root: str = ""
+    repo_root: str = ""
     # MiniLM sentence model (ONNX) for the accuracy report's semantic page-type
     # match. Empty = core-pipeline/models/semantic-model next to review-ui, or
     # /models/semantic-model in Docker. Absent = no semantic match.
@@ -188,9 +188,9 @@ class Settings(BaseSettings):
         return None
 
     @property
-    def resolved_monorepo_root(self) -> Path:
+    def resolved_repo_root(self) -> Path:
         """Root that contains 01-ocr-extraction / 02-imaging-pipeline (or pipeline drop)."""
-        raw = (self.monorepo_root or "").strip()
+        raw = (self.repo_root or "").strip()
         if raw:
             path = Path(raw)
             if not path.is_absolute():
@@ -212,7 +212,7 @@ class Settings(BaseSettings):
             return derived
 
         for cand in (
-            Path("/data/monorepo"),
+            Path("/data/repo"),
             Path("/data/pipeline"),
             ROOT_DIR.parent,
             derived,

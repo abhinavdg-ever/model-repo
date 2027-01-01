@@ -19,7 +19,7 @@ for path in (CORE, LIB, REVIEW_BACKEND):
 
 
 # 2026-12-12: the tests never reach a real database, queue, storage or LLM. Importing the orchestrator
-# API (apps/orchestrator_api/main.py) loads core-pipeline/.env with override=True, which put the
+# API (apps/orchestrator_api/main.py) loads core-pipeline/.env (override=True until 2027-01-01), which put the
 # developer's DATABASE_URL and Azure keys into the test process; a test that missed the in-memory store
 # then wrote to the dev database. Here every connection setting points nowhere, and the repo's own .env
 # files are never loaded (a test's own .env in tmp_path still is).

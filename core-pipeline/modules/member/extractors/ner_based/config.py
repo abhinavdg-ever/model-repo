@@ -81,7 +81,7 @@ def _load_env() -> None:
         return
     env_file = _core_pipeline_root() / ".env"
     if env_file.is_file():
-        load_dotenv(env_file, override=True)
+        load_dotenv(env_file, override=False)
 
 
 _load_env()

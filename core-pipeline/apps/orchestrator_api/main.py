@@ -27,10 +27,9 @@ if str(ROOT) not in sys.path:
 try:
     from dotenv import load_dotenv
 
-    # .env is the source of truth for local uvicorn. Without override=True a
-    # leftover shell export (e.g. MEMBER_NER_MODEL_ID=gliner_low from the docs)
-    # silently wins over the value in the file.
-    load_dotenv(ROOT / ".env", override=True)
+    # .env fills in only what the environment does not already set: a variable set
+    # by the shell or the deployment wins over the file (2027-01-01, user).
+    load_dotenv(ROOT / ".env", override=False)
 except ImportError:
     pass
 
