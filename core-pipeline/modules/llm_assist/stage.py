@@ -490,7 +490,10 @@ def dos_proof_missing(found: dict[str, Any], dos_from: str, pick: Optional[dict[
     if dos_from not in dates_on_page(line) or key.casefold() not in line:
         return "the proof line does not hold the key and the date"
     lines = [_norm_line(ln) for ln in (page_text or "").splitlines() if ln.strip()]
-    at = [i for i, ln in enumerate(lines) if line in ln or (ln and ln in line and len(ln) >= 8)]
+    # 2027-01-01 (user; a cumulative lab table: "Collection Date" with a date per column): a quote the LLM rebuilt as
+    # "key: date" from a table row is on the page when one page line holds both the key and the date.
+    at = [i for i, ln in enumerate(lines) if line in ln or (ln and ln in line and len(ln) >= 8)
+          or (key.casefold() in ln and dos_from in dates_on_page(ln))]
     if not at:
         return "the proof line is not on the page"
     # 2026-12-09 (user): on a page where a new note starts partway down, a line above the start is
