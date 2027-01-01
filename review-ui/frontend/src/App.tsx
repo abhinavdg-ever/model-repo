@@ -9,11 +9,12 @@ import UsersView from "./UsersView";
 import SearchView from "./SearchView";
 import LlmCostView from "./LlmCostView";
 import ReviewLogView from "./ReviewLogView";
+import AllocationView from "./AllocationView";
 import LoginPage from "./LoginPage";
 import UserProfileMenu from "./UserProfileMenu";
 import { readShowArchived, writeShowArchived } from "./tagArchive";
 import { readDeploymentChoice, writeDeploymentChoice, type DeploymentChoice } from "./deployment";
-import { fetchDbBackendInfo, getAppConfig, fetchDeployments, sessionStillValid, type AppConfig, type OutputMode } from "./api";
+import { fetchDbBackendInfo, getAppConfig, fetchDeployments, nextAllocatedRecord, sessionStillValid, type AppConfig, type OutputMode } from "./api";
 import { readDbChoice, readsFrom, storeLabel, writeDbChoice, type DbBackendInfo, type DbStore } from "./dbBackend";
 import { ClientViewContext, currentAccuracyBasis, isClientCopy, setScoreFinalOnly, setScoringAdmin } from "./clientView";
 import { clearSession, initialsOf, readSession, writeSession, type Session } from "./session";
@@ -21,7 +22,8 @@ import { clearSession, initialsOf, readSession, writeSession, type Session } fro
 
 type Route =
   | { view: "landing" }
-  | { view: "folder"; folderId: string; mode: OutputMode; from?: ChartSource; page?: number; client?: boolean }
+  | { view: "folder"; folderId: string; mode: OutputMode; from?: ChartSource; page?: number; client?: boolean; start?: boolean }
+  | { view: "allocation" }
   | { view: "accuracy" }
   | { view: "manual-review" }
   | { view: "playground" }
@@ -61,6 +63,9 @@ function parsePath(pathname: string, search: string): Route {
   if (pathname === "/review-log" || pathname === "/review-log/") {
     return { view: "review-log" };
   }
+  if (pathname === "/allocation" || pathname === "/allocation/") {
+    return { view: "allocation" };
+  }
   const match = pathname.match(/^\/folders\/([^/]+)\/?$/);
   if (match) {
     return {
@@ -70,6 +75,8 @@ function parsePath(pathname: string, search: string): Route {
       from: parseFrom(params.get("from")),
       page: Number(params.get("page")) > 0 ? Number(params.get("page")) : undefined,
       client: params.get("view") === "client" || undefined,
+      // 2027-01-01 (user: Start): opened from the reviewer's queue -- the expanded view, then the next record.
+      start: params.get("start") === "1" || undefined,
     };
   }
   return { view: "landing" };
@@ -82,6 +89,7 @@ function pathFor(route: Route): string {
     if (route.mode === "imaging") params.set("mode", "imaging");
     if (route.from) params.set("from", route.from);
     if (route.page) params.set("page", String(route.page));
+    if (route.start) params.set("start", "1");
     // 2026-12-16 (user): a chart opened from the Accuracy page's Client view shows Client in place of Final (LLM).
     // 2026-12-20 (user: "in the URL have mode like view=Client"; "just client and llm_final"): every chart URL names
     // its view -- client, or llm_final (Extracted, Final and Final (LLM)).
@@ -98,6 +106,7 @@ function pathFor(route: Route): string {
   if (route.view === "users") return "/users";
   if (route.view === "search") return "/search";
   if (route.view === "review-log") return "/review-log";
+  if (route.view === "allocation") return "/allocation";
   if (route.view === "llm-cost") return "/llm-cost";
   return "/";
 }
@@ -107,6 +116,8 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(readSession);
   const authed = session !== null;
   const isAdmin = session?.user.role === "admin";
+  // 2027-01-01 (user): Allocation is for Admins and Leads.
+  const canAllocate = isAdmin || session?.user.role === "lead";
   const [route, setRoute] = useState<Route>(() =>
     parsePath(window.location.pathname, window.location.search),
   );
@@ -337,7 +348,21 @@ export default function App() {
             }
             onOpenAccuracy={isAdmin ? () => navigate({ view: "accuracy" }) : undefined}
             onOpenManualReview={() => navigate({ view: "manual-review" })}
+            onOpenAllocation={canAllocate ? () => navigate({ view: "allocation" }) : undefined}
+            onStart={
+              session?.user.role !== "viewer"
+                ? (folderId) => navigate({ view: "folder", folderId, mode: "imaging", start: true })
+                : undefined
+            }
           />
+        ) : route.view === "allocation" ? (
+          canAllocate ? (
+            <AllocationView onBack={() => navigate({ view: "landing" })} />
+          ) : (
+            <div className="workspace">
+              <p className="accuracy-note">This page is for Admins and Leads only.</p>
+            </div>
+          )
         ) : route.view === "manual-review" ? (
           <ManualReviewView
             onBack={() => navigate({ view: "landing" })}
@@ -409,9 +434,31 @@ export default function App() {
             onBack={() =>
               navigate(route.from ? { view: route.from } : { view: "landing" })
             }
-            findNextChart={() => nextChart(route.folderId, route.from, savedHistoryListParams())}
+            findNextChart={() =>
+              route.start
+                ? nextAllocatedRecord([route.folderId]).then((n) => (n.chart ? { id: n.chart, name: n.chart } : null))
+                : nextChart(route.folderId, route.from, savedHistoryListParams())
+            }
+            startFullView={route.start}
+            onDecided={
+              session?.user.role !== "viewer"
+                ? () => {
+                    // 2027-01-01 (user): Review Completed -- the next record allocated to the user opens at once
+                    // (expanded view); none left: back to History.
+                    void nextAllocatedRecord([route.folderId])
+                      .then((n) =>
+                        navigate(
+                          n.chart
+                            ? { view: "folder", folderId: n.chart, mode: "imaging", start: true }
+                            : { view: "landing" },
+                        ),
+                      )
+                      .catch(() => navigate({ view: "landing" }));
+                  }
+                : undefined
+            }
             onOpenNext={(folderId) =>
-              navigate({ view: "folder", folderId, mode: route.mode, from: route.from })
+              navigate({ view: "folder", folderId, mode: route.mode, from: route.from, start: route.start })
             }
             onBindLeave={(guard) => {
               leaveGuard.current = guard;

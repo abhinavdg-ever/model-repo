@@ -35,6 +35,9 @@ export type FolderSummary = {
   reviewed?: boolean;
   reviewed_by?: string | null;
   reviewed_by_id?: number | null;
+  /** 2027-01-01 (user: Allocation): the reviewer the chart is allocated to. */
+  assigned_to?: string | null;
+  assigned_to_id?: number | null;
   reviewed_at?: string | null;
   on_disk?: boolean;
   /** Chart metadata (manifest / metadata CSV). */
@@ -612,7 +615,8 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
     headers: {
-      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      // A FormData upload sets its own multipart Content-Type (2027-01-01, Allocation).
+      ...(init?.body && !(init.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       // An admin's Postgres / Cosmos choice (ignored by the backend for anyone else).
       ...dbChoiceHeader(),
@@ -728,7 +732,59 @@ export function startPlaygroundTagRun(body: {
   return api("/api/playground/tag-run", { method: "POST", body: JSON.stringify(body) });
 }
 
-export type UserRole = "reviewer" | "admin" | "viewer";
+export type UserRole = "reviewer" | "lead" | "admin" | "viewer";
+
+// -- Allocation (2027-01-01, user): Admins and Leads assign records from one .xlsx --------------
+
+export type AllocationRow = { row: number; record: string; user: string; action: string; result: string; message: string };
+export type AllocationResult = { rows: AllocationRow[]; applied: boolean };
+
+async function allocationUpload(path: string, file: File): Promise<AllocationResult> {
+  const form = new FormData();
+  form.append("file", file);
+  return api(path, { method: "POST", body: form });
+}
+
+/** What each row of the upload would do; nothing changes. */
+export function previewAllocation(file: File): Promise<AllocationResult> {
+  return allocationUpload("/api/allocation/preview", file);
+}
+
+/** Carry out every row that can be. */
+export function applyAllocation(file: File): Promise<AllocationResult> {
+  return allocationUpload("/api/allocation/apply", file);
+}
+
+async function downloadBlob(path: string, init: RequestInit, fileName: string): Promise<void> {
+  const token = readSession()?.token;
+  const res = await fetch(path, {
+    ...init,
+    headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  if (!res.ok) throw new Error((await res.text().catch(() => "")) || `HTTP ${res.status}`);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadAllocationTemplate(): Promise<void> {
+  return downloadBlob("/api/allocation/template", {}, "allocation_template.xlsx");
+}
+
+export function downloadAllocationResults(result: AllocationResult): Promise<void> {
+  return downloadBlob("/api/allocation/results", { method: "POST", body: JSON.stringify(result) }, "allocation_results.xlsx");
+}
+
+/** The signed-in user's next allocated record (History's Start), null when none is left. */
+export function nextAllocatedRecord(skip: string[] = []): Promise<{ chart: string | null; remaining: number }> {
+  const sp = new URLSearchParams();
+  for (const chart of skip) sp.append("skip", chart);
+  const qs = sp.toString();
+  return api(`/api/allocation/next${qs ? `?${qs}` : ""}`);
+}
 
 export type UserRow = {
   username: string;

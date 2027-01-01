@@ -38,6 +38,9 @@ class FolderSummary(BaseModel):
     reviewed_by: str | None = None
     reviewed_by_id: int | None = None
     reviewed_at: datetime | None = None
+    # 2027-01-01 (user: Allocation): the reviewer the chart is allocated to (chart_allocation).
+    assigned_to: str | None = None
+    assigned_to_id: int | None = None
     # True when the chart folder exists under the review-ui data root.
     on_disk: bool = False
     # Chart metadata (manifest_member_list / metadata CSV): Scope, Source, Measure, Retrieval.
@@ -758,7 +761,7 @@ class NewUser(BaseModel):
     username: str
     name: str = ""
     password: str
-    role: Literal["reviewer", "admin", "viewer"] = "reviewer"
+    role: Literal["reviewer", "admin", "viewer", "lead"] = "reviewer"
 
 
 class RoleChange(BaseModel):

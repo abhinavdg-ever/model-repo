@@ -11,7 +11,7 @@ type Props = {
   initials?: string;
   /** The signed-in user's role, shown under the name (Admin / Reviewer / Viewer). */
   role?: string;
-  currentView?: "landing" | "folder" | "accuracy" | "manual-review" | "playground" | "users" | "search" | "review-log" | "llm-cost";
+  currentView?: "landing" | "folder" | "accuracy" | "manual-review" | "playground" | "users" | "search" | "review-log" | "llm-cost" | "allocation";
   /** Admins only: given, the menu offers the Playground. */
   onOpenPlayground?: () => void;
   /** Admins only: given, the menu offers Users (create a user / reset a password). */

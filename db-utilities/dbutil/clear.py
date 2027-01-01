@@ -32,7 +32,7 @@ from dbutil.cosmos import cosmos_credential
 # usage rows only lose their chart_id, so they are deleted first.
 PG_USAGE = ("page_usage", "run_usage")
 PG_REFERENCE = ("manifest_member_list", "page_ground_truth", "chart_ground_truth", "qa_ground_truth",
-                "encounter_review", "chart_review", "chart_review_entry")
+                "encounter_review", "chart_review", "chart_review_entry", "chart_allocation")
 PG_NAME_COLUMN = {"manifest_member_list": "record_id"}   # the rest use chart_name
 
 # Cosmos: every container is partitioned on chart_name.

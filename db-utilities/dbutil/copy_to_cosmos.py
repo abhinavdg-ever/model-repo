@@ -244,10 +244,13 @@ def chart_review_doc(conn: Any, name: str) -> Optional[dict[str, Any]]:
                       "dos_to, user_id, created_at, updated_at FROM encounter_review WHERE chart_name = %s ORDER BY seq")
     entries = many("chart_review_entry", "SELECT action, fields, user_id, created_at FROM chart_review_entry "
                    "WHERE chart_name = %s ORDER BY id")
-    if not (review or member or encounters or entries):
+    # 2027-01-01: who the chart is allocated to (History's Allocation).
+    allocation = one("chart_allocation", "SELECT user_id, seq, created_at, updated_at FROM chart_allocation "
+                     "WHERE chart_name = %s")
+    if not (review or member or encounters or entries or allocation):
         return None
     return {"id": "chart", "chart_name": name, "chart_review": review, "chart_ground_truth": member,
-            "encounter_review": encounters, "review_entries": entries}
+            "encounter_review": encounters, "review_entries": entries, "allocation": allocation}
 
 
 def migrate_deletions(conn: Any, *, dry_run: bool, since: Any = None) -> int:
@@ -356,7 +359,8 @@ def changed_charts(conn: Any, since: Any) -> tuple[set[int], set[str]]:
     if has_table(conn, "page_ground_truth_entry"):
         named.append("SELECT g.chart_name FROM page_ground_truth_entry e JOIN page_ground_truth g "
                      "ON g.id = e.page_ground_truth_id WHERE e.updated_at > %(since)s")
-    for table in ("chart_review", "chart_review_entry", "chart_ground_truth", "encounter_review", "run_usage"):
+    for table in ("chart_review", "chart_review_entry", "chart_ground_truth", "encounter_review", "run_usage",
+                  "chart_allocation"):
         if has_table(conn, table):
             named.append(f"SELECT chart_name FROM {table} WHERE updated_at > %(since)s")
     names = {r["n"] for r in conn.execute(" UNION ".join(named), {"since": since}).fetchall()}

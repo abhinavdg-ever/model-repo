@@ -8176,3 +8176,54 @@ html[data-full-view] .topbar {
 .run-cal-day.is-end { background: #3538cd; color: #fff; }
 .run-cal-summary { font-size: 11px; margin: 6px 0 2px; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .run-cal-now { border: 1px solid var(--border, #d0d5dd); background: transparent; border-radius: 6px; font-size: 10px; padding: 1px 6px; cursor: pointer; margin-left: auto; }
+
+/* 2027-01-01 (user: the UI requirement, "Accepting or rejecting a record"): Accept / Reject, bottom right in the
+   standard and the expanded view. */
+.decide-bar {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 2300;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  background: #fff;
+  border: 1px solid #d0d7de;
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);
+}
+.decide-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font-weight: 600;
+  font-size: 13px;
+  color: #fff;
+  cursor: pointer;
+}
+.decide-btn kbd {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.22);
+}
+.decide-btn:disabled { opacity: 0.55; cursor: default; }
+.decide-accept { background: #1a7f37; }
+.decide-reject { background: #cf222e; }
+.decide-bar-error { color: #cf222e; font-size: 12px; max-width: 280px; }
+
+/* Allocation (History, Admins and Leads). */
+.allocation-panel { max-width: 1100px; }
+.allocation-steps { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
+.allocation-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+.allocation-table th, .allocation-table td { border-bottom: 1px solid #e5e7eb; padding: 6px 8px; text-align: left; }
+.allocation-table th { background: #f6f8fa; }
+.allocation-result-error { color: #cf222e; font-weight: 600; }
+.allocation-result-ok { color: #1a7f37; font-weight: 600; }
+.allocation-result-same { color: #57606a; font-weight: 600; }
+.allocation-summary { display: flex; gap: 14px; font-size: 13px; color: #57606a; margin-top: 8px; }

@@ -45,7 +45,7 @@ except ImportError:
 
 # Same as review-ui/backend/app/services/auth.py (PBKDF2_ITERATIONS, the hash format).
 ITERATIONS = 600_000
-ROLES = ("reviewer", "admin", "viewer")
+ROLES = ("reviewer", "admin", "viewer", "lead")
 
 UPSERT = """
 INSERT INTO users (username, name, role, password_hash, is_active)

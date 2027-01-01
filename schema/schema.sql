@@ -164,7 +164,7 @@ CREATE TABLE users (
     username              VARCHAR(100) NOT NULL,
     name                  VARCHAR(150) NOT NULL,
     email                 VARCHAR(255) UNIQUE,
-    role                  VARCHAR(20) NOT NULL DEFAULT 'reviewer' CHECK (role IN ('reviewer','admin','viewer')),
+    role                  VARCHAR(20) NOT NULL DEFAULT 'reviewer' CHECK (role IN ('reviewer','admin','viewer','lead')),
     password_hash         TEXT NOT NULL,
     is_active             BOOLEAN NOT NULL DEFAULT TRUE,
     last_login_at         TIMESTAMPTZ,
@@ -543,6 +543,25 @@ CREATE TABLE chart_ground_truth (
 
 CREATE TRIGGER trg_chart_ground_truth_updated_at
     BEFORE UPDATE ON chart_ground_truth
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- Who a chart is allocated to for review (2027-01-01, user: the Allocation upload on History, Admins and
+-- Leads). One row per allocated chart; Deallocate deletes it. seq = the row's place in its upload file
+-- (a user's queue: charts already started, then the longest allocated, then seq). Keyed by chart name,
+-- like chart_review, so a re-run keeps it.
+CREATE TABLE chart_allocation (
+    id          BIGSERIAL PRIMARY KEY,
+    chart_name  VARCHAR(150) NOT NULL,
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    seq         INT NOT NULL DEFAULT 0,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_chart_allocation_chart_name UNIQUE (chart_name)
+);
+CREATE INDEX idx_chart_allocation_user_id ON chart_allocation(user_id);
+
+CREATE TRIGGER trg_chart_allocation_updated_at
+    BEFORE UPDATE ON chart_allocation
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- A chart marked Reviewed in review-ui's History (2026-10-28). While the row exists the

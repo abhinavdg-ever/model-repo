@@ -104,6 +104,7 @@ def list_folders(
     qa: list[str] | None = Query(None, description="Repeatable QA Ground Truth filter (Yes / No)"),
     remove_spanish: bool = Query(False, description="Leave out Spanish charts (chart_list.language)"),
     language: list[str] | None = Query(None, description="Repeatable chart language (chart_list.language; none = English)"),
+    user: SignedInUser | None = Depends(current_user),
 ) -> FolderListResponse:
     """Landing list: DB-backed summaries when DATABASE_URL is set; paginated."""
     params = FolderListParams(
@@ -133,6 +134,8 @@ def list_folders(
         sort_dir=sort_dir,  # type: ignore[arg-type]
         limit=limit,
         offset=offset,
+        # 2027-01-01 (user): a Reviewer's History lists only the charts allocated to them.
+        assigned_user_id=(int(user.id) if user.id is not None else -1) if user and user.role == "reviewer" else None,
     )
     # chart_list only: review-ui reads no chart folders (2026-11-07).
     result = build_folder_list(

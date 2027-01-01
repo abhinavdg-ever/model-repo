@@ -19,14 +19,18 @@ import {
   Trash2,
   CheckCircle2,
   BadgeCheck,
+  Play,
+  Users,
   X,
 } from "lucide-react";
 import { readSession } from "./session";
+import PageMessage from "./PageMessage";
 import { levelLabel } from "./confidenceLevel";
 import { isQaUser } from "./qaColumn";
 import {
   deleteFolder,
   errorDetail,
+  nextAllocatedRecord,
   getAppConfig,
   getFoldersConfidence,
   rerunCharts,
@@ -261,6 +265,10 @@ type Props = {
   onView: (folderId: string, mode?: "ocr" | "imaging") => void;
   onOpenAccuracy?: () => void;
   onOpenManualReview?: () => void;
+  /** 2027-01-01 (user): Admins and Leads -- assign records from one .xlsx. */
+  onOpenAllocation?: () => void;
+  /** 2027-01-01 (user): Start -- open the user's next allocated record in this tab. */
+  onStart?: (folderId: string) => void;
 };
 
 function fmtUpdated(iso: string | null): string {
@@ -415,7 +423,23 @@ function downloadTextFile(filename: string, text: string, mime: string) {
   URL.revokeObjectURL(url);
 }
 
-export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview }: Props) {
+export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview, onOpenAllocation, onStart }: Props) {
+  const [starting, setStarting] = useState(false);
+  const [startMessage, setStartMessage] = useState<string | null>(null);
+  async function start() {
+    if (!onStart) return;
+    setStarting(true);
+    setStartMessage(null);
+    try {
+      const next = await nextAllocatedRecord();
+      if (next.chart) onStart(next.chart);
+      else setStartMessage("No record allocated to you is waiting for review.");
+    } catch (err) {
+      setStartMessage(errorDetail(err, "Could not find your next record"));
+    } finally {
+      setStarting(false);
+    }
+  }
   const saved = useMemo(() => readLandingFilters(), []);
   const [folders, setFolders] = useState<FolderSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -873,8 +897,31 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                 Manual Review
               </button>
             ) : null}
+            {onOpenAllocation ? (
+              <button type="button" className="landing-file-viewer-btn" onClick={onOpenAllocation}>
+                <Users size={15} aria-hidden="true" />
+                Allocation
+              </button>
+            ) : null}
+            {onStart ? (
+              <button
+                type="button"
+                className="landing-file-viewer-btn primary"
+                disabled={starting}
+                title="Open your next allocated record: ones you started first, then the longest allocated"
+                onClick={() => void start()}
+              >
+                <Play size={15} aria-hidden="true" />
+                {starting ? "Starting…" : "Start"}
+              </button>
+            ) : null}
           </div>
         </div>
+        {startMessage ? (
+          <PageMessage kind="error" onClose={() => setStartMessage(null)}>
+            {startMessage}
+          </PageMessage>
+        ) : null}
 
         {!loading && total === 0 && filterCount > 0 ? (
           // A filter that leaves nothing says so at the top, not only in the empty table.
@@ -1106,6 +1153,8 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                       </ColumnFilterButton>
                     </span>
                   </th>
+                  {/* 2027-01-01 (user: Allocation): who the record is allocated to. */}
+                  <th title="The reviewer this record is allocated to (Allocation)">Assigned To</th>
                   {/* 2026-11-29 (user): the Confidence column is for admins only. */}
                   {isAdmin ? (
                   <th
@@ -1154,7 +1203,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
               <tbody>
                 {loading && folders.length === 0 ? (
                   <tr>
-                    <td colSpan={(showQa ? 11 : 10) - (isAdmin ? 0 : 1)} className="landing-history-empty">
+                    <td colSpan={(showQa ? 12 : 11) - (isAdmin ? 0 : 1)} className="landing-history-empty">
                       <div className="landing-empty-state">
                         <div className="landing-empty-icon">
                           <RefreshCw size={18} />
@@ -1165,7 +1214,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                   </tr>
                 ) : total === 0 ? (
                   <tr>
-                    <td colSpan={(showQa ? 11 : 10) - (isAdmin ? 0 : 1)} className="landing-history-empty">
+                    <td colSpan={(showQa ? 12 : 11) - (isAdmin ? 0 : 1)} className="landing-history-empty">
                       <div className="landing-empty-state">
                         <div className="landing-empty-icon">
                           <Inbox size={18} />
@@ -1261,6 +1310,7 @@ export default function LandingPage({ onView, onOpenAccuracy, onOpenManualReview
                           <BadgeCheck size={15} aria-hidden="true" />
                         </button>
                       </td>
+                      <td className="landing-col-assigned">{folder.assigned_to || "-"}</td>
                       {isAdmin ? (
                       <td className="accuracy-col-confidence">
                         {confidence[folder.id]?.level ? (

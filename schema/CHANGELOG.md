@@ -3,6 +3,11 @@
 Newest first. Before 2026-11-07 the schema was two files: `v1.sql` (implemented) and `v2.sql`
 (proposals). Both are now `schema.sql`, Part 1 and Part 2. Older entries keep the old names.
 
+## 2027-01-01 -- Lead role, chart_allocation
+
+`users.role` also takes `lead` (a reviewer who can allocate). `chart_allocation` (chart_name unique, user_id, seq): who
+a chart is allocated to, from History's Allocation upload. `migrations/2027-01-01.sql`.
+
 ## 2026-12-31 -- schema/pending merged into migrations
 
 The `pending/` files were merged by date (user: "consolidate by date and add"): `migrations/2026-12-27.sql`

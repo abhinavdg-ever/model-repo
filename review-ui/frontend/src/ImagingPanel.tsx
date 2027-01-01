@@ -3089,7 +3089,7 @@ function PageDetails({
   // a chart marked Reviewed, or the testing user's QA mode.
   const sessionUser = readSession()?.user;
   // 2026-12-16 (user): reviewers only -- an admin moves between pages without saving.
-  const canAutoSave = sessionUser?.role === "reviewer" && !frozen && !qaMode;
+  const canAutoSave = (sessionUser?.role === "reviewer" || sessionUser?.role === "lead") && !frozen && !qaMode;
 
   if (groundTruthLeave) {
     groundTruthLeave.current = {

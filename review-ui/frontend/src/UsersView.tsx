@@ -20,7 +20,7 @@ type Props = { onBack: () => void };
 type Mode = "create" | "reset" | "role";
 
 const MIN_PASSWORD = 8;
-const ROLE_LABEL: Record<UserRole, string> = { admin: "Admin", reviewer: "Reviewer", viewer: "Viewer" };
+const ROLE_LABEL: Record<UserRole, string> = { admin: "Admin", lead: "Lead", reviewer: "Reviewer", viewer: "Viewer" };
 
 export function roleLabel(role: string | undefined): string {
   return ROLE_LABEL[(role ?? "") as UserRole] ?? (role ? role[0].toUpperCase() + role.slice(1) : "");
@@ -234,6 +234,7 @@ export default function UsersView({ onBack }: Props) {
               <span>New role</span>
               <select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
                 <option value="reviewer">Reviewer</option>
+                <option value="lead">Lead (Reviewer + Allocation)</option>
                 <option value="admin">Admin</option>
                 <option value="viewer">Viewer</option>
               </select>
@@ -249,6 +250,7 @@ export default function UsersView({ onBack }: Props) {
                 <span>Role</span>
                 <select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
                   <option value="reviewer">Reviewer</option>
+                  <option value="lead">Lead (Reviewer + Allocation)</option>
                   <option value="admin">Admin</option>
                   <option value="viewer">Viewer</option>
                 </select>

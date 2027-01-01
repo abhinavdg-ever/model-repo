@@ -501,6 +501,29 @@ class CosmosReviewStore:
 
         return self._review(self.modify_chart(chart, change) or self.chart_doc(chart))
 
+    # chart_allocation (2027-01-01): who the chart is allocated to, on the chart's review doc
+
+    def allocations(self) -> dict[str, dict[str, Any]]:
+        docs = self.query_all("ground_truth",
+                              "SELECT c.chart_name, c.allocation FROM c WHERE c.id = 'chart'")
+        return {str(d["chart_name"]): d["allocation"] for d in docs
+                if isinstance(d.get("allocation"), dict) and d["allocation"].get("user_id") is not None}
+
+    def set_allocation(self, chart: str, user_id: int | None, seq: int) -> None:
+        def change(doc):
+            had = doc.get("allocation") or None
+            if user_id is None:
+                if not had:
+                    return False
+                doc["allocation"] = None
+                return True
+            now = _now()
+            doc["allocation"] = {"user_id": user_id, "seq": seq,
+                                 "created_at": (had or {}).get("created_at") or now, "updated_at": now}
+            return True
+
+        self.modify_chart(chart, change)
+
     # chart_ground_truth (member decision)
 
     def load_chart_ground_truth(self, chart: str) -> ChartGroundTruth:

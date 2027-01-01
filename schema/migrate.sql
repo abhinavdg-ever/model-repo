@@ -76,4 +76,6 @@ SET client_min_messages TO WARNING;
 \ir migrations/2026-12-27.sql
 \echo '2026-12-30  page_continuity_results.evidence + score; member_extraction_results.other_dobs'
 \ir migrations/2026-12-30.sql
+\echo '2027-01-01  users.role lead; chart_allocation'
+\ir migrations/2027-01-01.sql
 \echo 'Done: the database matches schema/schema.sql.'

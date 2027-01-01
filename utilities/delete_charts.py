@@ -42,7 +42,7 @@ DB_ENV = {"default": "DATABASE_URL", "source": "SOURCE_DATABASE_URL", "target": 
 
 # Keyed by chart name, not chart_id, so the chart_list delete does not reach them.
 GROUND_TRUTH_TABLES = ("page_ground_truth", "chart_ground_truth", "chart_review_entry", "chart_review",
-                       "encounter_review", "qa_ground_truth")
+                       "encounter_review", "qa_ground_truth", "chart_allocation")
 
 
 def _from_env_file(name: str) -> str:

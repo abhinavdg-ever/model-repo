@@ -21,6 +21,9 @@ import {
 } from "lucide-react";
 import {
   getChartReview,
+  saveChartGroundTruth,
+  setChartReview as saveChartReviewMark,
+  errorDetail,
   getFolder,
   getFolderExtractionPages,
   getFolderImaging,
@@ -73,6 +76,7 @@ import { ChartReviewContext, SetChartReviewContext } from "./chartFrozen";
 import { usePageViewerHotkeys } from "./usePageViewerHotkeys";
 import { loadEncounterReview } from "./ReviewTables";
 import type { ChartRef } from "./chartSequence";
+import { readSession } from "./session";
 
 type Props = {
   folderId: string;
@@ -85,6 +89,11 @@ type Props = {
   onOpenNext?: (folderId: string) => void;
   onModeChange?: (mode: OutputMode) => void;
   onBindLeave?: (guard: ((run: () => void) => void) | null) => void;
+  /** 2027-01-01 (user: Start): open straight in the expanded (full) view. */
+  startFullView?: boolean;
+  /** 2027-01-01 (user): after Accept / Reject marked the record Review Completed: open the next
+   * allocated record, else go back to History. */
+  onDecided?: () => void;
 };
 
 const OCR_TABS: OcrKind[] = ["preliminary", "final1", "final2"];
@@ -216,6 +225,8 @@ export default function FolderViewer({
   onOpenNext,
   onModeChange,
   onBindLeave,
+  startFullView,
+  onDecided,
 }: Props) {
   const [folder, setFolder] = useState<FolderDetail | null>(null);
   const [pageIndex, setPageIndex] = useState(0);
@@ -457,6 +468,15 @@ export default function FolderViewer({
     }
   }
 
+  // 2027-01-01 (user: Start): a record opened from the reviewer's queue opens in the expanded view.
+  const startedFullRef = useRef(false);
+  useEffect(() => {
+    if (!startFullView || startedFullRef.current || !folder) return;
+    startedFullRef.current = true;
+    setFullView(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startFullView, folder]);
+
   // Other panes ask whether the full view is up (the ground-truth keys go to the pane in view).
   useEffect(() => {
     if (isFullscreen) document.documentElement.dataset.fullView = "1";
@@ -528,6 +548,58 @@ export default function FolderViewer({
         setSavingMove(false);
       });
   }
+
+  // 2027-01-01 (user: the UI requirement, "Accepting or rejecting a record"): Accept / Reject (Alt+A / Alt+R)
+  // saves any field edits and the decision, marks the record Review Completed, then opens the next record
+  // allocated to the user (onDecided). Not for viewers, nor on a record already Review Completed.
+  const sessionRole = readSession()?.user.role;
+  const canDecide = Boolean(onDecided) && sessionRole !== "viewer" && chartReview !== null && !chartReview.reviewed;
+  const [deciding, setDeciding] = useState<"accept" | "reject" | null>(null);
+  const [decideError, setDecideError] = useState<string | null>(null);
+  const decidingRef = useRef(false);
+  function decide(decision: "accept" | "reject") {
+    if (!canDecide || decidingRef.current) return;
+    decidingRef.current = true;
+    setDeciding(decision);
+    setDecideError(null);
+    let started = false;
+    saveThenLeave(() => {
+      started = true;
+      void (async () => {
+        try {
+          await saveChartGroundTruth(folderId, { memberDecision: decision });
+          setChartReview(await saveChartReviewMark(folderId, true));
+          onDecided?.();
+        } catch (err) {
+          setDecideError(errorDetail(err, `Could not ${decision} the record`));
+        } finally {
+          decidingRef.current = false;
+          setDeciding(null);
+        }
+      })();
+    });
+    // A Save / Discard prompt that was cancelled leaves the buttons usable again.
+    window.setTimeout(() => {
+      if (!started && decidingRef.current && !savingMoveRef.current) {
+        decidingRef.current = false;
+        setDeciding(null);
+      }
+    }, 1500);
+  }
+  const decideRef = useRef(decide);
+  decideRef.current = decide;
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!event.altKey || event.ctrlKey || event.metaKey) return;
+      // event.code: Alt+A on a Mac types "å", not "a".
+      if (event.code === "KeyA" || event.code === "KeyR") {
+        event.preventDefault();
+        decideRef.current(event.code === "KeyA" ? "accept" : "reject");
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1462,6 +1534,29 @@ export default function FolderViewer({
             <p className="chart-boot-title">Loading results…</p>
             <p className="chart-boot-sub">{folder?.name ?? folderId}</p>
           </div>
+        </div>
+      ) : null}
+      {canDecide || deciding || decideError ? (
+        <div className="decide-bar" role="group" aria-label="Accept or reject the record">
+          {decideError ? <span className="decide-bar-error" role="alert">{decideError}</span> : null}
+          <button
+            type="button"
+            className="decide-btn decide-accept"
+            disabled={!canDecide || deciding !== null}
+            title="Save the edits, accept the record and mark it Review Completed (Alt+A)"
+            onClick={() => decide("accept")}
+          >
+            {deciding === "accept" ? "Accepting…" : "Accept"} <kbd>Alt+A</kbd>
+          </button>
+          <button
+            type="button"
+            className="decide-btn decide-reject"
+            disabled={!canDecide || deciding !== null}
+            title="Save the edits, reject the record and mark it Review Completed (Alt+R)"
+            onClick={() => decide("reject")}
+          >
+            {deciding === "reject" ? "Rejecting…" : "Reject"} <kbd>Alt+R</kbd>
+          </button>
         </div>
       ) : null}
       <div className="workspace-header">
