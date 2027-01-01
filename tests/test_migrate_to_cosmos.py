@@ -29,3 +29,25 @@ def test_keys_match_the_store():
 
 def test_decimals_become_floats():
     assert migrate.plain({"a": Decimal("0.9500"), "b": [Decimal("1.5")]}) == {"a": 0.95, "b": [1.5]}
+
+
+def test_manifests_users_copies_the_manifest_without_ground_truth(monkeypatch):
+    # 2027-01-01 (user): --manifests-users copies every manifest row and every user, no ground truth.
+    seen = []
+
+    def fake_rows(conn, sql, params=()):
+        seen.append(sql)
+        return [{"id": 1, "record_id": "CHART_A"}] if "manifest_member_list" in sql else []
+
+    monkeypatch.setattr(migrate, "rows", fake_rows)
+    monkeypatch.setattr(migrate, "chart_review_doc", lambda *a: (_ for _ in ()).throw(AssertionError("no GT")))
+    out = migrate.migrate_manifest_and_ground_truth(None, None, ["CHART_A"], dry_run=True, ground_truth=False)
+    assert out == {"manifest_rows": 1, "ground_truth_pages": 0, "chart_reviews": 0}
+    assert not any("ground_truth" in s for s in seen)
+
+
+def test_manifests_users_is_a_mode_of_its_own():
+    import pytest
+
+    with pytest.raises(SystemExit):
+        migrate.main(["--manifests-users", "--all"])
