@@ -758,35 +758,9 @@ _reports: dict[tuple[str, str, str], tuple[float, AccuracyReportResponse]] = {}
 _reports_lock = threading.Lock()
 
 
-_versions: dict[tuple, object] = {}
-
-# What a report is built from changes when one of these tables does: a run writes Final, a reviewer saves ground truth.
-_DATA_VERSION_SQL = (
-    "SELECT (SELECT max(updated_at) FROM imaging_final), (SELECT max(updated_at) FROM imaging_final_llm), "
-    "(SELECT max(updated_at) FROM page_ground_truth), (SELECT max(updated_at) FROM page_ground_truth_entry), "
-    "(SELECT max(updated_at) FROM chart_ground_truth), (SELECT count(*) FROM chart_list)"
-)
-
-
-def _data_version(settings: Settings) -> object:
-    """A stamp of the data under the report (latest run / Final / ground-truth change, chart count); None when it
-    cannot be read (the report then falls back to its time-to-live)."""
-    try:
-        if not database_url_usable(settings.database_url):
-            return None
-        with connection(settings.database_url, settings.db_schema) as conn:
-            with conn.cursor() as cur:
-                cur.execute(_DATA_VERSION_SQL)
-                return tuple(str(v) for v in cur.fetchone() or ())
-    except Exception as exc:  # noqa: BLE001 -- the time-to-live still applies
-        logger.debug("accuracy data version not read: %s", exc)
-        return None
-
-
 def clear_report_cache() -> None:
     with _reports_lock:
         _reports.clear()
-        _versions.clear()
 
 
 def load_report(
@@ -813,24 +787,16 @@ def load_report(
            final_source.mode(), tag_archive.showing(), deployment_choice.key(), basis)
     asked = time.monotonic()
 
-    # 2027-01-01 (user: "I am having to signout and sign in to refresh"): a cached report is reused only while the data
-    # under it is unchanged (a chart re-run or a ground-truth save since it was built rebuilds it before answering).
-    version = None if on_cosmos else _data_version(settings)
-
     def build() -> AccuracyReportResponse:
-        built_on = version
         report = (_build_report_cosmos(settings, source, basis) if on_cosmos
                   else _scored_postgres(_build_report(settings, source), basis))
         with _reports_lock:
             _reports[key] = (time.monotonic(), report)
-            _versions[key] = built_on
         return report
 
     if not fresh:
         with _reports_lock:
             cached = _reports.get(key)
-            if cached and version is not None and _versions.get(key) != version:
-                cached = None
         if cached and asked - cached[0] < REPORT_TTL_SEC:
             return _slim(cached[1], with_document)
         # 2026-12-31 (user: "taking a little longer"; ~70 s for 1,600 charts): an older report is shown at once and
