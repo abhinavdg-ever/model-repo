@@ -201,6 +201,16 @@ def _detect_rotation(image_path: Path, ask: Optional[Callable[[Path, dict[str, A
                     r1["kept"] = "algorithm"
                     r1["rejected"] = (f"the algorithm's {algo_turn} at {float(sure_algo):.1%} >= "
                                       f"{LLM_OVERTURN_BELOW:.0%}: the LLM's {int(got['rotation']) % 360} not used")
+                elif ("rotation" in got and small is not None and algo_read is not None
+                      and int(got["rotation"]) % 360 != algo_turn
+                      and (llm_read := read_page(small, int(got["rotation"]) % 360)).english
+                      < getattr(algo_read, "english", 0) and getattr(algo_read, "reads", False)):
+                    # 2027-01-01 (user; an upside-down faded lab form the algorithm turned 180, the LLM called the
+                    # upright copy upside down and put it back to 0): the LLM overturns the algorithm only when the
+                    # page reads at least as well (Tesseract English words) at the LLM's turn.
+                    r1["kept"] = "algorithm"
+                    r1["rejected"] = (f"reading check: {llm_read.english} English words at the LLM's "
+                                      f"{int(got['rotation']) % 360}, {algo_read.english} at the algorithm's {algo_turn}")
                 elif "rotation" in got:
                     llm_answer = got
                     r1["kept"] = "llm"

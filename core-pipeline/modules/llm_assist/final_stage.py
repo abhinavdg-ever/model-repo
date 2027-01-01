@@ -160,6 +160,9 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
             detail["rotation"] = {"method": "llm", "turn": int(llm_turn), "confidence": r1.get("llm_confidence"),
                                   "agrees": llm_turn == float(row.get("orientation_angle") or 0),
                                   **{k: answer.get(k) for k in ("model", "prompt_version", "reason", "right") if answer.get(k)}}
+        elif isinstance(r1, dict) and r1.get("kept") == "algorithm" and r1.get("rejected"):
+            # 2027-01-01 (user): an LLM turn the algorithm's confidence or the reading check kept out is shown as such.
+            detail["rotation"] = {"method": "rejected", "error": str(r1["rejected"])}
         readable = readability_llm(quality.get(pid) or {})
         raw_readable = _quality_detail(quality.get(pid)).get("readability_llm") or {}
         if not readable and isinstance(raw_readable, dict) and raw_readable.get("method") == "rejected":

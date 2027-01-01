@@ -207,7 +207,7 @@ def test_the_rotation_llm_asks_the_rot_turn_scenario(monkeypatch, tmp_path):
 
     def ask_items(group, items, **kw):
         seen.update(group=group, asked=items[0].asked, facts=items[0].facts)
-        return {items[0].page_id: {"rot.turn": {"json": {"text_top": "bottom", "confidence": 0.8,
+        return {items[0].page_id: {"rot.turn": {"json": {"degrees": "180", "confidence": 0.8,
                                                          "reason": "upside down"}, "version": "abc", "model": "m"}}}
 
     monkeypatch.setattr(batch, "ask_items", ask_items)

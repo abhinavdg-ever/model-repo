@@ -59,6 +59,8 @@ def answer(found: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     # degrees poorly, anchored on the checks' 270); the clockwise turn that brings that edge up is worked out here.
     top = str(found.get("text_top") or "").strip().lower()
     raw = TEXT_TOP.get(top) if top else found.get("degrees", found.get("rotation"))
+    if isinstance(raw, str):
+        raw = raw.strip().rstrip("°").split()[0] if raw.strip() else raw
     try:
         turn = int(raw)
     except (TypeError, ValueError):
@@ -111,7 +113,9 @@ def ask(path: Path, candidates: dict[str, Any], *, chart_id: Optional[int] = Non
     # 2026-12-22 (user: "llm screwing up"): the LLM tells upright from upside down well but mixes up left and right
     # on sideways text. So the page is sent already turned by the algorithm's suggestion (pre_turn): "top" confirms
     # it, "bottom" means the opposite turn, left / right add their quarter turn.
-    pre = pre_turn(candidates)
+    # 2027-01-01 (user: "send the image simple and ask for the amount of degree of turn"): the scan goes as it
+    # arrived and the LLM gives the clockwise degrees; no pre-turned copy. The stage's reading check backs it.
+    pre = 0
     import tempfile
 
     with tempfile.TemporaryDirectory(prefix="rot_llm_") as tmp:

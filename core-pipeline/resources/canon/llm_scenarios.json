@@ -96,22 +96,22 @@
    "call_group": 1,
    "order": 1,
    "trigger": "Either algorithm suggests 90, 180 or 270 degrees, or the two disagree (then the answer names the check that was right)",
-   "sends": "this page, 1024 px (2026-12-20: no algorithm numbers, which anchored it)",
+   "sends": "the scan as it arrived, 1536 px, no algorithm numbers (2027-01-01, user: ask the degrees of turn simply)",
    "input": "small_image",
    "cap": "uncapped",
    "status": "In work",
    "decision": "send",
-   "system": "<<CORE>>\nQUESTION: Which edge of this image is the TOP of the page's text?\nYOU GET: per item, this page's image (1024 px). It may already have been turned: answer for the image exactly as you see it.\nDECIDE:\n<<UPRIGHT>>\n- Read a few printed words first (a letterhead, a form label, a heading). Where their\n  letters' tops point is the top of the text.\n- top = the text already reads normally; bottom = the text is upside down;\n  left / right = the text runs up or down the page and its tops face that edge.\n- Upside-down text looks like normal text with its letters inverted: check for it\n  before you answer left or right.\n- Most pages arrive already turned upright: say top when the text reads normally,\n  bottom when it is upside down; left / right only when it still runs up or down.\n- A photo, drawing or picture with little or no text: the TOP is the scene's top -- a\n  person's head above their shoulders, the sky, a ceiling, a standing object's top.\n  Always answer for every item, a picture included; never leave an item out.\nANSWER per item: {\"id\": \"...\", \"text_top\": \"top\" | \"right\" | \"bottom\" | \"left\",\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "system": "<<CORE>>\nQUESTION: How many degrees CLOCKWISE must this image be turned so its text reads normally?\nYOU GET: per item, the page's scan exactly as it arrived.\nDECIDE:\n<<UPRIGHT>>\n- Read a few printed words first (a letterhead, a form label, a heading).\n- 0 = the text already reads normally.\n- 180 = the text is upside down (letters inverted, lines read right to left).\n- 90 = the text runs from bottom to top, its letters' tops facing LEFT.\n- 270 = the text runs from top to bottom, its letters' tops facing RIGHT.\n- Check for upside-down text before you answer 90 or 270.\n- A photo, drawing or picture with little or no text: turn it so the scene's top is up.\n  Always answer for every item; never leave an item out.\nANSWER per item: {\"id\": \"...\", \"degrees\": \"0\" | \"90\" | \"180\" | \"270\",\n \"confidence\": 0-1, \"reason\": \"...\"}",
    "user": "IMAGE: {k}",
-   "image_px": 1024,
+   "image_px": 1536,
    "answer": {
-    "text_top": {
+    "degrees": {
      "type": "enum",
      "values": [
-      "top",
-      "right",
-      "bottom",
-      "left"
+      "0",
+      "90",
+      "180",
+      "270"
      ],
      "null": false
     },
