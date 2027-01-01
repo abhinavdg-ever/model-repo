@@ -130,8 +130,14 @@ def ask(path: Path, candidates: dict[str, Any], *, chart_id: Optional[int] = Non
     checked = answer(got["json"])
     if checked is None:
         return {"error": "the answer was not a quarter turn"}
-    checked = {**checked, "rotation": (int(checked["rotation"]) + pre) % 360, "pre_turn": pre,
-               "seen_turn": int(checked["rotation"])}
+    final_turn = (int(checked["rotation"]) + pre) % 360
+    # 2027-01-01 (user: "errors galore - rotation"): the reason describes the copy sent turned by the check, so an
+    # "upside-down" reason sat beside a 0 degree answer. It now says which copy it read and the page's own turn.
+    reason = checked.get("reason") or ""
+    if pre:
+        reason = f"Read on a copy turned {pre} deg by the check; the scan needs {final_turn} deg. {reason}".strip()
+    checked = {**checked, "rotation": final_turn, "pre_turn": pre, "seen_turn": int(checked["rotation"]),
+               "reason": reason}
     right = got["json"].get("right")
     return {**checked, **({"right": right} if right else {}), "model": got.get("model"),
             "prompt_version": got.get("version"), "scenario": SCENARIO,
