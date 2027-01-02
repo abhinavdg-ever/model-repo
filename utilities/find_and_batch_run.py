@@ -57,24 +57,32 @@ _RUN = re.compile(r"(?i)^run\d+$")
 _PAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".tif", ".tiff")
 
 
-def count_pages(container: str, folders: list[str], workers: int) -> dict[str, int]:
-    """Blob path of each chart folder (container/...) -> its page images, listed in parallel (one listing per chart,
-    ``workers`` at a time). A multi-page TIFF counts as one file."""
+def _page_number(name: str, fallback: int) -> int:
+    """The page number in a page file's name (7.jpg, page_007.png -> 7), else its place in the folder."""
+    digits = re.findall(r"\d+", Path(name).stem)
+    return int(digits[-1]) if digits else fallback
+
+
+def list_pages(container: str, folders: list[str], workers: int) -> dict[str, list[tuple[int, str]]]:
+    """Blob path of each chart folder (container/...) -> its page images as (page number, file name), sorted, listed in
+    parallel (one listing per chart, ``workers`` at a time); None when the listing failed. A multi-page TIFF is one
+    file."""
     from concurrent.futures import ThreadPoolExecutor
 
     from common.db.blob_store import get_container_client
 
     client = get_container_client(container)
 
-    def one(path: str) -> tuple[str, int]:
+    def one(path: str):
         prefix = path.split("/", 1)[1].rstrip("/") + "/"
         try:
-            return path, sum(1 for b in client.list_blobs(name_starts_with=prefix)
-                             if str(b.name).lower().endswith(_PAGE_SUFFIXES))
-        except Exception:  # noqa: BLE001 -- one bad listing leaves that chart's count empty
-            return path, -1
+            files = sorted(str(b.name)[len(prefix):] for b in client.list_blobs(name_starts_with=prefix)
+                           if str(b.name).lower().endswith(_PAGE_SUFFIXES))
+        except Exception:  # noqa: BLE001 -- one bad listing leaves that chart's pages empty
+            return path, None
+        return path, sorted((_page_number(f, i), f) for i, f in enumerate(files, 1))
 
-    out: dict[str, int] = {}
+    out: dict = {}
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         for i, (path, n) in enumerate(pool.map(one, folders), 1):
             out[path] = n
@@ -177,12 +185,14 @@ def main() -> None:
 
     # 2027-01-02 (user: "get the page numbers too"): each chart's page count, listed in parallel.
     pages: dict[str, int] = {}
+    page_files: dict = {}
     if not args.no_pages:
         firsts = [(found.get(n.casefold()) or [None])[0] for n in names]
         folders = [f for f in firsts if f]
         print(f"counting pages of {len(folders)} chart(s), {args.page_workers} at a time", flush=True)
-        by_path = count_pages(container, folders, args.page_workers)
-        pages = {n.casefold(): by_path[f] for n, f in zip(names, firsts) if f}
+        listed = list_pages(container, folders, args.page_workers)
+        page_files = {n.casefold(): listed[f] for n, f in zip(names, firsts) if f}
+        pages = {k: (-1 if v is None else len(v)) for k, v in page_files.items()}
         counted = [v for v in pages.values() if v >= 0]
         print(f"pages: {sum(counted):,} in {len(counted)} chart(s)"
               f"{f', {len(pages) - len(counted)} could not be listed' if len(counted) < len(pages) else ''}", flush=True)
@@ -224,6 +234,16 @@ def main() -> None:
             n = pages.get(name.casefold())
             w.writerow([name, location[name], "" if n is None else ("ERROR" if n < 0 else n),
                         run_of.get(name.casefold(), "")])
+    if not args.no_pages:
+        # 2027-01-02 (user: "the downloaded csv needs the page number"): one row per page.
+        per_page = out_dir / f"find_and_batch_run_pages_{date.today().isoformat()}.csv"
+        with per_page.open("w", encoding="utf-8", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["chart_name", "page_number", "page_file", "location"])
+            for name in names:
+                for number, file in page_files.get(name.casefold()) or []:
+                    w.writerow([name, number, file, location[name].split(" | ")[0]])
+        print(f"saved {per_page}", flush=True)
     print(f"{calls} batch-run call(s){' (dry run)' if args.dry_run else ''}; saved {out}", flush=True)
 
 
