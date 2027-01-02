@@ -10,9 +10,11 @@ shares only the tables (`schema/schema.sql`).
 | `metadata-extra` | fills the batch CSVs from the client's `metadata_extra.csv` dump; `--load` then loads them | the CSV files, then `manifest_member_list` |
 | `ground-truth` | the client's page ground truth (CSV / XLSX, a file or folder) | `page_ground_truth` (+ a `bulk_upload` entry per page) |
 | `sequence` | only the Sequence column of a ground-truth sheet | `page_ground_truth.page_sequence` |
-| `copy-to-cosmos` | charts whole from Postgres (results, jobs, usage, manifest, ground truth, users) | Cosmos |
+| `copy-to-cosmos` | from Postgres, by tag: results (pages, jobs, usage), manifest, ground truth, users, deletions | Cosmos |
 | `copy-to-postgres` | charts whole from Cosmos (pages, every result, member summary) | Postgres |
 | `clear` | deletes charts (some or all) | Postgres, Cosmos or both |
+
+Copy guide (tags, chart selection, safety, Cosmos count queries): [`docs/specials/COPY_DATA.md`](../docs/specials/COPY_DATA.md).
 
 Every job upserts, so running it again is safe. A manifest can be loaded before or after
 its charts run: `record_id` is the chart name, and member verification reads the table.
