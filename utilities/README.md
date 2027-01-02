@@ -245,7 +245,9 @@ python ..\utilities\db_schema_diff.py --a-name laptop --b-name fresh
 One walk of the Blob folder tree (folders only, never page files), then each found
 chart's folder listed for its page count, 32 at a time. Nothing is run. Writes
 `utilities/output/located_charts_<date>.csv`: chart_name, run, batch, location,
-page_count (NOT FOUND when missing; one row per folder when in several).
+page_count (NOT FOUND when missing; one row per folder when in several). The list may hold
+just one half of the A_B folder name (a RecordID): it matches that half exactly
+(`--part first|second|any`, default any), never a substring.
 
 ```bash
 cd core-pipeline && source .venv/bin/activate

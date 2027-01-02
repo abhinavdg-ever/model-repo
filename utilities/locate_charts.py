@@ -9,9 +9,12 @@ it stops at each chart folder -- then lists each found chart's folder to count i
 The chart list: .txt / .csv (one name per line, first column) or .xlsx (the
 "Folder Name" / "chart_name" column, else the first column).
 
+Chart folders are named A_B. The list may hold the whole name or one half (a RecordID):
+it matches A or B exactly (--part first / second / any, default any), never a substring.
+
 Writes ``utilities/output/located_charts_<date>.csv``:
-chart_name, run, batch, location, page_count. A chart in several folders gets one row
-per folder; a chart not found gets NOT FOUND.
+searched, chart_name (the folder), run, batch, location, page_count. A name in several
+folders gets one row per folder; a name not found gets NOT FOUND.
 
 Uses the core-pipeline venv and the Azure settings in ``core-pipeline/.env``.
 
@@ -34,10 +37,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from find_blob_folders import (  # noqa: E402  (loads core-pipeline/.env and its path)
+    _CHART_FOLDER,
     DEFAULT_BLOB,
+    _child_prefixes,
     _folder_column,
     _silence_sdk,
-    find_folders,
     split_blob,
 )
 
@@ -62,11 +66,51 @@ def read_names(path: Path, column: str | None) -> list[str]:
     seen: set[str] = set()
     out: list[str] = []
     for value in raw:
-        name = str(value or "").strip()
-        if name and name.casefold() not in seen:
-            seen.add(name.casefold())
-            out.append(name)
+        name = _key(value)
+        if name and name not in seen:
+            seen.add(name)
+            out.append(str(value).strip()[:-2] if re.fullmatch(r"\d+\.0", str(value).strip()) else str(value).strip())
     return out
+
+
+def _key(value: object) -> str:
+    """A name as searched: trimmed, case-folded, an Excel number's '.0' dropped."""
+    text = str(value or "").strip()
+    return (text[:-2] if re.fullmatch(r"\d+\.0", text) else text).casefold()
+
+
+def find_charts(container: str, prefix: str, wanted: set[str], part: str) -> dict[str, list[str]]:
+    """Each wanted name (casefold) -> the chart folders it names, in one walk of the folder tree (folders only).
+    A chart folder is A_B: it matches a name equal to the whole name, or (2027-01-02, user: "I will get only 1 part
+    ... exact match") to A (``part`` first), B (second) or either (any) -- exactly, never a substring."""
+    from common.db.blob_store import get_container_client
+
+    client = get_container_client(container)
+    found: dict[str, list[str]] = {name: [] for name in wanted}
+    pending, seen = [prefix.strip("/")], set()
+    done = 0
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        for child in _child_prefixes(client, current):
+            leaf = child.rsplit("/", 1)[-1]
+            if _CHART_FOLDER.match(leaf):
+                first, _, second = leaf.partition("_")
+                keys = {leaf.casefold()}
+                if part in ("first", "any"):
+                    keys.add(first.casefold())
+                if part in ("second", "any"):
+                    keys.add(second.casefold())
+                for key in keys & wanted:
+                    found[key].append(f"{container}/{child}")
+                    done += 1
+                    if done % 500 == 0:
+                        print(f"  {done} found", flush=True)
+                continue  # a chart folder holds only pages: never listed here
+            pending.append(child)
+    return found
 
 
 def run_and_batch(path: str) -> tuple[str, str]:
@@ -107,6 +151,9 @@ def main() -> None:
     ap.add_argument("charts", type=Path, help="File of chart names (.txt / .csv / .xlsx)")
     ap.add_argument("--blob", default=DEFAULT_BLOB, help=f"Where to search, container/prefix (default {DEFAULT_BLOB})")
     ap.add_argument("--column", help="Excel column holding the names (default Folder Name / chart_name / first)")
+    ap.add_argument("--part", choices=("first", "second", "any"), default="any",
+                    help="The list holds one half of the A_B folder name: first (A), second (B) or any (default any); "
+                         "a full A_B name always matches")
     ap.add_argument("--workers", type=int, default=32, help="Chart folders listed at a time for page counts (default 32)")
     ap.add_argument("--out", type=Path, help="Output CSV (default utilities/output/located_charts_<date>.csv)")
     args = ap.parse_args()
@@ -115,18 +162,10 @@ def main() -> None:
     if not names:
         raise SystemExit(f"No chart names in {args.charts}")
     container, prefix = split_blob(args.blob)
-    print(f"locating {len(names)} chart(s) under {container}/{prefix}", flush=True)
-    done = 0
-
-    def on_found(_name: str, _paths: list[str]) -> None:
-        nonlocal done
-        done += 1
-        if done % 500 == 0:
-            print(f"  {done} found", flush=True)
-
-    found = find_folders(container, prefix, {n.casefold() for n in names}, on_found)
-    folders = sorted({p for n in names for p in found.get(n.casefold()) or []})
-    print(f"found {sum(1 for n in names if found.get(n.casefold()))} of {len(names)}; counting pages in "
+    print(f"locating {len(names)} chart(s) under {container}/{prefix} (matching part: {args.part})", flush=True)
+    found = find_charts(container, prefix, {_key(n) for n in names}, args.part)
+    folders = sorted({p for n in names for p in found.get(_key(n)) or []})
+    print(f"found {sum(1 for n in names if found.get(_key(n)))} of {len(names)}; counting pages in "
           f"{len(folders)} folder(s)", flush=True)
     counts = page_counts(container, folders, args.workers)
 
@@ -135,15 +174,15 @@ def main() -> None:
     missing = 0
     with out.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["chart_name", "run", "batch", "location", "page_count"])
+        w.writerow(["searched", "chart_name", "run", "batch", "location", "page_count"])
         for name in names:
-            paths = found.get(name.casefold()) or []
+            paths = found.get(_key(name)) or []
             if not paths:
                 missing += 1
-                w.writerow([name, "", "", "NOT FOUND", ""])
+                w.writerow([name, "", "", "", "NOT FOUND", ""])
             for path in paths:
                 n = counts.get(path, -1)
-                w.writerow([name, *run_and_batch(path), path, "ERROR" if n < 0 else n])
+                w.writerow([name, path.rsplit("/", 1)[-1], *run_and_batch(path), path, "ERROR" if n < 0 else n])
     total = sum(n for n in counts.values() if n > 0)
     print(f"not found {missing}; {total:,} pages; saved {out}", flush=True)
 
