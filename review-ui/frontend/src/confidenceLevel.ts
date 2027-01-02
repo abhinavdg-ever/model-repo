@@ -83,6 +83,8 @@ export function capToLevel(level: Level, value: number): number {
 export const NOT_FOUND_CONFIDENCE = 0.9;
 /** A member Name / DOB / ID not found on the page (2026-11-23, user: 80%; 90% since 2026-12-01). */
 export const MEMBER_NOT_FOUND = NOT_FOUND_CONFIDENCE;
+/** 2027-01-02 (user): the member when only one of name / DOB is found -- at most this (score 4, never High). */
+export const MEMBER_PARTIAL_CAP = 0.79;
 
 /** Page confidence penalty (2026-12-01, user): 5 points off the average for each counted field
  * below 75%. */
@@ -180,7 +182,11 @@ function fieldValue(page: ImagingPageResult, key: string): number | null {
     if (!scored && raw.every((v) => v == null)) return null;
     // 2026-12-01 (user): a field not found reads 90% whatever an older run stored.
     const parts = [found(page.memberName) ? raw[0] : null, found(page.memberDob) ? raw[1] : null];
-    return round4(parts.map((v) => v ?? MEMBER_NOT_FOUND).reduce((sum, v) => sum + v, 0) / parts.length);
+    const mean = parts.map((v) => v ?? MEMBER_NOT_FOUND).reduce((sum, v) => sum + v, 0) / parts.length;
+    // 2027-01-02 (user: "Not found with found combos - lower ... can't exceed X"): one of the two Not Found -> at most
+    // MEMBER_PARTIAL_CAP (never High).
+    const partial = found(page.memberName) !== found(page.memberDob);
+    return round4(partial ? Math.min(mean, MEMBER_PARTIAL_CAP) : mean);
   }
   if (key === "dos" && Object.keys(page.finalConfidences ?? {}).length && !dated(page)) {
     // 2026-12-01 (user): no DOS on the page (an older run's 2222 placeholder is none) -> 90%.

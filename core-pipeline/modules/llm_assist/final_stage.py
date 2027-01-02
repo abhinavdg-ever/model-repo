@@ -1081,12 +1081,26 @@ UNREADABLE_LLM_CAP = 0.45
 _ANSWER_CONFIDENCE_KEYS = {"member": ("member_name", "member_dob", "member_llm"), "dos": ("dos",)}
 
 
-def answered_confidences(detail: dict[str, Any]) -> dict[str, float]:
+# 2027-01-02 (user: "LLM confidence - have like guardrails"): the member answer's confidence, on top of the 0.90 ceiling
+# (confidence.after_llm) -- only one of name / DOB given: at most MEMBER_PARTIAL_CAP (as review-ui caps Final's);
+# an answer that differs from Final's (match, name or DOB): at most MEMBER_DISAGREE_CAP.
+MEMBER_PARTIAL_CAP = 0.79
+MEMBER_DISAGREE_CAP = 0.75
+
+
+def answered_confidences(detail: dict[str, Any], values: Optional[dict[str, Any]] = None) -> dict[str, float]:
     out: dict[str, float] = {}
     for block, keys in _ANSWER_CONFIDENCE_KEYS.items():
         d = detail.get(block)
         if isinstance(d, dict) and d.get("method") == "llm" and isinstance(d.get("confidence"), (int, float)):
-            out.update({k: round(float(d["confidence"]), 4) for k in keys})
+            value = float(d["confidence"])
+            if block == "member":
+                shown = values or {}
+                if bool(shown.get("member_name")) != bool(shown.get("member_dob")):
+                    value = min(value, MEMBER_PARTIAL_CAP)
+                if d.get("agrees") is False:
+                    value = min(value, MEMBER_DISAGREE_CAP)
+            out.update({k: round(value, 4) for k in keys})
     return out
 
 
@@ -1302,7 +1316,7 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                for d in detail.values() if isinstance(d, dict)))
             own_values, own_detail = from_stages.get(pid) or ({}, {})
             merged = {**own_values, **values}
-            answered = answered_confidences(detail)
+            answered = answered_confidences(detail, {**finals[pid], **merged})
             # 2027-01-02 (user: handwritten pages "penalize by 10pp"): the LLM's answers too (Final's are already).
             from modules.confidence import handwritten_penalised, is_handwritten_page
 

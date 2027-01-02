@@ -68,6 +68,8 @@ JUNK_WEIGHT = 0.5  # 2026-12-30 (user): a Junk page counts 0.5
 # 2026-12-01 (user), as every Not Found (a DOS with none too).
 NOT_FOUND = 0.9
 MEMBER_NOT_FOUND = NOT_FOUND
+# 2027-01-02 (user: "Not found with found combos ... can't exceed X"): only one of name / DOB found -> at most this.
+MEMBER_PARTIAL_CAP = 0.79
 # 2026-12-01 (user): 5 points off the page's average for each feature below 75%.
 PENALTY_BELOW = 0.75
 PENALTY_EACH = 0.05
@@ -170,6 +172,9 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
                      for v in (_num(conf.get("member_name")), _num(conf.get("member_dob")))]
             # Only on a page the Final stage scored (any confidence of its own).
             value = sum(parts) / len(parts) if any(_num(v) is not None for v in conf.values()) else None
+            # 2027-01-02 (user): only one of name / DOB found (the other has no confidence) -> at most MEMBER_PARTIAL_CAP.
+            if value is not None and (_num(conf.get("member_name")) is None) != (_num(conf.get("member_dob")) is None):
+                value = min(value, MEMBER_PARTIAL_CAP)
             # 2027-01-02 (user): the member LLM answered -- its confidence, Not Found too.
             if _num(conf.get("member_llm")) is not None:
                 value = _num(conf.get("member_llm"))
@@ -238,6 +243,8 @@ def view_page_level(page: dict[str, Any]) -> Optional[tuple[str, float, bool]]:
                 continue
             parts = [raw[0] if _found(member_name) else None, raw[1] if _found(member_dob) else None]
             value: Optional[float] = round(sum(MEMBER_NOT_FOUND if v is None else v for v in parts) / 2, 4)
+            if _found(member_name) != _found(member_dob):
+                value = min(value, MEMBER_PARTIAL_CAP)
             # 2027-01-02 (user): the member LLM answered -- its confidence, Not Found too.
             if _num(final_conf.get("member_llm")) is not None:
                 value = round(float(final_conf["member_llm"]), 4)

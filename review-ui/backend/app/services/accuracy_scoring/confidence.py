@@ -25,6 +25,7 @@ METRIC_SCORES: dict[str, list[list[float]]] = _SCORES["metrics"]
 FLOOR = 0.2
 NOT_FOUND_CONFIDENCE = 0.9
 MEMBER_NOT_FOUND = NOT_FOUND_CONFIDENCE
+MEMBER_PARTIAL_CAP = 0.79  # 2027-01-02 (user): only one of name / DOB found -> at most this
 FINAL_DIFFERS_CAP = 0.9
 
 CONFIDENCE_FIELDS = [
@@ -180,6 +181,9 @@ def _field_value(page: dict, key: str, final_only: bool, extracted_matches: Extr
         total = 0.0
         for v in parts:
             total += MEMBER_NOT_FOUND if v is None else v
+        # 2027-01-02 (user): only one of name / DOB found -> at most MEMBER_PARTIAL_CAP.
+        if _found(page.get("memberName")) != _found(page.get("memberDob")):
+            return round4(min(total / len(parts), MEMBER_PARTIAL_CAP))
         return round4(total / len(parts))
     if key == "dos" and len(final_conf) and not _dated(page):
         return NOT_FOUND_CONFIDENCE

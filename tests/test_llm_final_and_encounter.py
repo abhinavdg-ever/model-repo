@@ -222,3 +222,22 @@ def test_a_print_stamp_name_always_counts():
                                      "confidence": 0.9}, final(), member, text.replace("Roe, Paul C", "Smith, Jane"),
                                     print_stamp=True)
     assert same["match"] is True
+
+
+def test_member_llm_confidence_guardrails():
+    """2027-01-02 (user: "LLM confidence - have like guardrails")."""
+    full = {"member_name": "Jane Smith", "member_dob": "1950-01-02"}
+    got = final_stage.answered_confidences({"member": {"method": "llm", "confidence": 0.9, "agrees": True}}, full)
+    assert got["member_llm"] == 0.9
+    partial = final_stage.answered_confidences({"member": {"method": "llm", "confidence": 0.9}},
+                                               {"member_name": "Jane Smith", "member_dob": None})
+    assert partial["member_llm"] == 0.79
+    differs = final_stage.answered_confidences({"member": {"method": "llm", "confidence": 0.9, "agrees": False}}, full)
+    assert differs["member_llm"] == 0.75
+
+
+def test_member_confidence_with_one_field_not_found_is_capped():
+    from app.services.accuracy_scoring import confidence as c
+
+    page = {"finalConfidences": {"member_name": 0.99, "dos": 0.9}, "memberName": "Jane Smith", "memberDob": None}
+    assert c._field_value(page, "member", True, None) == 0.79
