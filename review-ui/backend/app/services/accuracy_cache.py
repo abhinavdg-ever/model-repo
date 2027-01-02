@@ -307,7 +307,10 @@ SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'll
        -- other names, so the summary sees the second person as the page view does.
        to_jsonb(m) -> 'other_names',
        -- 2026-12-14 (user): the Algo. sequence, for the Confidence Analysis' Page Sequencing tab.
-       s.seq
+       s.seq,
+       -- 2027-01-02 (user's screenshot: every duplicate in <30%): the duplicate check's own confidence, as the page
+       -- view reads it (repository.py); without it the Duplicate tab bands every page as no confidence.
+       to_jsonb(b) ->> 'duplicate_confidence'
   FROM chart_list c
   JOIN page_list p ON p.chart_id = c.id
   LEFT JOIN member_extraction_results m ON m.page_id = p.id
@@ -454,8 +457,8 @@ def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, obj
     Invoice junk page keeps its DOS)."""
     out: dict[tuple[str, str], dict[str, object]] = {}
     for chart, page, flag, subtype, bj_conf, pt_conf, cod_conf, dos_conf, review, *final in rows:
-        has_final, member_name, member_dob, member_id, encounter_type, provider_conf, specialty, member_match, others, seq = (
-            list(final) + [None] * 10)[:10]
+        has_final, member_name, member_dob, member_id, encounter_type, provider_conf, specialty, member_match, others, seq, dup_conf = (
+            list(final) + [None] * 11)[:11]
         flag_text = str(flag or "").strip().lower()
         junk = flag_text in ("blank", "junk")
         invoice = flag_text == "junk" and str(subtype or "") == "Invoice"
@@ -486,6 +489,8 @@ def _confidence_inputs(rows: list[tuple]) -> dict[tuple[str, str], dict[str, obj
             values["memberOtherNames"] = names
         if seq is not None:
             values["actualSequence"] = int(seq)
+        if _float(dup_conf) is not None:
+            values["duplicateConfidence"] = _float(dup_conf)
         out[(str(chart), str(page))] = values
     return out
 
