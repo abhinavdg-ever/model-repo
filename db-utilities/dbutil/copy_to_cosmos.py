@@ -388,20 +388,23 @@ THROTTLE_RETRIES = {"retry_throttle_total": 100, "retry_throttle_backoff_max": 3
 
 
 class _Pacer:
-    """2027-01-02 (user: "add some delays in copy to cosmos so that rate limits aren't hit"): at most ``rate`` Cosmos
-    requests a second, all workers together (--rate; 0 = no limit). Each request waits for its slot."""
+    """2027-01-02 (user: "add some delays in copy to cosmos so that rate limits aren't hit"; "its a client managed DB",
+    100 RU/s until they raise it): at most ``rate`` Cosmos requests a second (--rate) and at most ``max_ru`` request
+    units a second (--max-ru), all workers together; 0 = no limit. Each request waits for its slot; after it, the RU
+    Cosmos charged it (x-ms-request-charge) pushes the next slot back by charge / max_ru seconds."""
 
-    def __init__(self, rate: float = 0.0) -> None:
+    def __init__(self, rate: float = 0.0, max_ru: float = 0.0) -> None:
         import threading
 
         self.gap = 1.0 / rate if rate > 0 else 0.0
+        self.max_ru = max_ru if max_ru > 0 else 0.0
         self.next = 0.0
         self.lock = threading.Lock()
 
     def wait(self) -> None:
         import time
 
-        if not self.gap:
+        if not self.gap and not self.max_ru:
             return
         with self.lock:
             now = time.monotonic()
@@ -409,6 +412,15 @@ class _Pacer:
             self.next = at + self.gap
         if at > now:
             time.sleep(at - now)
+
+    def charge(self, ru: float) -> None:
+        """A finished request's RU: the budget's share of time it used."""
+        import time
+
+        if not self.max_ru or ru <= 0:
+            return
+        with self.lock:
+            self.next = max(self.next, time.monotonic()) + ru / self.max_ru
 
 
 PACER = _Pacer()
@@ -427,9 +439,21 @@ class _Paced:
         if name in _PACED_CALLS and callable(attr):
             def call(*args: Any, **kwargs: Any) -> Any:
                 PACER.wait()
-                return attr(*args, **kwargs)
+                out = attr(*args, **kwargs)
+                if name != "query_items":  # a query's pages are read later, as the caller iterates
+                    PACER.charge(_request_charge(self._inner))
+                return out
             return call
         return attr
+
+
+def _request_charge(container: Any) -> float:
+    """The RU Cosmos charged the container's last request (0 when not known)."""
+    try:
+        headers = container.client_connection.last_response_headers or {}
+        return float(headers.get("x-ms-request-charge") or 0)
+    except (AttributeError, TypeError, ValueError):
+        return 0.0
 
 
 def paced_containers() -> dict[str, Any]:
@@ -720,12 +744,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limit", type=int, help="at most this many charts")
     ap.add_argument("--workers", type=int, default=2, help="charts copied in parallel (default 2; lower it if Cosmos throttles)")
     ap.add_argument("--rate", type=float, default=10.0,
-                    help="at most this many Cosmos requests a second, all workers together (default 10: fits a "
-                         "100 RU/s database; raise it with more throughput; 0 = no limit)")
+                    help="at most this many Cosmos requests a second, all workers together (default 10; 0 = no limit)")
+    ap.add_argument("--max-ru", type=float, default=50.0,
+                    help="at most this many request units a second, all workers together, measured from what Cosmos "
+                         "charges each request (default 50: half of a 100 RU/s database, the rest left for the UI and "
+                         "the pipeline; raise it with the throughput; 0 = no limit)")
     ap.add_argument("--failed-file", help="the live mirror's failed list (default: core-pipeline log folder)")
     args = ap.parse_args(argv)
     global PACER
-    PACER = _Pacer(max(0.0, args.rate))
+    PACER = _Pacer(max(0.0, args.rate), max(0.0, args.max_ru))
     # Progress streams: every line is flushed as printed, also through a pipe or a docker log (2027-01-01, user).
     try:
         sys.stdout.reconfigure(line_buffering=True)

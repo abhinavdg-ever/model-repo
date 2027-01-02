@@ -132,3 +132,29 @@ def test_rate_paces_every_cosmos_request(monkeypatch):
     waits.clear()
     paced.upsert_item({})
     assert waits == []
+
+
+def test_max_ru_paces_by_what_cosmos_charged(monkeypatch):
+    """2027-01-02 (user: a client-managed 100 RU/s database): --max-ru N waits charge / N seconds after each request."""
+    waits: list[float] = []
+    clock = [50.0]
+    import time as _time
+
+    monkeypatch.setattr(_time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(_time, "sleep", lambda s: waits.append(round(s, 3)))
+
+    class Conn:
+        last_response_headers = {"x-ms-request-charge": "20"}
+
+    class Box:
+        client_connection = Conn()
+
+        def upsert_item(self, doc):
+            return doc
+
+    monkeypatch.setattr(migrate, "PACER", migrate._Pacer(0, 40))
+    paced = migrate._Paced(Box())
+    paced.upsert_item({})
+    paced.upsert_item({})
+    paced.upsert_item({})
+    assert waits == [0.5, 1.0]  # 20 RU at 40 RU/s = 0.5 s each
