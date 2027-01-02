@@ -8239,3 +8239,25 @@ html[data-full-view] .topbar {
 .confidence-report-table td { font-size: inherit; }
 .confidence-report-table thead th { font-size: inherit; }
 .confidence-report-pair .confidence-report-table thead th { height: auto; }
+
+/* 2027-01-02 (user's screenshot): a use case's top row -- the donut and its distribution table side by side in one
+   box, the how-many-correct table on its right. */
+.use-case-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+.use-case-call-box {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  border: 1px solid #e7e5e4;
+  border-radius: 10px;
+  padding: 0.75rem 1rem;
+  background: #fff;
+}
+.use-case-call-box table { flex: 1; }
+@media (max-width: 1100px) {
+  .use-case-top { grid-template-columns: minmax(0, 1fr); }
+}

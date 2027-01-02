@@ -2256,8 +2256,9 @@ function CallDonut({ rows }: { rows: ChartAccuracy[] }) {
         All pages by the algorithm&apos;s call
         <InfoTip text="Every scored page once: Blank / Junk, else Invoice, else its encounter's date in or out of the chart's Service Window, else Not Classified (no date, or not an encounter page)." />
       </h3>
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "1rem" }}>
-        <svg viewBox="0 0 100 100" width={170} height={170} role="img" aria-label="Pages by the algorithm's call">
+      {/* 2027-01-02 (user: "the Table with distribution on the right ... package that in a box"). */}
+      <div className="use-case-call-box">
+        <svg viewBox="0 0 100 100" width={160} height={160} style={{ flex: "none" }} role="img" aria-label="Pages by the algorithm's call">
           <circle cx="50" cy="50" r={radius} fill="none" stroke="#e5e7eb" strokeWidth={14} />
           {counts.map((c) => {
             if (!pages.length || !c.n) return null;
@@ -2396,7 +2397,7 @@ function UseCaseReport({ rows, only }: { rows: ChartAccuracy[]; only: string }) 
           {busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <FileSpreadsheet size={15} aria-hidden="true" />}
         </button>
       </div>
-      <div className="confidence-report-pair">
+      <div className="use-case-top">
         <CallDonut rows={rows} />
         <CallAccuracyTable rows={rows} filter={filter} />
       </div>
