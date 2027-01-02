@@ -1049,6 +1049,33 @@ PRINT_STAMP_MEMBER_CAP = 0.75
 UNREADABLE_LLM_CAP = 0.45
 
 
+# 2027-01-02 (user: "LLM returned with 30% confidence. my final was not found and confidence stayed 90%"): the
+# confidence of a member / DOS answer the LLM gave is Final (LLM)'s confidence for those fields (confidences), Not Found
+# too -- member_llm marks the member's (a Not Found member field otherwise reads 90%).
+_ANSWER_CONFIDENCE_KEYS = {"member": ("member_name", "member_dob", "member_llm"), "dos": ("dos",)}
+
+
+def answered_confidences(detail: dict[str, Any]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for block, keys in _ANSWER_CONFIDENCE_KEYS.items():
+        d = detail.get(block)
+        if isinstance(d, dict) and d.get("method") == "llm" and isinstance(d.get("confidence"), (int, float)):
+            out.update({k: round(float(d["confidence"]), 4) for k in keys})
+    return out
+
+
+def _confidences_of(row: dict[str, Any]) -> dict[str, Any]:
+    found = row.get("confidences")
+    if isinstance(found, str):
+        import json
+
+        try:
+            found = json.loads(found)
+        except ValueError:
+            found = {}
+    return dict(found) if isinstance(found, dict) else {}
+
+
 def _member_confidence(final_row: dict[str, Any], llm: Any, second_name: bool, *, print_stamp: bool = False) -> float:
     """The member name's confidence after the LLM: Final's name confidence + at most 0.25, the LLM's, 0.90 -- the
     lowest (``after_llm``). 2026-12-25 (user: "highest's minus 10 even if it is selected after LLM"): on a page with a
@@ -1249,6 +1276,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                for d in detail.values() if isinstance(d, dict)))
             own_values, own_detail = from_stages.get(pid) or ({}, {})
             merged = {**own_values, **values}
+            answered = answered_confidences(detail)
+            if answered:
+                base = merged.get("confidences") if isinstance(merged.get("confidences"), dict) else _confidences_of(finals[pid])
+                merged["confidences"] = {**base, **answered}
             # 2026-12-13 (user: "Also on LLM winning"): a type the LLM gave with a fixed specialty takes it
             # (Optical Biometry -> Ophthalmology), so Final (LLM) never keeps a carried-over one.
             if "page_type" in merged or "page_subtype" in merged:

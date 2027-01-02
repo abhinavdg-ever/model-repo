@@ -170,6 +170,9 @@ def page_level(confidences: Any, blank_junk_or_duplicate: bool,
                      for v in (_num(conf.get("member_name")), _num(conf.get("member_dob")))]
             # Only on a page the Final stage scored (any confidence of its own).
             value = sum(parts) / len(parts) if any(_num(v) is not None for v in conf.values()) else None
+            # 2027-01-02 (user): the member LLM answered -- its confidence, Not Found too.
+            if _num(conf.get("member_llm")) is not None:
+                value = _num(conf.get("member_llm"))
         elif key == "dos":
             # 2026-12-01 (user): no DOS (none stored on a scored page) reads NOT_FOUND (0.90).
             value = _num(conf.get(key))
@@ -235,6 +238,9 @@ def view_page_level(page: dict[str, Any]) -> Optional[tuple[str, float, bool]]:
                 continue
             parts = [raw[0] if _found(member_name) else None, raw[1] if _found(member_dob) else None]
             value: Optional[float] = round(sum(MEMBER_NOT_FOUND if v is None else v for v in parts) / 2, 4)
+            # 2027-01-02 (user): the member LLM answered -- its confidence, Not Found too.
+            if _num(final_conf.get("member_llm")) is not None:
+                value = round(float(final_conf["member_llm"]), 4)
         elif key == "dos" and final_conf and not (_real_date(page.get("finalDosFrom")) or _real_date(page.get("dosFrom"))):
             value = NOT_FOUND
         else:

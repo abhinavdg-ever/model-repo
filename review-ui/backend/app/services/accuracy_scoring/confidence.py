@@ -168,6 +168,10 @@ def _field_value(page: dict, key: str, final_only: bool, extracted_matches: Extr
     final_conf = page.get("finalConfidences") or {}
     if key == "member":
         # 2026-11-23 (user): the average of Member Name and DOB; a field not found reads 90% (2026-12-01).
+        # 2027-01-02 (user): the member LLM answered -- its confidence, Not Found too.
+        llm = final_conf.get("member_llm")
+        if isinstance(llm, (int, float)) and not isinstance(llm, bool):
+            return round4(float(llm))
         scored = any(isinstance(v, (int, float)) and not isinstance(v, bool) for v in final_conf.values())
         raw = [_raw_value(page, "member_name"), _raw_value(page, "member_dob")]
         if not scored and all(v is None for v in raw):

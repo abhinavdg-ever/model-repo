@@ -176,3 +176,17 @@ def test_handwritten_name_looks_like_the_manifest():
     assert no["match"] is False and no["names"] == 1
     other = ask(["Paul Roe"], "no")
     assert other["match"] is False
+
+
+def test_an_llm_member_answer_sets_final_llm_member_confidence():
+    """2027-01-02 (user: LLM 30%, Final (LLM) Not Found, confidence stayed 90%)."""
+    got = final_stage.answered_confidences({"member": {"method": "llm", "confidence": 0.3},
+                                            "dos": {"method": "rejected", "confidence": 0.9}})
+    assert got == {"member_name": 0.3, "member_dob": 0.3, "member_llm": 0.3}
+
+
+def test_chart_confidence_reads_the_member_llm_confidence():
+    from app.services.accuracy_scoring import confidence as c
+
+    page = {"finalConfidences": {"member_llm": 0.3, "dos": 0.9}, "memberName": None, "memberDob": None}
+    assert c._field_value(page, "member", True, None) == 0.3

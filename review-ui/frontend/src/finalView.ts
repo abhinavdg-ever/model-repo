@@ -82,6 +82,11 @@ export function finalLlmView(page: ImagingPageResult): ImagingPageResult {
         }
       : {}),
     ...(llm.memberName !== undefined ? { memberName: llm.memberName ?? null, memberDob: llm.memberDob ?? null } : {}),
+    // 2027-01-02 (user: "LLM returned with 30% confidence. my final was not found and confidence stayed 90%"): the
+    // member answer's own confidence, Not Found too (a Not Found member field otherwise reads 90%).
+    ...(llm.memberName !== undefined && typeof llm.confidences?.member === "number"
+      ? { finalConfidences: { ...(base.finalConfidences ?? {}), member_llm: llm.confidences.member } }
+      : {}),
     ...(llm.memberMatch !== undefined ? { finalMemberMatch: llm.memberMatch ?? null } : {}),
     // 2026-12-15 (user): the LLM's list replaces Final's, empty too (two sent, one answered -> one).
     ...(llm.memberOtherNames !== undefined ? { memberOtherNames: llm.memberOtherNames } : {}),

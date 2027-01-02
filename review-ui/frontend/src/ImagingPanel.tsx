@@ -306,6 +306,9 @@ const MEMBER_CONF_KEYS = ["member_name", "member_dob", "member_id"];
  * one shows the page's one member confidence only on rows from before the per-field confidences. */
 function memberFieldConfidence(page: ImagingPageResult, key: string, value: string | null | undefined): number | null {
   const found = (value ?? "").trim() !== "" && (value ?? "").trim().toLowerCase() !== "not found";
+  // 2027-01-02 (user): the member LLM answered -- its confidence, found or Not Found (finalView.finalLlmView).
+  const llm = page.finalConfidences?.member_llm;
+  if (typeof llm === "number" && key !== "member_id") return llm;
   const stored = page.finalConfidences?.[key];
   if (found && typeof stored === "number") return stored;
   // 2026-11-23 (user): not found -> 80%; 2026-12-01 (user): 90%, whatever an older run stored.

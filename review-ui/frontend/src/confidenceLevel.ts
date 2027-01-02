@@ -172,6 +172,9 @@ function fieldValue(page: ImagingPageResult, key: string): number | null {
     // 2026-11-23 (user): the average of Member Name and Member DOB (was the lower of the two); a field
     // with no confidence (not found) reads MEMBER_NOT_FOUND (90% since 2026-12-01).
     // Only on a page the Final stage scored (any Final confidence).
+    // 2027-01-02 (user): the member LLM answered -- its confidence, also for a Not Found member.
+    const llm = page.finalConfidences?.member_llm;
+    if (typeof llm === "number") return round4(llm);
     const scored = Object.values(page.finalConfidences ?? {}).some((v) => typeof v === "number");
     const raw = [rawValue(page, "member_name"), rawValue(page, "member_dob")];
     if (!scored && raw.every((v) => v == null)) return null;
