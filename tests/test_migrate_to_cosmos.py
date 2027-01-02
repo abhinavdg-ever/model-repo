@@ -105,3 +105,30 @@ def test_progress_streams_counts(capsys):
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "rows: 0/40" and lines[-1].startswith("rows: 40/40 (100%), done")
     assert 3 <= len(lines) <= 22
+
+
+def test_rate_paces_every_cosmos_request(monkeypatch):
+    """2027-01-02 (user: "add some delays in copy to cosmos so that rate limits aren't hit"): --rate N spaces the
+    requests 1/N s apart across workers; other attributes pass through."""
+    waits: list[float] = []
+    clock = [100.0]
+    import time as _time
+
+    monkeypatch.setattr(_time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(_time, "sleep", lambda s: waits.append(round(s, 3)))
+
+    class Box:
+        id = "pages"
+
+        def upsert_item(self, doc):
+            return doc
+
+    monkeypatch.setattr(migrate, "PACER", migrate._Pacer(4))
+    paced = migrate._Paced(Box())
+    assert paced.id == "pages"
+    assert [paced.upsert_item({"n": i})["n"] for i in range(3)] == [0, 1, 2]
+    assert waits == [0.25, 0.5]
+    monkeypatch.setattr(migrate, "PACER", migrate._Pacer(0))
+    waits.clear()
+    paced.upsert_item({})
+    assert waits == []

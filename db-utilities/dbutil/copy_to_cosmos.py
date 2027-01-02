@@ -386,6 +386,58 @@ def migrate_manifest_and_ground_truth(conn: Any, store: Any, names: list[str], *
 # waiting up to 300 s in all (the SDK default: 9 tries, 30 s), so a copy rides out throttling instead of stopping.
 THROTTLE_RETRIES = {"retry_throttle_total": 100, "retry_throttle_backoff_max": 300}
 
+
+class _Pacer:
+    """2027-01-02 (user: "add some delays in copy to cosmos so that rate limits aren't hit"): at most ``rate`` Cosmos
+    requests a second, all workers together (--rate; 0 = no limit). Each request waits for its slot."""
+
+    def __init__(self, rate: float = 0.0) -> None:
+        import threading
+
+        self.gap = 1.0 / rate if rate > 0 else 0.0
+        self.next = 0.0
+        self.lock = threading.Lock()
+
+    def wait(self) -> None:
+        import time
+
+        if not self.gap:
+            return
+        with self.lock:
+            now = time.monotonic()
+            at = max(now, self.next)
+            self.next = at + self.gap
+        if at > now:
+            time.sleep(at - now)
+
+
+PACER = _Pacer()
+_PACED_CALLS = frozenset({"upsert_item", "create_item", "replace_item", "delete_item", "patch_item", "read_item",
+                          "query_items"})
+
+
+class _Paced:
+    """A Cosmos container whose requests wait for PACER; everything else is the container's own."""
+
+    def __init__(self, container: Any) -> None:
+        self._inner = container
+
+    def __getattr__(self, name: str) -> Any:
+        attr = getattr(self._inner, name)
+        if name in _PACED_CALLS and callable(attr):
+            def call(*args: Any, **kwargs: Any) -> Any:
+                PACER.wait()
+                return attr(*args, **kwargs)
+            return call
+        return attr
+
+
+def paced_containers() -> dict[str, Any]:
+    """The pipeline's Cosmos containers, with the longer throttle retries and PACER."""
+    from common.db.cosmos_store import _containers
+
+    return {name: _Paced(c) for name, c in _containers(**THROTTLE_RETRIES).items()}
+
 DEFAULT_WHAT = ("results", "manifest", "ground_truth", "deletions")
 
 
@@ -607,7 +659,7 @@ def _container(name: str) -> Any:
 
     db = CosmosClient(os.environ["COSMOS_ENDPOINT"], credential=cosmos_credential(), **THROTTLE_RETRIES).get_database_client(
         (os.environ.get("COSMOS_DATABASE") or "imaging").strip())
-    return db.get_container_client(name)
+    return _Paced(db.get_container_client(name))
 
 
 def copy_cost(conn, store, chart, *, dry_run: bool) -> bool:
@@ -667,8 +719,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--skip-existing", action="store_true", help="skip charts Cosmos already has")
     ap.add_argument("--limit", type=int, help="at most this many charts")
     ap.add_argument("--workers", type=int, default=2, help="charts copied in parallel (default 2; lower it if Cosmos throttles)")
+    ap.add_argument("--rate", type=float, default=10.0,
+                    help="at most this many Cosmos requests a second, all workers together (default 10: fits a "
+                         "100 RU/s database; raise it with more throughput; 0 = no limit)")
     ap.add_argument("--failed-file", help="the live mirror's failed list (default: core-pipeline log folder)")
     args = ap.parse_args(argv)
+    global PACER
+    PACER = _Pacer(max(0.0, args.rate))
     # Progress streams: every line is flushed as printed, also through a pipe or a docker log (2027-01-01, user).
     try:
         sys.stdout.reconfigure(line_buffering=True)
@@ -702,7 +759,7 @@ def main(argv: list[str] | None = None) -> int:
     from common.db import connect
     from common.db.cosmos_store import _containers, CosmosStore
 
-    store = None if args.dry_run else CosmosStore(_containers(**THROTTLE_RETRIES))
+    store = None if args.dry_run else CosmosStore(paced_containers())
     incremental = bool(args.changed_since or args.since_last)
     failed_file = failed_path(args.failed_file)
     with connect() as conn:
@@ -770,7 +827,7 @@ def main(argv: list[str] | None = None) -> int:
             mine = None
             if store is not None:
                 if not hasattr(local, "store"):
-                    local.store = CosmosStore(_containers(**THROTTLE_RETRIES))
+                    local.store = CosmosStore(paced_containers())
                 mine = local.store
             if args.skip_existing and mine is not None:
                 mine.load_chart(name)

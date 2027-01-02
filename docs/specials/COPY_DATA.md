@@ -80,6 +80,9 @@ docker compose run --rm db-utilities copy-to-cosmos --all --skip-existing
   `--all` once.
 - **Counts are checked.** Each chart is read back from Cosmos and compared with Postgres. A mismatch prints
   `COUNT MISMATCH` and the run exits 1; re-run those charts.
+- **Pacing (`--rate N`, default 10).** At most N Cosmos requests a second, all workers together, so the
+  copy stays under the database's RU/s. 10 fits 100 RU/s; raise it after raising throughput (about RU/s ÷ 10);
+  `--rate 0` = no limit.
 - **Throttling.** A request Cosmos refuses as too many (429: the database's RU/s is used up) is retried up to
   100 times, waiting up to 5 minutes in all, so a copy slows down instead of stopping. Lower `--workers` if it
   keeps happening, or raise the database's throughput.
