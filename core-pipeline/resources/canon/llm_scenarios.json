@@ -1442,10 +1442,19 @@
    "cap": "always",
    "status": "New",
    "decision": "send",
-   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: This page is handwritten, so its text may be misread. Read the\npatient's name and DOB from the image, if any.\nYOU GET: per item, this page's image.\nDECIDE:\n1. Read only a name or DOB written in a patient field (Name, Patient, Pt,\n   DOB) or the page's patient label.\n2. A letter you cannot read: \"?\" in its place; never guess a whole word.\n3. Give EVERY patient name printed (header, footer, banner), each once;\n   two different patients: both names.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"confidence\": 0-1, \"reason\": \"...\"}",
+   "system": "<<CORE>>\n<<PATIENT>>\nQUESTION: This page is handwritten, so its text may be misread. Read the\npatient's name and DOB from the image, if any.\nYOU GET: per item, this page's image.\nDECIDE:\n1. Read only a name or DOB written in a patient field (Name, Patient, Pt,\n   DOB) or the page's patient label.\n2. A letter you cannot read: \"?\" in its place; never guess a whole word.\n3. Give EVERY patient name printed (header, footer, banner), each once;\n   two different patients: both names.\n4. looks_like_member: compare the written patient name with the MANIFEST\n   name, even if you cannot read every letter (its length, first letters,\n   word shapes): \"yes\" it looks like the manifest name, \"no\" it is\n   plainly another name, \"unreadable\" no name or too little to tell.\nANSWER per item: {\"id\": \"...\", \"names\": [\"...\"], \"dobs\": [\"YYYY-MM-DD\"],\n \"looks_like_member\": \"yes\" | \"no\" | \"unreadable\", \"confidence\": 0-1,\n \"reason\": \"...\"}",
    "user": "FACTS: MANIFEST {manifest_name}, DOB {manifest_dob}; handwriting share {hw_share}%; page type {page_type}.\nIMAGE: {k}",
    "image_px": 1536,
    "answer": {
+    "looks_like_member": {
+     "type": "enum",
+     "values": [
+      "yes",
+      "no",
+      "unreadable"
+     ],
+     "null": false
+    },
     "names": {
      "type": "list",
      "items": "string"

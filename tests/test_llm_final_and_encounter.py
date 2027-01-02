@@ -160,3 +160,19 @@ def test_a_suffix_name_inside_the_members_and_a_place_are_not_another_patient():
     assert not names_conflict("Jane Sr.", "Jane Doe") and names_conflict("Mary Roe", "Jane Doe")
     assert not is_person_name("Post Falls") and is_person_name("Jane Park")
     assert with_contenders(["Jane Sr.", "Post Falls", "Mary Roe"], None, None, "Jane Doe", None, None) == ["Mary Roe"]
+
+
+def test_handwritten_name_looks_like_the_manifest():
+    """2027-01-02 (user: "atleast the algo can say whether it looks like the name in manifest or not")."""
+    member = {"provided_name": "Jane Smith", "provided_dob": "1950-01-02"}
+    ask = lambda names, looks: final_stage.check_member(  # noqa: E731
+        {"names": names, "dobs": [], "looks_like_member": looks, "confidence": 0.6}, final(), member, "",
+        read_from_image=True)
+    yes = ask(["J?n? Sm?th"], "yes")
+    assert yes["match"] is True and yes["name"] == "Jane Smith"
+    unreadable = ask(["D??? R?y"], "unreadable")
+    assert unreadable["names"] == 0  # Not Found, not No
+    no = ask([], "no")
+    assert no["match"] is False and no["names"] == 1
+    other = ask(["Paul Roe"], "no")
+    assert other["match"] is False

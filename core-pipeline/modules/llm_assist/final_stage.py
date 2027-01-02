@@ -970,6 +970,19 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     # 2026-12-13 (user: "I just need LLM to extract member.. doesn't matter DOB or ID"): the match is
     # the name's alone -- one patient, the member's name. The DOB is kept as a value (the member's when
     # the page prints it, else the first printed) but never decides the match.
+    # 2027-01-02 (user: "This one not legible so making it No"; "atleast the algo can say whether it looks like the
+    # name in manifest or not"): on a handwritten page (mem.scan_name) the LLM also says whether the patient's name looks
+    # like the manifest's. yes: the member (a name it read only in part, "?" letters, is that same name); unreadable: a
+    # name read only in part names nobody (Not Found, not No); no: No, even when it could not spell the other name.
+    looks = str(found.get("looks_like_member") or "").strip().lower()
+    looks_no = False
+    if read_from_image and member_name and looks in ("yes", "unreadable", "no"):
+        partial = {cases.clean_name(r).casefold() for r in raw if "?" in r}
+        if looks != "no":
+            names = [n for n in names if n.casefold() not in partial]
+        if looks == "yes" and not any(not names_conflict(n, member_name) for n in names):
+            names = distinct_people([member_name, *names], member_name)
+        looks_no = looks == "no" and not any(names_conflict(n, member_name) for n in names)
     two_people = len(names) > 1
     # 2026-12-27 (user, member spec): an answer without a names list (an older mem.two_dobs answer) keeps Final's name.
     if "names" not in found and final_row.get("member_name"):
@@ -980,7 +993,7 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     # the LLM's bare matches_member false with the member's name alone is the member.
     # 2026-12-27 (user, member spec): two or more different DOBs left (one date written two ways is one) -> No.
     two_dobs = len(dobs) > 1
-    match = name_ok and not two_people and not two_dobs
+    match = name_ok and not two_people and not two_dobs and not looks_no
     name = next((n for n in names if member_name and not names_conflict(n, member_name)), names[0] if names else None)
     # 2026-12-14 (user: "if the member name given is similar to the manifest - convert to the manifest name and
     # show"): the member's own name is shown as the manifest has it (was Final's spelling, 2026-12-13).
@@ -999,7 +1012,8 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     dob = member_dob if member_dob and member_dob in dobs else (sorted(dobs)[0] if dobs else None)
     # Every DOB, the manifest's first (2026-12-27): member_dob holds the first; dob_list all (shown when two or more).
     dob_list = ([dob] if dob else []) + sorted(d for d in dobs if d != dob)
-    return {"method": "llm", "match": match, "name": name, "dob": dob, "names": len(names), "dobs": len(dobs),
+    return {"method": "llm", "match": match, "name": name, "dob": dob, "names": len(names) or int(looks_no),
+            "looks_like_member": looks or None, "dobs": len(dobs),
             "dob_list": dob_list, "two_dobs": two_dobs,
             # 2027-01-02 (user: "llm screweup"): an other name that is the same person as the one kept (another
             # spelling or order of it) is not listed as someone else.
@@ -1031,6 +1045,8 @@ def _not_sent_confidence(final_row: dict[str, Any], block: str) -> Optional[floa
 # names the patient differently from its patient label (mem.print_stamp) -- the LLM's member answer reads at most
 # Medium, so the page stays in review.
 PRINT_STAMP_MEMBER_CAP = 0.75
+# 2027-01-02: the member / DOS / signature answer on a page read as not readable -- at most this (Low: stays in review).
+UNREADABLE_LLM_CAP = 0.45
 
 
 def _member_confidence(final_row: dict[str, Any], llm: Any, second_name: bool, *, print_stamp: bool = False) -> float:
@@ -1391,6 +1407,10 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
             # manifest's provided_name / provided_dob).
             extracted = {"member_name": member_row.get("extracted_name") or "Not Found",
                          "member_dob": cases.iso(member_row.get("extracted_dob")) or "Not Found"}
+        # 2027-01-02 (user: "why should final confidence be 90 in this case"): on a page read as not readable (a
+        # handwritten Sure No page still asked for member, DOS and signature) the LLM's answer reads at most Low.
+        if final_row.get("is_readable") is False and res.get("confidence") is not None:
+            res["confidence"] = min(float(res["confidence"]), UNREADABLE_LLM_CAP)
         detail[b] = {**res, **stamp, "flags": blocks[b]}
         answer = {**got, "json": part if isinstance(part, dict) else None,
                   "tokens": (got.get("tokens") or {}).get(b) if isinstance(got.get("tokens"), dict) else None}
