@@ -2001,11 +2001,10 @@ const PAGE_TYPE = { key: "pageType", label: "Page Type (incl. Invoice)" };
 const USE_CASES: { id: string; title: string; short: string; color: string; metrics: { key: string; label: string }[];
   confidence: string[] }[] = [
   { id: "rr", title: "RR Only", short: "RR", color: "#dbeafe",
-    // 2027-01-02 (user: "Remove Page Type from confidence scoring in RR, RA+RADV"): no Page Type confidence (the
-    // Invoice metric is not the page type).
-    metrics: [...RR_METRICS, INVOICE], confidence: [...RR_CONFIDENCE] },
+    // 2027-01-02 (user): Page Type scores 1-3 in the band (pagePoints), the other metrics 1-5.
+    metrics: [...RR_METRICS, INVOICE], confidence: [...RR_CONFIDENCE, "page_type"] },
   { id: "radv", title: "RR + RADV", short: "RADV", color: "#dcfce7",
-    metrics: [...RR_METRICS, INVOICE, SIGNATURE], confidence: [...RR_CONFIDENCE, "provider"] },
+    metrics: [...RR_METRICS, INVOICE, SIGNATURE], confidence: [...RR_CONFIDENCE, "page_type", "provider"] },
   { id: "coding", title: "Coding (RR + Page Type + DOS Year + Provider Signature)", short: "Coding", color: "#ede9fe",
     metrics: [...RR_METRICS, PAGE_TYPE, { key: "dosYear", label: "DOS Year" }, SIGNATURE],
     confidence: [...RR_CONFIDENCE, "page_type", "dos", "provider"] },
@@ -2033,6 +2032,14 @@ function useCaseOn(use: (typeof USE_CASES)[number], subset: ReportSubset): (type
     confidence: use.confidence.filter((k) => k === "blank_junk" || k === "orientation") };
 }
 
+/** 2027-01-02 (user: "Member score from 1-5; Orientation 1-5; Blank Junk 1-5; Page Type 1-3"): a metric's points in
+ * the use-case band -- its 1-5 score, Page Type's on 1-3 (5 -> 3, 4 / 3 -> 2, 2 / 1 -> 1), so it carries less. */
+function pagePoints(key: string, value: number): number {
+  const score = metricScore(key, value);
+  return key === "page_type" ? (score >= 5 ? 3 : score >= 3 ? 2 : 1) : score;
+}
+const pageMost = (key: string) => (key === "page_type" ? 3 : 5);
+
 function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number], subset: ReportSubset,
   everyBand = false): (string | number)[][] {
   const use = useCaseOn(whole, subset);
@@ -2051,16 +2058,8 @@ function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number],
       // each metric's confidence to its 1-5 score (metricScore), the points over 5 x the metrics. Every metric
       // weighs 1 here, Page Type too (2026-12-15, user; the page confidence keeps its half).
       const present = own.confidence.filter((k) => typeof page.features?.[k] === "number");
-      // 2027-01-02 (user: "Page type scores 1 or 2 on invoice pages; while others score 1 to 5 so it carries lesser
-      // importance"): on a page the algorithm tagged Invoice, Page Type is out of 2 (2 for a 4 or 5, else 1).
-      const invoicePage = subsetOf(page) === "invoice";
-      const points = (k: string) => {
-        const score = metricScore(k, page.features![k]);
-        return invoicePage && k === "page_type" ? (score >= 4 ? 2 : 1) : score;
-      };
-      const most = (k: string) => (invoicePage && k === "page_type" ? 2 : 5);
       const mean = present.length
-        ? present.reduce((sum, k) => sum + points(k), 0) / present.reduce((sum, k) => sum + most(k), 0)
+        ? present.reduce((sum, k) => sum + pagePoints(k, page.features![k]), 0) / present.reduce((sum, k) => sum + pageMost(k), 0)
         : null;
       const scored = own.metrics.map((m) => verdicts[m.key]).filter((x): x is Verdict => x != null);
       const all: Verdict | null = scored.length ? (scored.every((x) => x === "yes" || x === "maybe") ? "yes" : "no") : null;
@@ -2100,7 +2099,7 @@ function UseCaseTable({ whole, subset, title, rows, paired = false }: { whole: (
   const header = useCaseHeader(whole, subset);
   const body = useMemo(() => useCaseRows(rows, whole, subset, paired), [rows, whole, subset, paired]);
   const note = `Banded by the score of ${use.confidence.map((k) => CONFIDENCE_LABEL[k] ?? k).join(", ")}${subset === "total"
-    ? " (Blank / Junk and Orientation on a page the algorithm tagged Blank / Junk; Page Type, DOS and Orientation on one it tagged Invoice)" : ""}: each confidence to its 1–5 score, `
+    ? " (Blank / Junk and Orientation on a page the algorithm tagged Blank / Junk; Page Type, DOS and Orientation on one it tagged Invoice)" : ""}: each confidence to its score (Page Type 1–3, the rest 1–5), `
     + "the points over the maximum, scaled to 100. Accuracy: every scored metric of the set matches.";
   return (
     <section>
@@ -2136,27 +2135,229 @@ function UseCaseTable({ whole, subset, title, rows, paired = false }: { whole: (
 }
 
 /** 2026-12-17 (user): a use case's box with the three tables. */
-function UseCaseReport({ rows, only }: { rows: ChartAccuracy[]; only: string }) {
+/** 2027-01-02 (user): the algorithm's call on a page -- Blank / Junk, Invoice, else its encounter in or out of the
+ * chart's Service Window, or Not Classified (no date, or not an encounter page). */
+type AlgoCall = "bj" | "invoice" | "out" | "in" | "none";
+const ALGO_CALLS: { id: AlgoCall; label: string; color: string }[] = [
+  { id: "bj", label: "Blank / Junk", color: "#94a3b8" },
+  { id: "invoice", label: "Invoice", color: "#f59e0b" },
+  { id: "out", label: "Out of Service", color: "#ef4444" },
+  { id: "in", label: "In Service", color: "#22c55e" },
+  { id: "none", label: "Not Classified", color: "#6366f1" },
+];
+
+function algoCall(page: PageAccuracy): AlgoCall {
+  if (algoCalledBlankJunk(page)) return "bj";
+  if (algoCalledInvoice(page)) return "invoice";
+  const s = page.service?.algo;
+  return s === "in" ? "in" : s === "out" ? "out" : "none";
+}
+
+/** The dropdown (2027-01-02, user: "only in service/out of service"): Out of Service takes the Not Classified too. */
+type ServiceFilter = "all" | "in" | "out";
+function serviceKept(page: PageAccuracy, filter: ServiceFilter): boolean {
+  if (filter === "all") return true;
+  const call = algoCall(page);
+  return filter === "in" ? call === "in" : call === "out" || call === "none";
+}
+
+function scoredPages(rows: ChartAccuracy[]): PageAccuracy[] {
+  return rows.flatMap((r) => r.pages.filter((p) => p.overall != null));
+}
+
+const callShare = (n: number, all: number) => (all ? `${Math.round((1000 * n) / all) / 10}%` : "—");
+
+/** Section 1: every page by the algorithm's call. [call, pages, % of pages]. */
+function callRows(rows: ChartAccuracy[]): (string | number)[][] {
+  const pages = scoredPages(rows);
+  const out = ALGO_CALLS.map((c) => {
+    const n = pages.filter((p) => algoCall(p) === c.id).length;
+    return [c.label, n, callShare(n, pages.length)];
+  });
+  return [...out, ["Total", pages.length, pages.length ? "100%" : "—"]];
+}
+
+/** Section 2: how many of each call are right. Blank / Junk by its Blank / Junk confidence, Invoice by its page type
+ * confidence; the encounters (the Service Window call against the ground truth's) in one row each.
+ * [call, confidence, pages, scored, correct, accuracy]. */
+function callAccuracyRows(rows: ChartAccuracy[], filter: ServiceFilter): (string | number)[][] {
+  const pages = scoredPages(rows);
+  const labels = REPORT_BANDS.map(([label]) => label);
+  const line = (call: string, band: string, list: PageAccuracy[], right: (p: PageAccuracy) => boolean | null) => {
+    const verdicts = list.map(right).filter((v): v is boolean => v != null);
+    const correct = verdicts.filter(Boolean).length;
+    return [call, band, list.length, verdicts.length, correct, verdicts.length ? `${Math.round((100 * correct) / verdicts.length)}%` : "—"];
+  };
+  const banded = (call: string, list: PageAccuracy[], key: string, right: (p: PageAccuracy) => boolean | null) => {
+    const groups = labels.map(() => [] as PageAccuracy[]);
+    for (const p of list) {
+      const v = p.features?.[key];
+      groups[typeof v === "number" ? bandIndex(Math.round(v * 10000) / 10000, REPORT_BANDS) : labels.length - 1].push(p);
+    }
+    return [...groups.map((g, i) => (g.length ? line(call, labels[i], g, right) : null)).filter((r): r is (string | number)[] => r != null),
+      line(call, "Total", list, right)];
+  };
+  const verdict = (v: Verdict | null | undefined) => (v == null ? null : v === "yes" || v === "maybe");
+  const service = (p: PageAccuracy) => (p.service?.gt && p.service.algo ? p.service.gt === p.service.algo : null);
+  const out: (string | number)[][] = [];
+  if (filter === "all") {
+    out.push(...banded("Blank / Junk", pages.filter((p) => algoCall(p) === "bj"), "blank_junk", (p) => verdict(pageVerdicts(p).blankJunk)));
+    out.push(...banded("Invoice", pages.filter((p) => algoCall(p) === "invoice"), "page_type", (p) => verdict(p.scores.pageType)));
+  }
+  if (filter !== "in") {
+    out.push(line("Out of Service / Not Classified", "All", pages.filter((p) => algoCall(p) === "out" || algoCall(p) === "none"), service));
+  }
+  if (filter !== "out") out.push(line("In Service", "All", pages.filter((p) => algoCall(p) === "in"), service));
+  return out;
+}
+
+/** Section 3's pages: the algorithm did not tag them Blank / Junk or Invoice (the member is scored), by the dropdown. */
+function memberScoredRows(rows: ChartAccuracy[], filter: ServiceFilter): ChartAccuracy[] {
+  return rows.map((r) => ({ ...r, pages: r.pages.filter((p) => subsetOf(p) === "main" && serviceKept(p, filter)) }));
+}
+
+const CALL_HEADER = ["Algo call", "Pages", "% of pages"];
+const CALL_ACCURACY_HEADER = ["Algo call", "Confidence", "Pages", "Scored", "Correct", "Accuracy"];
+
+/** The use case's Excel tabs (2027-01-02, user: "exportable"). */
+function useCaseSheets(rows: ChartAccuracy[], whole: (typeof USE_CASES)[number], filter: ServiceFilter) {
+  const head = useCaseHeader(whole, "main");
+  const plain = (h: string[]) => h.map(() => "");
+  return [
+    { name: `${whole.short} · Calls`, header: CALL_HEADER, rows: callRows(rows), outline: [], header_colors: plain(CALL_HEADER), body_colors: plain(CALL_HEADER) },
+    { name: `${whole.short} · Correct`, header: CALL_ACCURACY_HEADER, rows: callAccuracyRows(rows, filter), outline: [],
+      header_colors: plain(CALL_ACCURACY_HEADER), body_colors: plain(CALL_ACCURACY_HEADER) },
+    { name: `${whole.short} · Member scored`, header: head, rows: useCaseRows(memberScoredRows(rows, filter), whole, "main"), outline: [],
+      header_colors: head.map((_, i) => (i >= 3 ? whole.color : "")), body_colors: plain(head) },
+  ];
+}
+
+/** Section 1's donut: the pages by the algorithm's call. */
+function CallDonut({ rows }: { rows: ChartAccuracy[] }) {
+  const pages = scoredPages(rows);
+  const counts = ALGO_CALLS.map((c) => ({ ...c, n: pages.filter((p) => algoCall(p) === c.id).length }));
+  const radius = 36;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
   return (
-    <>
-      {USE_CASES.filter((u) => u.id === only).map((whole) => (
-        <ReportBox key={whole.id} title={whole.title}>
-          {/* 2026-12-21 (user: "Non table keep at top, the other 2 tables at one level below and weighted at the
-              bottom"). */}
-          {REPORT_SUBSETS.filter((x) => x.subset === "main").map(({ subset, title }) => (
-            <UseCaseTable key={subset} whole={whole} subset={subset} title={title} rows={rows} />
-          ))}
-          <div className="confidence-report-pair">
-            {REPORT_SUBSETS.filter((x) => x.subset === "bj" || x.subset === "invoice").map(({ subset, title }) => (
-              <UseCaseTable key={subset} whole={whole} subset={subset} title={title} rows={rows} paired />
+    <section>
+      <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+        All pages by the algorithm&apos;s call
+        <InfoTip text="Every scored page once: Blank / Junk, else Invoice, else its encounter's date in or out of the chart's Service Window, else Not Classified (no date, or not an encounter page)." />
+      </h3>
+      <div style={{ display: "flex", alignItems: "center", gap: "1.5rem", flexWrap: "wrap" }}>
+        <svg viewBox="0 0 100 100" width={150} height={150} role="img" aria-label="Pages by the algorithm's call">
+          <circle cx="50" cy="50" r={radius} fill="none" stroke="#e5e7eb" strokeWidth={14} />
+          {counts.map((c) => {
+            if (!pages.length || !c.n) return null;
+            const length = (c.n / pages.length) * circumference;
+            const arc = (
+              <circle key={c.id} cx="50" cy="50" r={radius} fill="none" stroke={c.color} strokeWidth={14}
+                      strokeDasharray={length >= circumference - 0.01 ? undefined : `${length} ${circumference - length}`}
+                      strokeDashoffset={-offset} transform="rotate(-90 50 50)" />
+            );
+            offset += length;
+            return arc;
+          })}
+          <text x="50" y="49" textAnchor="middle" fontSize="13" fontWeight={600}>{pages.length.toLocaleString()}</text>
+          <text x="50" y="62" textAnchor="middle" fontSize="7">pages</text>
+        </svg>
+        <table className="chart-details-table confidence-report-table" style={{ width: "auto", minWidth: 320 }}>
+          <thead><tr>{CALL_HEADER.map((h, i) => <th key={h} className={i ? "num" : undefined}>{h}</th>)}</tr></thead>
+          <tbody>
+            {callRows(rows).map((r) => (
+              <tr key={String(r[0])} className={r[0] === "Total" ? "chart-details-total" : undefined}>
+                <td>
+                  {r[0] !== "Total" ? <span aria-hidden="true" style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, marginRight: 6,
+                    background: ALGO_CALLS.find((c) => c.label === r[0])?.color }} /> : null}
+                  {r[0]}
+                </td>
+                <td className="num">{Number(r[1]).toLocaleString()}</td>
+                <td className="num">{r[2]}</td>
+              </tr>
             ))}
-          </div>
-          {REPORT_SUBSETS.filter((x) => x.subset === "total").map(({ subset, title }) => (
-            <UseCaseTable key={subset} whole={whole} subset={subset} title={title} rows={rows} />
-          ))}
-        </ReportBox>
-      ))}
-    </>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** Section 2's table. */
+function CallAccuracyTable({ rows, filter }: { rows: ChartAccuracy[]; filter: ServiceFilter }) {
+  const body = useMemo(() => callAccuracyRows(rows, filter), [rows, filter]);
+  return (
+    <section>
+      <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+        How many of each call are correct
+        <InfoTip text="Blank / Junk: the ground truth also says Blank / Junk, by the Blank / Junk confidence. Invoice: the ground truth also says Invoice, by the page type confidence. Encounters: the page's Service Window call (in, out, no date) is the ground truth's; a page with no ground-truth date or no encounter is not scored." />
+        <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
+      </h3>
+      <div className="chart-details-table-wrap">
+        <table className="chart-details-table confidence-report-table">
+          <thead><tr>{CALL_ACCURACY_HEADER.map((h, i) => <th key={h} className={i > 1 ? "num" : undefined}>{h}</th>)}</tr></thead>
+          <tbody>
+            {body.map((r, k) => (
+              <tr key={k} className={r[1] === "Total" || r[1] === "All" ? "chart-details-total" : undefined}>
+                {r.map((c, i) => (
+                  <td key={i} className={i > 1 ? `num ${i === 5 ? reportCellClass(c) ?? "" : ""}` : undefined}>
+                    {i === 0 && k > 0 && body[k - 1][0] === c ? "" : typeof c === "number" ? c.toLocaleString() : c}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** 2027-01-02 (user): a use case's view -- (1) every page by the algorithm's call (donut), (2) how many of each call
+ * are correct, (3) the pages the algorithm did not tag Blank / Junk or Invoice (the member is scored) by the use
+ * case's confidence (Page Type 1-3, the rest 1-5), Accuracy = every metric of the set right. A dropdown (All / In
+ * service / Out of service) narrows (2) and (3); the view downloads as Excel. */
+function UseCaseReport({ rows, only }: { rows: ChartAccuracy[]; only: string }) {
+  const [filter, setFilter] = useState<ServiceFilter>("all");
+  const [busy, setBusy] = useState(false);
+  const whole = USE_CASES.find((u) => u.id === only);
+  if (!whole) return null;
+  async function download() {
+    if (!whole) return;
+    setBusy(true);
+    try {
+      const blob = await downloadXlsx(useCaseSheets(rows, whole, filter));
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${whole.short.toLowerCase()}_report${filter === "all" ? "" : `_${filter}_service`}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const member = memberScoredRows(rows, filter);
+  return (
+    <ReportBox title={whole.title}>
+      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "0.5rem" }}>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", fontSize: "0.85rem" }}>
+          Service
+          <select value={filter} onChange={(e) => setFilter(e.target.value as ServiceFilter)}>
+            <option value="all">All</option>
+            <option value="in">In service</option>
+            <option value="out">Out of service / Not classified</option>
+          </select>
+        </label>
+        <button type="button" className="action-icon-btn action-icon-only" onClick={download} disabled={busy}
+                title="Download this view as Excel" aria-label="Download this view as Excel">
+          {busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <FileSpreadsheet size={15} aria-hidden="true" />}
+        </button>
+      </div>
+      <CallDonut rows={rows} />
+      <CallAccuracyTable rows={rows} filter={filter} />
+      <UseCaseTable whole={whole} subset="main" title="Algo tagged NOT Blank / Junk or Invoice (member scored)" rows={member} />
+    </ReportBox>
   );
 }
 
@@ -2481,13 +2682,7 @@ function ConfidenceReport({ rows: allRows, tagRows: allTagRows }: { rows: ChartA
                  outline, header_colors: ["", "", "", ...set.columns.colors], body_colors: ["", "", "", ...set.columns.tints] };
       }));
       // 2026-12-15 (user): the RR / Coding / Abstraction views, one tab each per subset, over the charts on screen.
-      for (const whole of USE_CASES) {
-        for (const set of REPORT_SUBSETS) {
-          const head = useCaseHeader(whole, set.subset);
-          sheets.push({ name: `${whole.short}${set.tab}`, header: head, rows: useCaseRows(rows, whole, set.subset),
-            outline: [], header_colors: head.map((_, i) => (i >= 3 ? whole.color : "")), body_colors: head.map(() => "") });
-        }
-      }
+      for (const whole of USE_CASES) sheets.push(...useCaseSheets(rows, whole, "all"));
       const blob = await downloadXlsx(sheets);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
