@@ -2051,8 +2051,16 @@ function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number],
       // each metric's confidence to its 1-5 score (metricScore), the points over 5 x the metrics. Every metric
       // weighs 1 here, Page Type too (2026-12-15, user; the page confidence keeps its half).
       const present = own.confidence.filter((k) => typeof page.features?.[k] === "number");
+      // 2027-01-02 (user: "Page type scores 1 or 2 on invoice pages; while others score 1 to 5 so it carries lesser
+      // importance"): on a page the algorithm tagged Invoice, Page Type is out of 2 (2 for a 4 or 5, else 1).
+      const invoicePage = subsetOf(page) === "invoice";
+      const points = (k: string) => {
+        const score = metricScore(k, page.features![k]);
+        return invoicePage && k === "page_type" ? (score >= 4 ? 2 : 1) : score;
+      };
+      const most = (k: string) => (invoicePage && k === "page_type" ? 2 : 5);
       const mean = present.length
-        ? present.reduce((sum, k) => sum + metricScore(k, page.features![k]), 0) / (5 * present.length)
+        ? present.reduce((sum, k) => sum + points(k), 0) / present.reduce((sum, k) => sum + most(k), 0)
         : null;
       const scored = own.metrics.map((m) => verdicts[m.key]).filter((x): x is Verdict => x != null);
       const all: Verdict | null = scored.length ? (scored.every((x) => x === "yes" || x === "maybe") ? "yes" : "no") : null;
