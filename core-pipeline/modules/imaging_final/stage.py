@@ -1078,7 +1078,12 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
         # Below the review line anywhere: the page needs review (2026-10-25, user).
         short = short_pages(ctx.chart_name)
         names_by_id = {page["id"]: page["page_name"] for page in ctx.pages}
+        from modules.confidence import penalise_handwritten
+
         for page_id, row in rows.items():
+            # 2027-01-02 (user: "Handwritten pages - confidence can never be above 90% for any metric"; "penalize by
+            # 10pp"): every confidence of a handwritten page, 10 points lower.
+            penalise_handwritten(row)
             row["review_fields"] = review_fields(row.get("confidences") or {})
             # 2026-12-02 (user): a short page is never High: "short_page" caps the page confidence
             # at Medium in review-ui.

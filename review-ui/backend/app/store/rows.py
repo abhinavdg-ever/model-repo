@@ -1098,6 +1098,10 @@ def final_llm_fields(page_type: Any = None, subtype: Any = None, dos_from: Any =
         dob_list = [str(d)[:10] for d in member_detail.get("dob_list") or [] if d]
         if len(dob_list) > 1:
             out["memberDob"] = "; ".join(dob_list)
+        # 2027-01-02 (user: "Illegble (No) for both name and DOB"): a handwritten name the LLM could not read that is
+        # not the member's -- the DOB read with it is Illegible too (the pipeline keeps member_dob empty).
+        if member_detail.get("illegible_dob") and not out["memberDob"]:
+            out["memberDob"] = "Illegible"
     # 2026-12-12 (user): the fields sent to the LLM whose answer was not used (rejected, ambiguous,
     # failed) -- shown in a lighter gray than an answer.
     used = {"page_type" if k == "encounter_page_type" else k for k in detail if answered(k)}

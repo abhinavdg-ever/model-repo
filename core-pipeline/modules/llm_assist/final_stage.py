@@ -149,14 +149,18 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
         # 2026-12-19 (user): rotation's LLM answer -- Extracted and Final keep the algorithm's turn, Final (LLM)
         # takes the LLM's (the image OCR read already follows it).
         r1 = (_quality_detail(quality.get(pid)).get("rotation") or {}).get("r1") or {}
+        from modules.confidence import handwritten_penalised, is_handwritten_page
+
+        # 2027-01-02 (user: handwritten pages "penalize by 10pp"): the rotation and readability LLM's confidences too.
+        pen = handwritten_penalised if is_handwritten_page(row) else (lambda v: v)
         # 2026-12-23 (user): a Blank page keeps Final's 0 degrees.
         if isinstance(r1, dict) and r1.get("llm_turn") is not None and flag != "blank":
             llm_turn = float(int(r1["llm_turn"]) % 360)
             confidences = row.get("confidences") if isinstance(row.get("confidences"), dict) else {}
             if llm_turn != float(row.get("orientation_angle") or 0) or confidences.get("orientation") != r1.get("llm_confidence"):
                 values.update(orientation_angle=llm_turn, mirrored=False,
-                              confidences={**confidences, "orientation": r1.get("llm_confidence"),
-                                           "mirrored": r1.get("llm_confidence")})
+                              confidences={**confidences, "orientation": pen(r1.get("llm_confidence")),
+                                           "mirrored": pen(r1.get("llm_confidence"))})
             answer = r1.get("answer") if isinstance(r1.get("answer"), dict) else {}
             detail["rotation"] = {"method": "llm", "turn": int(llm_turn), "confidence": r1.get("llm_confidence"),
                                   "agrees": llm_turn == float(row.get("orientation_angle") or 0),
@@ -170,7 +174,7 @@ def stage_answers(chart_name: str, finals: dict[int, dict[str, Any]], quality: d
             detail["readability"] = {"method": "rejected", "error": raw_readable.get("error")}
         # 2026-12-14 (user): an EKG / Holter graph Final made readable stays readable.
         if readable and flag != "blank" and row.get("readability_rule") != "EKG":
-            values.update(is_readable=readable["is_readable"], readability_confidence=readable.get("confidence"),
+            values.update(is_readable=readable["is_readable"], readability_confidence=pen(readable.get("confidence")),
                           readability_rule="LLM")
             detail["readability"] = {"method": "llm", **readable}
         bj = blank_junk.get(pid)
@@ -617,6 +621,7 @@ def _hw_share(final_row: dict[str, Any]) -> Optional[float]:
     return cases.number(final_row.get("handwritten_area_pct"))
 
 
+ILLEGIBLE = "Illegible"
 SURE_NO_HANDWRITTEN_METRICS = frozenset({"member", "dos", "signature"})
 
 
@@ -978,11 +983,10 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     looks_no = False
     if read_from_image and member_name and looks in ("yes", "unreadable", "no"):
         partial = {cases.clean_name(r).casefold() for r in raw if "?" in r}
-        if looks != "no":
-            names = [n for n in names if n.casefold() not in partial]
+        names = [n for n in names if n.casefold() not in partial]
         if looks == "yes" and not any(not names_conflict(n, member_name) for n in names):
             names = distinct_people([member_name, *names], member_name)
-        looks_no = looks == "no" and not any(names_conflict(n, member_name) for n in names)
+        looks_no = looks == "no" and not names  # no readable name left: Illegible (No)
     two_people = len(names) > 1
     # 2026-12-27 (user, member spec): an answer without a names list (an older mem.two_dobs answer) keeps Final's name.
     if "names" not in found and final_row.get("member_name"):
@@ -1012,8 +1016,14 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     dob = member_dob if member_dob and member_dob in dobs else (sorted(dobs)[0] if dobs else None)
     # Every DOB, the manifest's first (2026-12-27): member_dob holds the first; dob_list all (shown when two or more).
     dob_list = ([dob] if dob else []) + sorted(d for d in dobs if d != dob)
+    # 2027-01-02 (user: "for inelgile also if it looks like not the name basis what is visible should return like
+    # Illegble (No) for both name and DOB"): a handwritten name the LLM could not read that is not the member's.
+    illegible = looks_no
+    if illegible:
+        name = ILLEGIBLE
     return {"method": "llm", "match": match, "name": name, "dob": dob, "names": len(names) or int(looks_no),
-            "looks_like_member": looks or None, "dobs": len(dobs),
+            "looks_like_member": looks or None, "illegible_name": illegible or None,
+            "illegible_dob": (illegible and not dob) or None, "dobs": len(dobs),
             "dob_list": dob_list, "two_dobs": two_dobs,
             # 2027-01-02 (user: "llm screweup"): an other name that is the same person as the one kept (another
             # spelling or order of it) is not listed as someone else.
@@ -1277,6 +1287,11 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             own_values, own_detail = from_stages.get(pid) or ({}, {})
             merged = {**own_values, **values}
             answered = answered_confidences(detail)
+            # 2027-01-02 (user: handwritten pages "penalize by 10pp"): the LLM's answers too (Final's are already).
+            from modules.confidence import handwritten_penalised, is_handwritten_page
+
+            if is_handwritten_page(finals[pid]):
+                answered = {k: handwritten_penalised(v) for k, v in answered.items()}
             if answered:
                 base = merged.get("confidences") if isinstance(merged.get("confidences"), dict) else _confidences_of(finals[pid])
                 merged["confidences"] = {**base, **answered}

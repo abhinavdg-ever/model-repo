@@ -173,7 +173,9 @@ def test_handwritten_name_looks_like_the_manifest():
     unreadable = ask(["D??? R?y"], "unreadable")
     assert unreadable["names"] == 0  # Not Found, not No
     no = ask([], "no")
-    assert no["match"] is False and no["names"] == 1
+    assert no["match"] is False and no["names"] == 1 and no["name"] == "Illegible" and no["illegible_dob"]
+    partly = ask(["D??? R?y"], "no")  # read only in part, not the member: Illegible (No)
+    assert partly["match"] is False and partly["name"] == "Illegible"
     other = ask(["Paul Roe"], "no")
     assert other["match"] is False
 
@@ -190,3 +192,16 @@ def test_chart_confidence_reads_the_member_llm_confidence():
 
     page = {"finalConfidences": {"member_llm": 0.3, "dos": 0.9}, "memberName": None, "memberDob": None}
     assert c._field_value(page, "member", True, None) == 0.3
+
+
+def test_a_handwritten_page_loses_ten_points_on_every_confidence():
+    """2027-01-02 (user: "Handwritten pages - confidence can never be above 90% for any metric"; "penalize by 10pp")."""
+    from modules.confidence import penalise_handwritten
+
+    row = {"printed_or_handwritten": "Handwritten", "confidences": {"dos": 1.0, "page_type": 0.6, "x": None},
+           "readability_confidence": 0.95, "provider_confidence": None}
+    penalise_handwritten(row)
+    assert row["confidences"] == {"dos": 0.9, "page_type": 0.5, "x": None} and row["readability_confidence"] == 0.85
+    printed = {"printed_or_handwritten": "Mixed", "confidences": {"dos": 1.0}}
+    penalise_handwritten(printed)
+    assert printed["confidences"] == {"dos": 1.0}

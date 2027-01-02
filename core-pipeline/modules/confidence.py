@@ -395,6 +395,37 @@ def at_least_floor(value: Optional[float]) -> Optional[float]:
     return None if value is None else round(max(floor(), min(1.0, float(value))), 4)
 
 
+# 2027-01-02 (user: "Handwritten pages - confidence can never be above 90% for any metric"; "penalize by 10pp"): every
+# confidence of a handwritten page (over 25% handwriting: printed_or_handwritten "Handwritten") is 10 points lower.
+HANDWRITTEN_PENALTY = 0.10
+
+
+def is_handwritten_page(row: Any) -> bool:
+    kind = str((row or {}).get("printed_or_handwritten") or "").strip().lower()
+    return kind == "handwritten"
+
+
+def handwritten_penalised(value: Any) -> Any:
+    """``value`` less HANDWRITTEN_PENALTY, never under the floor (a non-number is returned as is)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return value
+    return at_least_floor(float(value) - HANDWRITTEN_PENALTY)
+
+
+def penalise_handwritten(row: dict[str, Any], keys: Optional[Iterable[str]] = None) -> None:
+    """A handwritten page's Final row: every ``confidences`` value (or only ``keys``) and its provider / readability
+    confidences, less HANDWRITTEN_PENALTY, in place."""
+    if not is_handwritten_page(row):
+        return
+    found = row.get("confidences")
+    if isinstance(found, dict):
+        row["confidences"] = {k: handwritten_penalised(v) if keys is None or k in keys else v for k, v in found.items()}
+    if keys is None:
+        for column in ("provider_confidence", "readability_confidence"):
+            if row.get(column) is not None:
+                row[column] = handwritten_penalised(float(row[column]))
+
+
 def _out(value: float) -> float:
     """A confidence as given out: within [floor, 1], rounded."""
     return round(max(floor(), _clip(value)), 4)
