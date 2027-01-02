@@ -384,7 +384,15 @@ def migrate_manifest_and_ground_truth(conn: Any, store: Any, names: list[str], *
 
 # 2027-01-02 (user: "add longer retries"): a request Cosmos refuses as too many (429) is retried up to 100 times,
 # waiting up to 300 s in all (the SDK default: 9 tries, 30 s), so a copy rides out throttling instead of stopping.
-THROTTLE_RETRIES = {"retry_throttle_total": 100, "retry_throttle_backoff_max": 300}
+# Given as a connection policy, which every azure-cosmos 4.x takes (the retry_throttle_* keywords are only in newer ones:
+# an older SDK on the VM passed them on and failed "unexpected keyword argument", 2027-01-02).
+def throttle_retries() -> dict[str, Any]:
+    from azure.cosmos._retry_options import RetryOptions
+    from azure.cosmos.documents import ConnectionPolicy
+
+    policy = ConnectionPolicy()
+    policy.RetryOptions = RetryOptions(max_retry_attempt_count=100, max_wait_time_in_seconds=300)
+    return {"connection_policy": policy}
 
 
 class _Pacer:
@@ -460,7 +468,7 @@ def paced_containers() -> dict[str, Any]:
     """The pipeline's Cosmos containers, with the longer throttle retries and PACER."""
     from common.db.cosmos_store import _containers
 
-    return {name: _Paced(c) for name, c in _containers(**THROTTLE_RETRIES).items()}
+    return {name: _Paced(c) for name, c in _containers(**throttle_retries()).items()}
 
 DEFAULT_WHAT = ("results", "manifest", "ground_truth", "deletions")
 
@@ -681,7 +689,7 @@ def _container(name: str) -> Any:
 
     from common.db.cosmos_store import cosmos_credential
 
-    db = CosmosClient(os.environ["COSMOS_ENDPOINT"], credential=cosmos_credential(), **THROTTLE_RETRIES).get_database_client(
+    db = CosmosClient(os.environ["COSMOS_ENDPOINT"], credential=cosmos_credential(), **throttle_retries()).get_database_client(
         (os.environ.get("COSMOS_DATABASE") or "imaging").strip())
     return _Paced(db.get_container_client(name))
 
