@@ -24,3 +24,12 @@ def test_invoice_junk_page_keeps_its_dos():
     rows = [("C1", "3.jpg", "Junk", "Invoice", 0.9, None, None, 0.8, [])]
     out = _confidence_inputs(rows)[("C1", "3.jpg")]
     assert out["dosConfidence"] == 0.8 and out["pageTypeConfidence"] == 0.9 and out["reviewFields"] == []
+
+
+def test_the_inputs_query_has_no_stray_percent():
+    """2027-01-02: a '%' in a comment of a query run with parameters fails the whole report (psycopg placeholders)."""
+    import re
+
+    from app.services import accuracy_cache
+
+    assert not [x for x in re.findall(r"%.", accuracy_cache._PAGE_CONFIDENCE_INPUTS) if x not in ("%s", "%%")]

@@ -308,7 +308,7 @@ SELECT c.chart_name, p.page_name, (CASE WHEN /*LLM*/TRUE AND to_jsonb(b) ->> 'll
        to_jsonb(m) -> 'other_names',
        -- 2026-12-14 (user): the Algo. sequence, for the Confidence Analysis' Page Sequencing tab.
        s.seq,
-       -- 2027-01-02 (user's screenshot: every duplicate in <30%): the duplicate check's own confidence, as the page
+       -- 2027-01-02 (user's screenshot: every duplicate in the lowest band): the duplicate check's own confidence, as the page
        -- view reads it (repository.py); without it the Duplicate tab bands every page as no confidence.
        to_jsonb(b) ->> 'duplicate_confidence'
   FROM chart_list c
