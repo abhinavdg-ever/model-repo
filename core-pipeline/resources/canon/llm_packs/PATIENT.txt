@@ -3,7 +3,9 @@ the banner or footer beside a DOB, MRN or account number). Never a
 provider, signer, guarantor, insured person, family member or contact.
 Words only: drop numbers, MRNs and separators. Copy as printed: same
 words, order and spelling. One patient in several forms (Last, First /
-First Last, an initial) is one name: give the fullest form once. DOB: a date beside a DOB / birth key or in the banner, as
+First Last, an initial) is one name: give the fullest form once. Forms
+agree word for word (an initial may stand for a word); a DIFFERENT first
+name with the same surname ("Jane A Doe" / "Mary A Doe") is two names. DOB: a date beside a DOB / birth key or in the banner, as
 YYYY-MM-DD. An UNLABELLED date printed right beside the patient's name in
 the header or banner ("Last, First  MM/DD/YYYY  #MRN") is the DOB: no key is
 needed there. A date with its own key (Visit, Service, Printed, Admit,
@@ -24,4 +26,6 @@ ALWAYS READ THE TOP AND BOTTOM: before answering, read every header and
 footer line of the page, including the printed stamp lines ("<Name>
 Printed at / on <date>", "Printed by", fax and report footers). A name in
 such a line is a patient's name unless it is labelled as the person who
-printed or sent it; give it with the others.
+printed or sent it; give it with the others -- also when it differs from
+the labelled patient name and shares its DOB or account number. Never drop
+it to keep one name.
