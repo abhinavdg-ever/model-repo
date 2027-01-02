@@ -186,7 +186,9 @@ def main(argv: list[str] | None = None) -> int:
 
     from common.db.cosmos_store import CosmosStore, _containers
 
-    store = CosmosStore(_containers())
+    from dbutil.copy_to_cosmos import THROTTLE_RETRIES
+
+    store = CosmosStore(_containers(**THROTTLE_RETRIES))  # longer throttle retries (2027-01-02)
     if args.all:
         names = list(dict.fromkeys(names + cosmos_chart_names(store)))
 

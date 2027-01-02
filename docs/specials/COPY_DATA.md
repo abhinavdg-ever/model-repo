@@ -80,6 +80,9 @@ docker compose run --rm db-utilities copy-to-cosmos --all --skip-existing
   `--all` once.
 - **Counts are checked.** Each chart is read back from Cosmos and compared with Postgres. A mismatch prints
   `COUNT MISMATCH` and the run exits 1; re-run those charts.
+- **Throttling.** A request Cosmos refuses as too many (429: the database's RU/s is used up) is retried up to
+  100 times, waiting up to 5 minutes in all, so a copy slows down instead of stopping. Lower `--workers` if it
+  keeps happening, or raise the database's throughput.
 - **One bad chart doesn't stop the rest.** It prints `FAILED` and the copy carries on.
 - **Deployment versions.** The copy stamps `--deployment VERSION`, else the chart's version in Cosmos, else
   `DEPLOYMENT_VERSION` (default 1.0). Copying under a new version keeps the old output as an older version.

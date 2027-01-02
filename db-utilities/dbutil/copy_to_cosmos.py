@@ -382,6 +382,10 @@ def migrate_manifest_and_ground_truth(conn: Any, store: Any, names: list[str], *
             "chart_reviews": sum(1 for r in reviews.values() if r is not None)}
 
 
+# 2027-01-02 (user: "add longer retries"): a request Cosmos refuses as too many (429) is retried up to 100 times,
+# waiting up to 300 s in all (the SDK default: 9 tries, 30 s), so a copy rides out throttling instead of stopping.
+THROTTLE_RETRIES = {"retry_throttle_total": 100, "retry_throttle_backoff_max": 300}
+
 DEFAULT_WHAT = ("results", "manifest", "ground_truth", "deletions")
 
 
@@ -601,7 +605,7 @@ def _container(name: str) -> Any:
 
     from common.db.cosmos_store import cosmos_credential
 
-    db = CosmosClient(os.environ["COSMOS_ENDPOINT"], credential=cosmos_credential(), retry_throttle_total=100, retry_throttle_backoff_max=300).get_database_client(
+    db = CosmosClient(os.environ["COSMOS_ENDPOINT"], credential=cosmos_credential(), **THROTTLE_RETRIES).get_database_client(
         (os.environ.get("COSMOS_DATABASE") or "imaging").strip())
     return db.get_container_client(name)
 
@@ -698,7 +702,7 @@ def main(argv: list[str] | None = None) -> int:
     from common.db import connect
     from common.db.cosmos_store import _containers, CosmosStore
 
-    store = None if args.dry_run else CosmosStore(_containers())
+    store = None if args.dry_run else CosmosStore(_containers(**THROTTLE_RETRIES))
     incremental = bool(args.changed_since or args.since_last)
     failed_file = failed_path(args.failed_file)
     with connect() as conn:
@@ -766,7 +770,7 @@ def main(argv: list[str] | None = None) -> int:
             mine = None
             if store is not None:
                 if not hasattr(local, "store"):
-                    local.store = CosmosStore(_containers())
+                    local.store = CosmosStore(_containers(**THROTTLE_RETRIES))
                 mine = local.store
             if args.skip_existing and mine is not None:
                 mine.load_chart(name)
