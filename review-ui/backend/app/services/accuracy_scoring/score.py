@@ -449,7 +449,9 @@ def member_name_conflict(page: dict, manifest: dict | None) -> str | None:
     """2026-12-02 / 12-13 / 12-14 (user): the page names the manifest member and another, named patient."""
     member = (manifest or {}).get("member")
     others = [trim(n) for n in (page.get("memberOtherNames") or [])]
-    other = next((n for n in others if n), None)
+    # 2027-01-02 (user: "llm screweup", the member's own name shown as Yes and again as No): an other name that is
+    # the manifest member is not a second patient.
+    other = next((n for n in others if n and not (member and name_matches_manifest(n, member))), None)
     if page.get("finalMemberMatch") == "No" and member and name_matches_manifest(page.get("memberName"), member):
         return other
     if not other or not member or not name_matches_manifest(page.get("memberName"), member):

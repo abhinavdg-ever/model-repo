@@ -1329,10 +1329,13 @@ export function memberNameConflict(page: ImagingPageResult, manifest: ImagingMan
   // 2026-12-13 (user: "Check for all the metrics"): Final (LLM)'s No (a second patient on the page) is a
   // conflict too, in the page view and the summary alike.
   // 2026-12-14 (user: "If it gives another patient without name - dont accept"): only a named other patient.
+  // 2027-01-02 (user: "llm screweup", the member's own name shown as Yes and again as No): an other name that is the
+  // manifest member is not a second patient.
+  const other = (page.memberOtherNames ?? []).map((n) => n.trim())
+    .find((n) => Boolean(n) && !(manifest?.member && nameMatchesManifest(n, manifest.member)));
   if (page.finalMemberMatch === "No" && manifest?.member && nameMatchesManifest(page.memberName, manifest.member)) {
-    return (page.memberOtherNames ?? []).map((n) => n.trim()).find(Boolean) ?? null;
+    return other ?? null;
   }
-  const other = (page.memberOtherNames ?? []).map((n) => n.trim()).find(Boolean);
   if (!other || !manifest?.member || !nameMatchesManifest(page.memberName, manifest.member)) return null;
   return other;
 }

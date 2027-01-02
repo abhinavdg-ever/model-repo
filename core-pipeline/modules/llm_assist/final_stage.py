@@ -983,7 +983,9 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
     dob_list = ([dob] if dob else []) + sorted(d for d in dobs if d != dob)
     return {"method": "llm", "match": match, "name": name, "dob": dob, "names": len(names), "dobs": len(dobs),
             "dob_list": dob_list, "two_dobs": two_dobs,
-            "two_people": two_people, "other_names": [n for n in others if n != name],
+            # 2027-01-02 (user: "llm screweup"): an other name that is the same person as the one kept (another
+            # spelling or order of it) is not listed as someone else.
+            "two_people": two_people, "other_names": [n for n in others if n != name and (not name or names_conflict(n, name))],
             "confidence": _member_confidence(final_row, found.get("confidence"), second_name or two_people),
             "removed_role": role if not_patient else None,
             "reason": "two patient names" if two_people else "two patient DOBs" if two_dobs
