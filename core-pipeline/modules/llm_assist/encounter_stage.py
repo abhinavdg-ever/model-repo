@@ -133,7 +133,15 @@ def check(changes: Any, part_pages: dict[Any, int], finals: dict[int, dict[str, 
             refused.append({"page": c.get("page"), "why": "an unrelated family", "to": to,
                             "reason": str(c.get("reason") or "")[:300]})
             continue
-        if page_type_names(to) != (finals[pid].get("page_type"), finals[pid].get("page_subtype") or "Others"):
+        new_l1, new_l2 = page_type_names(to)
+        # 2027-01-02 (user: "LLM is converting some genuine L2s into Others saying it is continue"): the page's own L1
+        # with no L2 confirms the page; it never clears Final's L2.
+        if (new_l1 == finals[pid].get("page_type") and (new_l2 or "Others") == "Others"
+                and (finals[pid].get("page_subtype") or "Others") != "Others"):
+            refused.append({"page": c.get("page"), "why": "same type with no L2: Final's L2 kept", "to": to,
+                            "reason": str(c.get("reason") or "")[:300]})
+            continue
+        if (new_l1, new_l2) != (finals[pid].get("page_type"), finals[pid].get("page_subtype") or "Others"):
             kept[pid] = {"to": to, "from": own, "reason": str(c.get("reason") or "")[:300]}
     return kept, refused
 

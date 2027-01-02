@@ -432,3 +432,25 @@ def test_the_handwritten_readability_prompt_judges_how_much_reads():
     canon = Path(__file__).resolve().parents[1] / "core-pipeline/resources/canon/llm_scenarios.json"
     text = json.dumps(json.loads(canon.read_text(encoding="utf-8")))
     assert "Handwriting alone is no reason for not readable" in text
+
+
+def test_an_llm_answer_of_the_same_l1_without_l2_keeps_finals_l2():
+    """2027-01-02 (user: "LLM is converting some genuine L2s into Others saying it is continue")."""
+    from modules.llm_assist import final_stage as fs
+
+    row = {"page_type": "Progress Note", "page_subtype": "Lab and Imaging Results"}
+    for sub in ("Others", None, ""):
+        values, _ = fs.page_type_change(1, row, {"page_type": "Progress Note", "page_subtype": sub, "confidence": 0.9},
+                                        "", {}, ({}, {}, {}))
+        assert values.get("page_subtype") == "Lab and Imaging Results"
+    values, _ = fs.page_type_change(1, row, {"page_type": "Progress Note", "page_subtype": "Signature",
+                                             "confidence": 0.9}, "", {}, ({}, {}, {}))
+    assert values.get("page_subtype") == "Signature"  # a real L2 from the LLM still applies
+
+
+def test_the_encounter_check_never_clears_an_l2_with_a_bare_l1():
+    from modules.llm_assist import encounter_stage as es
+
+    finals = {10: {"page_type": "Progress Note", "page_subtype": "Signature"}}
+    kept, refused = es.check([{"page": 1, "to": "Progress Note", "reason": "continues the note"}], {1: 10}, finals, {})
+    assert kept == {} and refused and "L2 kept" in refused[0]["why"]

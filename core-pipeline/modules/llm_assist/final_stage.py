@@ -370,6 +370,12 @@ def page_type_change(pid: int, row: dict[str, Any], pt: Optional[dict[str, Any]]
         entry = {"method": "rejected", "error": f"keeps its encounter's type ({final_l1})",
                                **{k: v for k, v in pt.items() if k not in ("detail", "method")}}
         pt = None
+    # 2027-01-02 (user: "LLM is converting some genuine L2s into Others saying it is continue"): an answer of the
+    # page's own L1 with no real L2 (Others / none) keeps Final's L2 -- it confirms the type, it does not clear it.
+    if (pt and str(pt.get("page_type") or "").strip() == final_l1
+            and str(pt.get("page_subtype") or "").strip() in ("", "Others")
+            and str(row.get("page_subtype") or "").strip() not in ("", "Others")):
+        pt = {**pt, "page_subtype": row.get("page_subtype"), "kept_subtype": "Final's L2 kept: the answer gave none"}
     if pt and flag not in SET_ASIDE:
         values.update(page_type=pt.get("page_type"), page_subtype=pt.get("page_subtype"))
         # 2026-12-21 (user: "encounter not changing"): a one-page encounter the LLM re-types follows the encounter rule
