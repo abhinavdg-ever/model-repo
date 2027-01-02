@@ -401,3 +401,14 @@ def test_a_partial_run_keeps_the_chart_cost_of_types_it_did_not_ask():
     db.upsert_chart_llm_cost.__wrapped__(Conn(), dict(row)) if hasattr(db.upsert_chart_llm_cost, "__wrapped__") \
         else db.upsert_chart_llm_cost(Conn(), dict(row))
     assert "member_cost = EXCLUDED.member_cost" in seen[-1] and "llm_cost = EXCLUDED.llm_cost" in seen[-1]
+
+
+def test_print_stamp_member_answer_reads_at_most_medium():
+    # 2027-01-02 (user: "can these pages be made a bit lower on confidence?"): mem.print_stamp caps the member answer.
+    page = "Printed on 01/02/2025 Sample Alex X1, 05/15/1940\nPatient Name: Alex Sample\nDOB: 05/15/1940"
+    member = {"provided_name": "Alex Sample", "provided_dob": "1940-05-15"}
+    found = {"names": ["Alex Sample"], "dobs": ["1940-05-15"], "confidence": 0.95}
+    final = {"confidences": {"member_name": 0.85}}
+    plain = final_stage.check_member(found, final, member, page)
+    capped = final_stage.check_member(found, final, member, page, print_stamp=True)
+    assert plain["confidence"] == 0.9 and capped["confidence"] == final_stage.PRINT_STAMP_MEMBER_CAP

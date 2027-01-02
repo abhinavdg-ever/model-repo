@@ -874,7 +874,8 @@ def printed_dob_kept(llm_dob: Any, final_dob: Any, page_text: str, res: dict[str
 
 
 def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, Any], page_text: str, *,
-                 read_from_image: bool = False, second_name: bool = False, regex_only: bool = False) -> dict[str, Any]:
+                 read_from_image: bool = False, second_name: bool = False, regex_only: bool = False,
+                 print_stamp: bool = False) -> dict[str, Any]:
     """The member match: Yes only when the LLM says so AND a patient name on the page is the member's,
     the page's DOB (when it shows one) is the member's, and no second patient name / DOB is given
     (two -> No). Names that sound the same are one
@@ -986,7 +987,8 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
             # 2027-01-02 (user: "llm screweup"): an other name that is the same person as the one kept (another
             # spelling or order of it) is not listed as someone else.
             "two_people": two_people, "other_names": [n for n in others if n != name and (not name or names_conflict(n, name))],
-            "confidence": _member_confidence(final_row, found.get("confidence"), second_name or two_people),
+            "confidence": _member_confidence(final_row, found.get("confidence"), second_name or two_people,
+                                             print_stamp=print_stamp),
             "removed_role": role if not_patient else None,
             "reason": "two patient names" if two_people else "two patient DOBs" if two_dobs
             else (f"the member's name is printed as {role}, not the patient: removed" if not_patient else "")
@@ -1008,7 +1010,13 @@ def _not_sent_confidence(final_row: dict[str, Any], block: str) -> Optional[floa
     return None
 
 
-def _member_confidence(final_row: dict[str, Any], llm: Any, second_name: bool) -> float:
+# 2027-01-02 (user: "can these pages be made a bit lower on confidence?"): a page whose header / footer print stamp
+# names the patient differently from its patient label (mem.print_stamp) -- the LLM's member answer reads at most
+# Medium, so the page stays in review.
+PRINT_STAMP_MEMBER_CAP = 0.75
+
+
+def _member_confidence(final_row: dict[str, Any], llm: Any, second_name: bool, *, print_stamp: bool = False) -> float:
     """The member name's confidence after the LLM: Final's name confidence + at most 0.25, the LLM's, 0.90 -- the
     lowest (``after_llm``). 2026-12-25 (user: "highest's minus 10 even if it is selected after LLM"): on a page with a
     second name it never rises over Final's (the highest of the names less 10 points). Final keeps it as
@@ -1018,7 +1026,8 @@ def _member_confidence(final_row: dict[str, Any], llm: Any, second_name: bool) -
     base = _conf(final_row, "member_name")
     base = _conf(final_row, "member") if base is None else base
     after = conf.after_llm(base, llm)
-    return min(after, base) if second_name and base is not None else after
+    out = min(after, base) if second_name and base is not None else after
+    return min(out, PRINT_STAMP_MEMBER_CAP) if print_stamp else out
 
 
 def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
@@ -1328,7 +1337,9 @@ def _apply(pid: int, page: dict[str, Any], final_row: dict[str, Any], blocks: di
                                second_name=any(str(c) in ("M2", "mem.two_people") for c in blocks.get(b) or [])
                                or (got.get("scenarios") or {}).get(b) == "mem.two_people",
                                regex_only=any(str(c) in ("M5", "mem.regex_only") for c in blocks.get(b) or [])
-                               or (got.get("scenarios") or {}).get(b) == "mem.regex_only")
+                               or (got.get("scenarios") or {}).get(b) == "mem.regex_only",
+                               print_stamp="mem.print_stamp" in (blocks.get(b) or [])
+                               or (got.get("scenarios") or {}).get(b) == "mem.print_stamp")
             # 2026-12-15 (user: "For failure it should be Final's"): a failed or rejected answer keeps Final's values.
             if res["method"] == "llm":
                 # 2026-12-15 (user: "If list is empty it is Not Found no?"): what the LLM gave stands -- no patient
