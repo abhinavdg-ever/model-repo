@@ -239,3 +239,21 @@ set DB_A=postgresql://...laptop...
 set DB_B=postgresql://...fresh...
 python ..\utilities\db_schema_diff.py --a-name laptop --b-name fresh
 ```
+
+## find_and_batch_run.py — find thousands of charts in Blob and batch-run them
+
+One walk of the folder tree (folders only, never page files), charts grouped by the
+folder holding them, one `POST /api/charts/batch-run` per folder (chunks of `--chunk`,
+default 500). Output: `utilities/output/find_and_batch_run_<date>.csv` (location,
+NOT FOUND, trigger id). Output folder defaults to `Processed/<RunN of the folder>`.
+
+```bash
+cd core-pipeline && source .venv/bin/activate
+python ../utilities/find_and_batch_run.py charts.txt --dry-run
+python ../utilities/find_and_batch_run.py charts.xlsx --api http://localhost:8001 --skip-completed
+```
+
+```cmd
+cd core-pipeline && .venv\Scripts\activate.bat
+python ..\utilities\find_and_batch_run.py charts.txt --dry-run
+```
