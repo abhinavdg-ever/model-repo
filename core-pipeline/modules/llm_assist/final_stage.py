@@ -10,7 +10,8 @@ DOS D*, provider P*, continuity's split S1) and the final checks:
 * member -- a member flag of the cart. The match stays No unless both name and DOB match the member.
 
 Page type is not asked (llm_page_type did; llm_encounter checks the chart after). Duplicates, Blank /
-Junk pages and very bad pages (readability Sure No) are never sent. At most ``final_check.max_pct``
+Junk pages and very bad pages (readability Sure No) are never sent -- except a handwritten Sure No page, for member, DOS
+and signature only (2027-01-02, user). At most ``final_check.max_pct``
 (50) % of the chart's pages, least sure first; a page with a DOS question always goes, outside it. The
 page's text, or its image when it is handwritten, mixed, a form, visual or read Low; with the previous
 page's Final type, DOS, signature and last lines (context only: no value is taken from it).
@@ -610,6 +611,16 @@ def _hw_share(final_row: dict[str, Any]) -> Optional[float]:
     return cases.number(final_row.get("handwritten_area_pct"))
 
 
+SURE_NO_HANDWRITTEN_METRICS = frozenset({"member", "dos", "signature"})
+
+
+def sure_no_handwritten(final_row: dict[str, Any], page_kind: str = "") -> bool:
+    """A Sure No page that is handwritten (over 25% handwriting, or kind Handwritten / Visual / Uncertain): it still
+    goes to the member, DOS and signature LLM (2027-01-02, user)."""
+    hw = _hw_share(final_row)
+    return (hw is not None and hw > HANDWRITTEN_OVER) or page_kind.strip().lower() in READ_FROM_IMAGE_KINDS
+
+
 def scenario_reasons(pid: int, final_row: dict[str, Any], blocks: dict[str, list[str]], *, encounter_first: bool,
                      closes_document: bool, dos_rows: Optional[list[dict[str, Any]]] = None,
                      credential_rows: Optional[list[dict[str, Any]]] = None, page_text: str = "",
@@ -1062,9 +1073,16 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                 documents.setdefault(seq, []).append(p["id"])
         doc_of = {pid: doc for doc in documents.values() for pid in doc}
         cart = llm_flags.read(ctx.chart_name)
+        # 2027-01-02 (user: "let very bad handwritten pages still go to the member, DOS and signature LLM"): a Sure No
+        # page the OCR cannot read because it is handwritten still goes, for those three only -- the LLM reads the
+        # image, not the OCR, and handwriting is what drives the engines' match under 20%.
+        sure_no = {pid for pid, row in finals.items()
+                   if row.get("is_readable") is False and row.get("readability_rule") in SURE_NO}
+        handwritten_sure_no = {pid for pid in sure_no if pid in by_id and sure_no_handwritten(
+            finals[pid], page_kind(quality.get(pid) or {}))}
         sendable = {pid for pid, row in finals.items()
                     if pid in by_id and str(row.get("blank_junk_flag") or "") not in SET_ASIDE
-                    and not (row.get("is_readable") is False and row.get("readability_rule") in SURE_NO)}
+                    and (pid not in sure_no or pid in handwritten_sure_no)}
         asked = {pid: q for pid in sendable
                  if (q := questions(pid, finals[pid], cont, doc_of.get(pid) or [pid], cart.get(pid) or {}, dos.get(pid)))
                  or True}
@@ -1094,6 +1112,8 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
                                      page_text=texts.get(pid) or "",
                                      page_kind=page_kind(quality.get(pid) or {}),
                                      edge_line_cut=edge_cuts.get(pid), dos_encounter=dos_flags.get(pid))
+            if pid in handwritten_sure_no:
+                found = {m: r for m, r in found.items() if m in SURE_NO_HANDWRITTEN_METRICS}
             # 2026-12-23 (user: "Dont give permission to overturn later"): an Invoice page with its invoice date is not
             # asked for a DOS.
             if found and str(finals[pid].get("page_type") or "").strip() == "Invoice" and finals[pid].get("dos_from"):

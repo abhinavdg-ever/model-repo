@@ -147,7 +147,7 @@ decide break, note end and split. In-page split pages are still flagged S1 for r
 
 * **Code:** `modules/llm_assist/final_stage.py`. **Switches:** `LLM_MEMBER`, `LLM_PROVIDER`, `LLM_DOS`.
 * **Budget:** at most 50% of the chart's pages (`final_check.max_pct`), least sure first; a page with a DOS question always goes, outside the limit.
-* **Never sent:** duplicates, Blank / Junk pages, Sure No (unreadable) pages.
+* **Never sent:** duplicates, Blank / Junk pages, Sure No (unreadable) pages -- except a handwritten Sure No page (over 25% handwriting, or kind Handwritten / Visual / Uncertain), which still goes for member, DOS and signature only (2027-01-02, user).
 * **One call per page** holding all its open questions, from the page's cart (`staging/llm_flags.csv`) plus the final checks:
 
 | Question | Flags / checks that open it |

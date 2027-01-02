@@ -412,3 +412,23 @@ def test_print_stamp_member_answer_reads_at_most_medium():
     plain = final_stage.check_member(found, final, member, page)
     capped = final_stage.check_member(found, final, member, page, print_stamp=True)
     assert plain["confidence"] == 0.9 and capped["confidence"] == final_stage.PRINT_STAMP_MEMBER_CAP
+
+
+def test_a_handwritten_sure_no_page_still_goes_for_member_dos_signature():
+    """2027-01-02 (user): a very bad page (readability Sure No) that is handwritten still goes to the member, DOS and
+    signature LLM; a printed Sure No page still never goes."""
+    from modules.llm_assist import final_stage as fs
+
+    assert fs.sure_no_handwritten({"handwritten_area_pct": 60}, "")
+    assert fs.sure_no_handwritten({"handwritten_area_pct": 5}, "Handwritten")
+    assert not fs.sure_no_handwritten({"handwritten_area_pct": 5}, "Printed")
+    assert fs.SURE_NO_HANDWRITTEN_METRICS == {"member", "dos", "signature"}
+
+
+def test_the_handwritten_readability_prompt_judges_how_much_reads():
+    import json
+    from pathlib import Path
+
+    canon = Path(__file__).resolve().parents[1] / "core-pipeline/resources/canon/llm_scenarios.json"
+    text = json.dumps(json.loads(canon.read_text(encoding="utf-8")))
+    assert "Handwriting alone is no reason for not readable" in text
