@@ -399,7 +399,7 @@ def signature_fields(
             continue
         score = _confidence(row)
         if row_dropped and not name:
-            # 2026-11-19 (user): the signature stands, its provider reads Not Found, capped at 0.30.
+            # 2026-11-19 (user): the signature stands, its provider reads Not Found, capped at dropped_value (0.60).
             score = conf.dropped(score)
         signers.append({
             "name": name, "credentials": creds,

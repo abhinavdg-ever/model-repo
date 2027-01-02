@@ -497,7 +497,7 @@ def page_signature(staged_page: Optional[staging.StagedPage]) -> dict[str, Any]:
         trimmed = trim_provider_name(fields["provider_name"]) or None
         if trimmed is None and fields.get("signature_present"):
             # A clinic / hospital left after trimming (2026-11-19, user): Signature Yes, the
-            # provider Not Found, the confidence capped at 0.30.
+            # provider Not Found, the confidence capped at dropped_value (0.60).
             fields["provider_dropped"] = "facility"
             fields["confidence"] = conf.dropped(fields.get("confidence"))
         fields["provider_name"] = trimmed

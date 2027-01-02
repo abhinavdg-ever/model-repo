@@ -30,7 +30,7 @@
   "signature": {
    "call_group": 6,
    "budget_pct": 60,
-   "switch": "LLM_SIGNATURE"
+   "switch": "LLM_PROVIDER"
   },
   "dos": {
    "call_group": 7,
@@ -1572,7 +1572,7 @@
    "metric": "signature",
    "call_group": 6,
    "order": 32,
-   "trigger": "Continuity’s note-end page reads Signature No in Final, and no page of the encounter keeps one",
+   "trigger": "Continuity’s note-end page reads Signature No in Final (whether or not another page of the encounter keeps a signature)",
    "sends": "bottom crop",
    "input": "small_image",
    "cap": "always",
@@ -1798,7 +1798,7 @@
    "metric": "signature",
    "call_group": 6,
    "order": 37,
-   "trigger": "Final signature confidence under 0.60 on a note-end or last page",
+   "trigger": "Extraction flag P2 (a signature phrase with no real name after it) or P3 (signed, confidence under 0.40), on any page",
    "sends": "bottom crop",
    "input": "small_image",
    "cap": "budget",
