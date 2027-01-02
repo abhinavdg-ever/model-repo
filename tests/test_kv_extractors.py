@@ -130,10 +130,12 @@ class TestSpacedSlashDates:
         assert (spaced.value, spaced.score) == ("05/20/2025", plain.score)
 
 
-def test_a_spaces_only_date_is_never_read():
+def test_a_spaces_only_date_is_read_only_after_a_date_label():
+    # 2027-01-02 (user: 'DOB: MM DD YY' missed): a labelled spaced date is read; a bare number run never is.
     from modules.extraction.util.dates import find_dates
 
-    assert find_dates("Date: 06 12 24") == [] and find_dates("WBC 10 12 20") == []
+    assert [m.group(1) for m in find_dates("Date: 06 12 24")] == ["06/12/24"]
+    assert find_dates("WBC 10 12 20") == [] and find_dates("Date: 06 12 24 11") == []
 
 
 def test_the_model_takes_its_best_dos_at_any_score():

@@ -487,13 +487,21 @@ _ADDRESS = re.compile(r"\b\d{2,6}\s+[NSEW]\.?\s+[A-Z]|\b[A-Z]{2}\s+\d{5}(?:-\d{4
 _PERSON_SCORE = 0.5
 
 
+_LAST_FIRST = re.compile(r"^\s*([A-Za-z][A-Za-z'-]*)\s*,\s*([A-Za-z].*?)\s*$")
+
+
 def _reads_as_person(value: str) -> bool:
-    """GLiNER finds a person covering most of the value ('Collected By', an exam name: no)."""
-    letters = len(re.sub(r"[^A-Za-z]", "", value))
-    for raw in predict(value, LABELS):
-        found = len(re.sub(r"[^A-Za-z]", "", raw["text"]))
-        if raw["score"] >= _PERSON_SCORE and letters and found >= 0.6 * letters:
-            return True
+    """GLiNER finds a person covering most of the value ('Collected By', an exam name: no). A 'Last, First M' name is
+    also tried as 'First M Last' (2027-01-02, user: a footer strip 'Last, First M (MM/DD/YYYY) Page 2/7' not read):
+    the model splits the comma form into two weak spans but reads the same name in speaking order."""
+    flipped = _LAST_FIRST.match(value)
+    forms = [value] + ([f"{flipped.group(2)} {flipped.group(1)}"] if flipped else [])
+    for form in forms:
+        letters = len(re.sub(r"[^A-Za-z]", "", form))
+        for raw in predict(form, LABELS):
+            found = len(re.sub(r"[^A-Za-z]", "", raw["text"]))
+            if raw["score"] >= _PERSON_SCORE and letters and found >= 0.6 * letters:
+                return True
     return False
 
 # The close of a bracketed record number after the name ('Smith John (MRN 12345678)'), even when

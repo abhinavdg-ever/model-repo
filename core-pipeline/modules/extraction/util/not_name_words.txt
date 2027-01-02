@@ -182,6 +182,8 @@ meditech
 # form words that follow a name field ('Name: Diana. Marital Status: Married') and clinical abbreviations
 marital
 bilat
+# a lab / hospital banner's location label after the name ('NAME: Doe Jane LOC: ...', 2027-01-02)
+loc
 
 # business identifiers printed in footers (Federal Tax ID)
 federal

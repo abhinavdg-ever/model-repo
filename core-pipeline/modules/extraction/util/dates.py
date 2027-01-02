@@ -134,9 +134,20 @@ def repair_months(text: str) -> str:
 _COLON_FOR_SLASH = re.compile(r"(?<![\d/:])(\d{1,2}/\d{1,2})[:;](?=(?:19|20)\d{2}(?![\d:])|\d{2}(?![\d:]))")
 
 
+# 2027-01-02 (user: a lab banner's 'DOB: MM DD YY' not read, not even by the LLM): a date printed with spaces for
+# slashes ('MM DD YY' / 'MM DD YYYY'). Only right after a date label (DOB, birth, any '... Date', DOS, REG, admit /
+# discharge, collected / received / reported): bare runs of numbers are no date. Month 1-12, day 1-31.
+_SPACED_DATE = re.compile(
+    r"(?i)(\b(?:d\.?o\.?b\.?|birth\w*|date(?:\s+of\s+\w+)?|dos|reg|admit\w*|disch\w*|collected|received|reported)"
+    r"\s*[:#]?\s*)(0?[1-9]|1[0-2]) (0?[1-9]|[12]\d|3[01]) (\d{4}|\d{2})(?![\d:])(?! \d)"
+)
+
+
 def repair_slashes(text: str) -> str:
-    """The text with a date's colon-for-slash put right, one character for one (offsets unchanged)."""
-    return _COLON_FOR_SLASH.sub(r"\1/", text or "")
+    """The text with a date's colon-for-slash put right and a labelled spaced date given its slashes, one character
+    for one (offsets unchanged)."""
+    text = _COLON_FOR_SLASH.sub(r"\1/", text or "")
+    return _SPACED_DATE.sub(r"\1\2/\3/\4", text)
 
 
 def find_dates(text: str, ocr: bool = False) -> list[re.Match[str]]:
@@ -158,6 +169,8 @@ def normalize_date(raw: str) -> str:
     text = _CLEAN.sub(" ", (raw or "").strip()).rstrip(".,;")
     # '05 / 20 / 2025' -> '05/20/2025'
     text = re.sub(r"(?<=\d) ?/ ?(?=\d)", "/", text)
+    # '01 02 60' given alone as a date (an LLM's copy of a spaced print, 2027-01-02) -> '01/02/60'
+    text = re.sub(r"^(\d{1,2}) (\d{1,2}) (\d{2}|\d{4})$", r"\1/\2/\3", text)
     if not text:
         return ""
     # '1.10.2025' (dots for slashes) -> '1/10/2025'
@@ -189,9 +202,14 @@ def canonical_date(raw: str) -> str:
     text = re.sub(r"\bSept\b", "Sep", text, flags=re.IGNORECASE)
     for fmt in _CANON_FORMATS:
         try:
-            return datetime.strptime(text, fmt).date().isoformat()
+            found = datetime.strptime(text, fmt).date()
         except ValueError:
             continue
+        # A two-digit year is never in the future (2027-01-02: 'DOB 01/02/60' read as 2060): Python's %y puts 00-68
+        # in 20xx; the pivot is date_year's, next year.
+        if "%y" in fmt and found.year > date.today().year + 1:
+            found = found.replace(year=found.year - 100)
+        return found.isoformat()
     return text.casefold()
 
 

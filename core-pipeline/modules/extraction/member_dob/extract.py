@@ -292,7 +292,26 @@ def _person_touches(words: list[Word], *, at_end: bool) -> bool:
         rest = text[end:] if at_end else text[:start]
         if not re.search(r"[A-Za-z0-9]", rest):
             return True
-    return False
+    return _last_first_touches(text, at_end=at_end)
+
+
+# 'Last, First' / 'Last, First M' right at the date's side ('Roe, Jane A (01/02/1950)').
+_LAST_FIRST_END = re.compile(r"(?<![A-Za-z])([A-Z][A-Za-z'-]+)\s*,\s*([A-Z][A-Za-z'-]+(?:\s+[A-Z]\.?)?)[\s(,.:;-]*$")
+_LAST_FIRST_START = re.compile(r"^[\s),.:;-]*([A-Z][A-Za-z'-]+)\s*,\s*([A-Z][A-Za-z'-]+(?:\s+[A-Z]\.?)?)(?![A-Za-z])")
+
+
+def _last_first_touches(text: str, *, at_end: bool) -> bool:
+    """2027-01-02 (user: a footer strip 'Last, First M (MM/DD/YYYY) Page 2/7' not read): the person model splits a
+    'Last, First' name into two weak spans, so the name touching the date is also tried in speaking order."""
+    found = (_LAST_FIRST_END if at_end else _LAST_FIRST_START).search(text)
+    if not found:
+        return False
+    spoken = f"{found.group(2)} {found.group(1)}"
+    letters = len(re.sub(r"[^A-Za-z]", "", spoken))
+    return any(
+        float(raw.get("score") or 0) >= _PERSON_MIN and len(re.sub(r"[^A-Za-z]", "", str(raw.get("text") or ""))) >= 0.6 * letters
+        for raw in predict(spoken, ["person"])
+    )
 
 
 def extract_keyless_edge_dates(words: list[Word], page_h: float) -> list[DobHit]:
