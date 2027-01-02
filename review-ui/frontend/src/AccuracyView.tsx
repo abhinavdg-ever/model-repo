@@ -1939,6 +1939,14 @@ function subsetOf(page: PageAccuracy): Exclude<ReportSubset, "total"> {
 }
 
 
+/** The page's part in the Total table (2027-01-02, user: the Total's member 1 point off the metric outside): as the
+ * metrics outside score it -- Blank / Junk and Orientation only when BOTH sides call it Blank / Junk; a page only the
+ * algorithm tagged Blank / Junk is scored on everything (a missed read is a miss). */
+function totalPart(page: PageAccuracy): Exclude<ReportSubset, "total"> {
+  if (algoCalledBlankJunk(page)) return page.blankJunkCall?.expected && page.blankJunkCall?.predicted ? "bj" : "main";
+  return subsetOf(page);
+}
+
 function inSubset(page: PageAccuracy, subset: ReportSubset): boolean {
   // 2026-12-31 (user: "why count no match?"): a page both sides call a duplicate is not scored (overall null), so it is
   // left out here too -- the tables' Pages then add up to the header's Comparison pages.
@@ -1951,7 +1959,7 @@ function inSubset(page: PageAccuracy, subset: ReportSubset): boolean {
  * so each Total cell is the two tables' accuracies weighted by their pages. */
 function subsetVerdicts(page: PageAccuracy, subset: ReportSubset): Record<string, Verdict | null> {
   const v = pageVerdicts(page);
-  const own = subsetOf(page);
+  const own = subset === "total" ? totalPart(page) : subsetOf(page);
   // 2026-12-24 (user: "Invoice pages will have Invoice in page type only"): an invoice page is scored on Page Type
   // (Invoice against the ground truth's type), with no Invoice column of its own.
   if (own === "main" || subset !== "total") return v;
@@ -2033,7 +2041,7 @@ function useCaseRows(charts: ChartAccuracy[], whole: (typeof USE_CASES)[number],
       if (!inSubset(page, subset)) continue;
       const verdicts = pageVerdicts(page);
       // Total: a page the algorithm tagged Blank / Junk on Blank / Junk and Orientation (and their confidences) only.
-      const own = subset === "total" ? useCaseOn(whole, subsetOf(page)) : use;
+      const own = subset === "total" ? useCaseOn(whole, totalPart(page)) : use;
       const counted = new Set(own.metrics.map((m) => m.key));
       // 2026-12-15 (user: "same approach ... use 5, 4, 3 and then scale up to 100"): as the page confidence --
       // each metric's confidence to its 1-5 score (metricScore), the points over 5 x the metrics. Every metric
