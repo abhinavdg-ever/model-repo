@@ -307,6 +307,16 @@ def page_type_groups(finals: dict[int, dict[str, Any]], cont: Optional[dict[int,
 TITLE_CHANGE_MIN = 0.90
 
 
+BILLING_SUBTYPES = ("billing & invoices", "superbill")
+
+
+def is_billing_page(row: dict[str, Any]) -> bool:
+    """An Invoice page, or Administrative > Billing & Invoices / Superbill (2027-01-02)."""
+    l1 = str(row.get("page_type") or "").strip().casefold()
+    l2 = str(row.get("page_subtype") or "").strip().casefold()
+    return l1 == "invoice" or (l1 == "administrative" and l2 in BILLING_SUBTYPES)
+
+
 def page_type_change(pid: int, row: dict[str, Any], pt: Optional[dict[str, Any]], flag: str,
                      cont: Optional[dict[int, dict[str, Any]]], groups: tuple[Any, Any, Any],
                      ) -> tuple[dict[str, Any], Optional[dict[str, Any]]]:
@@ -331,6 +341,12 @@ def page_type_change(pid: int, row: dict[str, Any], pt: Optional[dict[str, Any]]
         entry = {"method": "llm", "junk": pt["junk"], **{k: v for k, v in pt.items() if k not in ("detail", "junk")},
                  **(pt.get("detail") or {})}
         return values, entry
+    # 2027-01-02 (user: "A Bill or anything ... shouldn't be undone"): an Invoice page, or a billing page (Administrative
+    # > Billing & Invoices / Superbill), keeps Final's type -- the page type LLM does not re-type it or place it in its
+    # encounter. The invoice check's own answer (invoice_check) still applies.
+    if pt and not pt.get("invoice_check") and is_billing_page(row):
+        return values, {"method": "rejected", "error": "an Invoice / billing page keeps its type",
+                        "to": pt.get("page_type"), "to_subtype": pt.get("page_subtype")}
     seq = ((cont or {}).get(pid) or {}).get("document_seq")
     if additional((cont or {}).get(pid) or {}):
         seq = None  # an Additional page: the LLM's answer as given

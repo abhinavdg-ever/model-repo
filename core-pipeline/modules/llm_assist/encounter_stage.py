@@ -211,7 +211,10 @@ def run(chart_id: int, *, force: bool = False) -> dict[str, Any]:
             if c.get("segment_kind", "main") != "main":
                 continue
             # 2026-12-23 (user: "Dont give permission to overturn later"): an Invoice page is never re-typed here.
-            if str(row.get("page_type") or "").strip() == "Invoice":
+            # 2027-01-02 (user): nor a billing page (Administrative > Billing & Invoices / Superbill).
+            from modules.llm_assist.final_stage import is_billing_page
+
+            if is_billing_page(row):
                 continue
             encounters.setdefault(c["document_seq"], []).append(p["id"])
         ordered = list(encounters.values())

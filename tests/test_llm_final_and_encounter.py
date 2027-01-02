@@ -241,3 +241,16 @@ def test_member_confidence_with_one_field_not_found_is_capped():
 
     page = {"finalConfidences": {"member_name": 0.99, "dos": 0.9}, "memberName": "Jane Smith", "memberDob": None}
     assert c._field_value(page, "member", True, None) == 0.79
+
+
+def test_llm_page_type_never_retypes_an_invoice_or_billing_page():
+    """2027-01-02 (user: "A Bill or anything ... shouldn't be undone")."""
+    groups = ({1: 2}, {1: {"Clinical Summary"}}, {1: ["Clinical Summary", "Clinical Summary"]})
+    cont = {10: {"document_seq": 1}}
+    answer = {"method": "llm", "page_type": "Clinical Summary", "page_subtype": "Summary", "confidence": 0.9}
+    for row in ({"page_type": "Invoice", "page_subtype": "Invoice Page"},
+                {"page_type": "Administrative", "page_subtype": "Billing & Invoices"},
+                {"page_type": "Administrative", "page_subtype": "Superbill"}):
+        values, entry = final_stage.page_type_change(10, row, answer, "not_blank_junk", cont, groups)
+        assert values == {} and entry["method"] == "rejected"
+    assert not final_stage.is_billing_page({"page_type": "Administrative", "page_subtype": "Appointment Record"})
