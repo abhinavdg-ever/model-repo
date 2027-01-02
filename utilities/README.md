@@ -240,21 +240,20 @@ set DB_B=postgresql://...fresh...
 python ..\utilities\db_schema_diff.py --a-name laptop --b-name fresh
 ```
 
-## find_and_batch_run.py — find thousands of charts in Blob and batch-run them
+## locate_charts.py — Run, Batch, location and page count for a list of charts
 
-One walk of the folder tree (folders only, never page files), charts grouped by the
-folder holding them, one `POST /api/charts/batch-run` per folder (chunks of `--chunk`,
-default 500). Output: `utilities/output/find_and_batch_run_<date>.csv` (location,
-NOT FOUND, page count, trigger id). Pages are counted in parallel (`--page-workers`,
-default 32; `--no-pages` skips). Output folder defaults to `Processed/<RunN of the folder>`.
+One walk of the Blob folder tree (folders only, never page files), then each found
+chart's folder listed for its page count, 32 at a time. Nothing is run. Writes
+`utilities/output/located_charts_<date>.csv`: chart_name, run, batch, location,
+page_count (NOT FOUND when missing; one row per folder when in several).
 
 ```bash
 cd core-pipeline && source .venv/bin/activate
-python ../utilities/find_and_batch_run.py charts.txt --dry-run
-python ../utilities/find_and_batch_run.py charts.xlsx --api http://localhost:8001 --skip-completed
+python ../utilities/locate_charts.py ~/charts.txt
+python ../utilities/locate_charts.py ~/charts.xlsx --blob imaging-pipeline/Raw_Input --out ~/located.csv
 ```
 
 ```cmd
 cd core-pipeline && .venv\Scripts\activate.bat
-python ..\utilities\find_and_batch_run.py charts.txt --dry-run
+python ..\utilities\locate_charts.py charts.txt
 ```
