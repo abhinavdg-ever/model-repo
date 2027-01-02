@@ -2234,6 +2234,11 @@ function callAccuracyRows(rows: ChartAccuracy[], filter: ServiceFilter): (string
   return callAccuracyGroups(rows, filter).flatMap((g) => [[g.call, ...g.total], ...g.bands.map((b) => [g.call, ...b])]);
 }
 
+/** Every page, by the Service dropdown (2027-01-02, user: the aggregated table for all pages). */
+function servicePages(rows: ChartAccuracy[], filter: ServiceFilter): ChartAccuracy[] {
+  return rows.map((r) => ({ ...r, pages: r.pages.filter((p) => serviceKept(p, filter)) }));
+}
+
 /** Section 3's pages: the algorithm did not tag them Blank / Junk or Invoice (the member is scored), by the dropdown. */
 function memberScoredRows(rows: ChartAccuracy[], filter: ServiceFilter): ChartAccuracy[] {
   return rows.map((r) => ({ ...r, pages: r.pages.filter((p) => subsetOf(p) === "main" && serviceKept(p, filter)) }));
@@ -2248,10 +2253,12 @@ function useCaseSheets(rows: ChartAccuracy[], whole: (typeof USE_CASES)[number],
   const plain = (h: string[]) => h.map(() => "");
   return [
     { name: `${whole.short} · Calls`, header: CALL_HEADER, rows: callRows(rows), outline: [], header_colors: plain(CALL_HEADER), body_colors: plain(CALL_HEADER) },
-    { name: `${whole.short} · Correct`, header: CALL_ACCURACY_HEADER, rows: callAccuracyRows(rows, filter), outline: [],
+    { name: `${whole.short} · Correct`, header: CALL_ACCURACY_HEADER, rows: callAccuracyRows(rows, "all"), outline: [],
       header_colors: plain(CALL_ACCURACY_HEADER), body_colors: plain(CALL_ACCURACY_HEADER) },
     { name: `${whole.short} · Member scored`, header: head, rows: useCaseRows(memberScoredRows(rows, filter), whole, "main"), outline: [],
       header_colors: head.map((_, i) => (i >= 3 ? whole.color : "")), body_colors: plain(head) },
+    { name: `${whole.short} · All pages`, header: useCaseHeader(whole, "total"), rows: useCaseRows(servicePages(rows, filter), whole, "total"), outline: [],
+      header_colors: useCaseHeader(whole, "total").map((_, i) => (i >= 3 ? whole.color : "")), body_colors: plain(useCaseHeader(whole, "total")) },
   ];
 }
 
@@ -2396,6 +2403,18 @@ function UseCaseReport({ rows, only }: { rows: ChartAccuracy[]; only: string }) 
   return (
     <ReportBox title={whole.title}>
       <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "0.5rem" }}>
+        <button type="button" className="action-icon-btn action-icon-only" onClick={download} disabled={busy}
+                title="Download this view as Excel" aria-label="Download this view as Excel">
+          {busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <FileSpreadsheet size={15} aria-hidden="true" />}
+        </button>
+      </div>
+      <div className="use-case-top">
+        <CallDonut rows={rows} />
+        <CallAccuracyTable rows={rows} filter="all" />
+      </div>
+      {/* 2027-01-02 (user: "put that drop down above that. Not overall page"): the Service dropdown narrows the banded
+          tables below it only; the all-pages table (user: "that aggregated table also for all pages") follows. */}
+      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.8rem" }}>
         <label style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", fontSize: "0.85rem" }}>
           Service
           <select value={filter} onChange={(e) => setFilter(e.target.value as ServiceFilter)}>
@@ -2404,16 +2423,9 @@ function UseCaseReport({ rows, only }: { rows: ChartAccuracy[]; only: string }) 
             <option value="out">Out of service / Not classified</option>
           </select>
         </label>
-        <button type="button" className="action-icon-btn action-icon-only" onClick={download} disabled={busy}
-                title="Download this view as Excel" aria-label="Download this view as Excel">
-          {busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <FileSpreadsheet size={15} aria-hidden="true" />}
-        </button>
-      </div>
-      <div className="use-case-top">
-        <CallDonut rows={rows} />
-        <CallAccuracyTable rows={rows} filter={filter} />
       </div>
       <UseCaseTable whole={whole} subset="main" title="Algo tagged NOT Blank / Junk or Invoice (member scored)" rows={member} />
+      <UseCaseTable whole={whole} subset="total" title="All pages" rows={servicePages(rows, filter)} />
     </ReportBox>
   );
 }
