@@ -2001,9 +2001,11 @@ const PAGE_TYPE = { key: "pageType", label: "Page Type (incl. Invoice)" };
 const USE_CASES: { id: string; title: string; short: string; color: string; metrics: { key: string; label: string }[];
   confidence: string[] }[] = [
   { id: "rr", title: "RR Only", short: "RR", color: "#dbeafe",
-    metrics: [...RR_METRICS, INVOICE], confidence: [...RR_CONFIDENCE, "page_type"] },
+    // 2027-01-02 (user: "Remove Page Type from confidence scoring in RR, RA+RADV"): no Page Type confidence (the
+    // Invoice metric is not the page type).
+    metrics: [...RR_METRICS, INVOICE], confidence: [...RR_CONFIDENCE] },
   { id: "radv", title: "RR + RADV", short: "RADV", color: "#dcfce7",
-    metrics: [...RR_METRICS, INVOICE, SIGNATURE], confidence: [...RR_CONFIDENCE, "page_type", "provider"] },
+    metrics: [...RR_METRICS, INVOICE, SIGNATURE], confidence: [...RR_CONFIDENCE, "provider"] },
   { id: "coding", title: "Coding (RR + Page Type + DOS Year + Provider Signature)", short: "Coding", color: "#ede9fe",
     metrics: [...RR_METRICS, PAGE_TYPE, { key: "dosYear", label: "DOS Year" }, SIGNATURE],
     confidence: [...RR_CONFIDENCE, "page_type", "dos", "provider"] },
