@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   Check,
   ChevronRight,
+  ChevronDown,
   Copy,
   Download,
   ExternalLink,
@@ -2180,38 +2181,45 @@ function callRows(rows: ChartAccuracy[]): (string | number)[][] {
   return [...out, ["Total", pages.length, pages.length ? "100%" : "—"]];
 }
 
-/** Section 2: how many of each call are right. Blank / Junk by its Blank / Junk confidence, Invoice by its page type
- * confidence; the encounters (the Service Window call against the ground truth's) in one row each.
- * [call, confidence, pages, scored, correct, accuracy]. */
-function callAccuracyRows(rows: ChartAccuracy[], filter: ServiceFilter): (string | number)[][] {
+/** Section 2: how many of each call are right, one group per call (2027-01-02, user): Blank / Junk by its Blank / Junk
+ * confidence, Invoice by its page type confidence, Out of Service, Not Classified and In Service (apart) by their DOS
+ * confidence -- the Service Window call against the ground truth's. Each group: its Total, then its bands. */
+type CallRow = [string, number, number, number, string];
+type CallGroup = { id: AlgoCall; call: string; total: CallRow; bands: CallRow[] };
+
+function callAccuracyGroups(rows: ChartAccuracy[], filter: ServiceFilter): CallGroup[] {
   const pages = scoredPages(rows);
-  const labels = REPORT_BANDS.map(([label]) => label);
-  const line = (call: string, band: string, list: PageAccuracy[], right: (p: PageAccuracy) => boolean | null) => {
+  const line = (band: string, list: PageAccuracy[], right: (p: PageAccuracy) => boolean | null): CallRow => {
     const verdicts = list.map(right).filter((v): v is boolean => v != null);
     const correct = verdicts.filter(Boolean).length;
-    return [call, band, list.length, verdicts.length, correct, verdicts.length ? `${Math.round((100 * correct) / verdicts.length)}%` : "—"];
+    return [band, list.length, verdicts.length, correct, verdicts.length ? `${Math.round((100 * correct) / verdicts.length)}%` : "—"];
   };
-  const banded = (call: string, list: PageAccuracy[], key: string, right: (p: PageAccuracy) => boolean | null) => {
-    const groups = labels.map(() => [] as PageAccuracy[]);
+  const group = (id: AlgoCall, key: string, bands: [string, number][], right: (p: PageAccuracy) => boolean | null): CallGroup => {
+    const list = pages.filter((p) => algoCall(p) === id);
+    const buckets = bands.map(() => [] as PageAccuracy[]);
     for (const p of list) {
       const v = p.features?.[key];
-      groups[typeof v === "number" ? bandIndex(Math.round(v * 10000) / 10000, REPORT_BANDS) : labels.length - 1].push(p);
+      buckets[typeof v === "number" ? bandIndex(Math.round(v * 10000) / 10000, bands) : bands.length - 1].push(p);
     }
-    return [...groups.map((g, i) => (g.length ? line(call, labels[i], g, right) : null)).filter((r): r is (string | number)[] => r != null),
-      line(call, "Total", list, right)];
+    return { id, call: ALGO_CALLS.find((c) => c.id === id)!.label, total: line("Total", list, right),
+      bands: buckets.map((b, i) => (b.length ? line(bands[i][0], b, right) : null)).filter((r): r is CallRow => r != null) };
   };
   const verdict = (v: Verdict | null | undefined) => (v == null ? null : v === "yes" || v === "maybe");
   const service = (p: PageAccuracy) => (p.service?.gt && p.service.algo ? p.service.gt === p.service.algo : null);
-  const out: (string | number)[][] = [];
+  const dosBands = metricBands("dos");
+  const out: CallGroup[] = [];
   if (filter === "all") {
-    out.push(...banded("Blank / Junk", pages.filter((p) => algoCall(p) === "bj"), "blank_junk", (p) => verdict(pageVerdicts(p).blankJunk)));
-    out.push(...banded("Invoice", pages.filter((p) => algoCall(p) === "invoice"), "page_type", (p) => verdict(p.scores.pageType)));
+    out.push(group("bj", "blank_junk", REPORT_BANDS, (p) => verdict(pageVerdicts(p).blankJunk)));
+    out.push(group("invoice", "page_type", REPORT_BANDS, (p) => verdict(p.scores.pageType)));
   }
-  if (filter !== "in") {
-    out.push(line("Out of Service / Not Classified", "All", pages.filter((p) => algoCall(p) === "out" || algoCall(p) === "none"), service));
-  }
-  if (filter !== "out") out.push(line("In Service", "All", pages.filter((p) => algoCall(p) === "in"), service));
+  if (filter !== "in") out.push(group("out", "dos", dosBands, service), group("none", "dos", dosBands, service));
+  if (filter !== "out") out.push(group("in", "dos", dosBands, service));
   return out;
+}
+
+/** The groups flat, for Excel: [call, confidence, pages, scored, correct, accuracy]. */
+function callAccuracyRows(rows: ChartAccuracy[], filter: ServiceFilter): (string | number)[][] {
+  return callAccuracyGroups(rows, filter).flatMap((g) => [[g.call, ...g.total], ...g.bands.map((b) => [g.call, ...b])]);
 }
 
 /** Section 3's pages: the algorithm did not tag them Blank / Junk or Invoice (the member is scored), by the dropdown. */
@@ -2248,8 +2256,8 @@ function CallDonut({ rows }: { rows: ChartAccuracy[] }) {
         All pages by the algorithm&apos;s call
         <InfoTip text="Every scored page once: Blank / Junk, else Invoice, else its encounter's date in or out of the chart's Service Window, else Not Classified (no date, or not an encounter page)." />
       </h3>
-      <div style={{ display: "flex", alignItems: "center", gap: "1.5rem", flexWrap: "wrap" }}>
-        <svg viewBox="0 0 100 100" width={150} height={150} role="img" aria-label="Pages by the algorithm's call">
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "1rem" }}>
+        <svg viewBox="0 0 100 100" width={170} height={170} role="img" aria-label="Pages by the algorithm's call">
           <circle cx="50" cy="50" r={radius} fill="none" stroke="#e5e7eb" strokeWidth={14} />
           {counts.map((c) => {
             if (!pages.length || !c.n) return null;
@@ -2265,7 +2273,7 @@ function CallDonut({ rows }: { rows: ChartAccuracy[] }) {
           <text x="50" y="49" textAnchor="middle" fontSize="13" fontWeight={600}>{pages.length.toLocaleString()}</text>
           <text x="50" y="62" textAnchor="middle" fontSize="7">pages</text>
         </svg>
-        <table className="chart-details-table confidence-report-table" style={{ width: "auto", minWidth: 320 }}>
+        <table className="chart-details-table confidence-report-table">
           <thead><tr>{CALL_HEADER.map((h, i) => <th key={h} className={i ? "num" : undefined}>{h}</th>)}</tr></thead>
           <tbody>
             {callRows(rows).map((r) => (
@@ -2286,29 +2294,61 @@ function CallDonut({ rows }: { rows: ChartAccuracy[] }) {
   );
 }
 
-/** Section 2's table. */
-function CallAccuracyTable({ rows, filter }: { rows: ChartAccuracy[]; filter: ServiceFilter }) {
-  const body = useMemo(() => callAccuracyRows(rows, filter), [rows, filter]);
+/** Section 2's table (2027-01-02, user: "look like other tables"; "confidence thingy collapsible"): each call's Total,
+ * its confidence bands open with the arrow. */
+function CallAccuracyTable({ rows, filter, color }: { rows: ChartAccuracy[]; filter: ServiceFilter; color: string }) {
+  const groups = useMemo(() => callAccuracyGroups(rows, filter), [rows, filter]);
+  const [open, setOpen] = useState<Set<AlgoCall>>(new Set());
+  const toggle = (id: AlgoCall) => setOpen((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const tint = REPORT_TINT[color] ?? undefined;
+  const cells = (r: CallRow) => r.slice(1).map((c, i) => (
+    <td key={i} className={`num ${i === 3 ? reportCellClass(c) ?? "" : ""}`}
+        style={{ background: tint, ...(i === 3 ? { fontWeight: 600 } : {}) }}>
+      {typeof c === "number" ? c.toLocaleString() : c}
+    </td>
+  ));
   return (
     <section>
       <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
         How many of each call are correct
-        <InfoTip text="Blank / Junk: the ground truth also says Blank / Junk, by the Blank / Junk confidence. Invoice: the ground truth also says Invoice, by the page type confidence. Encounters: the page's Service Window call (in, out, no date) is the ground truth's; a page with no ground-truth date or no encounter is not scored." />
+        <InfoTip text="Blank / Junk: the ground truth also says Blank / Junk, by the Blank / Junk confidence. Invoice: the ground truth also says Invoice, by the page type confidence. Out of Service, Not Classified, In Service: the page's Service Window call (in, out, no date) is the ground truth's, by the DOS confidence; a page with no ground-truth date or no encounter is not scored. Open a call with the arrow for its confidence bands." />
         <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
       </h3>
       <div className="chart-details-table-wrap">
         <table className="chart-details-table confidence-report-table">
-          <thead><tr>{CALL_ACCURACY_HEADER.map((h, i) => <th key={h} className={i > 1 ? "num" : undefined}>{h}</th>)}</tr></thead>
+          <thead><tr>{CALL_ACCURACY_HEADER.map((h, i) => (
+            <th key={h} className={i > 1 ? "num" : undefined} style={i >= 2 ? { background: color } : undefined}>{h}</th>
+          ))}</tr></thead>
           <tbody>
-            {body.map((r, k) => (
-              <tr key={k} className={r[1] === "Total" || r[1] === "All" ? "chart-details-total" : undefined}>
-                {r.map((c, i) => (
-                  <td key={i} className={i > 1 ? `num ${i === 5 ? reportCellClass(c) ?? "" : ""}` : undefined}>
-                    {i === 0 && k > 0 && body[k - 1][0] === c ? "" : typeof c === "number" ? c.toLocaleString() : c}
-                  </td>
-                ))}
-              </tr>
-            ))}
+            {groups.map((g) => {
+              const isOpen = open.has(g.id);
+              const swatch = ALGO_CALLS.find((c) => c.id === g.id)?.color;
+              return (
+                <Fragment key={g.id}>
+                  <tr className="chart-details-total" style={{ cursor: g.bands.length ? "pointer" : undefined }}
+                      onClick={() => g.bands.length && toggle(g.id)}>
+                    <td>
+                      {g.bands.length ? (isOpen ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />) : null}
+                      <span aria-hidden="true" style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, margin: "0 6px 0 4px", background: swatch }} />
+                      {g.call}
+                    </td>
+                    <td>{isOpen ? "Total" : "All"}</td>
+                    {cells(g.total)}
+                  </tr>
+                  {isOpen ? g.bands.map((b) => (
+                    <tr key={`${g.id}-${b[0]}`}>
+                      <td />
+                      <td>{b[0]}</td>
+                      {cells(b)}
+                    </tr>
+                  )) : null}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -2357,8 +2397,10 @@ function UseCaseReport({ rows, only }: { rows: ChartAccuracy[]; only: string }) 
           {busy ? <Loader2 size={15} className="spin" aria-hidden="true" /> : <FileSpreadsheet size={15} aria-hidden="true" />}
         </button>
       </div>
-      <CallDonut rows={rows} />
-      <CallAccuracyTable rows={rows} filter={filter} />
+      <div className="confidence-report-pair">
+        <CallDonut rows={rows} />
+        <CallAccuracyTable rows={rows} filter={filter} color={whole.color} />
+      </div>
       <UseCaseTable whole={whole} subset="main" title="Algo tagged NOT Blank / Junk or Invoice (member scored)" rows={member} />
     </ReportBox>
   );
