@@ -413,7 +413,7 @@ export type PageCall = { expected: boolean; predicted: boolean; confidence: numb
 export type ServiceCall = "in" | "out" | "none";
 
 /** A date as YYYY-MM-DD from YYYY-MM-DD or M/D/YYYY (else ""). */
-function isoDate(value: string | null | undefined): string {
+export function isoDate(value: string | null | undefined): string {
   const t = (value ?? "").trim();
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t);
   if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;

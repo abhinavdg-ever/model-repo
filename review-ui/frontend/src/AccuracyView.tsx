@@ -92,6 +92,7 @@ import {
   PARTIAL_WEIGHT,
   type ServiceCall,
   SERVICE_FAMILIES,
+  isoDate,
 } from "./accuracy";
 
 type Props = {
@@ -2212,7 +2213,18 @@ function callAccuracyGroups(rows: ChartAccuracy[], filter: ServiceFilter): CallG
     out.push(group("bj", "blank_junk", REPORT_BANDS, (p) => verdict(pageVerdicts(p).blankJunk)));
     out.push(group("invoice", "page_type", REPORT_BANDS, (p) => verdict(p.scores.pageType)));
   }
-  if (filter !== "in") out.push(group("out", "dos", dosBands, service), group("none", "dos", dosBands, service));
+  // 2027-01-02 (user: "check for all in non classified .. if not found - other not found match"): a Not Classified page
+  // that is not a Service Window page type (no call either side) is scored too -- the algorithm's DOS against the
+  // ground truth's: both Not Found a Match, both dated a Match when the From dates agree, else No Match.
+  const dated = (v: unknown) => isoDate(String(v ?? "")) !== "";
+  const notClassified = (p: PageAccuracy) => {
+    if (p.service) return service(p);
+    const gt = p.values?.["GT_DOS From"];
+    const algo = p.values?.["Algo_DOS From"];
+    if (!dated(gt) && !dated(algo)) return true;
+    return dated(gt) && dated(algo) ? isoDate(gt) === isoDate(algo) : false;
+  };
+  if (filter !== "in") out.push(group("out", "dos", dosBands, service), group("none", "dos", dosBands, notClassified));
   if (filter !== "out") out.push(group("in", "dos", dosBands, service));
   return out;
 }
@@ -2315,7 +2327,7 @@ function CallAccuracyTable({ rows, filter }: { rows: ChartAccuracy[]; filter: Se
     <section>
       <h3 style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
         How many of each call are correct
-        <InfoTip text="Blank / Junk: the ground truth also says Blank / Junk, by the Blank / Junk confidence. Invoice: the ground truth also says Invoice, by the page type confidence. Out of Service, Not Classified, In Service: the page's Service Window call (in, out, no date) is the ground truth's, by the DOS confidence; a page with no ground-truth date or no encounter is not scored. Open a call with the arrow for its confidence bands." />
+        <InfoTip text="Blank / Junk: the ground truth also says Blank / Junk, by the Blank / Junk confidence. Invoice: the ground truth also says Invoice, by the page type confidence. Out of Service, In Service: the page's Service Window call (in, out, no date) is the ground truth's, by the DOS confidence. Not Classified: a note page with no date matches a ground truth with no date; any other page matches when both sides have no DOS (or the same DOS). Open a call with the arrow for its confidence bands." />
         <span style={{ marginLeft: "auto" }}><CopySectionTable /></span>
       </h3>
       <div className="chart-details-table-wrap">
