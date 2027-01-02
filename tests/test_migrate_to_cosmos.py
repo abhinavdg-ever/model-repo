@@ -53,6 +53,28 @@ def test_manifests_users_is_a_mode_of_its_own():
         migrate.main(["--manifests-users", "--all"])
 
 
+def test_ground_truth_only_copies_no_manifest(monkeypatch):
+    # 2027-01-02 (user: "How to copy only ground truth?"): --ground-truth reads no manifest rows.
+    seen = []
+
+    def fake_rows(conn, sql, params=()):
+        seen.append(sql)
+        return [{"id": 7, "chart_name": "CHART_A", "page_number": 1}] if "FROM page_ground_truth " in sql else []
+
+    monkeypatch.setattr(migrate, "rows", fake_rows)
+    monkeypatch.setattr(migrate, "chart_review_doc", lambda *a: {"id": "chart", "chart_name": "CHART_A"})
+    out = migrate.migrate_manifest_and_ground_truth(None, None, ["CHART_A"], dry_run=True, manifest_rows=False)
+    assert out == {"manifest_rows": 0, "ground_truth_pages": 1, "chart_reviews": 1}
+    assert not any("manifest_member_list" in s for s in seen)
+
+
+def test_ground_truth_charts_unions_the_tables(monkeypatch):
+    monkeypatch.setattr(migrate, "has_table", lambda conn, t: t in ("page_ground_truth", "chart_allocation"))
+    monkeypatch.setattr(migrate, "rows", lambda conn, sql, params=(): [{"chart_name": "B"}] if "allocation" in sql
+                        else [{"chart_name": "A"}, {"chart_name": "B"}])
+    assert migrate.ground_truth_charts(None) == ["A", "B"]
+
+
 def test_progress_streams_counts(capsys):
     # 2027-01-01 (user: "Any code migration should stream progress").
     shown = migrate.Progress("rows", 40)

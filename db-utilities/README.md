@@ -97,6 +97,8 @@ $PY -m dbutil copy-to-cosmos   --chart-list charts.txt --dry-run   # counts only
 $PY -m dbutil copy-to-cosmos   --chart-list charts.txt             # or --all, --since-last
 $PY -m dbutil copy-to-cosmos   --chart-list charts.txt --deployment 1.1   # stamp a deployment version
 $PY -m dbutil copy-to-cosmos   --manifests-users                   # every manifest row + user only (no results, no GT)
+$PY -m dbutil copy-to-cosmos   --ground-truth                      # ground truth + users only (no results, no manifest)
+$PY -m dbutil copy-to-cosmos   --ground-truth --chart-list charts.txt   # ground truth of these charts only
 $PY -m dbutil copy-to-postgres --chart-list charts.txt --dry-run
 $PY -m dbutil copy-to-postgres --chart-list charts.txt             # or --all
 

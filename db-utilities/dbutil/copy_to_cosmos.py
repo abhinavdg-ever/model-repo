@@ -324,12 +324,14 @@ class Progress:
 
 
 def migrate_manifest_and_ground_truth(conn: Any, store: Any, names: list[str], *, dry_run: bool,
-                                      ground_truth: bool = True) -> dict[str, int]:
+                                      ground_truth: bool = True, manifest_rows: bool = True) -> dict[str, int]:
     """Manifest rows (record_id = chart name) and ground truth, for the given chart names.
-    ``ground_truth=False`` copies the manifest only (--manifests-users)."""
+    ``ground_truth=False`` copies the manifest only (--manifests-users); ``manifest_rows=False`` the ground
+    truth only (--ground-truth)."""
     from common.db.cosmos_store import _json
 
-    manifest = rows(conn, "SELECT * FROM manifest_member_list WHERE record_id = ANY(%s)", (names,))
+    manifest = (rows(conn, "SELECT * FROM manifest_member_list WHERE record_id = ANY(%s)", (names,))
+                if manifest_rows else [])
     gt = (rows(conn, "SELECT * FROM page_ground_truth WHERE chart_name = ANY(%s)", (names,))
           if ground_truth else [])
     entries: dict[int, list[dict[str, Any]]] = {}
@@ -367,11 +369,25 @@ def migrate_manifest_and_ground_truth(conn: Any, store: Any, names: list[str], *
         shown = Progress("manifest / ground truth cleanup (charts)", len(names))
         for n in names:
             shown.tick()
-            prune(store._c["manifest"], n, keep_manifest.get(n, set()))
+            if manifest_rows:
+                prune(store._c["manifest"], n, keep_manifest.get(n, set()))
             if ground_truth:
                 prune(gt_container, n, keep_gt.get(n, set()))
     return {"manifest_rows": len(manifest), "ground_truth_pages": len(gt),
             "chart_reviews": sum(1 for r in reviews.values() if r is not None)}
+
+
+GROUND_TRUTH_TABLES = ("page_ground_truth", "chart_ground_truth", "chart_review", "encounter_review",
+                       "chart_review_entry", "chart_allocation")
+
+
+def ground_truth_charts(conn: Any) -> list[str]:
+    """Every chart name with a row in any ground-truth table (--ground-truth)."""
+    found: set[str] = set()
+    for table in GROUND_TRUTH_TABLES:
+        if has_table(conn, table):
+            found |= {str(r["chart_name"]) for r in rows(conn, f"SELECT DISTINCT chart_name FROM {table}")}
+    return sorted(found)
 
 
 STATE_FILE = DBUTIL / "output" / "cosmos_sync_state.json"
@@ -583,6 +599,9 @@ def main(argv: list[str] | None = None) -> int:
                       help="charts changed since the last successful sync, plus failed copies")
     pick.add_argument("--manifests-users", action="store_true",
                       help="every manifest row and every user only: no chart results, no ground truth")
+    pick.add_argument("--ground-truth", action="store_true",
+                      help="ground truth only (page labels, member decision, encounters, reviewed mark, allocation) "
+                           "and users: no chart results, no manifest; with --chart-list only those charts")
     ap.add_argument("--chart-list", metavar="FILE",
                     help="optional .txt of chart names, one per line: alone = only these charts; "
                          "with --all / --changed-since / --since-last = narrowed to these")
@@ -608,15 +627,18 @@ def main(argv: list[str] | None = None) -> int:
         if not listed:
             ap.error(f"--chart-list: no chart names in {args.chart_list}")
         print(f"chart list: {len(listed)} chart(s) from {args.chart_list}")
-    elif not (args.chart or args.all or args.changed_since or args.since_last or args.manifests_users):
-        ap.error("pick one of --chart, --all, --changed-since, --since-last, --manifests-users or --chart-list")
+    elif not (args.chart or args.all or args.changed_since or args.since_last or args.manifests_users
+              or args.ground_truth):
+        ap.error("pick one of --chart, --all, --changed-since, --since-last, --manifests-users, --ground-truth "
+                 "or --chart-list")
     if args.manifests_users and listed is not None:
         ap.error("--manifests-users copies every manifest: leave out --chart-list")
     # Alone (or with --all): just the listed charts; with --chart: both.
     narrow = listed is not None and bool(args.changed_since or args.since_last)
     global DEPLOYMENT
     DEPLOYMENT = (args.deployment or "").strip() or None
-    if listed is not None and not narrow:
+    gt_list = listed if args.ground_truth else None
+    if listed is not None and not narrow and not args.ground_truth:
         args.chart = list(dict.fromkeys((args.chart or []) + listed))
         args.all = False
 
@@ -647,6 +669,16 @@ def main(argv: list[str] | None = None) -> int:
             verb = "would copy" if args.dry_run else "copied"
             print(f"manifest: {verb} {extra['manifest_rows']} row(s) for {len(names)} chart(s); "
                   f"users: {verb} {users}")
+            return 0
+        if args.ground_truth:
+            # 2027-01-02 (user: "How to copy only ground truth?"): every chart with any ground truth, review mark or
+            # allocation (or the --chart-list ones), and the users who entered it.
+            names = gt_list or ground_truth_charts(conn)
+            extra = migrate_manifest_and_ground_truth(conn, store, names, dry_run=args.dry_run, manifest_rows=False)
+            users = migrate_users(conn, dry_run=args.dry_run)
+            verb = "would copy" if args.dry_run else "copied"
+            print(f"ground truth: {verb} {extra['ground_truth_pages']} page(s) and {extra['chart_reviews']} chart "
+                  f"doc(s) for {len(names)} chart(s); users: {verb} {users}")
             return 0
         if incremental:
             if args.since_last:
