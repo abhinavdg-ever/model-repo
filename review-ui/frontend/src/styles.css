@@ -8227,3 +8227,15 @@ html[data-full-view] .topbar {
 .allocation-result-ok { color: #1a7f37; font-weight: 600; }
 .allocation-result-same { color: #57606a; font-weight: 600; }
 .allocation-summary { display: flex; gap: 14px; font-size: 13px; color: #57606a; margin-top: 8px; }
+
+/* 2027-01-02 (user: "look and feel similar to the outside"): the Confidence Report's views read as the other
+   Confidence Analysis tabs -- no box around them, plain tables. */
+.confidence-report-box { border: none; border-radius: 0; padding: 0; margin: 0.6rem 0 0; background: transparent; }
+.confidence-report-box-title { display: none; }
+.confidence-report-table { border: none; }
+.confidence-report-table th,
+.confidence-report-table td { border: none; border-bottom: 1px solid #e7e5e4; }
+.confidence-report-table .chart-details-total td { border-top: none; }
+.confidence-report-table td { font-size: inherit; }
+.confidence-report-table thead th { font-size: inherit; }
+.confidence-report-pair .confidence-report-table thead th { height: auto; }

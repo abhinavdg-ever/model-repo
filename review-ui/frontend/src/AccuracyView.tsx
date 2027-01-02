@@ -2118,7 +2118,7 @@ function UseCaseTable({ whole, subset, title, rows, paired = false }: { whole: (
         <table className="chart-details-table confidence-report-table">
           <thead>
             <tr>{header.map((h, i) => (
-              <th key={h} className={i ? "num" : undefined} style={i >= 3 ? { background: use.color } : undefined}>{h}</th>
+              <th key={h} className={i ? "num" : undefined} >{h}</th>
             ))}</tr>
           </thead>
           <tbody>
@@ -2126,7 +2126,7 @@ function UseCaseTable({ whole, subset, title, rows, paired = false }: { whole: (
               <tr key={String(r[0])} className={r[0] === "Total" ? "chart-details-total" : undefined}>
                 {r.map((c, i) => (
                   <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(c) ?? "" : ""}` : undefined}
-                      style={i >= 3 ? { background: REPORT_TINT[use.color] ?? undefined, ...(i === r.length - 1 ? { fontWeight: 600 } : {}) }
+                      style={i >= 3 && i === r.length - 1 ? { fontWeight: 600 }
                         : undefined}><ReportValue value={c} /></td>
                 ))}
               </tr>
@@ -2296,7 +2296,7 @@ function CallDonut({ rows }: { rows: ChartAccuracy[] }) {
 
 /** Section 2's table (2027-01-02, user: "look like other tables"; "confidence thingy collapsible"): each call's Total,
  * its confidence bands open with the arrow. */
-function CallAccuracyTable({ rows, filter, color }: { rows: ChartAccuracy[]; filter: ServiceFilter; color: string }) {
+function CallAccuracyTable({ rows, filter }: { rows: ChartAccuracy[]; filter: ServiceFilter }) {
   const groups = useMemo(() => callAccuracyGroups(rows, filter), [rows, filter]);
   const [open, setOpen] = useState<Set<AlgoCall>>(new Set());
   const toggle = (id: AlgoCall) => setOpen((prev) => {
@@ -2304,10 +2304,9 @@ function CallAccuracyTable({ rows, filter, color }: { rows: ChartAccuracy[]; fil
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
-  const tint = REPORT_TINT[color] ?? undefined;
   const cells = (r: CallRow) => r.slice(1).map((c, i) => (
     <td key={i} className={`num ${i === 3 ? reportCellClass(c) ?? "" : ""}`}
-        style={{ background: tint, ...(i === 3 ? { fontWeight: 600 } : {}) }}>
+        style={i === 3 ? { fontWeight: 600 } : undefined}>
       {typeof c === "number" ? c.toLocaleString() : c}
     </td>
   ));
@@ -2321,7 +2320,7 @@ function CallAccuracyTable({ rows, filter, color }: { rows: ChartAccuracy[]; fil
       <div className="chart-details-table-wrap">
         <table className="chart-details-table confidence-report-table">
           <thead><tr>{CALL_ACCURACY_HEADER.map((h, i) => (
-            <th key={h} className={i > 1 ? "num" : undefined} style={i >= 2 ? { background: color } : undefined}>{h}</th>
+            <th key={h} className={i > 1 ? "num" : undefined} >{h}</th>
           ))}</tr></thead>
           <tbody>
             {groups.map((g) => {
@@ -2399,7 +2398,7 @@ function UseCaseReport({ rows, only }: { rows: ChartAccuracy[]; only: string }) 
       </div>
       <div className="confidence-report-pair">
         <CallDonut rows={rows} />
-        <CallAccuracyTable rows={rows} filter={filter} color={whole.color} />
+        <CallAccuracyTable rows={rows} filter={filter} />
       </div>
       <UseCaseTable whole={whole} subset="main" title="Algo tagged NOT Blank / Junk or Invoice (member scored)" rows={member} />
     </ReportBox>
@@ -2697,7 +2696,7 @@ function ConfidenceReport({ rows: allRows, tagRows: allTagRows }: { rows: ChartA
   // 2026-12-18 (user: "Toggle by pages (Remove pages out of service) Yes/No ... the junk and all will still be
   // considered"): Yes leaves out the pages the algorithm puts out of the Service Window; every other page stays.
   const [dropOut, setDropOut] = useState(false);
-  const [view, setView] = useState("all");
+  const [view, setView] = useState<string>(USE_CASES[0].id);
   const rows = useMemo(() => (dropOut ? withoutOutOfService(allRows) : allRows), [allRows, dropOut]);
   const tagRows = useMemo(() => (dropOut ? withoutOutOfService(allTagRows) : allTagRows), [allTagRows, dropOut]);
   const removed = useMemo(() => allRows.reduce((sum, r) => sum + r.pages.filter((p) => p.service?.algo === "out").length, 0), [allRows]);
@@ -2762,7 +2761,8 @@ function ConfidenceReport({ rows: allRows, tagRows: allTagRows }: { rows: ChartA
       {error ? <p className="chart-details-note">{error}</p> : null}
       {/* 2026-12-21 (user: "Keep them as separate tabs"): All Metrics and each use case on its own tab. */}
       <div className="output-tabs confidence-tabs" role="tablist" aria-label="Confidence Report views">
-        {[["all", "All Metrics"], ...USE_CASES.map((u) => [u.id, u.title.split(" (")[0]])].map(([id, label]) => (
+        {/* 2027-01-02 (user: "Move the all metrics tab to last"). */}
+        {[...USE_CASES.map((u) => [u.id, u.title.split(" (")[0]]), ["all", "All Metrics"]].map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={view === id}
                   className={view === id ? "active" : undefined} onClick={() => setView(id)}>{label}</button>
         ))}
@@ -2807,7 +2807,7 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
     return next;
   });
   const all = report.total.pages.length;
-  const { keys, labels, colors, tints } = set.columns;
+  const { keys, labels } = set.columns;
   const header = reportHeader(subsetLabels(labels, set.subset));
   const note = set.subset === "main"
     ? "Pages the algorithm did not tag Blank / Junk or Invoice, by page confidence. Overall (7): a page matches when none of the 7 metrics is a No Match."
@@ -2832,7 +2832,7 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
         <table className="chart-details-table confidence-report-table">
           <thead>
             <tr>{header.map((h, i) => (
-              <th key={h} className={i ? "num" : undefined} style={i >= 3 ? { background: colors[i - 3] } : undefined}>{h}</th>
+              <th key={h} className={i ? "num" : undefined} >{h}</th>
             ))}</tr>
           </thead>
           <tbody>
@@ -2844,7 +2844,7 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
                       onClick={() => toggle(b.label)} aria-expanded={open} title="Show / hide its clusters">
                     {reportLine(b, all).map((c, i) => (
                       <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(c) ?? "" : ""}` : undefined}
-                          style={i >= 3 ? { background: tints[i - 3] } : undefined}>
+                          >
                         {i === 0 ? <span title={String(c)}>{`${open ? "▾" : "▸"} ${c}`}</span> : <ReportValue value={c} />}
                       </td>
                     ))}
@@ -2853,7 +2853,7 @@ function ReportTable({ set, report }: { set: (typeof REPORT_SUBSETS)[number]; re
                     <tr key={`${b.label}|${c.cluster}`} className={`confidence-report-cluster${k % 2 ? " is-odd" : ""}`}>
                       {reportClusterLine(c, all, keys, set.subset).map((v, i) => (
                         <td key={i} className={i ? `num ${i >= 3 ? reportCellClass(v) ?? "" : ""}` : undefined}
-                            style={i ? (i >= 3 ? { background: tints[i - 3] } : undefined) : { paddingLeft: "1.6rem" }}
+                            style={i ? undefined : { paddingLeft: "1.6rem" }}
                             title={i === 0 ? String(v).trim() : undefined}>
                           <ReportValue value={v} />
                         </td>
