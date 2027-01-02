@@ -2022,8 +2022,11 @@ function useCaseOn(use: (typeof USE_CASES)[number], subset: ReportSubset): (type
   if (subset === "invoice") {
     // 2026-12-21 (user): Page Type, DOS (when the set has it) and Orientation.
     // 2026-12-24 (user: "So Invoice pages only Page type, DOS and Orientation to be compared"): in every view.
-    return { ...use, metrics: use.metrics.filter((m) => m.key === "pageType" || m.key.startsWith("dos") || m.key === "orientation")
-      .map((m) => (m.key === "pageType" ? { ...m, label: "Invoice" } : m)),
+    // 2027-01-02 (user: "fix the RR invoice table missing Invoice column"): RR / RADV have an Invoice metric, not Page
+    // Type -- on an invoice page it reads the page's Page Type verdict (Invoice against the ground truth's type).
+    const kept = use.metrics.filter((m) => m.key === "pageType" || m.key === "invoice" || m.key.startsWith("dos") || m.key === "orientation")
+      .map((m) => (m.key === "pageType" || m.key === "invoice" ? { key: "pageType", label: "Invoice" } : m));
+    return { ...use, metrics: kept.filter((m, i) => kept.findIndex((x) => x.key === m.key) === i),
       // 2027-01-02 (user: "Invoice you still band on page type like earlier"; weight 1, RR and RADV too): an invoice
       // page is banded on Page Type (Invoice is its type) whether or not the use case bands other pages on it.
       confidence: ["page_type", ...use.confidence.filter((k) => k === "dos" || k === "orientation")] };
