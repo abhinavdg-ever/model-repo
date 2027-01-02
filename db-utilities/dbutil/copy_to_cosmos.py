@@ -384,15 +384,19 @@ def migrate_manifest_and_ground_truth(conn: Any, store: Any, names: list[str], *
 
 # 2027-01-02 (user: "add longer retries"): a request Cosmos refuses as too many (429) is retried up to 100 times,
 # waiting up to 300 s in all (the SDK default: 9 tries, 30 s), so a copy rides out throttling instead of stopping.
-# Given as a connection policy, which every azure-cosmos 4.x takes (the retry_throttle_* keywords are only in newer ones:
-# an older SDK on the VM passed them on and failed "unexpected keyword argument", 2027-01-02).
-def throttle_retries() -> dict[str, Any]:
-    from azure.cosmos._retry_options import RetryOptions
-    from azure.cosmos.documents import ConnectionPolicy
-
-    policy = ConnectionPolicy()
-    policy.RetryOptions = RetryOptions(max_retry_attempt_count=100, max_wait_time_in_seconds=300)
-    return {"connection_policy": policy}
+# Set on the client after it is built (2027-01-02): the VM's cosmos_store._containers takes no CosmosClient options and
+# older azure-cosmos has no retry_throttle_* keywords -- both failed "unexpected keyword argument". The SDK reads these
+# options on every request.
+def longer_retries(containers: Any) -> Any:
+    """``containers`` (a dict of container clients, or one) with the throttle retries above; returned as given."""
+    for c in (containers.values() if isinstance(containers, dict) else [containers]):
+        try:
+            options = c.client_connection.connection_policy.RetryOptions
+            options._max_retry_attempt_count = 100
+            options._max_wait_time_in_seconds = 300
+        except AttributeError:
+            pass
+    return containers
 
 
 class _Pacer:
@@ -468,7 +472,7 @@ def paced_containers() -> dict[str, Any]:
     """The pipeline's Cosmos containers, with the longer throttle retries and PACER."""
     from common.db.cosmos_store import _containers
 
-    return {name: _Paced(c) for name, c in _containers(**throttle_retries()).items()}
+    return {name: _Paced(c) for name, c in longer_retries(_containers()).items()}
 
 DEFAULT_WHAT = ("results", "manifest", "ground_truth", "deletions")
 
@@ -689,9 +693,9 @@ def _container(name: str) -> Any:
 
     from common.db.cosmos_store import cosmos_credential
 
-    db = CosmosClient(os.environ["COSMOS_ENDPOINT"], credential=cosmos_credential(), **throttle_retries()).get_database_client(
+    db = CosmosClient(os.environ["COSMOS_ENDPOINT"], credential=cosmos_credential()).get_database_client(
         (os.environ.get("COSMOS_DATABASE") or "imaging").strip())
-    return _Paced(db.get_container_client(name))
+    return _Paced(longer_retries(db.get_container_client(name)))
 
 
 def copy_cost(conn, store, chart, *, dry_run: bool) -> bool:
