@@ -96,9 +96,20 @@ PY=../core-pipeline/.venv/bin/python          # Windows: ..\core-pipeline\.venv\
 $PY -m dbutil copy-to-cosmos   --chart-list charts.txt --dry-run   # counts only
 $PY -m dbutil copy-to-cosmos   --chart-list charts.txt             # or --all, --since-last
 $PY -m dbutil copy-to-cosmos   --chart-list charts.txt --deployment 1.1   # stamp a deployment version
-$PY -m dbutil copy-to-cosmos   --manifests-users                   # every manifest row + user only (no results, no GT)
-$PY -m dbutil copy-to-cosmos   --ground-truth                      # ground truth + users only (no results, no manifest)
+$PY -m dbutil copy-to-cosmos   --users                             # every user only
+$PY -m dbutil copy-to-cosmos   --manifest                          # every manifest row only
+$PY -m dbutil copy-to-cosmos   --ground-truth                      # every chart's ground truth only
 $PY -m dbutil copy-to-cosmos   --ground-truth --chart-list charts.txt   # ground truth of these charts only
+$PY -m dbutil copy-to-cosmos   --all --results                     # chart results only (pages, runs, usage, cost)
+```
+
+What to copy: `--results` (chart, pages, every result, runs / jobs, usage, cost), `--manifest`, `--ground-truth`
+(page labels + history, member decision, encounters, reviewed mark, allocation), `--users`, `--deletions`. Combine
+any. None given = results + manifest + ground truth + deletions; **users only with `--users`**. Which charts:
+`--chart` / `--chart-list` / `--all` / `--changed-since` / `--since-last` (manifest / ground truth / users /
+deletions alone need none: every chart that has them). The `--since-last` mark moves only on a full copy.
+
+```bash
 $PY -m dbutil copy-to-postgres --chart-list charts.txt --dry-run
 $PY -m dbutil copy-to-postgres --chart-list charts.txt             # or --all
 

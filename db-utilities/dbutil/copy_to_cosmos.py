@@ -15,7 +15,12 @@ with Postgres; a mismatch is reported and the run exits 1.
     ../core-pipeline/.venv/bin/python -m dbutil copy-to-cosmos --changed-since 2026-11-10  # incremental
     ../core-pipeline/.venv/bin/python -m dbutil copy-to-cosmos --since-last           # since the last sync
     ../core-pipeline/.venv/bin/python -m dbutil copy-to-cosmos --chart-list charts.txt  # only these charts
-    ../core-pipeline/.venv/bin/python -m dbutil copy-to-cosmos --manifests-users    # every manifest row + user only
+    ../core-pipeline/.venv/bin/python -m dbutil copy-to-cosmos --manifest --users   # every manifest row + every user
+    ../core-pipeline/.venv/bin/python -m dbutil copy-to-cosmos --ground-truth       # every chart's ground truth only
+
+What to copy (2027-01-02, user): --results (chart, pages, every result, runs / jobs, usage, cost), --manifest,
+--ground-truth (page labels, member decision, encounters, reviewed mark, allocation), --users, --deletions; combine
+any. None given = results + manifest + ground truth + deletions. Users are copied only with --users.
 
 Chart list (2026-11-15, user, optional): --chart-list FILE, a .txt with one chart name per line
 (blank lines and # comments ignored; commas / tabs also separate names). Alone it copies just
@@ -27,7 +32,7 @@ Incremental (2026-11-14, user): --changed-since / --since-last copy only the cha
 newer updated_at in Postgres (chart, pages, any result table, member summary, jobs, page
 ground truth or its entries, manifest), plus every chart in the live mirror's failed list
 (cosmos_mirror_failed.tsv in the log folder: DB_BACKEND=both copies that failed). Users are
-copied when a user or a sign-in changed. --since-last remembers when the last successful sync
+copied (with --users) when a user or a sign-in changed. --since-last remembers when the last successful sync
 started (db-utilities/output/cosmos_sync_state.json); a sync with a count mismatch does not move
 it, and synced charts leave the failed list. A changed chart is replaced in Cosmos whole.
 
@@ -326,7 +331,7 @@ class Progress:
 def migrate_manifest_and_ground_truth(conn: Any, store: Any, names: list[str], *, dry_run: bool,
                                       ground_truth: bool = True, manifest_rows: bool = True) -> dict[str, int]:
     """Manifest rows (record_id = chart name) and ground truth, for the given chart names.
-    ``ground_truth=False`` copies the manifest only (--manifests-users); ``manifest_rows=False`` the ground
+    ``ground_truth=False`` copies the manifest only (--manifest); ``manifest_rows=False`` the ground
     truth only (--ground-truth)."""
     from common.db.cosmos_store import _json
 
@@ -375,6 +380,48 @@ def migrate_manifest_and_ground_truth(conn: Any, store: Any, names: list[str], *
                 prune(gt_container, n, keep_gt.get(n, set()))
     return {"manifest_rows": len(manifest), "ground_truth_pages": len(gt),
             "chart_reviews": sum(1 for r in reviews.values() if r is not None)}
+
+
+DEFAULT_WHAT = ("results", "manifest", "ground_truth", "deletions")
+
+
+def copy_without_results(conn: Any, store: Any, args: Any, want: set[str], started: str = "",
+                         failed_file: Optional[Path] = None) -> int:
+    """--manifest / --ground-truth / --users / --deletions without --results (2027-01-02, user). Charts: the ones
+    picked (--chart, --chart-list, --changed-since / --since-last: those with newer manifest / ground truth), else
+    every chart that has a manifest row / ground truth. The --since-last mark and the failed list stay as they are."""
+    verb = "would copy" if args.dry_run else "copied"
+    since = None
+    if args.since_last:
+        since = load_state().get("last_sync_started")
+        if not since:
+            print(f"No earlier sync recorded in {STATE_FILE}. Run --all once (or --changed-since).")
+            return 2
+    elif args.changed_since:
+        since = args.changed_since
+    picked: Optional[list[str]] = None
+    if since is not None:
+        picked = sorted(changed_charts(conn, since)[1])
+        print(f"since {since}: {len(picked)} chart(s) with newer manifest / ground truth")
+    elif args.chart and not args.all:
+        picked = list(args.chart)
+    if since is not None and getattr(args, "listed", None):   # --chart-list narrowing --since-last / --changed-since
+        picked = sorted(set(picked or []) & set(args.listed))
+    if "manifest" in want:
+        names = picked if picked is not None else [r["record_id"] for r in rows(
+            conn, "SELECT DISTINCT record_id FROM manifest_member_list ORDER BY record_id")]
+        out = migrate_manifest_and_ground_truth(conn, store, names, dry_run=args.dry_run, ground_truth=False)
+        print(f"manifest: {verb} {out['manifest_rows']} row(s) for {len(names)} chart(s)")
+    if "ground_truth" in want:
+        names = picked if picked is not None else ground_truth_charts(conn)
+        out = migrate_manifest_and_ground_truth(conn, store, names, dry_run=args.dry_run, manifest_rows=False)
+        print(f"ground truth: {verb} {out['ground_truth_pages']} page(s) and {out['chart_reviews']} chart doc(s) "
+              f"for {len(names)} chart(s)")
+    if "users" in want:
+        print(f"users: {verb} {migrate_users(conn, dry_run=args.dry_run)}")
+    if "deletions" in want:
+        print(f"chart deletions: {verb} {migrate_deletions(conn, dry_run=args.dry_run, since=since)}")
+    return 0
 
 
 GROUND_TRUTH_TABLES = ("page_ground_truth", "chart_ground_truth", "chart_review", "encounter_review",
@@ -597,11 +644,16 @@ def main(argv: list[str] | None = None) -> int:
                       help="charts changed in Postgres after WHEN (YYYY-MM-DD or ISO time), plus failed copies")
     pick.add_argument("--since-last", action="store_true",
                       help="charts changed since the last successful sync, plus failed copies")
-    pick.add_argument("--manifests-users", action="store_true",
-                      help="every manifest row and every user only: no chart results, no ground truth")
-    pick.add_argument("--ground-truth", action="store_true",
-                      help="ground truth only (page labels, member decision, encounters, reviewed mark, allocation) "
-                           "and users: no chart results, no manifest; with --chart-list only those charts")
+    # 2027-01-02 (user: "dont copy users in all.. have tags for all"): WHAT is copied, combinable. None given =
+    # results + manifest + ground truth + deletions; users only with --users.
+    what = ap.add_argument_group("what to copy (combine any; none = results, manifest, ground truth, deletions)")
+    what.add_argument("--results", action="store_true",
+                      help="the chart, its pages and every result, runs / jobs, usage and cost")
+    what.add_argument("--manifest", action="store_true", help="manifest rows (the member each chart is for)")
+    what.add_argument("--ground-truth", action="store_true",
+                      help="page labels with their history, member decision, encounters, reviewed mark, allocation")
+    what.add_argument("--users", action="store_true", help="every user and their last sign-ins")
+    what.add_argument("--deletions", action="store_true", help="the chart deletion log")
     ap.add_argument("--chart-list", metavar="FILE",
                     help="optional .txt of chart names, one per line: alone = only these charts; "
                          "with --all / --changed-since / --since-last = narrowed to these")
@@ -627,18 +679,16 @@ def main(argv: list[str] | None = None) -> int:
         if not listed:
             ap.error(f"--chart-list: no chart names in {args.chart_list}")
         print(f"chart list: {len(listed)} chart(s) from {args.chart_list}")
-    elif not (args.chart or args.all or args.changed_since or args.since_last or args.manifests_users
-              or args.ground_truth):
-        ap.error("pick one of --chart, --all, --changed-since, --since-last, --manifests-users, --ground-truth "
-                 "or --chart-list")
-    if args.manifests_users and listed is not None:
-        ap.error("--manifests-users copies every manifest: leave out --chart-list")
+    want = {k for k in ("results", "manifest", "ground_truth", "users", "deletions") if getattr(args, k)} \
+        or set(DEFAULT_WHAT)
+    selected = bool(listed is not None or args.chart or args.all or args.changed_since or args.since_last)
+    if "results" in want and not selected:
+        ap.error("results need charts: pick one of --chart, --all, --changed-since, --since-last or --chart-list")
     # Alone (or with --all): just the listed charts; with --chart: both.
     narrow = listed is not None and bool(args.changed_since or args.since_last)
     global DEPLOYMENT
     DEPLOYMENT = (args.deployment or "").strip() or None
-    gt_list = listed if args.ground_truth else None
-    if listed is not None and not narrow and not args.ground_truth:
+    if listed is not None and not narrow:
         args.chart = list(dict.fromkeys((args.chart or []) + listed))
         args.all = False
 
@@ -658,28 +708,10 @@ def main(argv: list[str] | None = None) -> int:
         started = conn.execute("SELECT now() AS t").fetchone()["t"].astimezone(timezone.utc).isoformat(timespec="seconds")
         gt_only: set[str] = set()
         since = None
-        sync_users = True   # 2026-12-29 (user: "users should get migrated"): every copy, not only --all
-        if args.manifests_users:
-            # 2027-01-01 (user: "transfer all manifests and users"): the manifest and users only.
-            names = [r["record_id"] for r in rows(
-                conn, "SELECT DISTINCT record_id FROM manifest_member_list ORDER BY record_id")]
-            extra = migrate_manifest_and_ground_truth(conn, store, names, dry_run=args.dry_run,
-                                                      ground_truth=False)
-            users = migrate_users(conn, dry_run=args.dry_run)
-            verb = "would copy" if args.dry_run else "copied"
-            print(f"manifest: {verb} {extra['manifest_rows']} row(s) for {len(names)} chart(s); "
-                  f"users: {verb} {users}")
-            return 0
-        if args.ground_truth:
-            # 2027-01-02 (user: "How to copy only ground truth?"): every chart with any ground truth, review mark or
-            # allocation (or the --chart-list ones), and the users who entered it.
-            names = gt_list or ground_truth_charts(conn)
-            extra = migrate_manifest_and_ground_truth(conn, store, names, dry_run=args.dry_run, manifest_rows=False)
-            users = migrate_users(conn, dry_run=args.dry_run)
-            verb = "would copy" if args.dry_run else "copied"
-            print(f"ground truth: {verb} {extra['ground_truth_pages']} page(s) and {extra['chart_reviews']} chart "
-                  f"doc(s) for {len(names)} chart(s); users: {verb} {users}")
-            return 0
+        sync_users = "users" in want   # 2027-01-02 (user): users only with --users
+        if "results" not in want:
+            args.listed = listed
+            return copy_without_results(conn, store, args, want, started, failed_file)
         if incremental:
             if args.since_last:
                 since = load_state().get("last_sync_started")
@@ -693,7 +725,7 @@ def main(argv: list[str] | None = None) -> int:
             charts = rows(conn, "SELECT * FROM chart_list WHERE id = ANY(%s) OR chart_name = ANY(%s) ORDER BY id",
                           (sorted(ids), sorted(names | failed)))
             gt_only = (names | failed) - {c["chart_name"] for c in charts}
-            sync_users = users_changed(conn, since)
+            sync_users = sync_users and users_changed(conn, since)
             print(f"since {since}: {len(ids)} chart(s) with newer results, {len(names)} with newer ground truth / "
                   f"manifest, {len(failed)} in the failed list ({failed_file.name})")
             if unknown:
@@ -768,17 +800,21 @@ def main(argv: list[str] | None = None) -> int:
                     with lock:
                         bad += 1
                         print(f"FAILED: {exc}")
-        extra = migrate_manifest_and_ground_truth(
-            conn, store, sorted({c["chart_name"] for c in charts} | gt_only), dry_run=args.dry_run)
+        extra = {"manifest_rows": 0, "ground_truth_pages": 0, "chart_reviews": 0}
+        if want & {"manifest", "ground_truth"}:
+            extra = migrate_manifest_and_ground_truth(
+                conn, store, sorted({c["chart_name"] for c in charts} | gt_only), dry_run=args.dry_run,
+                ground_truth="ground_truth" in want, manifest_rows="manifest" in want)
         users = migrate_users(conn, dry_run=args.dry_run) if sync_users else 0
         deletions = (migrate_deletions(conn, dry_run=args.dry_run, since=since if incremental else None)
-                     if (args.all or incremental) and not narrow else 0)
+                     if "deletions" in want and (args.all or incremental) and not narrow else 0)
     if not args.dry_run and not bad:
         synced = {c["chart_name"] for c in charts} | gt_only
         dropped = clear_failed(failed_file, synced, started)
         if dropped:
             print(f"failed list: {dropped} line(s) cleared")
-        if (incremental or args.all) and not narrow:
+        # The --since-last mark moves only when everything it tracks was copied.
+        if (incremental or args.all) and not narrow and set(DEFAULT_WHAT) <= want:
             save_state(started, len(charts))
             print(f"next --since-last starts from {started}")
     print(f"charts: {len(charts)} | copied {ok}, mismatched {bad}, skipped {skipped}"

@@ -32,7 +32,7 @@ def test_decimals_become_floats():
 
 
 def test_manifests_users_copies_the_manifest_without_ground_truth(monkeypatch):
-    # 2027-01-01 (user): --manifests-users copies every manifest row and every user, no ground truth.
+    # 2027-01-01 (user): the manifest alone (--manifest) reads no ground truth.
     seen = []
 
     def fake_rows(conn, sql, params=()):
@@ -46,11 +46,33 @@ def test_manifests_users_copies_the_manifest_without_ground_truth(monkeypatch):
     assert not any("ground_truth" in s for s in seen)
 
 
-def test_manifests_users_is_a_mode_of_its_own():
+def test_results_need_charts():
     import pytest
 
     with pytest.raises(SystemExit):
-        migrate.main(["--manifests-users", "--all"])
+        migrate.main(["--results"])
+
+
+def test_no_tag_copies_no_users_and_tags_pick(monkeypatch):
+    # 2027-01-02 (user: "dont copy users in all.. have tags for all").
+    calls = []
+    monkeypatch.setattr(migrate, "migrate_users", lambda conn, dry_run: calls.append("users") or 0)
+    monkeypatch.setattr(migrate, "migrate_manifest_and_ground_truth",
+                        lambda conn, store, names, dry_run, ground_truth=True, manifest_rows=True:
+                        calls.append(("mgt", ground_truth, manifest_rows))
+                        or {"manifest_rows": 0, "ground_truth_pages": 0, "chart_reviews": 0})
+    monkeypatch.setattr(migrate, "ground_truth_charts", lambda conn: ["A"])
+    monkeypatch.setattr(migrate, "migrate_deletions", lambda conn, dry_run, since=None: calls.append("del") or 0)
+
+    class Args:
+        dry_run, since_last, changed_since, chart, all, listed = True, False, None, None, False, None
+
+    migrate.copy_without_results(None, None, Args(), {"ground_truth"})
+    assert calls == [("mgt", True, False)]
+    calls.clear()
+    migrate.copy_without_results(None, None, Args(), {"users"})
+    assert calls == ["users"]
+    assert "users" not in migrate.DEFAULT_WHAT
 
 
 def test_ground_truth_only_copies_no_manifest(monkeypatch):

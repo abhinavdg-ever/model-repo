@@ -151,7 +151,7 @@ def test_chart_list_migrates_only_those_charts(tmp_path, migrate, monkeypatch, c
     monkeypatch.setattr(migrate, "migrate_chart", lambda conn, store, chart, dry_run: copied.append(chart["chart_name"])
                         or (True, {"pages": 1}, {"pages": 1}))
     extra = {}
-    monkeypatch.setattr(migrate, "migrate_manifest_and_ground_truth", lambda conn, store, names, dry_run: extra.update(
+    monkeypatch.setattr(migrate, "migrate_manifest_and_ground_truth", lambda conn, store, names, dry_run, **kw: extra.update(
         names=names) or {"manifest_rows": 0, "ground_truth_pages": 0, "chart_reviews": 0})
     monkeypatch.setattr(migrate, "migrate_deletions", lambda *a, **k: pytest.fail("no deletions for a chart list"))
     assert migrate.main(["--chart-list", str(f), "--dry-run"]) == 0
