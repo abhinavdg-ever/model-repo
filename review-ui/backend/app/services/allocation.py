@@ -368,7 +368,7 @@ def queue(user_id: int, database_url: str, db_schema: str = "public") -> list[st
     if not mine:
         return []
     reviewed = reviewed_charts(database_url, db_schema)
-    started = charts_with_ground_truth(database_url, db_schema)
+    started = charts_with_ground_truth(database_url, db_schema, charts=[a.chart for a in mine])
     open_ = [a for a in mine if a.chart not in reviewed]
     floor = datetime.max
 

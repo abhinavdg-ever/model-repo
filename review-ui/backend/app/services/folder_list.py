@@ -677,8 +677,10 @@ def _cosmos_folder_list(params: FolderListParams, metadata_dir: Path | None) -> 
     except Exception as exc:
         logger.warning("Cosmos chart list failed: %s", exc)
         rows = []
-    have = charts_with_ground_truth(None)
-    gt_pages = ground_truth_page_counts(None)
+    # 2027-01-02 (user: History stuck after every chart's ground truth was copied): the listed charts' counts only,
+    # one query -- ground truth for charts not run yet is never read.
+    gt_pages = ground_truth_page_counts(None, charts=[row.name for row in rows])
+    have = set(gt_pages)
     from app.services.qa_ground_truth import charts_with_qa
 
     have_qa = charts_with_qa("", "public")

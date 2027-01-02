@@ -116,6 +116,13 @@ class Fake:
         if "STARTSWITH(c.id, 'qa-')" in q:
             rows = [d for d in docs if str(d["id"]).startswith("qa-")]
             return list(dict.fromkeys(d["chart_name"] for d in rows)) if "DISTINCT VALUE" in q else rows
+        if q.startswith("SELECT c.chart_name, c.page_number FROM c WHERE STARTSWITH(c.id, 'page-')"):
+            return [{"chart_name": d["chart_name"], "page_number": d.get("page_number")} for d in docs
+                    if str(d["id"]).startswith("page-") and _labelled(d, p["@empty"])]
+        if q.startswith("SELECT c.page_number FROM c WHERE STARTSWITH(c.id, 'page-')"):
+            # One chart's labelled pages (History's per-chart ground-truth count, 2027-01-02).
+            return [{"page_number": d.get("page_number")} for d in docs
+                    if str(d["id"]).startswith("page-") and _labelled(d, p["@empty"])]
         if "DISTINCT VALUE c.chart_name" in q:
             rows = [d for d in docs if str(d["id"]).startswith("page-")]
             if "@empty" in p:

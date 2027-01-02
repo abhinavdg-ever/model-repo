@@ -118,7 +118,7 @@ def test_queue_started_first_then_longest_allocated_then_file_order(monkeypatch)
     }
     monkeypatch.setattr(allocation, "allocations", lambda *a: given)
     monkeypatch.setattr(chart_review, "reviewed_charts", lambda *a: {"DONE": ChartReview(reviewed=True)})
-    monkeypatch.setattr(ground_truth, "charts_with_ground_truth", lambda *a: {"STARTED"})
+    monkeypatch.setattr(ground_truth, "charts_with_ground_truth", lambda *a, **k: {"STARTED"})
     assert allocation.queue(7, "postgresql://x/y") == ["STARTED", "OLD", "NEW_1", "NEW_2"]
 
 

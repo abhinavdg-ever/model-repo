@@ -243,10 +243,14 @@ def _labelled_row_sql() -> str:
     return f"({cells})"
 
 
-def charts_with_ground_truth(database_url: str | None, db_schema: str = "public") -> set[str]:
-    """Chart folder names with at least one page that has a ground-truth value."""
+def charts_with_ground_truth(database_url: str | None, db_schema: str = "public",
+                             charts: list[str] | None = None) -> set[str]:
+    """Chart folder names with at least one page that has a ground-truth value. ``charts``: only these (Cosmos asks
+    each chart's own partition instead of scanning every chart's ground truth; 2027-01-02)."""
     if backend.reads_cosmos():
         try:
+            if charts is not None:
+                return set(backend.cosmos().ground_truth_page_counts_for(charts))
             return backend.cosmos().charts_with_ground_truth()
         except Exception as exc:
             logger.warning("ground_truth chart lookup failed: %s", exc)
@@ -266,10 +270,14 @@ def charts_with_ground_truth(database_url: str | None, db_schema: str = "public"
         return set()
 
 
-def ground_truth_page_counts(database_url: str | None, db_schema: str = "public") -> dict[str, int]:
-    """Pages with a ground-truth value, per chart (2026-12-16: the chart list's validation status)."""
+def ground_truth_page_counts(database_url: str | None, db_schema: str = "public",
+                             charts: list[str] | None = None) -> dict[str, int]:
+    """Pages with a ground-truth value, per chart (2026-12-16: the chart list's validation status). ``charts``: only
+    these (see charts_with_ground_truth)."""
     if backend.reads_cosmos():
         try:
+            if charts is not None:
+                return backend.cosmos().ground_truth_page_counts_for(charts)
             counter = getattr(backend.cosmos(), "ground_truth_page_counts", None)
             return counter() if counter else {}
         except Exception as exc:

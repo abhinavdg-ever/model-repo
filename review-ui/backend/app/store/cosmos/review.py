@@ -70,6 +70,7 @@ META = "_meta"
 SERVICE = "_service"
 MAX_LOGINS = 50
 _PEOPLE_TTL_SEC = 60.0
+_GT_COUNT_TTL_SEC = 120.0   # History's per-chart ground-truth counts (2027-01-02)
 _EPOCH = datetime.min.replace(tzinfo=timezone.utc)
 
 try:  # optimistic concurrency on replace; tests run without azure-core
@@ -135,6 +136,8 @@ class CosmosReviewStore:
         self.repo = repo
         self._people: tuple[float, dict[int, tuple[str, str]]] | None = None
         self._lock = threading.Lock()
+        # chart -> (monotonic time, pages with ground truth): History's per-chart counts (2027-01-02).
+        self._gt_counts: dict[str, tuple[float, int]] = {}
 
     # -- Cosmos access ------------------------------------------------------
 
@@ -171,6 +174,9 @@ class CosmosReviewStore:
             if container == "ground_truth":
                 new.update(gt_kind(doc_id))
             etag = new.pop("_etag", None)
+            if container == "ground_truth":
+                with self._lock:
+                    self._gt_counts.pop(partition_key, None)
             try:
                 if current is None:
                     return self.c(container).create_item(new)
@@ -414,8 +420,9 @@ class CosmosReviewStore:
                 out.append((str(chart), int(doc["page_number"]), labels))
         return out
 
-    def ground_truth_page_counts(self) -> dict[str, int]:
-        """Pages holding any label value, per chart (charts_with_ground_truth's test, one row per page)."""
+    @staticmethod
+    def _labelled_filter() -> tuple[str, list[dict[str, Any]]]:
+        """The WHERE test for a page doc holding any label value, and its parameters."""
         from app.services.ground_truth import LABEL_COLUMNS, _EMPTY
 
         cells = " OR ".join(
@@ -423,11 +430,54 @@ class CosmosReviewStore:
             f"(IS_STRING(c.{col}) AND NOT ARRAY_CONTAINS(@empty, LOWER(TRIM(c.{col})))))"
             for col in LABEL_COLUMNS
         )
+        return f"STARTSWITH(c.id, 'page-') AND ({cells})", [{"name": "@empty", "value": sorted(_EMPTY)}]
+
+    def ground_truth_page_counts_for(self, charts: Any) -> dict[str, int]:
+        """Pages with ground truth for the given charts only (2027-01-02, user: History stuck once every chart's
+        ground truth was copied, runs or not): one query per chart's own partition, in parallel, each kept
+        _GT_COUNT_TTL_SEC (a ground-truth write here drops that chart's). Charts with none are left out."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        where, params = self._labelled_filter()
+        now = time.monotonic()
+        out: dict[str, int] = {}
+        todo: list[str] = []
+        with self._lock:
+            for chart in dict.fromkeys(str(c) for c in charts if c):
+                hit = self._gt_counts.get(chart)
+                if hit and now - hit[0] < _GT_COUNT_TTL_SEC:
+                    if hit[1]:
+                        out[chart] = hit[1]
+                else:
+                    todo.append(chart)
+
+        def one(chart: str) -> tuple[str, int | None]:
+            try:
+                rows = self.query("ground_truth", f"SELECT c.page_number FROM c WHERE {where}", chart, params)
+                return chart, len({r.get("page_number") for r in rows})
+            except Exception as exc:  # noqa: BLE001 - one chart must not blank the list
+                logger.warning("ground truth count for %s failed: %s", chart, exc)
+                return chart, None
+
+        if todo:
+            with ThreadPoolExecutor(max_workers=min(16, len(todo))) as pool:
+                found = list(pool.map(one, todo))
+            with self._lock:
+                for chart, count in found:
+                    if count is None:
+                        continue
+                    self._gt_counts[chart] = (now, count)
+                    if count:
+                        out[chart] = count
+        return out
+
+    def ground_truth_page_counts(self) -> dict[str, int]:
+        """Pages holding any label value, per chart (charts_with_ground_truth's test, one row per page). Scans the
+        whole container: History uses ground_truth_page_counts_for."""
+        where, params = self._labelled_filter()
         rows = self.query_all(
             "ground_truth",
-            f"SELECT c.chart_name, c.page_number FROM c WHERE STARTSWITH(c.id, 'page-') AND ({cells})",
-            [{"name": "@empty", "value": sorted(_EMPTY)}],
-        )
+            f"SELECT c.chart_name, c.page_number FROM c WHERE {where}", params)
         pages: dict[str, set] = {}
         for row in rows:
             if row.get("chart_name"):
