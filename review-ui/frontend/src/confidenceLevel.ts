@@ -181,7 +181,9 @@ function fieldValue(page: ImagingPageResult, key: string): number | null {
     const raw = [rawValue(page, "member_name"), rawValue(page, "member_dob")];
     if (!scored && raw.every((v) => v == null)) return null;
     // 2026-12-01 (user): a field not found reads 90% whatever an older run stored.
-    const parts = [found(page.memberName) ? raw[0] : null, found(page.memberDob) ? raw[1] : null];
+    // 2027-01-02 (user: "let the algo/rerun handle that"): a Not Found field reads what the pipeline stored for it
+    // (0.70 since 2027-01-02), else MEMBER_NOT_FOUND.
+    const parts = [raw[0], raw[1]];
     const mean = parts.map((v) => v ?? MEMBER_NOT_FOUND).reduce((sum, v) => sum + v, 0) / parts.length;
     // 2027-01-02 (user: "Not found with found combos - lower ... can't exceed X"): one of the two Not Found -> at most
     // MEMBER_PARTIAL_CAP (never High).

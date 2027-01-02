@@ -78,8 +78,8 @@
       "missing_join": 0.9
     }
   },
-  "member_not_found": 0.9,
-  "member_not_found_note": "2026-11-23 (user): a member Name / DOB / ID not found on the page, with no measured 'not found' accuracy (modules.member.calibration): 0.80. 2026-12-01 (user): 0.90, as every Not Found.",
+  "member_not_found": 0.7,
+  "member_not_found_note": "2026-11-23 (user): a member Name / DOB / ID not found on the page, with no measured 'not found' accuracy (modules.member.calibration): 0.80. 2026-12-01 (user): 0.90, as every Not Found. 2027-01-02 (user: 'Member Name Not Found or Member DOB Not found - Put confidence at 70%'): 0.70, set by the pipeline; review-ui shows what is stored.",
   "not_found": 0.9,
   "not_found_note": "2026-12-01 (user): a value not found on the page (DOS, encounter type, member fields) reads 0.90. Not the duplicate check (its own score) nor the Provider Signature (its credentials rule)."
 }

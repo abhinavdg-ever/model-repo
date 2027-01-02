@@ -241,7 +241,8 @@ def view_page_level(page: dict[str, Any]) -> Optional[tuple[str, float, bool]]:
             raw = [final_conf.get("member_name"), final_conf.get("member_dob")]
             if not final_conf and all(v is None for v in raw):
                 continue
-            parts = [raw[0] if _found(member_name) else None, raw[1] if _found(member_dob) else None]
+            # 2027-01-02 (user: "let the algo/rerun handle that"): a Not Found field reads what the pipeline stored.
+            parts = [_num(raw[0]), _num(raw[1])]
             value: Optional[float] = round(sum(MEMBER_NOT_FOUND if v is None else v for v in parts) / 2, 4)
             if _found(member_name) != _found(member_dob):
                 value = min(value, MEMBER_PARTIAL_CAP)

@@ -177,7 +177,8 @@ def _field_value(page: dict, key: str, final_only: bool, extracted_matches: Extr
         raw = [_raw_value(page, "member_name"), _raw_value(page, "member_dob")]
         if not scored and all(v is None for v in raw):
             return None
-        parts = [raw[0] if _found(page.get("memberName")) else None, raw[1] if _found(page.get("memberDob")) else None]
+        # 2027-01-02 (user: "let the algo/rerun handle that"): a Not Found field reads what the pipeline stored.
+        parts = [raw[0], raw[1]]
         total = 0.0
         for v in parts:
             total += MEMBER_NOT_FOUND if v is None else v

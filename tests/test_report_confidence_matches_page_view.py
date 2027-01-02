@@ -41,11 +41,12 @@ def test_history_scores_a_page_as_the_browser_does():
 
     points = 0.5 * metric_score("page_type", 0.9) + metric_score("blank_junk", 0.99) + metric_score("dos", 0.8)
     assert level[1] == round(points / 12.5, 4) and level[2] is False
-    # A Final member name not found reads 90%, whatever confidence was stored for it.
+    # A Final member name not found reads what the pipeline stored for it (2027-01-02).
     final = {"hasFinal": True, "finalConfidences": {"member_name": 0.4, "member_dob": 0.8}, "finalMemberName": "Not Found",
              "finalMemberDob": "1950-01-01", "finalDosFrom": "Not Found"}
-    # 2027-01-02 (user): one of name / DOB Not Found -> the member at most 0.79.
-    assert view_page_level(final)[1] == round((metric_score("member", 0.79) + metric_score("dos", 0.9)) / 10, 4)
+    # 2027-01-02 (user: "let the algo/rerun handle that"): a Not Found field reads what the pipeline stored (here 0.4),
+    # the member the average, at most 0.79 with one field Not Found.
+    assert view_page_level(final)[1] == round((metric_score("member", 0.6) + metric_score("dos", 0.9)) / 10, 4)
     # A Blank / Junk page counts Blank / Junk and Codability only; an Invoice page counts everything.
     junk = {"blankOrJunk": "Yes (Junk)", "pageType": "Junk", "blankJunkConfidence": 0.99, "dosConfidence": 0.1}
     assert view_page_level(junk)[1] == 1.0  # Blank / Junk 0.99 -> 5
