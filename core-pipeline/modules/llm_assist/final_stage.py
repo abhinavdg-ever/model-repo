@@ -831,8 +831,18 @@ def ask_scenarios(chart_id: int, chart_name: str, chosen: dict[str, list[Any]], 
             if "error" in got or not isinstance(got.get("json"), dict):
                 page["errors"][block] = str(got.get("error") or "no answer")
             else:
-                page["json"][block] = got["json"]
+                page["json"][block] = stamp_joined(got["json"], item.asked[1:], found.get(item.page_id) or {})
     return out
+
+
+def stamp_joined(answer: dict[str, Any], others: Any, answers: dict[str, Any]) -> dict[str, Any]:
+    """2027-01-02 (user: a footer patient "should come even from footer"): a page asked several member questions
+    uses the first one's answer; the print-stamp question's stamp_name, asked in the same call, joins it (it was
+    dropped, so a footer patient counted on some pages and not on others)."""
+    if answer.get("stamp_name") or "mem.print_stamp" not in (others or []):
+        return answer
+    stamp = ((answers.get("mem.print_stamp") or {}).get("json") or {}).get("stamp_name")
+    return {**answer, "stamp_name": stamp} if stamp else answer
 
 
 def check_dos(found: Any, final_row: dict[str, Any], page_text: str, numbered: list[dict[str, Any]], *,
@@ -915,6 +925,12 @@ def check_member(found: Any, final_row: dict[str, Any], member_row: dict[str, An
         return str((item.get("value") if isinstance(item, dict) else item) or "")
 
     raw = [_text(n) for n in found.get("names") or [] if isinstance(n, (dict, str))]
+    # 2027-01-02 (user: "Sometimes inconsistent LLM"; pages with a 'Printed at' footer name answered with and without
+    # it): on a print-stamp page the LLM always gives the stamp's name (stamp_name); it counts as a name on the page,
+    # as the prompt's rule 4 says, whether or not the LLM also listed it.
+    stamp = " ".join(str(found.get("stamp_name") or "").split()) if print_stamp else ""
+    if stamp and not any(cases.clean_name(stamp).casefold() == cases.clean_name(r).casefold() for r in raw):
+        raw.append(stamp)
     # 2026-12-30 (user: "If Member Name is found by Regex search but not by KV - Ask LLM if it is not guaranter or
     # random name. If yes - remove"): on an M5 page (mem.regex_only) a role other than patient drops the member's name
     # -- every form of it -- from the answer; another patient the LLM names stays.

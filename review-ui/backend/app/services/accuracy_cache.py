@@ -378,11 +378,20 @@ def _llm_final(cur, names: list[str], columns: set[str], source: str = "") -> di
     ``source``: Client's (final_source, 2026-12-16) -- Final with the LLM's DOS and Blank / Junk -- read in
     place of imaging_final_llm."""
     statement = _LLM_FINAL
+    reads: dict[str, set[str]] = {"f": columns}
     if source:
         from app.services import final_source
 
-        statement = statement.replace("FROM imaging_final_llm f", f"FROM {final_source._page_source(source, None)} f")
-    cur.execute(resolve_reads(statement, {"f": columns}), (names,))
+        # 2027-01-02 (user: "AccuracyReport showing Yes even for Algo having both Yes and no in which case final is
+        # No"): Client's source has imaging_final's columns only, so Final (LLM)'s own member_match and llm_detail
+        # (the other people) were NULL there -- read them from imaging_final_llm itself.
+        statement = statement.replace(
+            "FROM imaging_final_llm f",
+            f"FROM {final_source._page_source(source, None)} f\n  LEFT JOIN imaging_final_llm fl ON fl.page_id = f.page_id")
+        statement = (statement.replace("to_jsonb(f) ->> 'member_match'", "to_jsonb(fl) ->> 'member_match'")
+                     .replace("to_jsonb(f) -> 'llm_detail'", "to_jsonb(fl) -> 'llm_detail'"))
+        reads["fl"] = _columns(cur, "imaging_final_llm")
+    cur.execute(resolve_reads(statement, reads), (names,))
     return {(str(row[0]), str(row[1])): tuple(row[2:]) for row in cur.fetchall()}
 
 

@@ -205,3 +205,20 @@ def test_a_handwritten_page_loses_ten_points_on_every_confidence():
     printed = {"printed_or_handwritten": "Mixed", "confidences": {"dos": 1.0}}
     penalise_handwritten(printed)
     assert printed["confidences"] == {"dos": 1.0}
+
+
+def test_a_print_stamp_name_always_counts():
+    """2027-01-02 (user: a footer patient "should come even from footer")."""
+    member = {"provided_name": "Jane Smith", "provided_dob": "1950-01-02"}
+    text = "Patient: Smith Jane DOB 01/02/1950\nRoe, Paul C Printed at 11/6/2025 10:41 AM"
+    # Asked low_name first and print_stamp second: the stamp's name joins the first answer.
+    joined = final_stage.stamp_joined({"names": ["Jane Smith"], "dobs": []}, ["mem.print_stamp"],
+                                      {"mem.print_stamp": {"json": {"stamp_name": "Roe, Paul C"}}})
+    assert joined["stamp_name"] == "Roe, Paul C"
+    res = final_stage.check_member({**joined, "confidence": 0.9}, final(), member, text, print_stamp=True)
+    assert res["match"] is False and res["names"] == 2
+    # The stamp naming the member: still Yes.
+    same = final_stage.check_member({"names": ["Jane Smith"], "dobs": [], "stamp_name": "Smith, Jane",
+                                     "confidence": 0.9}, final(), member, text.replace("Roe, Paul C", "Smith, Jane"),
+                                    print_stamp=True)
+    assert same["match"] is True
