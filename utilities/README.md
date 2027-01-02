@@ -245,7 +245,8 @@ python ..\utilities\db_schema_diff.py --a-name laptop --b-name fresh
 One walk of the folder tree (folders only, never page files), charts grouped by the
 folder holding them, one `POST /api/charts/batch-run` per folder (chunks of `--chunk`,
 default 500). Output: `utilities/output/find_and_batch_run_<date>.csv` (location,
-NOT FOUND, trigger id). Output folder defaults to `Processed/<RunN of the folder>`.
+NOT FOUND, page count, trigger id). Pages are counted in parallel (`--page-workers`,
+default 32; `--no-pages` skips). Output folder defaults to `Processed/<RunN of the folder>`.
 
 ```bash
 cd core-pipeline && source .venv/bin/activate

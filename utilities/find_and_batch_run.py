@@ -11,8 +11,9 @@ chart_list (split into chunks of --chunk).
 The chart list: .txt / .csv (one name per line, first column) or .xlsx (the
 "Folder Name" / "chart_name" column, else the first column).
 
-Writes ``utilities/output/find_and_batch_run_<date>.csv`` with each chart's location
-(NOT FOUND / several places), and the run ids the API returned.
+Counts each chart's pages (one listing per chart, 32 in parallel; --no-pages to skip) and
+writes ``utilities/output/find_and_batch_run_<date>.csv`` with each chart's location
+(NOT FOUND / several places), page count and the trigger id the API returned.
 
 Uses the core-pipeline venv and the Azure settings in ``core-pipeline/.env``;
 ``ORCHESTRATOR_API_KEY`` from there too, sent when it is set.
@@ -53,6 +54,33 @@ from find_blob_folders import (  # noqa: E402  (loads core-pipeline/.env and its
 )
 
 _RUN = re.compile(r"(?i)^run\d+$")
+_PAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".tif", ".tiff")
+
+
+def count_pages(container: str, folders: list[str], workers: int) -> dict[str, int]:
+    """Blob path of each chart folder (container/...) -> its page images, listed in parallel (one listing per chart,
+    ``workers`` at a time). A multi-page TIFF counts as one file."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from common.db.blob_store import get_container_client
+
+    client = get_container_client(container)
+
+    def one(path: str) -> tuple[str, int]:
+        prefix = path.split("/", 1)[1].rstrip("/") + "/"
+        try:
+            return path, sum(1 for b in client.list_blobs(name_starts_with=prefix)
+                             if str(b.name).lower().endswith(_PAGE_SUFFIXES))
+        except Exception:  # noqa: BLE001 -- one bad listing leaves that chart's count empty
+            return path, -1
+
+    out: dict[str, int] = {}
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        for i, (path, n) in enumerate(pool.map(one, folders), 1):
+            out[path] = n
+            if i % 500 == 0:
+                print(f"  pages counted for {i} / {len(folders)} chart(s)", flush=True)
+    return out
 
 
 def read_names(path: Path, column: str | None) -> list[str]:
@@ -112,6 +140,8 @@ def main() -> None:
     ap.add_argument("--run-through", help="Stop after this stage")
     ap.add_argument("--only", nargs="+", help="Run only these stages")
     ap.add_argument("--dry-run", action="store_true", help="Locate and print the calls; start nothing")
+    ap.add_argument("--no-pages", action="store_true", help="Do not count each chart's pages (faster)")
+    ap.add_argument("--page-workers", type=int, default=32, help="Parallel page listings (default 32)")
     args = ap.parse_args()
 
     names = read_names(args.charts, args.column)
@@ -145,6 +175,18 @@ def main() -> None:
     print(f"found {len(names) - missing}, not found {missing}, in several places {twice}; "
           f"{len(groups)} folder(s)", flush=True)
 
+    # 2027-01-02 (user: "get the page numbers too"): each chart's page count, listed in parallel.
+    pages: dict[str, int] = {}
+    if not args.no_pages:
+        firsts = [(found.get(n.casefold()) or [None])[0] for n in names]
+        folders = [f for f in firsts if f]
+        print(f"counting pages of {len(folders)} chart(s), {args.page_workers} at a time", flush=True)
+        by_path = count_pages(container, folders, args.page_workers)
+        pages = {n.casefold(): by_path[f] for n, f in zip(names, firsts) if f}
+        counted = [v for v in pages.values() if v >= 0]
+        print(f"pages: {sum(counted):,} in {len(counted)} chart(s)"
+              f"{f', {len(pages) - len(counted)} could not be listed' if len(counted) < len(pages) else ''}", flush=True)
+
     key = os.environ.get("ORCHESTRATOR_API_KEY") or None
     run_of: dict[str, str] = {}
     calls = 0
@@ -159,7 +201,9 @@ def main() -> None:
             if args.only:
                 body["only"] = args.only
             calls += 1
-            label = f"[{calls}] {input_path}: {len(part)} chart(s) -> {body['output_path']}"
+            n_pages = sum(max(pages.get(c.casefold(), 0), 0) for c in part)
+            label = (f"[{calls}] {input_path}: {len(part)} chart(s){f', {n_pages:,} pages' if pages else ''} "
+                     f"-> {body['output_path']}")
             if args.dry_run:
                 print(f"{label} (dry run)", flush=True)
                 continue
@@ -175,9 +219,11 @@ def main() -> None:
     out = out_dir / f"find_and_batch_run_{date.today().isoformat()}.csv"
     with out.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["chart_name", "location", "trigger_id"])
+        w.writerow(["chart_name", "location", "pages", "trigger_id"])
         for name in names:
-            w.writerow([name, location[name], run_of.get(name.casefold(), "")])
+            n = pages.get(name.casefold())
+            w.writerow([name, location[name], "" if n is None else ("ERROR" if n < 0 else n),
+                        run_of.get(name.casefold(), "")])
     print(f"{calls} batch-run call(s){' (dry run)' if args.dry_run else ''}; saved {out}", flush=True)
 
 
